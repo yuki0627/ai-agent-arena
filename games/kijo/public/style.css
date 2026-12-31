@@ -130,7 +130,8 @@ textarea { resize: vertical; min-height: 130px; field-sizing: content; }
 .tool:disabled { opacity: .4; }
 .aim { justify-self: center; font-weight: 700; font-size: .9rem; line-height: 1.3; color: #c9c2b4; pointer-events: none; }
 .aim.ready { color: #ffd34d; }
-.mute { justify-self: end; min-height: 32px; padding: 2px 10px; border: 0; background: none; color: #c9c2b4; font: 700 .8rem/1 var(--text); cursor: pointer; }
+.sounds { justify-self: end; display: flex; }
+.mute {min-height: 32px; padding: 2px 10px; border: 0; background: none; color: #c9c2b4; font: 700 .8rem/1 var(--text); cursor: pointer; }
 .orders { display: grid; gap: 2px; max-height: 24dvh; overflow-y: auto; font-size: .82rem; line-height: 1.5; }
 .orders li { display: flex; gap: 8px; color: #c9c2b4; } .orders li.done { color: #ffd34d; } .orders em { margin-left: auto; font-style: normal; }
 .both { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }

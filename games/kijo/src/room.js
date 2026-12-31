@@ -2,6 +2,7 @@
 // 試合中の計算はこの中だけで進め、画面には結果を配る。端末どうしで食い違わず、ずるもできない。
 import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
+import { Commentator } from "./commentary.js";
 import { patchBoth, patchSide } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
@@ -237,6 +238,7 @@ export class KijoRoom extends DurableObject {
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
+    this.commentator = new Commentator(r.matchNo);
   }
 
   tick() {
@@ -305,8 +307,10 @@ export class KijoRoom extends DurableObject {
 
   // 場面は全員に同じ物を1回だけ組み立てて配る。狙い撃ち・兵士の行き先・作戦の進み具合は、本人にだけ送る
   sendFrame(withEvents = true) {
-    const b = this.battle, frame = JSON.stringify({ type: "frame", ...b.snapshot(), events: withEvents ? b.takeEvents() : [] });
+    const b = this.battle, events = withEvents ? b.takeEvents() : [], frame = JSON.stringify({ type: "frame", ...b.snapshot(), events });
     for (const role of ROLES) this.send(role, frame);
+    const spoken = withEvents && this.commentator.watch(b, events);
+    if (spoken) for (const role of ROLES) this.send(role, { type: "say", ...spoken });
     for (const side of SIDES) {
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }

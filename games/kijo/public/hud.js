@@ -5,7 +5,7 @@ import { FRAG, RULES, SIDES } from "./shared/rules.js";
 
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 
-export function hud({ me, onarm, onmute }) {
+export function hud({ me, voice, onarm, onmute }) {
   const el = {}, team = {};
   for (const s of SIDES) {
     el[s] = { name: h("b", {}), left: h("strong", {}, String(RULES.soldiers)) };
@@ -22,7 +22,7 @@ export function hud({ me, onarm, onmute }) {
     return [k, { b, n }];
   }));
   const bar = h("div", { class: "tools" }, Object.values(tools).map((t) => t.b)), aim = h("p", { class: "aim" }), orders = h("ol", { class: "orders" }), both = h("div", { class: "both" });
-  const bottom = h("footer", { class: "bottom" }, feed, aim, bar, orders, both, mute);
+  const bottom = h("footer", { class: "bottom" }, feed, aim, bar, orders, both, h("div", { class: "sounds" }, voice, mute));
   let human = false, readyAt = 0, plan = null, feedTimer = 0, last = null;
 
   const say = (text, tone = "") => { feed.textContent = text; feed.className = `feed show ${tone}`; clearTimeout(feedTimer); feedTimer = setTimeout(() => { feed.className = "feed"; }, 2200); };

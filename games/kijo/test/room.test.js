@@ -160,6 +160,18 @@ test("自動で始まる時に失敗したら、準備完了を取り消して�
   room.ctx.storage.setAlarm = set; await room.post("blue", "ready"); await room.post("orange", "ready"); assert.equal(room.obj.room.phase, "playing");
 });
 
+test("実況の文は全員に配り、つなぎ直しても前の文は読み直さない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: program, orange: program }), host = await room.join("spectator"), blue = await room.join("blue");
+  await room.post("spectator", "start");
+  const said = (seat) => seat.received.filter((m) => m.type === "say").flatMap((m) => m.lines);
+  assert.match(said(host)[0].id, /^1-start-both-1$/); assert.deepEqual(said(blue), said(host));
+  play(room, 10); const again = await room.join("spectator"); assert.deepEqual(said(again), []);
+  play(room, 130); assert.equal(room.obj.room.phase, "over");
+  const all = said(host), order = host.received.map((m) => (m.type === "say" && m.cut ? "end" : m.type === "state" && m.view.phase === "over" ? "over" : "")).filter(Boolean);
+  assert.match(all.at(-1).id, /-(win|draw)-/); assert.deepEqual(order.slice(0, 2), ["end", "over"]); assert.equal(new Set(all.map((l) => l.id)).size, all.length);
+});
+
 test("作戦を変換している間に人がいなくなったら、始めない", async (t) => {
   clock(t);
   let answer; t.mock.method(globalThis, "fetch", () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify(DEFAULT_PLAN) }] })); }));

@@ -7,6 +7,7 @@ import { linksKey } from "./home.js";
 import { hud } from "./hud.js";
 import { Stage, sound } from "./stage.js";
 import { ITEM, KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
+import { createVoice } from "./voice.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
 export function enterRoom(root, roomId, role, token) {
@@ -18,7 +19,8 @@ export function enterRoom(root, roomId, role, token) {
   let stage;
   const stop = (title, text) => { over = true; root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
-  const H = hud({ me, onarm: (t) => control.arm(t), onmute: (on) => { sound.audio(); sound.mute(!on); } });
+  const voice = createVoice({ audience: !me });
+  const H = hud({ me, voice: voice.el, onarm: (t) => control.arm(t), onmute: (on) => { sound.audio(); sound.mute(!on); } });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {} });
   root.className = `room ${role}`;
   fill(root, H.blue, h("div", { class: "table" }, box, H.top, H.bottom, count, link), H.orange, panel);
@@ -56,6 +58,7 @@ export function enterRoom(root, roomId, role, token) {
   function receive(m) {
     if (m.type === "state") return show(m.view);
     if (m.type === "frame") { stage.push(m); H.frame(m, stage); return; }
+    if (m.type === "say") { voice.play(m.lines, { cut: m.cut }); return; }
     if (m.type === "mine") { stage.aim = m.aim; stage.goals = new Map(m.goals.map(([id, x, z]) => [id, { x, z }])); H.mine(m); return; }
     if (m.type === "reply") {
       if (!m.ok) { sound.ui(2); H.say(m.reason, "warn"); }
