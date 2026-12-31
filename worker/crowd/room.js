@@ -44,6 +44,7 @@ export class CrowdRoom extends DurableObject {
   dropPoll(id) {
     // 声援が、この質問で選んだ相手から始まっているなら、質問が消えても相手は残す。伏せたままの答えは残さない
     const poll = this.polls.get(id); if (poll && this.meta.cheer?.start === id && !this.meta.began && this.isOpen(poll)) { this.meta.began = Object.fromEntries(poll.picks); this.saveMeta(); }
+    if (this.meta.cheer?.of === id) this.dropCheers(); // 同じ名前で聞き直した時に、前の答えへの声援を混ぜない
     this.polls.delete(id); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ?", id); this.ctx.storage.sql.exec("DELETE FROM poll WHERE id = ?", id);
   }
 
@@ -141,8 +142,15 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
     if (pad && this.meta.cheer?.id !== shown.id) Object.assign(this.meta, { turn: this.turn + 1, began: null }); // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
-    if (shown.start !== this.meta.cheer?.start) this.meta.began = null;
-    this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
+    const now = this.meta.cheer, same = pad && now?.id === shown.id && now.of === shown.of && now.start === shown.start && now.words.join("\n") === shown.words.join("\n");
+    if (shown.start !== now?.start) this.meta.began = null;
+    this.meta.cheer = pad ? shown : null; this.meta.mute = except;
+    if (!same || !this.canCheer()) this.dropCheers(); // 相手が減って出し直した時などは続きなので、まだ送っていない声援も届ける。いなくなった相手と、送れなくなった人の分だけを捨てる。最後に応援した相手がいなくなった人の分も捨てる（残すと、会場で応援先が前の相手に戻る）
+    else {
+      const there = (option) => shown.options.some((o) => o.id === option);
+      for (const [key, x] of this.cheers) { const p = this.people.get(x.id); if (!p || !there(x.option) || !there(this.aimOf(p)) || except.includes(p.who)) this.cheers.delete(key); }
+    }
+    this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
   // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため
@@ -301,7 +309,7 @@ export class CrowdRoom extends DurableObject {
   // 声援は、だれがどの相手に送ったかが会場に出る。of の答えがまだ伏せられている間は、そこから漏れないよう、ボタンを出さず、届いても捨てる
   // start も同じ。ただし、その質問がもう無い時は、相手を選ぶ所から始めればよいので、ボタンを出す
   // 始まりの相手をもう控えてあるなら（began）、同じ名前で聞き直した新しい質問は見ない
-  canCheer() { if (this.meta.began) return true; const { of, start } = this.meta.cheer, poll = this.polls.get(of ?? start); return poll ? this.isOpen(poll) : !of; }
+  canCheer() { const { of, start } = this.meta.cheer; if (start && this.meta.began) return true; const poll = this.polls.get(of ?? start); return poll ? this.isOpen(poll) : !of; }
   pollView(slot, me) {
     const poll = [...this.polls.values()].find((x) => x.slot === slot && x.on); if (!poll) return null;
     return {
