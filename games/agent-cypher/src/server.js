@@ -9,7 +9,7 @@ const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,4
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
 
 // 1つの部屋が使う Durable Object の呼び出しの見積もり。測り方は README の「仕組み」
-const COST = { battle: 200, cup: 2500 };
+const COST = { battle: 250, cup: 3300 };
 
 // { mode: "battle" | "cup", name?, type? }。battle は作った人が1人目の参加者になる
 async function createRoom(request, env) {
