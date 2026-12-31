@@ -25,8 +25,7 @@ function make(loud) {
 }
 // 「すぐ遊ぶ」を押した瞬間（通信を待つ前）に呼ぶ。共通の部品はこの押した合図で音の出口を開ける。部屋を開くまで、曲は聞こえない大きさにする
 export function prepareSound() { ready ??= make(true); sound.bgm.level(0); }
-// 部屋を作れなかった時。聞こえない音を鳴らし続けない。もう一度押したら、作り直す
-export function dropSound() { sound?.end(); sound = ready = null; }
+// 部屋を作れなかった時は、作った道具を取っておき、もう一度押した時に使い回す。押すたびに作ると、画面に登録した処理が増え続ける
 
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
 export function soundPanel({ room, token, loud }) {
@@ -38,6 +37,7 @@ export function soundPanel({ room, token, loud }) {
     // 部屋の様子が届くたびに呼ぶ
     scene(v) {
       if (v.phase === "lobby" && step === v.step && v.count > count) play("join");
+      bgm.suggest(v.cup && (v.match?.stage === "決勝" || ["vote", "champion"].includes(v.phase)) ? "trance" : null); // 決勝と表彰は、別の曲にする
       if (step !== null && step !== v.step && SCENE[v.phase]) play(SCENE[v.phase]);
       if (step !== v.step && v.phase !== "battle") bgm.level(CALM); // 対戦の間は、arena.js が mood で変える
       step = v.step; count = v.count;

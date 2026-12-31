@@ -10,13 +10,14 @@ const planIsOpen = (r, id, now) => (r.phase === "result" ? !!r.match?.players.in
 function entrant(r, p, here, now) {
   const l = p.loadout, x = { id: p.id, name: p.name, type: l?.type ?? "standard", bot: !!p.bot, saved: !!l, here: !!here[p.id] };
   if (r.phase !== "lobby") x.stats = l?.stats ?? null;
-  if (!p.bot && p.consent && l && planIsOpen(r, p.id, now)) x.plan = { text: l.text };
+  // 公開してよいかは、今の同意（live）だけで決める。画面の同意の欄が空なのに、前の作りの同意で公開しないように
+  if (!p.bot && p.live && l && planIsOpen(r, p.id, now)) x.plan = { text: l.text };
   return x;
 }
 const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot: m.slots[who], damage: Math.round(r.damage / 100), hp: Math.ceil(m.stats[who].hp / 100), outAt: m.stats[who].outAt })) : null);
 // 効いた一行。いちばんダメージを与えた行の、本人が書いた文。公開してよいと答えた人の分だけ
 function bestLine(r, m, id) {
-  const p = r.players.find((x) => x.id === id), i = m.players.indexOf(id), dealt = m.dealt?.[i]; if (!p || p.bot || !p.consent || !dealt) return null;
+  const p = r.players.find((x) => x.id === id), i = m.players.indexOf(id), dealt = m.dealt?.[i]; if (!p || p.bot || !p.live || !dealt) return null;
   const sum = m.stats[i].damage, n = dealt.indexOf(Math.max(...dealt)), text = m.rules[i][n]?.source?.trim().replace(/[。、]+$/u, "");
   return dealt[n] > 0 && text ? { text, share: Math.round((dealt[n] / sum) * 100) } : null;
 }

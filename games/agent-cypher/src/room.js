@@ -276,7 +276,7 @@ export class AgentCypherRoom extends DurableObject {
     m.outs = Object.fromEntries(rec.events.filter((e) => e.type === "out").map((e) => [m.players[e.who], r.startsAt + Math.ceil(msAt(rec, e.t))]));
     const options = m.players.map((id, i) => ({ id, label: r.players.find((p) => p.id === id).name, color: TEAM[i] })); this.seat(async (crowd) => {
       if (m.poll) await crowd.clear(m.poll) ?? await crowd.clear(m.poll); // 投票が残っていると、声援のボタンが出ない
-      await crowd.cheer({ id: `cheer-${m.no}`, title: "声援を送る", options, words: CHEERS });
+      await crowd.cheer({ id: `cheer-${m.no}`, title: "声援を送る", options, words: CHEERS }); // except は使わない。脱落した人は、その戦いの間に声援を送れるようになるため
     });
   }
   async fight() {
@@ -399,11 +399,12 @@ export class AgentCypherRoom extends DurableObject {
   nextCueAt() { const { say } = this.room, c = say?.cues[say.next]; return c && this.listeners().length ? say.from + c.at : Infinity; }
   listeners() { return this.sockets((a) => a.role !== "join"); }
   // 場面の知らせ（view）には入れない。後からつないだ画面に、済んだ実況を読ませないため
-  tell(cues) { for (const { lines, cut, words } of cues) { const { step } = this.room, text = JSON.stringify(words ? { type: "words", step, ...words } : { type: "say", step, lines, cut }); for (const ws of this.listeners()) try { ws.send(text); } catch { /* 切れた相手には送れない */ } } }
+  //   作戦の文には、出す時刻（at）を付ける。画面の準備が遅れた時に、もう終わった動きの文を出さないため
+  tell(cues) { for (const { at, lines, cut, words } of cues) { const { step, say } = this.room, text = JSON.stringify(words ? { type: "words", step, at: say.from + at, ...words } : { type: "say", step, lines, cut }); for (const ws of this.listeners()) try { ws.send(text); } catch { /* 切れた相手には送れない */ } } }
   // 途中から開いた画面に、いま出ているはずの作戦の文を送り直す。決まり手の文は、見せ直しが終わるまで出ている
   catchUp(ws) {
     const { say, step } = this.room, at = Date.now() - (say?.from ?? 0);
-    const c = say?.cues.slice(0, say.next).findLast((x) => x.words && at < x.at + (x.words.final ? REPLAY_MS - 200 : SHOW_MS)); if (c && this.isOpen(c.words.who)) try { ws.send(JSON.stringify({ type: "words", step, ...c.words })); } catch { /* 切れた相手には送れない */ }
+    const c = say?.cues.slice(0, say.next).findLast((x) => x.words && at < x.at + (x.words.final ? REPLAY_MS - 200 : SHOW_MS)); if (c && this.isOpen(c.words.who)) try { ws.send(JSON.stringify({ type: "words", step, at: say.from + c.at, ...c.words })); } catch { /* 切れた相手には送れない */ }
   }
   async schedule() {
     const at = Math.min(this.dueAt() ?? Infinity, this.nextCueAt(), this.room.expiresAt);

@@ -21,7 +21,7 @@ t("寄る場面: 重ならず、必ず2.5秒は引いて見せ、戦いの中に
 });
 t("寄る場面: 寄っている間に、写っていない機体は倒れない", () => {
   let falls = 0;
-  for (let i = 0; i < 200; i++) { const r = fight(i); for (const e of r.events) if (e.type === "out") { falls++; for (const s of brawls(r)) a.ok(e.t < s.from || e.t > s.to || s.who.includes(e.who), `種${i} ${e.t} ${JSON.stringify(s)}`); } }
+  for (let i = 0; i < 300; i++) { const r = fight(i); for (const e of r.events) if (e.type === "out") { falls++; for (const s of brawls(r)) a.ok(s.to > s.from + 39 && (e.t < s.from || e.t >= s.to + 10 || s.who.includes(e.who)), `種${i} ${e.t} ${JSON.stringify(s)}`); } }
   a.ok(falls > 400, `${falls}`);
 });
 t("時計: 演出を入れても、刻みと時刻は行き来でき、後戻りしない。倒れる瞬間だけ長くなる", () => {
@@ -137,6 +137,18 @@ t("作戦の言葉: 前の作りの同意しかない人の画面では、同意
   const again = await r.post("save", p, { text: MINE, type: "gorilla", stats: me.loadout.stats, consent: me.consent }); a.equal(again.status, 200, JSON.stringify(again.body));
   await r.run("start", host); await r.run("next", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); a.equal(r.entry.obj.room.say.cues.filter((c) => c.words).length, 0);
 }));
+t("作戦の公開: 前の作りの同意しかない人の作戦は、保存し直さずに始めても、だれにも届かない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), p = r.tokens.player; const b = await r.join("イ"); await r.post("compile", p, { text: MINE }); await r.post("save", p, { text: MINE, type: "gorilla", stats: { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }, consent: true });
+  const me = r.entry.obj.room.players.find((x) => x.loadout?.text === MINE); delete me.live; await r.run("start", p); await r.run("skip", p); a.equal((await r.view(p)).me.consent, false); a.ok(!JSON.stringify(await r.view(b)).includes(MINE));
+  me.live = true; a.ok(JSON.stringify(await r.view(b)).includes(MINE));
+});
+t("作戦の言葉: 標準の動きで始めた格闘を、書いた行の動きとして出さない", () => {
+  const stats = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }, rules = [{ when: [{ kind: "time_before", value: 4 }], do: "melee", source: "4秒まで格闘する" }];
+  for (let s = 0; s < 60; s++) {
+    const rec = simulate([{ stats, rules }, ...[0, 0, 0].map(() => ({ stats, rules: [] }))], s), own = rec.events.some((e) => e.type === "swing" && e.by === 0 && e.row === 0);
+    if (!own) a.equal(wordCues(rec, [{ open: true, rules }, ...[0, 0, 0].map(() => ({ open: false, rules: [] }))]).length, 0, `種${s}`);
+  }
+});
 t("作戦の言葉: 格闘とダッシュの文も、動きに合わせて出る", () => {
   const stats = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }, seen = { melee: 0, dash: 0 };
   const rules = [{ when: [{ kind: "enemy_close" }], do: "melee", source: "近ければ格闘する" }, { when: [{ kind: "enemy_far" }], do: "dash_in", source: "遠ければダッシュで近づく" }, { when: [{ kind: "always" }], do: "approach", source: "近づく" }];

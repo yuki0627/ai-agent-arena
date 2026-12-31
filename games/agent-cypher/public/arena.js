@@ -373,9 +373,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   }
   requestAnimationFrame(() => { size(); prev = elapsed() < 1500 ? -1 : elapsed(); frame(); });
   // 参加者が書いた作戦の文を、そのとおりに動いた瞬間に出す。文は、動いた時に1行ずつサーバーから届く（公開してよいと答えた人の分だけ）
-  let hush; const speak = ({ who, text, final }) => {
+  //   late は、その動きからもう過ぎた時間。出しておく時間がほとんど残っていなければ、出さない
+  let hush; const speak = ({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
-    phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800);
+    if (late > 1800) return;
+    phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800 - Math.max(0, late));
   };
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない

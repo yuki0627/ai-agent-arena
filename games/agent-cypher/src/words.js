@@ -11,10 +11,12 @@ const FUN = { get_item: 6, dash_in: 5, dash_away: 5, missile: 5, hide: 4, retrea
 const say = (r) => (r?.source ?? "").trim().replace(/[。、！!]+$/u, "");
 
 // その行の動きが、本当に始まった刻み。撃つ・殴る・ダッシュは、選んだだけではまだ動いていないことがある（前の格闘の途中など）。動かなかった時は null
-function started(rec, who, act, from, to) {
+// row はその行の番号。同じ頃に、ほかの行や標準の動きで始めた攻撃を、この行の物と数えない
+function started(rec, who, act, row, from, to) {
   const shot = { shoot: "gun", missile: "missile" }[act], near = to + (act === "melee" ? 8 : 0); // 格闘は、振りかぶってから届くまで少しかかる
   if (!shot && act !== "melee" && !act.startsWith("dash")) return from;
-  return rec.events.find((e) => { const t = e.t; return t >= from && t <= near && (shot ? e.type === "shot" && e.shot.by === who && e.shot.kind === shot : act === "melee" ? (e.type === "swing" || (e.type === "hit" && e.kind === "melee")) && e.by === who : e.type === "dash" && e.by === who); })?.t ?? null;
+  const type = shot ? "shot" : act === "melee" ? "swing" : "dash", mine = (e) => (shot ? e.shot.by === who && e.shot.row === row && e.shot.kind === shot : e.by === who && e.row === row);
+  return rec.events.find((e) => e.type === type && e.t >= from && e.t <= near && mine(e))?.t ?? null;
 }
 
 // crew: 出場順の [{ open: 公開してよいか, rules }]。返すのは [{ at, cut: false, lines: [], words: { who, text, final? } }]
@@ -26,7 +28,7 @@ export function wordCues(rec, crew) {
     for (let k = 1; k <= rec.frames.length; k++) {
       if (k < rec.frames.length && row(k) === row(from)) continue;
       const n = row(from), r = n === null || n < 0 ? null : rules[n], quick = r && /^dash|missile/.test(r.do); // ダッシュとミサイルは一瞬で終わる
-      const t = r && (say(r) && (quick || (k - from) * 2 >= HOLD) ? started(rec, who, r.do, from * 2 - 1, k * 2) : null);
+      const t = r && (say(r) && (quick || (k - from) * 2 >= HOLD) ? started(rec, who, r.do, n, from * 2 - 1, k * 2) : null);
       if (t !== null) found.push({ who, row: n, t: Math.max(t, from * 2), fun: FUN[r.do] + (r.when.some((c) => c.kind !== "always") ? 2 : 0) + Math.min(1, r.when.length / 4) });
       from = k;
     }

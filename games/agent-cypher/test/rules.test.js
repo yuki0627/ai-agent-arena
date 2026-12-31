@@ -40,7 +40,8 @@ t("言葉の一致: くだけた言い方", () => {
     ["電池なくなったら撃つ", "dash_short>shoot"], ["敵が撃ってきたら隠れる", "under_fire>hide"], ["敵に攻められたら逃げる", "under_fire>retreat"], ["体力やばくなったら隠れる", "hp_below35>hide"], ["HPが半分切ったら逃げる", "hp_below50>retreat"],
     ["近いやつは殴る", "enemy_close>melee"], ["近くまで来たやつは殴る", "enemy_close>melee"], ["攻めてきたら隠れる", "under_fire>hide"],
     ["逃げなくちゃダメ", "always>retreat"], ["隠れなくてはだめ", "always>hide"], ["一番近いやつは撃つ", "always>shoot"], // 「しないとだめ」は、打ち消しではない
-    ["逃げるやつは追う", "always>approach"], ["逃げる敵を追え", "always>approach"], ["円がせまくなってきたら中央へ", "zone_shrinks>go_center"], ["近い敵は殴る、遠い敵は撃つ", "enemy_close>melee", "enemy_far>shoot"], ["HPが半分以上なら攻める", "hp_above50>shoot"], ["HPが半分以下なら逃げる", "hp_below50>retreat"], ["体力が半分あるうちは撃つ", "hp_above50>shoot"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
+    ["逃げるやつは追う", "always>approach"], ["逃げる敵を追え", "always>approach"], ["円がせまくなってきたら中央へ", "zone_shrinks>go_center"], ["近い敵は殴る、遠い敵は撃つ", "enemy_close>melee", "enemy_far>shoot"], ["HPが半分以上減ったら逃げる", "hp_below50>retreat"], ["HPが半分以上削られたら隠れる", "hp_below50>hide"], ["体力が半分以上なくなった時に逃げる", "hp_below50>retreat"], ["HPが30以上減ったら逃げる", "hp_below70>retreat"], ["HPが半分以上残っていたら撃つ", "hp_above50>shoot"],
+    ["敵が見えなければ中央へ、離れた敵は撃つ。近い敵は殴る", "no_enemy>go_center", "enemy_far>shoot", "enemy_close>melee"], ["弱った敵は追う", "enemy_hp_below40>approach"], ["HPが半分以上なら攻める", "hp_above50>shoot"], ["HPが半分以下なら逃げる", "hp_below50>retreat"], ["体力が半分あるうちは撃つ", "hp_above50>shoot"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
     ["近くのやつは殴る、遠くのやつは撃つ","enemy_close>melee","enemy_far>shoot"], ["一番近くにいる敵を撃つ", "always>shoot"], // 相手の選び方は、条件にしない
   ]) same(s, want);
   // 打ち消しと、言い換えられない条件は、行動にしない

@@ -3,7 +3,7 @@ import { passHeader } from "/pass.js";
 import { robot } from "./arena.js";
 import { howto } from "./parts.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
-import { dropSound, prepareSound } from "./sound.js";
+import { prepareSound } from "./sound.js";
 import { button, call, h, pageUrl, store } from "./util.js";
 import { lost } from "./stage.js";
 
@@ -18,8 +18,7 @@ export function home(root, enter) {
   const pick = (id) => { type = id; store.set("type", id); for (const k of TYPE_IDS) cards[k].setAttribute("aria-pressed", String(k === id)); note.replaceChildren(h("b", {}, TYPES[id].name), h("span", {}, TYPES[id].plan)); };
   const open = async (body) => { const d = await call("POST", "/api/rooms", null, body, passHeader()); return d; };
   const quick = button("すぐ遊ぶ", "go big", async () => {
-    prepareSound(); let d;
-    try { d = await open({ mode: "battle", name: read(name), type }); await call("POST", `/api/rooms/${d.roomId}/start`, d.tokens.player, { step: 1 }); } catch (e) { dropSound(); throw e; }
+    prepareSound(); const d = await open({ mode: "battle", name: read(name), type }); await call("POST", `/api/rooms/${d.roomId}/start`, d.tokens.player, { step: 1 });
     enter(pageUrl("play", d.roomId, d.tokens.player));
   });
   const write = button("作戦を書いてから遊ぶ", "", async () => { const d = await open({ mode: "battle", name: read(name) }); location.href = pageUrl("play", d.roomId, d.tokens.player); });

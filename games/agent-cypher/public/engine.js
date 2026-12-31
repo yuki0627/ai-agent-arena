@@ -284,7 +284,7 @@ export function simulate(fighters, seed, gift = null) {
       b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
       if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
-        add("dash", { by: b.i });
+        add("dash", { by: b.i, row: b.row });
       }
       let wx = 0, wy = 0, grip = 0.32;
       b.dodge = b.dash > 0; // この瞬間にダッシュで動いた機体は、最後の一歩まで攻撃をよける
@@ -304,7 +304,7 @@ export function simulate(fighters, seed, gift = null) {
       if (b.swing) { // 振りかぶった後、当たる距離に残っていれば命中
         if (--b.swing === 0) {
           const e = s.bots[b.prey], ok = e.outAt === null && !e.dodge && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
-          if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false });
+          if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false, row: b.swingRow });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
         if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
@@ -315,7 +315,7 @@ export function simulate(fighters, seed, gift = null) {
           const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
           s.shots.push(m); b.firedAt = now; b.heat += w.heat;
           if (gun) b.gunAt = now + sec(w.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
-          m.log = { id: m.id, kind: m.kind, by: b.i, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
+          m.log = { id: m.id, kind: m.kind, by: b.i, row: b.row, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
           add("shot", { shot: m.log });
           if (b.heat >= RULE.HEAT_MAX) { b.heat = RULE.HEAT_MAX; b.jam = sec(RULE.OVERHEAT_SECONDS); add("overheat", { by: b.i }); }
         }
@@ -331,7 +331,7 @@ export function simulate(fighters, seed, gift = null) {
         const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
         pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
         if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
-        add("swing", { by: b.i, to: e.i, hit: true, ...(blow && { blow }) });
+        add("swing", { by: b.i, to: e.i, hit: true, row: b.swingRow, ...(blow && { blow }) });
       }
       e.chain = strong ? 0 : chain; e.chainAt = now;
     }

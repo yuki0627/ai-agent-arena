@@ -18,7 +18,7 @@ export function brawls(rec) {
     if (s.n < 3) continue;
     let from = Math.max(0, s.first - LEAD, (out.at(-1)?.to ?? -REST) + REST); const end = Math.min(rec.ticks, s.last + TAIL);
     // 寄っている間に、写っていない機体が倒れると、見えない所で撃破が起きる。その前に引き、倒れ終わるまで寄らない
-    for (const e of falls.filter((x) => !s.who.has(x.who))) { if (e.t < from - FELL || e.t > end) continue; if (e.t - SEEN - from >= 2 * TICK) { out.push({ from, to: e.t - SEEN, who: [...s.who] }); from = Math.max(e.t + FELL, e.t - SEEN + REST); } else from = Math.max(from, e.t + FELL); }
+    for (const e of falls.filter((x) => !s.who.has(x.who))) { if (e.t < from - FELL || e.t > end + SEEN) continue; if (e.t - SEEN - from >= 2 * TICK) { out.push({ from, to: Math.min(end, e.t - SEEN), who: [...s.who] }); from = Math.max(e.t + FELL, e.t - SEEN + REST); } else from = Math.max(from, e.t + FELL); }
     if (end - from >= 2 * TICK) out.push({ from, to: end, who: [...s.who] });
   }
   return out;
