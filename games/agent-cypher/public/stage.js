@@ -9,6 +9,7 @@ import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 
 export const lost = (why, hint = "もらったURLを最後まで開いているか確かめてください。") => h("main", { class: "lost" }, h("h1", {}, why), h("p", {}, hint), h("a", { class: "btn go", href: `${BASE}/` }, "ゲームの入口へ"));
 
+const spare = (v, players) => v.entrants.some((e) => !e.bot && !players.includes(e.id)); // 出番でない人が、1人でもいるか
 // 司会者に、いま何をする時かを伝える
 const NOW = { battle: "対戦中。終わると、結果の画面に自動で変わります", edit: "修正中。時間が来ると、自動で進みます", vote: "投票中。集まったら、右のボタンで表彰へ" };
 
@@ -55,7 +56,7 @@ export function enterStage(root, room, token) {
       const n = v.cup.groups.length; if (n === 1) return void main.append(h("h2", {}, "決勝に出る4機"), lineup(v, v.cup.groups[0]), h("p", { class: "note" }, "全3戦。順位点の合計が一番高い機体が優勝です。1戦ごとに、作戦を直せます。"));
       main.append(h("h2", {}, "予選の組み分け"), groupsView(v), h("p", { class: "note" }, n === 2 ? "各組2戦。それぞれの上位2人が決勝へ進みます。" : "各組2戦。1位の5人と、2位の上位3人が準決勝へ進みます。"));
     },
-    ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。")); return (n) => crowd.replaceChildren(guessCount(n)); },
+    ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : spare(v, v.match.players) ? h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。") : ""); return (n) => crowd.replaceChildren(guessCount(n)); },
     battle(main, v) {
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
@@ -66,7 +67,7 @@ export function enterStage(root, room, token) {
       const redo = () => { if (confirm("この戦いを無効にして、同じスタート位置・同じ作戦でもう一度戦います。戦う前の紹介の画面に戻ります。")) api.run("redo").catch((e) => toast(e.message)); };
       return (n) => { box.replaceChildren(resultTable(n)); if (n.role !== "host" || !n.cup) return; open = foul.firstChild?.open ?? open; const d = foulBox(n, onDq); d.open = open; d.append(h("button", { type: "button", class: "mini", onclick: redo }, "この戦いを無効にして再試合")); foul.replaceChildren(d); };
     },
-    edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
+    edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess && spare(v, v.edit.who) ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
     table(main, v) { main.append(...tableView(v)); },
     vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, "票")), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", {}, robot(e.type), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el); return c.update; },

@@ -6,7 +6,7 @@ import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
-import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, fightMs, msAt, tickAt } from "./timeline.js";
+import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, comeback, fightMs, msAt, mutual, tickAt } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
 const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
@@ -281,7 +281,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
-    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, "相打ち！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
@@ -291,7 +291,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     put("finish", done, (v) => {
       finish.classList.toggle("on", v); if (!v) return;
       const w = rec.ranking[0], r = roster[w.who], alone = rec.bots.filter((b) => b.alive).length === 1, hp = Math.ceil(rec.bots[w.who].hp / 100); finish.style.setProperty("--c", COLORS[w.who]);
-      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? (hp <= CLOSE_HP ? `残りHP${hp}の大逆転` : "最後の1機") : rec.ticks < RULE.SECONDS * TICK ? "相打ち！ 判定勝ち" : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : "判定勝ち"), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者")));
+      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? (comeback(rec) ? `残りHP${hp}の大逆転` : hp <= CLOSE_HP ? `残りHP${hp}で勝利` : "最後の1機") : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : `${mutual(outs.filter((e) => e.t === rec.ticks)) ? "相打ち！" : "同時に脱落！"} 判定勝ち`), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者")));
     });
   }
   // 音の一覧（track.js）を、時刻どおりに鳴らす。裏に回っていた間の分は、まとめて鳴らさない

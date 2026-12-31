@@ -218,23 +218,34 @@ const PLAN = {
 };
 const canDash = (b, v) => b.energy >= TUNE.dash.cost && v.tick >= b.dashAt;
 
+const fires = (b, v, r) => r.when.every((c) => TEST[c.kind](b, v, c.value));
+// その行を、いま実行できるか。調べるだけなので、向きや行き先の覚え書きは元に戻す
+function able(b, v, r) {
+  const { side, roam } = b, foe = choose(b, v, r.target), ok = r.do === "search" ? !foe : !!PLAN[r.do](b, v, foe, r, () => 0);
+  b.side = side; b.roam = roam; return ok;
+}
 function decide(b, v, rnd) {
   const lists = [b.rules, STANDARD];
   for (let k = 0; k < 2; k++) for (let i = 0; i < lists[k].length; i++) {
     const r = lists[k][i];
-    if (!r.when.every((c) => TEST[c.kind](b, v, c.value))) continue;
+    if (!fires(b, v, r)) continue;
     const plan = PLAN[r.do](b, v, choose(b, v, r.target), r, rnd);
-    if (plan && !k) for (let j = i + 1; j < b.rules.length; j++) if (b.rules[j].when.every((c) => TEST[c.kind](b, v, c.value))) { const m = (b.shade[j] ??= []); m[i] = (m[i] ?? 0) + 1; } // 当てはまったのに、上の行に先を越された回数
+    if (plan && !k) for (let j = i + 1; j < b.rules.length; j++) if (fires(b, v, b.rules[j]) && able(b, v, b.rules[j])) { const m = (b.shade[j] ??= []); m[i] = (m[i] ?? 0) + 1; } // 当てはまり、実行もできたのに、上の行に先を越された回数
     if (plan) return { ...plan, row: k ? -1 : i, act: r.do };
   }
   return { go: STOP, row: -1, act: "wait" };
 }
 
-// 弾き飛ばす向き。まっすぐ押すのでなく、斜めへ飛ばして立ち位置を入れ替える。円の外や壁へは飛ばさない
+// 弾き飛ばす向きと強さ。まっすぐ押すのでなく、斜めへ飛ばして立ち位置を入れ替える。円の外や壁へは飛ばさない
+//   どの向きも空いていなければ、円の中心の方へ。それも壁でふさがっていれば、近くまでにする
 function blowTo(b, e, zone) {
-  const u = unit(e.x - b.x, e.y - b.y), k = TUNE.melee.blow / 4; // 押す力が弱まりきるまでに進む距離
-  for (const [c, s] of [[0.8, 0.6], [0.8, -0.6], [0, 1], [0, -1]]) { const p = { x: u.x * c - u.y * s * b.side, y: u.y * c + u.x * s * b.side }, to = { x: e.x + p.x * k, y: e.y + p.y * k }; if (len(to.x, to.y) < zone - 1 && clear(e, to, TUNE.body)) return p; }
-  return u;
+  const u = unit(e.x - b.x, e.y - b.y), k = TUNE.melee.blow / 4, home = unit(-e.x, -e.y); // k は、押す力が弱まりきるまでに進む距離
+  const ways = [[0.8, 0.6], [0.8, -0.6], [0, 1], [0, -1]].map(([c, s]) => ({ x: u.x * c - u.y * s * b.side, y: u.y * c + u.x * s * b.side }));
+  for (const far of [1, 0.5, 0.25]) for (const p of [...ways, home]) {
+    const to = { x: e.x + p.x * k * far, y: e.y + p.y * k * far };
+    if ((p === home || len(to.x, to.y) < zone - 1) && clear(e, to, TUNE.body)) return { x: p.x * far, y: p.y * far };
+  }
+  return { x: 0, y: 0 };
 }
 
 /* ---------- 1戦 ---------- */
@@ -281,19 +292,13 @@ export function simulate(fighters, seed) {
       if (f.x || f.y) { b.fx = f.x; b.fy = f.y; }
     }
     // 3. 全機が動き終わった位置で、格闘と射撃。並び順で有利・不利が出ないよう、押し出しは最後にまとめる
-    const pushes = [];
+    const pushes = [], landed = [];
     for (const b of alive()) {
       const p = plans[b.i], foe = p.at ? s.bots[p.at.i] : null;
       if (b.swing) { // 振りかぶった後、当たる距離に残っていれば命中
         if (--b.swing === 0) {
           const e = s.bots[b.prey], ok = e.outAt === null && !e.dodge && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
-          const chain = ok ? (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + 1 : 0, blow = chain >= T.melee.chain;
-          if (ok) {
-            hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
-            pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK)) : unit(e.x - b.x, e.y - b.y), blow]); e.chain = blow ? 0 : chain; e.chainAt = now;
-            if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
-          }
-          add("swing", { by: b.i, to: e.i, hit: ok, ...(blow && { blow }) });
+          if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
         if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
@@ -312,6 +317,17 @@ export function simulate(fighters, seed) {
       if (b.jam && --b.jam === 0) b.heat = 0;
       else if (!b.jam && now - b.firedAt > sec(T.coolRest)) b.heat = Math.max(0, b.heat - T.cool / TICK);
       if (now - b.dashedAt > sec(T.energyRest)) b.energy = Math.min(b.d.energy, b.energy + T.energyBack / TICK);
+    }
+    // 同じ瞬間に当たった格闘は、受けた機体ごとにまとめて数える。3回目に届いたら、強い一撃は1機だけ（同時なら抽選）
+    for (const e of new Set(landed.map(([, to]) => to))) {
+      const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, strong = chain < T.melee.chain ? null : by[by.length > 1 ? Math.floor(rnd() * by.length) : 0];
+      for (const b of by) {
+        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
+        pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
+        if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
+        add("swing", { by: b.i, to: e.i, hit: true, ...(blow && { blow }) });
+      }
+      e.chain = strong ? 0 : chain; e.chainAt = now;
     }
     for (const [e, u, blow] of pushes) { const k = blow ? T.melee.blow : T.melee.push; e.pushX += u.x * k; e.pushY += u.y * k; if (blow) { e.stun = sec(T.melee.stun); e.swing = 0; e.vx = e.vy = 0; } }
     // 機体どうしは重ならない
