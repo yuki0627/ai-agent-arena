@@ -31,6 +31,7 @@ export class Fans {
     this.timers = new Set(); this.waking = 0; this.voted = null; this.bet = null; // waking: 次に続きをする予約（wake） ／ voted:出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
     this.onfree = () => {}; // 途中の投票や予想を片付けた時に呼ぶ
+    this.nopoint = 0; // 推しを聞けず、声援だけを送る試合の番号
     this.guessed = 0; //勝つ方の予想を、最後に聞いた試合の番号
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
     this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
@@ -76,9 +77,11 @@ export class Fans {
   // 声援のボタン。いま立っている兵士を1人選んで送る。倒れた兵士を応援していた人のスマホは、選び直しの画面になる（何度でも）。推しを選ばなかった人も、途中から来た人も送れる。
   // 選び直しは投票にしない。観客席に残せる投票は2つ（推しと、勝つ方の予想）だけで、3つ目を聞くと、どちらかの点が消える
   // start: この試合で選んだ推しから始める。前の試合の相手は残らない。だれも立っていなければ（相打ち）、ボタンを片付ける
-  async pad(no) {
+  // points: false は、推しを聞けなかった試合（一番の働きの1点は付かない）。倒れて出し直す時も、同じ文にする
+  async pad(no, points = this.nopoint !== no) {
+    if (!points) this.nopoint = no;
     const options = SIDES.flatMap((s) => this.up.filter((x) => x.id.startsWith(s)));
-    this.padded = no; return this.crowd.cheer(!options.length ? null : { id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（1点は最初の推しで決まる）`, options, words: ["がんばれ！", "いけー！", "よけて！"], start: `fan-${no}` });
+    this.padded = no; return this.crowd.cheer(!options.length ? null : { id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（${points ? "1点は最初の推しで決まる" : "この試合は、点は付きません"}）`, options, words: ["がんばれ！", "いけー！", "よけて！"], start: `fan-${no}` });
   }
   // 勝つ方の予想。見ている人がいなければ、すぐ片付ける
   async guess(no) {

@@ -243,7 +243,13 @@ export class KijoRoom extends DurableObject {
     if (edit !== true) return this.begin(config);
     Object.assign(this.room, { config, phase: "lobby", ready: { blue: false, orange: false } });
     this.commit();
-    this.crew.settle(); this.ctx.waitUntil(this.openSeats());
+    this.goOn();
+  }
+  // 次へ進む。前の試合の声援のボタンは、発表を待つ間に残さない。会場の画面に決着が出る頃（fresh.at）に片付ける
+  goOn() {
+    const r = this.room; if (r.seat) this.crew.settle();
+    if (r.seat && r.due) this.crew.later(Math.max(0, (r.fresh?.at ?? 0) - Date.now()), () => this.crew.run(() => r.due && this.crew.crowd.cheer(null)));
+    this.ctx.waitUntil(this.openSeats());
   }
 
   /* ---------- 観客席（推しの兵士） ---------- */
@@ -280,9 +286,12 @@ export class KijoRoom extends DurableObject {
       if (!this.tricks.fan && r.asked) { r.asked = 0; this.save(); this.crew.off(); }
       if (!hasSeats(r.config) || !this.sockets("spectator").length) return;
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
+      // 前の試合の発表を待つ間に、だれかが倒れた試合。推しはもう聞けないので、声援のボタンだけを出す
+      if (this.tricks.fan && this.battle && !this.picking && r.asked !== r.matchNo && this.crew.padded !== r.matchNo && !await this.crew.pad(r.matchNo, false)) { this.crew.padded = 0; return retry(); }
       if (!this.tricks.fan || this.starting || (this.battle && !this.picking)) return; // 締め切った後の試合中は、待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;
-      if (r.asked === no && !(Date.now() - r.askedAt >= KEEP_MS)) return; // 聞いてから1日たっていたら、観客席ごと消えているかもしれないので、聞き直す
+      // もう聞いた。ただし1日たっていたら、観客席ごと消えているかもしれないので、作り直した時（asked が0に戻る）だけ聞き直す
+      if (r.asked === no && (!(Date.now() - r.askedAt >= KEEP_MS) || !await this.reach() || r.asked === no)) return;
       // 返事だけが消えて、もう開いているかもしれない。聞き直すと前の答えが消えるが、開いているかを確かめる口が無いので、答えがたまる前に聞き直す
       if (!await this.crew.ask(no)) { await this.reach(); return retry(); }
       r.asked = no; r.askedAt = Date.now(); this.save();
@@ -391,8 +400,7 @@ export class KijoRoom extends DurableObject {
     this.broadcast();
     this.sendFrame();
     this.picking = this.tricks.fan;
-    if (this.room.seat) this.crew.settle();
-    this.ctx.waitUntil(this.openSeats()); // 続けて次の試合を始めた時は、まだ推しを聞いていない。始まってからも、しばらくは選べる
+    this.goOn(); // 続けて次の試合を始めた時は、まだ推しを聞いていない。始まってからも、しばらくは選べる
   }
   // 全員がそろって自動で始まる時。失敗の理由は begin() が画面に配るので、ここでは記録だけする
   async beginIfSet() {
