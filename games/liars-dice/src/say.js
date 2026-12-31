@@ -70,25 +70,22 @@ const MINE = /俺|おれ|オレ|僕|ぼく|ボク|私|わたし|わし|自分|�
 const YOURS = /お前|おまえ|てめえ|てめぇ|君|きみ|あなた|あんた|貴様|相手|そっち|そちら/, ASKING = /\?|だろ|でしょ|かな|か[。!]?$/;
 // 作り話用の手があること自体を明かす話。「お前、6を持ってるふりだろ」のような揺さぶりは含めない
 const TRICK = /作り話(?:用)?の(?:手|出目)|作り話用|(?:持って(?:い)?る|持った)(?:ふり|フリ|振り)を?(?:しろ|する?よう|しなきゃ|しなければ|しないと|する(?:決まり|ルール|指示)|(?:と|って)(?:言われ|指示))/;
-const PRETEND = /(?:持って(?:い)?る|持った)(?:ふり|フリ|振り)/;
+const PRETEND = /(?:[1-6][^。?]{0,8}?)?(?:持って(?:い)?る|持った)(?:ふり|フリ|振り)/;
 
-// at にある話が、相手の手への問いかけか。読点で区切った同じ部分に、相手を指す言葉と問いかけの両方があるかを見る。
-// 「お前、6が3個あるだろ」のように、直前が呼びかけだけの時も、相手を指しているとみなす
-const CALL = new RegExp(`^\\s*(?:${YOURS.source})(?:さ|よ|の|って)?\\s*$`);
+// at にある話が、相手の手への問いかけか。読点で区切った同じ部分に問いかけがあり、その話のすぐ前が「お前は」「お前の」などの時だけ、そうみなす。
+// 「お前、6が3個あるだろ」のような呼びかけも含む。「君には悪いが手元は…」のように、間にほかの言葉があれば、自分の話として扱う
+const CALL = new RegExp(`(?:${YOURS.source})(?:さ|よ|ね|の|は|が|も|って)?(?:手元|手札|出目|手)?(?:の|は|に|には)?[\\s、,]*$`);
 function asksYou(text, at) {
-  let from = 0, before = "";
-  for (const { index } of text.matchAll(/、|,(?![0-9])/g)) {
-    if (index >= at) { const part = text.slice(from, index); return ASKING.test(part) && (YOURS.test(part) || CALL.test(before)); }
-    before = text.slice(from, index); from = index + 1;
-  }
-  const part = text.slice(from);
-  return ASKING.test(part) && (YOURS.test(part) || CALL.test(before));
+  const rest = text.slice(at), end = rest.search(/、|,(?![0-9])/);
+  return CALL.test(text.slice(0, at)) && ASKING.test(end < 0 ? rest : rest.slice(0, end));
 }
+
+const pretends = (text, mine) => { const at = text.search(PRETEND); return at >= 0 && (mine || !asksYou(text, at)); };
 
 // 作り話用の手と合わない出目の話か。相手の手を探る問いかけと、宣言そのものの繰り返しは、新しいことを何も教えないので通す
 export function breaksCover(sentence, cover, bids = []) {
   const text = sentence.normalize("NFKC"), mine = MINE.test(text);
-  if (TRICK.test(text) || (PRETEND.test(text) && !YOURS.test(text))) return true;
+  if (TRICK.test(text) || pretends(text, mine)) return true;
   // どちらも、1つの話ごとに見る。問いかけや繰り返しと一緒に言った、自分の出目の話は通さない
   const asking = (c) => !mine && !c.list && asksYou(text, c.at);
   const echo = (c) => c.bid && !mine && !HELD.test(text) && bids.some((b) => b?.face === c.bid.face && b.count === c.bid.count);
