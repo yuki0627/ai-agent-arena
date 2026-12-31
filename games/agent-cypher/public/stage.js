@@ -25,16 +25,25 @@ export function enterStage(root, room, token) {
   const captions = (lines) => { if (!caption) return; caption.textContent = lines.map((l) => l.text).join(" "); clearTimeout(hush); hush = setTimeout(() => { caption.textContent = ""; }, 1500 + [...caption.textContent].length * 130); };
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
-  const api = joinRoom(room, token, (v) => {
+  // 場面の変わり目は、4色の帯を1回だけ通す。画面を覆った時に、下の場面を入れ替える（先に入れ替えると、次の場面が見えた後で帯が通ってしまう）
+  let turning = 0, next = null;
+  const turn = (v) => {
+    if (turning) { next = v; return; }
+    if (`${v.phase}|${v.step}` === key) return draw(v);
+    if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
+    if (!key || calm()) return draw(v);
+    next = v; wipe(); root.inert = true; // 覆うまでの間に、前の場面のボタンを二度押しできないようにする
+    turning = setTimeout(() => { turning = 0; root.inert = false; draw(next); }, 485); // 485 は、style.css の wipe で4本とも画面を覆っている時刻
+  };
+  const draw = (v) => {
     sounds.scene(v); document.body.dataset.phase = v.phase;
     if (v.crowd?.key && !board) { board = crowdBoard({ game: "agent-cypher", room, key: v.crowd.key, oncheer: ({ option, n, word }) => arena?.cheer(api.view.match.players.indexOf(option), n, word) }); document.querySelector(".desk .audience")?.append(board.seats); } // 観客席の鍵は、受付を締め切った後に届く
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
-    if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
-    if (key) wipe(); // 場面の変わり目は、4色の帯を1回だけ通す
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => { voice.play(lines, { cut }); captions(lines); }, (w) => { if (arena) arena.speak(w, api.now() - w.at); else early = { key, w }; });
+  };
+  const api = joinRoom(room, token, turn, (why, hint) => { clearTimeout(turning); turning = 0; root.inert = false; key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => { voice.play(lines, { cut }); captions(lines); }, (w) => { if (arena && !turning) arena.speak(w, api.now() - w.at); else early = { key: `${api.view.phase}|${api.view.step}`, w }; });
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));

@@ -122,7 +122,7 @@ function spawnBot(f, i, p) {
 
 /* ---------- その機体から見えるもの ---------- */
 // 作戦の判定が読むのは、この「見えているもの」だけ。見失った敵は、最後に見た場所しか分からない
-function look(s, b) {
+export function look(s, b) {
   const foes = [];
   for (const e of s.bots) {
     if (e === b || e.outAt !== null) continue;
@@ -130,7 +130,10 @@ function look(s, b) {
     if (d <= b.d.sight && clear(b, e)) { foes.push({ i: e.i, x: e.x, y: e.y, vx: e.vx, vy: e.vy, hp: Math.ceil(e.hp / 100), d }); b.seen[e.i] = { x: e.x, y: e.y, at: s.tick }; }
   }
   // 距離もHPも同じ時は、右回りか左回りで先にいる方。番号で選ぶと、並びの早い機体だけが全員から狙われる。回る向きは、戦いの種で決める
-  const round = (p, q) => s.hand * Math.sign((p.x - b.x) * (q.y - b.y) - (p.y - b.y) * (q.x - b.x));
+  //   中央の向きから一回りする順に並べる。2機ずつの左右だけで比べると、3機に囲まれた時に順番が決まらない
+  const c = len(b.x, b.y) > 1e-9 ? { x: -b.x, y: -b.y } : { x: 1, y: 0 }, cross = (ax, ay, bx, by) => ax * by - ay * bx;
+  const back = (p) => { const k = cross(c.x, c.y, p.x - b.x, p.y - b.y); return k < 0 || (k === 0 && c.x * (p.x - b.x) + c.y * (p.y - b.y) < 0); };
+  const round = (p, q) => s.hand * (back(p) - back(q) || -Math.sign(cross(p.x - b.x, p.y - b.y, q.x - b.x, q.y - b.y)));
   foes.sort((p, q) => p.d - q.d || p.hp - q.hp || round(p, q) || p.i - q.i);
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
@@ -271,7 +274,20 @@ function blowTo(b, e, zone) {
 //   arena は戦場（ARENAS の名前）。途中で待つ所がないので、壁を入れ替えても、ほかの戦いの計算とは混ざらない
 export function simulate(fighters, seed, gift = null, arena = "cross") {
   walls = arenaOf(arena).walls;
-  try { return run(fighters, seed, gift, arena); } finally { walls = WALLS; }
+  // 計算の中の並び順は、戦いごとに種で混ぜ、記録だけ元の番号に戻す。ぶつかった時や同時の時の、先に計算した方の得が、いつも同じ番号に付かないように
+  const lot = random(seed ^ 0x5bd1e995), order = fighters.map((_, i) => ({ i, k: lot() })).sort((p, q) => p.k - q.k || p.i - q.i).map((x) => x.i);
+  try { return renumber(run(order.map((i) => ({ ...fighters[i], slot: fighters[i].slot ?? i })), seed, gift, arena), order); } finally { walls = WALLS; }
+}
+// order[k] は、計算の中で k 番だった機体の、元の番号
+function renumber(rec, order) {
+  const real = (k) => (Number.isInteger(k) ? order[k] : k), sorted = (list) => { const out = []; list.forEach((x, k) => { out[order[k]] = x; }); return out; };
+  for (const e of rec.events) {
+    for (const key of ["by", "to", "who"]) if (key in e) e[key] = real(e[key]);
+    if (e.shot) { e.shot.by = real(e.shot.by); e.shot.hit = real(e.shot.hit); }
+  }
+  for (const key of ["slots", "used", "dealt", "shade", "bots"]) rec[key] = sorted(rec[key]);
+  rec.frames = rec.frames.map(sorted); for (const x of rec.ranking) x.who = real(x.who);
+  return rec;
 }
 function run(fighters, seed, gift, arena) {
   const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift), hand: seed % 2 ? 1 : -1 };
@@ -355,10 +371,17 @@ function run(fighters, seed, gift, arena) {
     }
     for (const [e, u, blow] of pushes) { const k = blow ? T.melee.blow : T.melee.push; e.pushX += u.x * k; e.pushY += u.y * k; if (blow) { e.stun = sec(T.melee.stun); e.swing = 0; e.vx = e.vy = 0; } }
     // 機体どうしは重ならない
+    // 動かす量を全部の組で先に数え、全機を同時に動かす。1組ずつ動かすと、後の組ほど動いた後の位置で数えることになる
     const live = alive();
-    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
-      const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d;
-      if (over > 0) { const u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; a.x += u.x * over / 2; a.y += u.y * over / 2; b.x -= u.x * over / 2; b.y -= u.y * over / 2; keepOut(a); keepOut(b); }
+    for (let n = 0; n < 3; n++) {
+      const move = live.map(() => ({ x: 0, y: 0 })); let touch = false;
+      for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+        const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d; if (over <= 1e-6) continue;
+        const u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; touch = true;
+        move[i].x += u.x * over / 2; move[i].y += u.y * over / 2; move[j].x -= u.x * over / 2; move[j].y -= u.y * over / 2;
+      }
+      if (!touch) break;
+      live.forEach((b, i) => { b.x += move[i].x; b.y += move[i].y; keepOut(b); });
     }
 
     // 4. 弾を進める。壁で消え、よけている機体は素通りする。撃った機体が脱落していても飛び続ける

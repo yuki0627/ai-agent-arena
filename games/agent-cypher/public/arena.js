@@ -113,7 +113,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   // 熱と電力の説明。その戦いで初めて過熱した時と、それと重ならない最初のダッシュの時に、1回ずつ出す。過熱は1戦に10回ほど起きるので、毎回は出さない
-  const hot1 = focus ? null : jams[0], dash1 = focus ? null : dashes.find((e) => e.t >= 60 && (!hot1 || Math.abs(e.t - hot1.t) >= LESSON + 30)), lessons = [hot1 && { e: hot1, words: ["が過熱！", `撃つと熱がたまり、いっぱいになると${RULE.OVERHEAT_SECONDS}秒間、攻撃できない`] }, dash1 && { e: dash1, words: ["がダッシュ！", "電力を使って速く動く。その間は、攻撃が当たらない"] }].filter(Boolean);
+  //   開始から3秒の間は、始まりの合図と重なるので出さない。ダッシュがその間だけの時は、3秒たってから出す
+  const hot1 = focus ? null : jams[0], free = (e) => !hot1 || Math.abs(e.t - hot1.t) >= LESSON + 30, early = dashes[0] && { ...dashes[0], t: 60 }, dash1 = focus ? null : dashes.find((e) => e.t >= 60 && free(e)) ?? (early && free(early) ? early : null), lessons = [hot1 && { e: hot1, words: ["が過熱！", `撃つと熱がたまり、いっぱいになると${RULE.OVERHEAT_SECONDS}秒間、攻撃できない`] }, dash1 && { e: dash1, words: ["がダッシュ！", "電力を使って速く動く。その間は、攻撃が当たらない"] }].filter(Boolean);
   const lesson = h("div", { class: "lesson" }); let lessonBox = { w: 0, h: 0 }; root.firstChild.append(lesson);
   new ResizeObserver(() => { lessonBox = { w: lesson.offsetWidth, h: lesson.offsetTop + lesson.offsetHeight }; }).observe(lesson); // 隠れている間は0になる。撃破の知らせの後で見えた時も、画面の大きさが変わった時も、測り直す
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "書いた行がどれも使えない時の、標準の動き"));
@@ -303,9 +304,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       const tag = px - x.measureText(label(i)).width / 2 - fs * 0.62; x.fillStyle = INK; x.fillRect(tag - 2, py - fs * 1.2 - 2, fs * 0.36 + 4, fs * 0.9 + 4); x.fillStyle = COLORS[i]; x.fillRect(tag, py - fs * 1.2, fs * 0.36, fs * 0.9);
       x.fillStyle = INK; x.fillRect(px - w / 2 - 2, py - 2, w + 4, Math.max(6, K * 0.5) + 4); x.fillStyle = "#4a4a50"; x.fillRect(px - w / 2, py, w, Math.max(6, K * 0.5)); x.fillStyle = b.hp > 30 ? COLORS[i] : Math.floor(t / 4) % 2 ? "#fff" : "#ff3b1f"; x.fillRect(px - w / 2, py, (w * b.hp) / 100, Math.max(6, K * 0.5));
     });
-    // 声援。足元の輪と、機体の横の吹き出し。吹き出しは、体の右か左の、画面の中央に近い側へ出す
+    // 声援。足元の輪と、機体の横の吹き出し。吹き出しは、近くに相手がいれば反対側へ、いなければ画面の中央に近い側へ出す（相手への声援に見えないように）
     if (!replaying) for (const { i, b } of alive4(t)) {
-      const f = (performance.now() - cheers[i].at) / 1400; if (f < 0 || f >= 1) continue; const px = X(b.x), py = Y(b.y), side = px > W / 2 ? -1 : 1, word = cheers[i].word, size = Math.max(16, K * 1.7);
+      const f = (performance.now() - cheers[i].at) / 1400; if (f < 0 || f >= 1) continue; const px = X(b.x), py = Y(b.y), by = alive4(t).filter((o) => o.i !== i && Math.abs(X(o.b.x) - px) < K * 11 && Math.abs(Y(o.b.y) - py) < K * 6).sort((p, q) => Math.abs(X(p.b.x) - px) - Math.abs(X(q.b.x) - px))[0], away = by ? Math.sign(px - X(by.b.x)) : 0, side = away && px + away * K * 9 > 0 && px + away * K * 9 < W ? away : px > W / 2 ? -1 : 1, word = cheers[i].word, size = Math.max(16, K * 1.7);
       x.globalAlpha = 1 - f; ring2(px, py, K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); if (!word || !stage) { x.globalAlpha = 1; continue; }
       x.globalAlpha = Math.min(1, (1 - f) * 3); x.font = `900 ${size}px "Zen Kaku Gothic New", sans-serif`; const wide2 = x.measureText(word).width + size, cx = px + side * (K * 3 + wide2 / 2), cy = py - K * 3.4 - (quiet ? 0 : f * K * 1.2);
       x.fillStyle = COLORS[i]; x.fillRect(cx - wide2 / 2 - 7, cy - size * 0.85 - 7, wide2 + 14, size * 1.7 + 14); x.fillStyle = BONE; x.fillRect(cx - wide2 / 2, cy - size * 0.85, wide2, size * 1.7);

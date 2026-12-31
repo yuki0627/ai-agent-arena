@@ -1,6 +1,6 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
+import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, look, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
 import { INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
@@ -79,12 +79,30 @@ t("壁は弾をさえぎる。壁の向こうの敵は見えない", () => {
   a.equal(new Set(SPAWNS.map((p) => `${p.x},${p.y}`)).size, 4);
 });
 t("同じ能力・同じ作戦なら、機体の並び順で有利・不利が出ない。大乱戦の始まりでも、狙われる数がそろう", () => {
-  const crew = (n) => [0, 1, 2, 3].map((i) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind: "enemy_visible" }], do: "shoot", move: "stop" }], slot: (i + n) % 4 }));
-  for (const arena of Object.keys(ARENAS)) {
-    const win = [0, 0, 0, 0], hurt = [0, 0, 0, 0];
-    for (let n = 0; n < 120; n++) { const r = simulate(crew(n), n * 7919 + (n >> 2), null, arena); win[r.ranking[0].who]++; for (const e of r.events) if (e.type === "hit" && e.t <= TICK) hurt[e.to]++; }
-    a.ok(Math.min(...win) >= 12, `${arena} 勝った数 ${win}`); if (arena === "core") a.equal(new Set(hurt).size, 1, `最初の1秒の被弾 ${hurt}`); // 直す前は、勝った数が 0・22・33・65
+  const see = [{ kind: "enemy_visible" }], plans = { 止まって撃つ: { do: "shoot", move: "stop" }, 横に動いて撃つ: { do: "shoot", move: "side" }, 格闘: { do: "melee" }, 撃ってきた敵を狙う: { do: "shoot", move: "stop", target: "attacker" } };
+  const at = [0, 1, 2, 3].flatMap((i) => [0, 1, 2, 3].flatMap((j) => [0, 1, 2, 3].flatMap((k) => (new Set([i, j, k]).size === 3 ? [[i, j, k, 6 - i - j - k]] : [])))); // 出発位置の全24通り
+  for (const arena of Object.keys(ARENAS)) for (const [name, plan] of Object.entries(plans)) {
+    const win = [0, 0, 0, 0], hurt = [0, 0, 0, 0], seeds = random(2027), games = 480;
+    for (let n = 0; n < games; n++) { const r = simulate(at[n % 24].map((slot) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: see, ...plan }], slot })), Math.floor(seeds() * 2 ** 32), null, arena); win[r.ranking[0].who]++; for (const e of r.events) if (e.type === "hit" && e.t <= TICK) hurt[e.to]++; }
+    const gapOf = win.reduce((n, w) => n + (w - games / 4) ** 2 / (games / 4), 0);
+    a.ok(gapOf < 16.3, `${arena} ${name} 勝った数 ${win}`); // 偏りが無ければ、超えるのは1000回に1回。直す前は、大乱戦の「横に動いて撃つ」で3番が4割近く勝っていた
+    if (arena === "core" && name === "止まって撃つ") a.equal(new Set(hurt).size, 1, `最初の1秒の被弾 ${hurt}`);
   }
+});
+t("機体を並べる順だけを変えても、出発位置と作戦が同じなら、記録は元の番号に正しく戻る", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const crew = [0, 1, 3, 5].map((i, k) => ({ ...practiceBot(i + seed), slot: (k + seed) % 4 })), r = simulate(crew, seed);
+    r.frames[0].forEach((f, i) => { const p = ARENAS.cross.spawns[crew[i].slot]; a.deepEqual([f[0], f[1]], [p.x * 50, p.y * 50].map(Math.round)); });
+    a.deepEqual(r.slots, crew.map((c) => c.slot)); r.dealt.forEach((d, i) => a.equal(d.length, crew[i].rules.length));
+    const outs = r.events.filter((e) => e.type === "out"); for (const e of outs) { a.equal(r.bots[e.who].outAt, e.t); a.notEqual(e.by, e.who); }
+    r.bots.forEach((b, i) => a.equal(b.kills, outs.filter((e) => e.by === i).length)); a.equal(r.bots[r.ranking[0].who].outAt === null || outs.length === 4, true);
+    for (const e of r.events) if (e.shot && Number.isInteger(e.shot.hit)) a.notEqual(e.shot.hit, e.shot.by);
+  }
+});
+t("3機に同じ距離で囲まれても、狙う相手は並び順で変わらない", () => {
+  const spots = [[5, 0], [-3, 4], [-3, -4]], bot = (i, x, y) => ({ i, x, y, vx: 0, vy: 0, hp: 10000, energy: 50, outAt: null, hurtAt: -99, d: { sight: 40, energy: 100 }, seen: [] }), picks = new Set();
+  for (const p of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) { const me = bot(0, 0, 0), s = { tick: 1, hand: 1, shots: [], item: false, bots: [me, ...p.map((k, n) => bot(n + 1, ...spots[k]))] }, f = look(s, me).foes[0]; picks.add(`${f.x},${f.y}`); }
+  a.equal(picks.size, 1);
 });
 t("決勝の戦場: どの出発位置も同じ形で、壁に重ならない。記録に戦場の名前が残り、ほかの戦いの壁に影響しない", () => {
   const same = (list, f) => { const key = (o) => Object.values(o).map((n) => Math.round(n * 100) || 0).join(), all = new Set(list.map(key)); return list.every((o) => all.has(key(f(o)))); };
