@@ -31,6 +31,22 @@ t("言葉の一致: よくある書き方", () => {
 t("言葉の一致: 6つの型の見本は、人が決めた変換と同じになる", () => {
   for (const [id, x] of Object.entries(TYPES)) a.deepEqual(brief(wordRules(x.text)), brief(x.rules), id);
 });
+t("言葉の一致: くだけた言い方", () => {
+  for (const [s, ...want] of [
+    ["目の前に来たやつは全力でぶん殴る", "enemy_close>melee"], ["円から出たらすぐ戻る", "outside_zone>return_zone"], ["エリアから出たら急いで戻る", "outside_zone>return_zone"], ["外に出ちゃったら中に戻る", "outside_zone>return_zone"],
+    ["端っこに来たら中に戻る", "near_edge>return_zone"], ["近くに来たやつは殴る", "enemy_close>melee"], ["そばに寄ってきたらぶっ飛ばす", "enemy_close>melee"], ["寄ってきた奴はボコる", "enemy_close>melee"],
+    ["敵が来たら殴る", "enemy_close>melee"], ["近寄られたらダッシュで逃げる", "enemy_close>dash_away"], ["離れてるやつは撃つ", "enemy_far>shoot"], ["遠くにいるうちはミサイルぶっぱなす", "enemy_far>missile"],
+    ["誰もいなかったら真ん中に行く", "no_enemy>go_center"], ["相手が弱ってたら一気に突っ込む", "enemy_hp_below40>dash_in"], ["残り2人になったらガンガン攻める", "alive_at_most2>shoot"], ["体力が少ないやつから狙う", "always>shoot@weak"],
+    ["電池なくなったら撃つ", "dash_short>shoot"], ["敵が撃ってきたら隠れる", "under_fire>hide"], ["敵に攻められたら逃げる", "under_fire>retreat"], ["体力やばくなったら隠れる", "hp_below35>hide"], ["HPが半分切ったら逃げる", "hp_below50>retreat"],
+    ["近いやつは殴る", "enemy_close>melee"], ["近くまで来たやつは殴る", "enemy_close>melee"], ["攻めてきたら隠れる", "under_fire>hide"],
+    ["逃げなくちゃダメ", "always>retreat"], ["隠れなくてはだめ", "always>hide"], ["一番近いやつは撃つ", "always>shoot"], // 「しないとだめ」は、打ち消しではない
+    ["逃げるやつは追う", "always>approach"], ["逃げる敵を追え", "always>approach"], ["円がせまくなってきたら中央へ", "zone_shrinks>go_center"], ["近い敵は殴る、遠い敵は撃つ", "enemy_close>melee", "enemy_far>shoot"], ["HPが半分以上減ったら逃げる", "hp_below50>retreat"], ["HPが半分以上削られたら隠れる", "hp_below50>hide"], ["体力が半分以上なくなった時に逃げる", "hp_below50>retreat"], ["HPが30以上減ったら逃げる", "hp_below70>retreat"], ["HPが半分以上残っていたら撃つ", "hp_above50>shoot"],
+    ["敵が見えなければ中央へ、離れた敵は撃つ。近い敵は殴る", "no_enemy>go_center", "enemy_far>shoot", "enemy_close>melee"], ["HPが30減ったら逃げる、弱っている敵は撃つ", "hp_below70>retreat", "enemy_hp_below40>shoot@weak"], ["近い敵は殴る、瀕死の敵は追う", "enemy_close>melee", "enemy_hp_below40>approach@weak"], ["弱った敵は追う", "enemy_hp_below40>approach@weak"], ["HPが半分以上なら攻める", "hp_above50>shoot"], ["HPが半分以下なら逃げる", "hp_below50>retreat"], ["体力が半分あるうちは撃つ", "hp_above50>shoot"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
+    ["近くのやつは殴る、遠くのやつは撃つ","enemy_close>melee","enemy_far>shoot"], ["一番近くにいる敵を撃つ", "always>shoot"], // 相手の選び方は、条件にしない
+  ]) same(s, want);
+  // 打ち消しと、言い換えられない条件は、行動にしない
+  for (const s of ["回復は取りに行かなくていい", "突っ込んじゃダメ", "撃っちゃだめ", "殴ってはダメ", "撃たなくていいよ", "円から出ない", "近づかれても殴らないで", "撃ちまくるな","ビビったら逃げる", "強いやつは避ける", "敵が元気なうちは隠れる", "円がせまくならないうちは隠れる"]) a.deepEqual(readWords(s), { rules: [], missed: [s] }, s);
+});
 t("見本の作戦は300字以内で、すべての行が検査を通る", () => {
   for (const x of [...Object.values(TYPES), STANDARD_LOADOUT]) { a.ok([...x.text].length <= MAX_TEXT); a.deepEqual(cleanRules(x.rules), x.rules); }
 });
@@ -63,9 +79,23 @@ t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () 
   const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
   a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
 });
-t("順番の間違い: 上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
+t("言葉の読み取り: 「弱った敵は」は、弱った敵を狙う。相手のHPが減った話を、自分のHPとして読まない", () => {
+  for (const x of ["弱った敵は追う", "瀕死の敵は撃つ", "弱ってる敵には格闘する"]) a.equal(readWords(x).rules[0].target, "weak", x);
+  for (const x of ["敵HPが30減ったら撃つ", "相手HPが30減ったら逃げる", "敵のHPが半分減ったら撃つ", "敵の残りHPが30減ったら撃つ"]) { const { rules, missed } = readWords(x); a.ok(!rules.some((r) => r.when.some((c) => c.kind === "hp_below")), x); a.ok(rules.length || missed.length, x); }
+});
+t("言葉の読み取り: 相手のHPの条件が読めない行は、条件なしの行にも、次の行の一部にもせず、読めなかったと知らせる", () => {
+  const read = (x) => { const { rules, missed } = readWords(x); return [brief(rules), missed]; }, two = "敵のHPが半分以上なら逃げる\n敵が見えたら撃つ";
+  a.deepEqual(read(two), [["enemy_visible>shoot"], ["敵のHPが半分以上なら逃げる"]]); a.equal(readWords(two).rules[0].source, "敵が見えたら撃つ"); // 会場の画面に出すのは、この文
+  a.deepEqual(read("強い敵からは逃げる\n敵が見えたら撃つ"), [["enemy_visible>shoot"], ["強い敵からは逃げる"]]);
+  for (const x of ["敵のHPが30以上の間は隠れる", "敵のHPが多い間は隠れる", "相手の HPが半分減ったら逃げる", "敵 の 残り HPが30減ったら撃つ"]) a.deepEqual(read(x), [[], [x]], x);
+  a.deepEqual(read("近い敵は殴る、弱ったやつにはミサイル"), [["enemy_close>melee", "enemy_hp_below40>missile@weak"], []]);
+  a.deepEqual(read("敵の残りHPが30以下なら殴る。敵のHPが半分以下なら撃つ"), [["enemy_hp_below30>melee", "enemy_hp_below50>shoot"], []]);
+  a.deepEqual(read("円の外なら\n戻る。敵が遠ければミサ\nイル"), [["outside_zone>return_zone", "enemy_far>missile"], []]); // 途中で折り返した文は、今までどおりつなぐ
+});
+t("順番の間違い:上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
   const of = (text) => shadowed(readWords(text).rules);
   a.deepEqual(of("敵が見えたら撃つ。HPが40以下なら敵から離れる。敵が近ければ格闘する。"), [-1, -1, 0]); // 撃てない過熱中は、離れる行が使われる
+  a.deepEqual(of("敵が見えたら撃つ。熱が50以下なら敵から離れる。"), [-1, 0]); // 過熱中の熱は100なので、離れる行は過熱中にも使われない
   a.deepEqual(of("敵が見えたら離れる。敵が近ければ格闘する。"), [-1, 0]);
   a.deepEqual(of("敵が近ければ格闘する。敵が見えたら撃つ。"), [-1, -1]);
   a.deepEqual(of("HPが30以下なら逃げる。HPが50以下なら撃つ。HPが20以下なら格闘する。"), [-1, -1, 0]);

@@ -39,17 +39,21 @@ const { default: worker, AgentCypherRoom } = await import("../../../worker/index
 export const BASE = "/games/agent-cypher";
 export { worker };
 
-export function makeServer(vars = {}) {
-  const rooms = new Map(), env = { ASSETS: { fetch: async (r) => new Response(`page ${new URL(r.url).pathname}`) }, ...vars };
+const { CrowdRoom } = await import("../../../worker/crowd/room.js");
+// vars.crowd が true なら、本物の観客席（worker/crowd/）もつなぐ
+export function makeServer({ crowd = false, ...vars } = {}) {
+  const rooms = new Map(), seats = new Map(), env = { ASSETS: { fetch: async (r) => new Response(`page ${new URL(r.url).pathname}`) }, ...vars };
   const open = (name) => { if (!rooms.has(name)) { const ctx = new FakeContext(); rooms.set(name, { ctx, obj: new AgentCypherRoom(ctx, env) }); } return rooms.get(name); };
   env.AGENT_CYPHER_ROOM = { getByName: (name) => ({ fetch: (r) => open(name).obj.fetch(r), create: (x) => open(name).obj.create(x), takeDailyCall: () => open(name).obj.takeDailyCall() }) };
+  const seat = (name) => { if (!seats.has(name)) { const ctx = new FakeContext(); seats.set(name, { ctx, obj: new CrowdRoom(ctx, env) }); } return seats.get(name); };
+  if (crowd) env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...x) => seat(name).obj[m](...x) }) };
   const call = async (method, path, token, body, headers = {}) => {
     const res = await worker.fetch(new Request("https://arena.test" + BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers }, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env);
     if (res.status === 101) return res;
     const text = await res.text(); let data = null; try { data = JSON.parse(text); } catch { /* 画面の応答 */ }
     return { status: res.status, body: data, text };
   };
-  return { env, open, call, rooms };
+  return { env, open, call, rooms, seat };
 }
 
 export async function makeRoom(server, body) {
