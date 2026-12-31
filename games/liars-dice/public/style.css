@@ -116,7 +116,7 @@ input::placeholder, textarea::placeholder { color: #8492b5; }
 .ring { display: grid; grid-template: "blue center red" auto "blue panel red" auto "blue log red" 1fr / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: clamp(12px, 1.4vw, 26px); width: min(100%, 1860px); margin: 0 auto; padding: clamp(12px, 1.6vw, 30px); }
 .corner { display: grid; align-content: start; align-self: start; gap: 16px; min-width: 0; padding: clamp(14px, 1.4vw, 26px); border-radius: 18px; border: 2px solid color-mix(in srgb, var(--side) 34%, transparent); background: linear-gradient(color-mix(in srgb, var(--side) 17%, #0a1020e6), #0a1020e6 55%); }
 .corner.blue { grid-area: blue; } .corner.red { grid-area: red; }
-.center { grid-area: center; } .panel { grid-area: panel; } .log { grid-area: log; }
+.center { grid-area: center; } .desk { grid-area: panel; display: grid; align-content: start; gap: 14px; min-width: 0; } .hall { display: grid; gap: 10px; min-width: 0; } .hall:empty { display: none; } [data-phase="lobby"] .hall { order: 1; } .log { grid-area: log; }
 .corner.active { border-color: var(--side); box-shadow: 0 0 34px color-mix(in srgb, var(--side) 38%, transparent); }
 .corner.won { border-color: var(--gold); }
 .corner header { display: flex; align-items: center; gap: 14px; }
@@ -146,6 +146,7 @@ input::placeholder, textarea::placeholder { color: #8492b5; }
 .badge.true, .log em.true { background: var(--true); }
 .badge.lie, .log em.lie { background: var(--lie); }
 .slots { --d: clamp(40px, 4vw, 74px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.fate { --d: clamp(40px, 4vw, 74px); display: flex; align-items: center; gap: 10px; color: var(--gold); font-weight: 700; }
 .verdict { font: 400 clamp(3.2rem, 7vw, 8rem)/1.1 var(--display); -webkit-text-stroke: .1em #05060c; paint-order: stroke fill; }
 .verdict.hold, .winner.hold { visibility: hidden; }
 .verdict.true { color: var(--true); } .verdict.lie { color: var(--lie); }

@@ -9,7 +9,7 @@ import { patchAgent, patchAll } from "./config.js";
 import { buildClientView, catchOf, planOf } from "./view.js";
 import { VOTE_MS } from "../public/reveal.js";
 import { TRICKS } from "../public/tricks.js";
-import { mergeTricks } from "../../../site/tricks.js";
+import { changedRules, mergeTricks } from "../../../site/tricks.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { findLine } from "./lines.js";
 import { QUOTA_ID, takeCall } from "./quota.js";
@@ -162,8 +162,9 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room;
     if (r.game) throw new HttpError(409, "already_started", "試合が始まっているので、設定は変えられません");
     if (role === "spectator") {
+      const rules = () => JSON.stringify([r.config.mode, changedRules(TRICKS, this.tricks())]), before = rules();
       r.config = patchAll(r.config, body);
-      for (const s of SIDES) if (body.mode !== undefined || body[s] !== undefined) r.ready[s] = false;
+      for (const s of SIDES) if (body.mode !== undefined || body[s] !== undefined || rules() !== before) r.ready[s] = false; // ルールの変わる仕掛けも、見てから準備完了を押してもらう
     } else {
       if (["mode", "blue", "red"].some((k) => body[k] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
       r.config = { ...r.config, sides: { ...r.config.sides, [role]: patchAgent(r.config.sides[role], body, role) } };
@@ -218,9 +219,10 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room;
     if (!r.crowd) return;
     const match = r.matchNo + 1, id = `win-${match}`, options = SIDES.map((s) => { const a = r.config.sides[s]; return { id: s, label: a.name, note: catchOf(a), color: COLORS[s] }; });
-    const sig = JSON.stringify([match, options]);
+    const rules = changedRules(TRICKS, this.tricks()).map((x) => x.name), note = rules.length ? `今日の特別ルール「${rules.join("」「")}」` : ""; // ルールの変わる仕掛けは、始まる前に観客のスマホにも出す
+    const sig = JSON.stringify([match, options, ...(note ? [note] : [])]);
     if (r.crowd.vote?.sig === sig) return;
-    const asked = await this.seatsDesk().ask({ id, title: "どちらが勝つ？", options, stay: true, secret: false });
+    const asked = await this.seatsDesk().ask({ id, title: "どちらが勝つ？", note, options, stay: true, secret: false });
     r.crowd.vote = asked ? { id, sig, open: true, blue: 0, red: 0 } : null;
   }
 
@@ -233,13 +235,14 @@ export class LiarsDiceRoom extends DurableObject {
     r.crowd.vote = { id: vote.id, open: false, blue: out?.counts.blue ?? 0, red: out?.counts.red ?? 0 };
   }
 
-  // 出番の人（人間の側）を観客席に入れておく。この鍵で入った端末は、「ウソ」「本当」を選べない
+  humans() { return SIDES.filter((s) => this.room.config.sides[s].kind === "human"); }
+
+  // 出番の人（人間の側）を観客席に入れておく。この鍵で入った端末は、「ウソ」「本当」を選べない。
+  // 毎試合呼ぶのは、名前が変わることがあるため（同じ人なら、同じ鍵が返る）
   async admitPlayers() {
     const r = this.room;
-    for (const s of SIDES) {
-      const a = r.config.sides[s];
-      if (a.kind !== "human" || r.crowd.seats[s]) continue;
-      const seat = await this.seatsDesk().admit({ who: s, name: a.name });
+    for (const s of this.humans()) {
+      const a = r.config.sides[s], seat = await this.seatsDesk().admit({ who: s, name: a.name });
       if (seat) r.crowd.seats[s] = seat.key;
     }
   }
@@ -249,7 +252,7 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room, h = state.history.at(-1), bid = h.bids.at(-1), id = `doubt-${r.matchNo}-${h.round}`, desk = this.seatsDesk();
     const seat = await desk.ask({
       id, title: "いまの宣言は、ウソ？ 本当？", note: `${r.config.sides[bid.by].name}の「${bid.face}が${bid.count}個以上」`,
-      options: [{ id: "lie", label: "ウソ", color: "#c8304f" }, { id: "true", label: "本当", color: "#1f7a5c" }], ms: VOTE_MS, points: true, except: SIDES,
+      options: [{ id: "lie", label: "ウソ", color: "#c8304f" }, { id: "true", label: "本当", color: "#1f7a5c" }], ms: VOTE_MS, points: true, except: this.humans(), // 前の試合に出た人も、いま出番でなければ答えられる
     });
     if (seat?.here) return true;
     this.ctx.waitUntil(desk.clear(id)); // 見ている人がいない（か、返事がない）。待たずに開ける

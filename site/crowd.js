@@ -81,6 +81,9 @@ function clock() {
 }
 
 /* ---------- 参加する人のスマホ ---------- */
+// 出場者の手元の画面で呼ぶ。この端末で会場の QR コードを開いても、観客ではなく「出番の人」として入るようにする。
+// 呼ぶ前から開いていた観客席の画面と、別の端末までは変えられない
+export const seatHere = ({ game, room, key, name }) => keep(`arena-crowd-${game}-${room}`, { key, name });
 // key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
 // title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
 export function crowdPhone({ root, game, room, key = null, title = true }) {

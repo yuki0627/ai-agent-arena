@@ -146,7 +146,7 @@ export function buildClientView(room, role, info = {}) {
     // 運命のサイコロがあるラウンドは、本当かどうかが分からないので null
     if (phase === "bidding" && shadowOn(room.config, view.tricks)) view.shadow = { lie: g.bids.length && !g.fate ? !g.bids.at(-1).truth : null };
   } else {
-    if (room.crowd?.seats?.[role]) view.crowd = { key: room.crowd.seats[role] }; // この端末を「出番の人」として観客席に入れる鍵
+    if (players[role].kind === "human" && room.crowd?.seats?.[role]) view.crowd = { key: room.crowd.seats[role] }; // この端末を「出番の人」として観客席に入れる鍵
     if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   }
   return view;

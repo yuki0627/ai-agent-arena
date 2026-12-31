@@ -117,7 +117,7 @@ t("見破る: ダウトで聞き、途中の割れ方は出さず、開ける直
   await r.post("spectator", "start");
   const h = await toDoubt(r), id = `doubt-1-${h.round}`, plan = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks: startOf(TRICKS) }), at = r.obj.room.openedAt;
   a.equal(h.asked, true); a.equal(h.bids.at(-1).asked, true); a.ok(plan.vote);
-  a.deepEqual([seats.poll(id).state, seats.poll(id).ms, seats.poll(id).except], ["open", VOTE_MS, ["blue", "red"]]);
+  a.deepEqual([seats.poll(id).state, seats.poll(id).ms, seats.poll(id).except], ["open", VOTE_MS, []], "人が出ていなければ、全員が答えられる");
   const lines = (await r.state("spectator")).lines; a.equal(lines.find((x) => x.id.endsWith("-open")).after, plan.at[0], "答えを、声が先に言わない");
   const hidden = await audience(r); a.deepEqual([hidden.story.doubt.truth, hidden.story.doubt.actual, hidden.story.doubt.winner, hidden.result.winner, hidden.result.score], [null, null, null, null, { blue: 0, red: 0 }]);
   const real = r.obj.room.game, others = [[[1, 1, 1], [1, 1, 1]], [[6, 6, 6], [6, 6, 6]], [[1, 2, 3], [4, 5, 6]]];
