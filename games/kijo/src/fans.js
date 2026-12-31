@@ -10,7 +10,7 @@ const NAME = { blue: "青", orange: "橙" }, COLOR = { blue: "#1f6fc4", orange: 
 export const CHOOSE = 8000;
 // だれかが倒れてから、推しと予想を締め切るまでの長さ。会場の画面に出るのは、いちばん早くても 2140 ミリ秒後なので、見てからは変えられない。
 // 締め切りで「何かあった」とは分かるが、会場の画面より先になるのは、ふつう0.4秒、いちばん遅い時で1.7秒ほど。だれが倒れたかは、SEEN がたつまで出さない
-export const BLIND = 1800;
+export const BLIND = 1800, PEEK = 2140; // PEEK: 会場の画面に出る、いちばん早い時
 export const FIRST = 25; // だれも倒れなくても、試合が始まってこの秒数がたったら、推しを締め切り、机に落とす物も聞き始める
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
@@ -32,6 +32,7 @@ export class Fans {
     this.timers = new Set(); this.waking = 0; this.voted = null; this.bet = null; // waking: 次に続きをする予約（wake） ／ voted:出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
     this.onfree = () => {}; // 途中の投票や予想を片付けた時に呼ぶ
+    this.onlock = () => {}; // 推しの締め切りが、観客席に届いた時に呼ぶ
     this.nopoint = 0; // 推しを聞けず、声援だけを送る試合の番号
     this.guessed = 0; //勝つ方の予想を、最後に聞いた試合の番号
     this.telling = null; // 予想の当たり・はずれを知らせている印。次の推しか声援を出したら、2回目は出さない
@@ -61,11 +62,13 @@ export class Fans {
   async close(no, bet = () => false) {
     const turn = (this.closing = {}), live = () => this.closing === turn;
     await this.retry(live, async () => {
-      const out = await this.crowd.close(`fan-${no}`, { flip: true });
+      const out = await this.lock(no);
       if (out && live()) await this.closed(no, out, bet, live);
       return out;
     });
   }
+  // 推しの受付だけを締め切る。届いたら onlock(番号) を呼ぶ
+  async lock(no) { const out = await this.crowd.close(`fan-${no}`, { flip: true }); if (out) this.onlock(no); return out; }
   // work() が null を返したら、TRIES 回まで、AGAIN ミリ秒ずつあけてやり直す。待つ間も、ほかの頼みごとは先へ進める
   async retry(live, work, left = TRIES) {
     if (!live() || await work() || !left) return;

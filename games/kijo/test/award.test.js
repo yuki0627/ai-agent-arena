@@ -2,8 +2,10 @@
 // 失敗は3つに分けて起こす。届かなかった（lost）・済んだのに返事だけ消えた（mute）・1つの操作だけが失敗した
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { clock, crash, decided, pass, settle, sleep } from "./seats.js";
+import { makeRoom, makeServer } from "./helpers.js";
+import { clock, crash, decided, pass, realSeats, settle, sides, sleep } from "./seats.js";
 import { READ } from "../src/fans.js";
+const { COUNTDOWN } = await import("../src/room.js");
 
 const left = (room) => room.obj.room.due.at - Date.now(); // 会場の画面に結果の紙が出るまでの長さ
 const shown = (p) => p.view.stay?.state === "shown" || p.got.some((m) => m.type === "tell" && /予想(が当たり|ははずれ)/.test(m.text));
@@ -73,6 +75,30 @@ test("点は付いたのに返事だけが消えた時は、もう一度頼ん�
   for (const id of ["fan-1", "win-1"]) {
     const { seat, room, yuki, scores } = await decided(); let n = 2; seat.fault = (m, x) => (m === "show" && x === id && n-- > 0 ? "mute" : null);
     await pass(left(room) + 5000); assert.ok(n < 0, id); assert.deepEqual(scores(), [2, 0], id); assert.equal(cheered(yuki), 1); await pass(READ); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+// 推しをまだ選べる間に、最初の1人が倒れてすぐ決着した部屋。ゆきは、はずれの橙1番を選んでいる
+async function sudden() {
+  const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), venue = await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await yuki.say({ type: "pick", poll: "fan-1", option: "orange-1" });
+  await room.post("spectator", "start"); await pass(COUNTDOWN + 500); const b = room.obj.battle, by = b.units.find((u) => u.side === "blue" && u.number === 1); for (const u of b.alive("orange")) b.hurt(u, 9, by, 0, 1, "shot"); while (room.obj.battle) await pass(100);
+  assert.equal(room.obj.room.phase, "over"); assert.equal(yuki.view.stay.state, "open"); return { seat, room, venue, yuki, change: () => yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }) };
+}
+
+test("決着の直後に、再戦する・準備に戻る・サーバーが入れ替わる、のどれがあっても、推しは会場の画面に決着が出る前に締め切る。結果を見てから変えられない", async (t) => {
+  clock(t);
+  for (const how of ["そのまま", "再戦", "準備に戻る", "入れ替わる"]) {
+    const { room, yuki, change } = await sudden(); if (how === "入れ替わる") { crash(room); await room.join("spectator"); } else if (how !== "そのまま") await room.post("spectator", "rematch", { edit: how === "準備に戻る" }); if (how === "再戦") calm(room);
+    await pass(2100); assert.notEqual(yuki.view.stay.state, "open", `${how}: まだ選べる`); await change(); assert.equal(yuki.view.stay.pick, "orange-1", how); await pass(left(room) + 500); assert.equal(yuki.view.me.score, 0, how);
+  }
+});
+
+test("決着の時の締め切りが届かなければ、届くまでやり直す。会場の画面に決着が出た後に届いた時は、変えた答えが混ざるので、推しの点はだれにも付けない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const [again, fails] of [[false, 2], [true, 1], [false, 99], [true, 99]]) { // 再戦しなければ、試合中からの締め切りと、決着の時の締め切りの、2つが届かなかった時
+    const { seat, room, yuki, change } = await sudden(); let n = fails; seat.fault = (m, x) => (m === "close" && x === "fan-1" && n-- > 0 ? "lost" : null); if (again) { await room.post("spectator", "rematch"); calm(room); }
+    await pass(2500); await change(); assert.equal(yuki.view.stay.pick, "blue-1"); if (fails < 99) { await pass(2500); assert.notEqual(yuki.view.stay.state, "open", "やり直していない"); }
+    await pass(left(room) + 500); assert.equal(yuki.view.me.score, 0, `再戦${again} 失敗${fails}回: 結果を見てから変えて、点を取れる`); await pass(READ + 500); assert.equal(room.obj.room.due, null); assert.equal(yuki.view.stay.id, "fan-2");
   }
 });
 
