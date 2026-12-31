@@ -83,6 +83,15 @@ t("言葉の読み取り: 「弱った敵は」は、弱った敵を狙う。相
   for (const x of ["弱った敵は追う", "瀕死の敵は撃つ", "弱ってる敵には格闘する"]) a.equal(readWords(x).rules[0].target, "weak", x);
   for (const x of ["敵HPが30減ったら撃つ", "相手HPが30減ったら逃げる", "敵のHPが半分減ったら撃つ", "敵の残りHPが30減ったら撃つ"]) { const { rules, missed } = readWords(x); a.ok(!rules.some((r) => r.when.some((c) => c.kind === "hp_below")), x); a.ok(rules.length || missed.length, x); }
 });
+t("言葉の読み取り: 相手のHPの条件が読めない行は、条件なしの行にも、次の行の一部にもせず、読めなかったと知らせる", () => {
+  const read = (x) => { const { rules, missed } = readWords(x); return [brief(rules), missed]; }, two = "敵のHPが半分以上なら逃げる\n敵が見えたら撃つ";
+  a.deepEqual(read(two), [["enemy_visible>shoot"], ["敵のHPが半分以上なら逃げる"]]); a.equal(readWords(two).rules[0].source, "敵が見えたら撃つ"); // 会場の画面に出すのは、この文
+  a.deepEqual(read("強い敵からは逃げる\n敵が見えたら撃つ"), [["enemy_visible>shoot"], ["強い敵からは逃げる"]]);
+  for (const x of ["敵のHPが30以上の間は隠れる", "敵のHPが多い間は隠れる", "相手の HPが半分減ったら逃げる", "敵 の 残り HPが30減ったら撃つ"]) a.deepEqual(read(x), [[], [x]], x);
+  a.deepEqual(read("近い敵は殴る、弱ったやつにはミサイル"), [["enemy_close>melee", "enemy_hp_below40>missile@weak"], []]);
+  a.deepEqual(read("敵の残りHPが30以下なら殴る。敵のHPが半分以下なら撃つ"), [["enemy_hp_below30>melee", "enemy_hp_below50>shoot"], []]);
+  a.deepEqual(read("円の外なら\n戻る。敵が遠ければミサ\nイル"), [["outside_zone>return_zone", "enemy_far>missile"], []]); // 途中で折り返した文は、今までどおりつなぐ
+});
 t("順番の間違い:上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
   const of = (text) => shadowed(readWords(text).rules);
   a.deepEqual(of("敵が見えたら撃つ。HPが40以下なら敵から離れる。敵が近ければ格闘する。"), [-1, -1, 0]); // 撃てない過熱中は、離れる行が使われる

@@ -387,14 +387,17 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない
   //   人数が多い時は、長くて10秒ぶんがまとめて届く（site/crowd.js）。数字が跳ねないよう、少しずつ足す
-  const ROAR = 40, cheers = roster.map(() => ({ n: 0, wait: 0, at: -9999, word: "" }));
+  const ROAR = 40, cheers = roster.map(() => ({ n: 0, wait: 0, at: -9999, word: "" })); // n は札に出ている数、wait はこれから足す数
   const cheer = (i, n = 1, word = "") => {
-    const c = cheers[i]; if (!c) return; c.wait += n; c.at = performance.now(); c.word = word; if (!c.pour) { c.pour = setInterval(() => pour(i), 200); pour(i); }
+    const c = cheers[i]; if (!c) return; const had = c.n + c.wait; c.wait += n; if (Math.floor((had + n) / ROAR) > Math.floor(had / ROAR)) roar(c, cards[i].root); c.at = performance.now(); c.word = word; if (!c.pour) { c.pour = setInterval(() => pour(i), 200); pour(i); }
   };
   const pour = (i) => {
-    const c = cheers[i]; if (!c.wait) { clearInterval(c.pour); c.pour = 0; return; } const n = Math.ceil(c.wait / 12); c.wait -= n; const full = Math.floor((c.n + n) / ROAR) > Math.floor(c.n / ROAR); c.n += n;
+    const c = cheers[i]; if (!c.wait) { clearInterval(c.pour); c.pour = 0; return; } const n = Math.ceil(c.wait / 12); c.wait -= n; c.n += n;
     const card = cards[i].root, el = card.querySelector(".voices") ?? card.appendChild(h("div", { class: "voices" }, h("i"), h("b"))); el.style.setProperty("--n", (c.n % ROAR) / ROAR); el.lastChild.textContent = `声援 ${c.n}`;
-    if (!full) return; card.classList.remove("roar"); void card.offsetWidth; card.classList.add("roar"); if (stage) play("reveal"); clearTimeout(c.off); c.off = setTimeout(() => card.classList.remove("roar"), 2500);
+  };
+  // 「大声援」は、数字が追いつくのを待たず、届いた数で決める。決着の直前に届いた分も逃さない
+  const roar = (c, card) => {
+    card.classList.remove("roar"); void card.offsetWidth; card.classList.add("roar"); if (stage) play("reveal"); clearTimeout(c.off); c.off = setTimeout(() => card.classList.remove("roar"), 2500);
   };
   return { root, wake, speak, cheer, stop() { alive = false; watch.disconnect(); for (const c of cheers) clearInterval(c.pour); } };
 }
