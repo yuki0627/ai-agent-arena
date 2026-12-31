@@ -19,7 +19,7 @@ function stage({ reply = (l) => new Response(l.id), state = "running", web = tru
   }
   if (web) window.AudioContext = Context;
   window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-  window.speechSynthesis = { speak(u) { heard.push(`web:${u.text}`); playing.push({ onended: () => u.onend() }); }, cancel() { heard.push("cancel"); } };
+  window.speechSynthesis = { speak(u) { heard.push(`web:${u.text}`); u.onstart?.(); playing.push({ onended: () => u.onend() }); }, cancel() { heard.push("cancel"); } };
   Object.assign(globalThis, { window, document: window.document, addEventListener: window.addEventListener.bind(window) });
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
   if (saved) for (const k of ["audience", "player"]) window.localStorage.setItem(`arena-voice-${k}`, saved);
@@ -38,6 +38,10 @@ t("割り込み: cut を付けると、いまの声を止めてすぐ始める�
   const s = stage(), started = [], onstart = (l) => { started.push(l.id); if (l.id === "c") throw new Error("画面側の失敗"); }; mock.method(console, "error", () => {}); a.equal(s.voice.play([line("x")], { onstart }), false); await s.touch();
   a.equal(s.voice.play([line("a"), line("b")], { onstart }), true); await flush(); a.deepEqual(started, ["a"]);
   s.voice.play([line("c"), line("d")], { cut: true, onstart }); await flush(); a.deepEqual([s.heard, started], [["el:a", "stop", "el:c"], ["a", "c"]]);
+});
+t("onstart は、声が実際に出た文でだけ呼ぶ。声を出す手段がなければ呼ばない。切った時は onoff で知らせる", async () => {
+  const started = [], onstart = (l) => started.push(l.id); let off = 0; const s = stage({ reply: () => new Response("{}", { status: 503 }), onoff: () => off++ }); await s.touch(); s.voice.play([line("a")], { onstart }); await flush(); a.deepEqual(started, ["a"]);
+  await s.end(); delete s.window.SpeechSynthesisUtterance; s.voice.play([line("b"), line("c")], { onstart }); await flush(); a.deepEqual(started, ["a"]); await s.press(); a.equal(off, 1);
 });
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 

@@ -29,7 +29,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 骨組み ---------- */
   const status = h("p", { class: "status", role: "status" }, "接続しています…"), corner = { blue: h("section", { class: "corner blue" }), red: h("section", { class: "corner red" }) };
   const center = h("section", { class: "center" }), panel = h("section", { class: "panel" }), log = h("section", { class: "log" });
-  const voice = createVoice({ audience: watching, hello: HELLO, get: (line, signal) => sound(line.id, signal) });
+  const voice = createVoice({ audience: watching, hello: HELLO, onoff: () => show(3), get: (line, signal) => sound(line.id, signal) });
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, voice.el,copyButton("URLをコピー", location.href, "btn small plain"))), ring);
@@ -48,18 +48,20 @@ export function enterRoom(root, roomId, role, token) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
     if (v && !cut && next.rev === v.rev && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
-    cut = false;
+    const late = cut; cut = false;
     const prev = v; v = next; watchStall();
-    const doubted = prev?.phase === "bidding" && prev.matchNo === v.matchNo && (v.phase === "reveal" || v.phase === "match_over");
-    if (doubted) stage = 0; else if (v.phase !== prev?.phase || v.matchNo !== prev.matchNo) { stageTimers.forEach(clearTimeout); stage = 3; }
+    // ダウトの瞬間に立ち会った時だけ、順番に見せる。つなぎ直した後は、次のラウンドまでの残りが分からないので、すぐ全部見せる
+    const doubted = !late && prev?.phase === "bidding" && sceneOf(prev, "") === sceneOf(v, "") && (v.phase === "reveal" || v.phase === "match_over");
+    if (!prev || sceneOf(prev) !== sceneOf(v)) { stageTimers.forEach(clearTimeout); stage = doubted ? 0 : 3; }
     render(prev); const loud = speak(prev, doubted);
-    if (doubted) { stageTimers.forEach(clearTimeout); stageTimers = STAGE_MS[loud ? "voice" : "quiet"].map((ms, i) => setTimeout(() => show(i + 1), ms + (loud ? talkMs(v.game.history.at(-1).challenge.say) : 0))); }
+    if (doubted) stageTimers = STAGE_MS[loud ? "voice" : "quiet"].map((ms, i) => setTimeout(() => show(i + 1), ms + (loud ? talkMs(v.game.history.at(-1).challenge.say) : 0)));
     const fresh = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (fresh && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
 
+  const sceneOf = (x, phase = x.phase) => `${x.matchNo}-${x.game?.round}-${phase}`;
   function show(next) {
-    if (next <= stage || v.phase === "bidding" || v.phase === "lobby") return;
+    if (!v || next <= stage || v.phase === "bidding" || v.phase === "lobby") return;
     const opened = stage < 1; stage = next; render(v, opened);
   }
 
@@ -67,7 +69,7 @@ export function enterRoom(root, roomId, role, token) {
   const nameOf = (s) => v.players[s].name;
   function render(prev, opened = false) {
     const g = v.game, dealt = g && (!prev?.game || prev.matchNo !== v.matchNo || prev.game.round !== g.round), slam = stage === 3 && prev === v;
-    root.dataset.phase = v.phase;
+    root.dataset.phase = v.phase === "match_over" && stage < 3 ? "reveal" : v.phase; // 並びが変わるだけで、決着だと分かってしまうため
     status.textContent = v.phase === "lobby" ? "試合前" : v.phase === "match_over" && stage === 3 ? "試合終了" : `第${v.matchNo}試合 第${g.round}ラウンド${v.phase !== "bidding" ? " 公開中" : ` ${nameOf(g.turn)}の番`}`;
     for (const s of SIDES) drawCorner(s, dealt, opened);
     drawCenter(slam); drawPanel(); if (stage === 3) drawLog(); // 判定を言うまでは、記録にも出さない

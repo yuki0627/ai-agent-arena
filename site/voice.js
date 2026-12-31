@@ -10,7 +10,7 @@ const PITCH = { blue: 1.25, red: 0.75 };
 /* ---------- ブラウザの声（Web Speech API） ---------- */
 const synth = () => (typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null);
 // 読み終わるか、失敗するか、終わるはずの時刻を過ぎるまで待つ（終わりの通知が来ないブラウザがある）
-function browserSay({ voice, text }, volume, onstop) {
+function browserSay({ voice, text }, volume, onstop, onstart) {
   return new Promise((done) => {
     const s = synth(); if (!s) return done();
     const finish = () => { clearTimeout(timer); done(); };
@@ -19,7 +19,7 @@ function browserSay({ voice, text }, volume, onstop) {
     onstop(halt);
     try {
       const u = new window.SpeechSynthesisUtterance(text);
-      Object.assign(u, { lang: "ja-JP", rate: 1.15, pitch: PITCH[voice] ?? 1, volume, onend: finish, onerror: finish });
+      Object.assign(u, { lang: "ja-JP", rate: 1.15, pitch: PITCH[voice] ?? 1, volume, onstart, onend: finish, onerror: finish });
       s.speak(u);
     } catch { finish(); }
   });
@@ -31,8 +31,9 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // get(line, signal): その文の音声を取りに行く fetch。部屋の鍵の付け方はゲームが決める
 // audience: 観戦画面なら true。会場で同じ文があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする
 // hello: 入れた時に読む文（なくてもよい）
+// onoff: 読み上げが切られた時に呼ぶ（なくてもよい）
 // 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める
-export function createVoice({ get, audience = false, hello = null }) {
+export function createVoice({ get, audience = false, hello = null, onoff = null }) {
   const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
   let audio = null, gain = null, touched = false, restUntil = 0, queue = [], current = null, busy = false, stop = null;
@@ -67,7 +68,7 @@ export function createVoice({ get, audience = false, hello = null }) {
   button.addEventListener("click", async () => {
     const off = on && open() && !wasShut; wasShut = false;
     on = !off; save();
-    if (off) { hush(); return draw(); }
+    if (off) { hush(); draw(); return onoff?.(); }
     await wake(); draw();
     if (hello) play([hello]);
   });
@@ -91,13 +92,13 @@ export function createVoice({ get, audience = false, hello = null }) {
     })().catch(() => null);
     return Promise.race([got, given]).finally(() => clearTimeout(timer));
   }
-  function ring(buffer) {
+  function ring(buffer, begin) {
     return new Promise((done) => {
       const source = audio.createBufferSource(), finish = () => { clearTimeout(timer); done(); };
       stop = () => { try { source.stop(); } catch { /* もう止まっている */ } finish(); };
       const timer = setTimeout(stop, buffer.duration * 1000 + 1000);
       source.buffer = buffer; source.connect(gain); source.onended = finish;
-      source.start();
+      source.start(); begin();
     });
   }
   // 取りに行くのは、読む順番が来た文と、その次の文だけ。試合が速くて読まれずに捨てる文に、文字数を使わないため
@@ -109,8 +110,8 @@ export function createVoice({ get, audience = false, hello = null }) {
       const buffer = await sound;
       if (job.dead) continue;
       job.started = true;
-      try { job.onstart?.(job.line); } catch (e) { console.error(e); } // 画面側の失敗で、声を止めない
-      try { await (buffer && open() ? ring(buffer) : browserSay(job.line, volume, (f) => { stop = f; })); } catch { /* 声が出ないだけ */ }
+      const begin = () => { if (!job.dead) try { job.onstart?.(job.line); } catch (e) { console.error(e); } }; // 画面側の失敗で、声を止めない
+      try { await (buffer && open() ? ring(buffer, begin) : browserSay(job.line, volume, (f) => { stop = f; }, begin)); } catch { /* 声が出ないだけ */ }
       stop = null;
     }
     current = null; busy = false;
@@ -119,7 +120,7 @@ export function createVoice({ get, audience = false, hello = null }) {
   // 新しい場面の文。前の場面で読み残した文は捨てるので、遅れは「いまの1文」より長くならない。
   // 順番が来て音声を待っている文は捨てない。捨てると、試合が速い時に取り消しが続いて、ずっと無音になる
   // cut: いまの文も止めて、すぐに始める（割り込みの場面だけに使う）
-  // onstart(line): その文を読み始めた時に呼ぶ。画面の演出を声に合わせるために使う。捨てられた文では呼ばないので、待つ側は上限を決めておく
+  // onstart(line): その文の声が実際に出始めた時に呼ぶ。画面の演出を声に合わせるために使う。捨てられた文や、鳴らせなかった文では呼ばないので、待つ側は上限を決めておく
   // 声を出せない時は false を返す
   function play(lines, { cut = false, onstart = null } = {}) {
     if (!on || !open()) return false;
