@@ -269,6 +269,12 @@ t("保存期限: 自動の進行が止まったままでも、本文を待つ間
     await new Promise(setImmediate); mock.timers.tick(1); if (rings) await r.ring(); open.enqueue(new TextEncoder().encode('{"name":"Z"}')); open.close(); a.equal((await wait).status, 404); a.equal(r.obj.room, null);
   }
 });
+t("保存期限: 止まっていた試合が期限の直前に動き出し、AI の返事を待つ間に期限が来ても、消さずに続ける", async () => {
+  let answer, asked; const called = new Promise((ok) => { asked = ok; }); globalThis.fetch = () => { asked(); return new Promise((ok) => { answer = ok; }); };
+  const r = await makeRoom(makeServer({ ANTHROPIC_API_KEY: KEY }), { blue: ai("A"), red: ai("B") }), tab = await r.socket("blue"); await r.post("spectator", "start"); mock.timers.tick(KEEP_MS + TOUCH_MS - 1);
+  const step = r.obj.alarm(); await called; mock.timers.tick(1); await r.obj.webSocketMessage(tab.peer, "sync"); a.equal((await r.send("GET", "state", "blue")).status, 200); a.equal(tab.code, null);
+  answer(reply({ action: "bid", count: 1, face: 2, say: "よし" })); await step; a.equal(r.obj.room.game.bids.length, 1); a.equal(r.obj.room.usedAt, Date.now());
+});
 t("保存期限: 期限ができる前の部屋は、最初の操作が断られても、そこから数えて消える", async () => {
   const r = await makeRoom(makeServer()); delete r.obj.room.usedAt; r.obj.save(); r.ctx.alarmAt = null; r.restart();
   a.equal((await r.post("audience", "start")).status, 403); r.restart(); a.equal(r.obj.room.usedAt, Date.now()); mock.timers.tick(KEEP_MS + TOUCH_MS); await r.ring(); a.equal(r.obj.room, null);
