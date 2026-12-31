@@ -43,6 +43,7 @@ export function hud({ me, sounds, onarm }) {
     after("shout", seconds * 1000, () => { rank = 0; shout.className = "shout"; });
   }
   const quiet = () => { clearTimeout(timers.shout); rank = 0; shout.className = "shout"; };
+  const mute = () => { clearTimeout(timers.words); words.hidden = true; }; // 字幕を消す。前の字幕のタイマーも解く（次の字幕を、途中で消さないように）
 
   // 書いた作戦の決まりが動いた。観戦の画面で、その軍の側に出す
   function ordered([side, what]) {
@@ -82,7 +83,7 @@ export function hud({ me, sounds, onarm }) {
     },
 
     // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える。stay = 次の試合まで消さない（決着の一言）
-    caption(line, stay = false) { if (!line) { words.hidden = true; return; } const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); after("words", 1200 + [...text].length * 160, () => { words.hidden = !stay; }); },
+    caption(line, stay = false) { mute(); if (!line) return; const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); if (!stay) after("words", 1200 + [...text].length * 160, mute); },
 
     // 実況が見つけた流れの変わり目を、大きな文字でも出す。番号の形は「試合-場面-側-回数」
     turn(id) {
@@ -94,7 +95,7 @@ export function hud({ me, sounds, onarm }) {
     },
 
     begin() {
-      readyAt = 0; cooling = false; last = null; fallen = { at: -9999, count: 0, side: null }; feed.className = "feed"; words.hidden = true; quiet(); kills.replaceChildren();
+      readyAt = 0; cooling = false; last = null; fallen = { at: -9999, count: 0, side: null }; feed.className = "feed"; mute(); quiet(); kills.replaceChildren();
       share.style.width = "50%"; lead.textContent = "互角"; time.textContent = clock(RULES.timeLimit); time.classList.remove("hurry"); // 前の試合の数字を残さない
       for (const s of SIDES) { keys[s] = ""; camp[s].left.textContent = RULES.soldiers; }
       this.mine({ aim: { readyAt: 0 }, log: [] }); synced = false;
