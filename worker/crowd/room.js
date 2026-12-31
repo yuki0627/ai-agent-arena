@@ -131,7 +131,7 @@ export class CrowdRoom extends DurableObject {
   async clear(id = null) {
     if (!this.meta) return null;
     for (const poll of this.polls.values()) if (poll.on && (id === null || poll.id === id)) { poll.on = false; this.savePoll(poll); }
-    if (id === null && this.meta.cheer) { this.meta.cheer = null; this.dropCheers(); this.saveMeta(); }
+    if (id === null && this.meta.cheer) { Object.assign(this.meta, { cheer: null, began: null }); this.dropCheers(); this.saveMeta(); }
     this.changed(true); return this.status();
   }
 
@@ -141,6 +141,7 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
     if (pad && this.meta.cheer?.id !== shown.id) Object.assign(this.meta, { turn: this.turn + 1, began: null }); // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
+    if (!pad) this.meta.began = null;
     this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
@@ -153,9 +154,9 @@ export class CrowdRoom extends DurableObject {
   aimOf(p) {
     const { of, start } = this.meta.cheer, picked = (id) => (id && this.polls.get(id)?.picks.get(p.id)) || null;
     if (of) return picked(of);
-    return p.aim?.turn === this.turn ? p.aim.to : this.meta.began?.[p.id] ?? picked(start);
+    return p.aim?.turn === this.turn ? p.aim.to : this.meta.began ? this.meta.began[p.id] ?? null : picked(start);
   }
-  // 会場の画面を開き直しても戻らないよう、応援先を覚える。その声援での1人目はすぐ、替えた分は少し後にまとめて書く（替え続けても、1人につき AIM_MS に1回）
+  // 会場の画面を開き直しても戻らないよう、応援先を覚える。その声援での1人目はすぐ、替えた分は少し後にまとめて書く（替え続けても、1人につき AIM_MS に1回。その間にサーバーが作り直されると、替える前に戻る）
   aim(p, to) {
     const first = p.aim?.turn !== this.turn; if (!first && p.aim.to === to) return;
     p.aim = { turn: this.turn, to }; if (first) return this.savePerson(p);
@@ -176,7 +177,7 @@ export class CrowdRoom extends DurableObject {
   async reset() {
     if (!this.meta) return null;
     for (const p of this.people.values()) { Object.assign(p, { score: 0, streak: 0, best: 0 }); this.savePerson(p); }
-    this.meta.cheer = null; for (const id of [...this.polls.keys()]) this.dropPoll(id);
+    Object.assign(this.meta, { cheer: null, began: null }); for (const id of [...this.polls.keys()]) this.dropPoll(id);
     this.dropCheers(); this.saveMeta(); this.changed(true); return this.status();
   }
 
@@ -200,7 +201,7 @@ export class CrowdRoom extends DurableObject {
   // 席がいっぱいなら、もう見ていなくて、点も答えもない観客の席を空ける。RESERVED の分は、出場者（admit）のために残す
   makeSeat() {
     if (this.people.size < LIMITS.people - RESERVED) return true;
-    const here = this.here(), gone = [...this.people.values()].find((p) => !p.who && !p.score && !here.has(p.id) && ![...this.polls.values()].some((x) => x.picks.has(p.id)));
+    const here = this.here(), gone = [...this.people.values()].find((p) => !p.who && !p.score && !here.has(p.id) && !this.meta.began?.[p.id] && ![...this.polls.values()].some((x) => x.picks.has(p.id)));
     if (gone) { this.people.delete(gone.id); this.ctx.storage.sql.exec("DELETE FROM person WHERE id = ?", gone.id); }
     return !!gone;
   }
@@ -263,8 +264,8 @@ export class CrowdRoom extends DurableObject {
 
   // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
   // turn は、carry: false の声援だけに付く。片付けた後に同じ id で出し直した時、前の声援の分を混ぜない
-  shout(p, { id, option, hits, turn = this.turn }) {
-    const pad = this.meta.cheer; if (!pad || pad.id !== id || turn !== this.turn || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
+  shout(p, { id, option, hits, turn }) {
+    const pad = this.meta.cheer; if (!pad || pad.id !== id || (pad.carry === false && turn !== this.turn) || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
     if (this.meta.mute?.includes(p.who)) return;
     if (!this.canCheer() || (pad.of && this.aimOf(p) !== option)) return;
     pad.words.forEach((_, word) => {

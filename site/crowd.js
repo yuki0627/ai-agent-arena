@@ -69,6 +69,7 @@ function tag(name) {
 const flipped = (poll) => poll.state === "flipped" || poll.state === "shown";
 const decided = (poll) => !!poll.vote && poll.state === "shown"; // 投票で決まった物。当たり・はずれは無い
 const stateOf = (poll, pick) => (poll.state === "shown" && !poll.vote && poll.answer !== null && pick ? (pick === poll.answer ? "right" : "wrong") : flipped(poll) ? "flip" : pick ? "done" : "wait");
+const turnOf = (pad) => (pad ? `${pad.id} ${pad.turn ?? ""}` : null); // どの回の声援か。つなぎ直している間に、片付けて同じ id で出し直されても見分ける（turn は carry: false の声援だけに付く）
 const verdict = (poll) => { const top = optionOf(poll.options, poll.answer); return top ? `「${top.label}」に決まりました` : "決まりませんでした"; };
 const noteOf = (state, person) => (state !== "right" ? "" : person.streak > 1 ? `${person.streak}連続 正解！` : "正解！");
 
@@ -93,7 +94,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
   root.classList.add("crowd-phone"); root.replaceChildren(h("header", {}, title && heading, score), news, h("div", { class: "mine" }, badge.el, rename), status, time.el, body);
 
-  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; if (hitsFor !== null && (!v.cheer || turnOf(v.cheer) !== hitsFor)) forget(); status.textContent = ""; draw(); }, tell } }); };
+  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; if (hitsFor !== null && turnOf(v.cheer) !== hitsFor) forget(); status.textContent = ""; draw(); }, tell } }); };
   function tell({ text, buzz: shake }) { news.textContent = text; news.hidden = false; news.classList.remove("in"); void news.offsetWidth; news.classList.add("in"); if (shake) buzz([60, 40, 140]); clearTimeout(told); told = setTimeout(() => { news.hidden = true; }, 4000); }
 
   function join(e) {
@@ -109,14 +110,14 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   const pickOf = (poll) => (poll.state === "open" && wanted?.id === poll.id ? wanted.pick : poll.pick);
   function asking(poll) {
     const pick = pickOf(poll), chosen = optionOf(poll.options, pick), open = poll.state === "open" && late !== poll.id;
-    if (!poll.can) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
+    if (!poll.can && !decided(poll)) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
     if (open) return h("div", { class: "ask" }, h("h1", {}, poll.title), poll.note && h("p", {}, poll.note),
       h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
       h("p", { class: "hint" }, pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
     const counts = poll.counts && h("ul", { class: "counts" }, poll.options.map((x) => h("li", { class: decided(poll) && x.id === poll.answer ? "top" : null, style: `${tint(x)}; --w: ${poll.total ? (poll.counts[x.id] / poll.total) * 100 : 0}%` }, h("span", {}, x.label), h("b", {}, `${poll.counts[x.id]}人`))));
     if (decided(poll)) {
       const top = optionOf(poll.options, poll.answer);
-      return h("div", { class: "ask decided" }, h("h1", {}, verdict(poll)), h("p", {}, !top ? "会場の画面を見てください" : chosen === top ? "あなたが選んだ物です" : chosen ? `あなたは「${chosen.label}」を選びました` : "次は選んでみてください"), counts);
+      return h("div", { class: "ask decided" }, h("h1", {}, verdict(poll)), h("p", {}, !top ? "会場の画面を見てください" : !poll.can ? "ほかの人の投票で決まりました" : chosen === top ? "あなたが選んだ物です" : chosen ? `あなたは「${chosen.label}」を選びました` : "次は選んでみてください"), counts);
     }
     const won = poll.state === "shown" && poll.answer !== null, right = won && pick === poll.answer;
     return h("div", { class: `ask ${won && pick ? (right ? "right" : "wrong") : ""}` },
@@ -125,7 +126,6 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   }
 
   /* 応援する。1回目はすぐ、続きはまとめて送る（bundleMs） */
-  const turnOf = (pad) => `${pad.id} ${pad.turn ?? ""}`; // どの回の声援か。つなぎ直している間に、片付けて同じ id で出し直されても見分ける
   let hits = new Map(), hitsFor = null, waiting = 0; // hits: 相手 → { 言葉の番号: 押した数 }。最後に押した相手が後ろ。hitsFor は、ためている声援の宛先
   function forget() { hits.clear(); hitsFor = null; clearTimeout(waiting); waiting = 0; } // 応援先が替わった・なくなった。次の1回目は、またすぐ送る
   function flush() { waiting = 0; const list = [...hits]; hits.clear(); if (!list.length || !v?.cheer) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, turn: v.cheer.turn, option: to, hits: n }); waiting = setTimeout(flush, bundleMs(v.here)); }
@@ -193,7 +193,7 @@ export function crowdBoard({ game, room, key, url = crowdUrl(game, room), onview
     band.hidden = !(open && people.length > CROWDED); if (!band.hidden) band.replaceChildren(...poll.options.filter((x) => poll.counts[x.id]).map((x) => h("div", { style: `${tint(x)}; flex-grow: ${poll.counts[x.id]}`, class: poll.state === "shown" && poll.answer === x.id ? "right" : "" }, h("span", {}, x.label), h("b", {}, `${Math.round((poll.counts[x.id] / poll.total) * 100)}%`))));
   }
   const net = link({ game, room, hello: () => ({ role: "screen", key }), on: {
-    state: (m) => { if (m.view.cheer?.id !== v?.cheer?.id) round++; v = m.view; draw(); onview(v); },
+    state: (m) => { if (turnOf(m.view.cheer) !== turnOf(v?.cheer)) round++; v = m.view; draw(); onview(v); },
     // まとめて届いた声援を、次が届くまでの間に散らして見せる。1つの言葉につき、1秒に3つまで。応援先が替わったら、残りは出さない
     cheer: (m) => { if (m.id !== v?.cheer?.id) return; const span = bundleMs(v.here), mine = round; for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, (span / 1000) * 3); for (let i = 0; i < n; i++) setTimeout(() => { if (mine === round) sets.seats.get(x.id)?.hop(word, to); }, (i * span * 0.9) / n); const p = v.people.find((y) => y.id === x.id); if (p) p.to = x.option; oncheer({ ...x, word }); } },
   } });

@@ -22,7 +22,7 @@ async function makeCrowd() {
   const visit = (at, headers) => arena.fetch(new Request(`https://arena.test${at}`, { headers }), env), say = (ws, m) => obj.webSocketMessage(ws.peer, JSON.stringify(m));
   const open = async (hello) => { const ws = (await visit(`/ws${PATH}`, { upgrade: "websocket" })).webSocket; await say(ws, { type: "hello", ...hello }); return ws; };
   const view = (ws) => { mock.timers.tick(300); return ws.received.filter((m) => m.type === "state").at(-1).view; }, crowd = crowdOf(env, "liars-dice", ROOM); await crowd.setup({ title: "ゲーム" });
-  return { ctx, crowd, visit, view, phone: (n) => open({ role: "phone", key: key(n), name: `客${n}` }), screen: () => open({ role: "screen", key: obj.meta.screen }), say, pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), cheer: (ws, id, option) => say(ws, { type: "cheer", id, option, hits: { 0: 1 } }), restart() { obj = new CrowdRoom(ctx, env); } };
+  return { ctx, crowd, visit, view, phone: (n) => open({ role: "phone", key: key(n), name: `客${n}` }), screen: () => open({ role: "screen", key: obj.meta.screen }), say, pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), cheer: (ws, id, option) => say(ws, { type: "cheer", id, option, turn: obj.meta.cheer?.carry === false ? obj.meta.turn : undefined, hits: { 0: 1 } }), saved: () => JSON.parse(ctx.storage.sql.exec("SELECT data FROM meta WHERE id = 1").toArray()[0].data), restart() { obj = new CrowdRoom(ctx, env); } };
 }
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
@@ -70,6 +70,17 @@ t("応援先: start の質問が別の質問と入れ替わっても、始まり
   await c.crowd.cheer({ ...CHEER, id: "go-2", start: "fan" }); a.equal(to(), null, "次の声援には残さない");
   await ask("secret"); await c.pick(p, "secret", "c"); await c.crowd.cheer({ ...CHEER, id: "go-3", start: "secret" }); await ask("other"); await c.crowd.clear("other"); a.equal(to(), null);
 });
+t("応援先: 満席で席を空けても、始まりの相手が残っている人の席は、別の人に渡さない", async () => {
+  const c = await makeCrowd(), last = []; for (let n = 1; n <= 260; n++) last.push(await c.phone(n)); const p = last.at(-1);
+  await c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" }); await c.crowd.ask({ id: "other", title: "?", options: MEN }); await c.crowd.clear("other");
+  p.peer.close(1000); a.equal((await c.phone(999)).received.some((m) => m.type === "state"), false); last[0].peer.close(1000); const next = c.view(await c.phone(998)); a.deepEqual([next.me.name, next.me.to], ["客998", null]);
+});
+t("応援先: start と同じ名前で聞き直しても、前の答えと混ざらない。片付けると、始まりの相手も消える", async () => {
+  const c = await makeCrowd(), [p, q] = [await c.phone(1), await c.phone(2)], ask = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), to = () => [p, q].map((x) => c.view(x).me.to);
+  for (const end of [() => c.crowd.cheer(null), () => c.crowd.clear(), () => c.crowd.reset()]) {
+    await ask(); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" }); await ask(); await c.pick(p, "fan", "b"); await c.pick(q, "fan", "c"); a.deepEqual(to(), ["a", null]); a.deepEqual(c.saved().began, { 1: "a" }); await end(); a.equal(c.saved().began, null);
+  }
+});
 t("応援先: 替え続けても、保存は最初の1回と、10秒に1回まで。最後の相手が残る。会場にも、最後の相手が最後に届く", async () => {
   const c = await makeCrowd(), p = await c.phone(1), tv = await c.screen(); await c.crowd.cheer(CHEER); mock.timers.tick(300); const sql = mock.method(c.ctx.storage.sql, "exec");
   for (const x of ["a", "b", "a"]) await c.cheer(p, "go-1", x); mock.timers.tick(300); a.deepEqual(tv.received.at(-1).from.map((x) => [x.option, x.n]), [["b", 1], ["a", 2]]);
@@ -78,7 +89,7 @@ t("応援先: 替え続けても、保存は最初の1回と、10秒に1回ま�
 });
 t("応援先: 片付けて同じ id で出し直した後に、前の回の声援が届いても数えない", async () => {
   const c = await makeCrowd(), p = await c.phone(1), pad = { ...CHEER, carry: false }; await c.crowd.cheer(pad); const { turn } = c.view(p).cheer; await c.crowd.cheer(null); await c.crowd.cheer(pad); a.equal(c.view(p).cheer.turn, turn + 1);
-  const send = (n) => c.say(p, { type: "cheer", id: "go-1", option: "a", turn: n, hits: { 0: 1 } }); await send(turn); a.equal(c.view(await c.screen()).people[0].to, null); await send(turn + 1); a.equal(c.view(await c.screen()).people[0].to, "a");
+  const send = (n) => c.say(p, { type: "cheer", id: "go-1", option: "a", turn: n, hits: { 0: 1 } }); for (const old of [turn, undefined]) { await send(old); a.equal(c.view(await c.screen()).people[0].to, null); } await send(turn + 1); a.equal(c.view(await c.screen()).people[0].to, "a");
 });
 
 /* ---------- 見た目 ---------- */
@@ -113,6 +124,7 @@ const sit = ({ window, sockets, crowdPhone }) => { const root = window.document.
 t("スマホ: 投票で決まった物は、当たり・はずれ・正解と言わずに見せる", () => withPage((page) => {
   const [root, ws] = sit(page), show = (pick, x) => { ws.give({ ...BASE, poll: { ...POLL, can: true, pick, ...x }, me: ME }); a.doesNotMatch(root.textContent, /当たり|はずれ|正解|見事|連続/); a.equal(root.querySelector(".ask.right, .ask.wrong"), null); return root.querySelector(".ask").textContent; };
   a.match(show("b"), /「b番」に決まりました.*あなたが選んだ物です/); a.equal(root.querySelector(".crowd-tag").dataset.state, "flip"); a.equal(root.querySelector(".counts .top").textContent, "b番2人");
+  a.match(show(null, { can: false }), /「b番」に決まりました.*ほかの人の投票/, "投票できない人にも見せる");
   a.match(show("a"), /「b番」に決まりました.*あなたは「a番」を選びました/); a.match(show(null), /次は選んでみてください/); a.match(show("a", { answer: null }), /決まりませんでした/);
 }));
 t("会場: 投票で決まった物は、名札を当たり・はずれに分けず、決まった物を書く", () => withPage(({ window, sockets, crowdBoard }) => {
@@ -122,6 +134,10 @@ t("会場: 投票で決まった物は、名札を当たり・はずれに分け
 t("会場: stay で聞いた投票も、決まった物を出す。決まらなかった時は、スマホと同じ言葉にする。答え合わせの stay は、今までどおり出さない", () => withPage(({ window, sockets, crowdBoard }) => {
   const board = crowdBoard({ game: "liars-dice", room: ROOM }), [ws] = sockets, give = (x) => ws.give({ ...BASE, people: [], stay: { ...POLL, done: [], cannot: [], picks: {}, ...x } }); window.document.body.append(board.el);
   give({}); a.equal(board.el.hidden, false); a.equal(board.el.querySelector(".note").textContent, "「b番」に決まりました"); give({ answer: null }); a.equal(board.el.querySelector(".note").textContent, "決まりませんでした"); give({ vote: undefined }); a.equal(board.el.hidden, true);
+}));
+t("会場: つなぎ直している間に、片付けて同じ id で出し直されたら、前の声援の残りを飛ばさない", () => withPage(({ window, sockets, crowdBoard }) => {
+  const board = crowdBoard({ game: "liars-dice", room: ROOM }), [ws] = sockets, give = (turn) => ws.give({ ...BASE, here: 20, cheer: { ...CHEER, of: null, carry: false, turn }, people: [{ id: 1, name: "客", here: true, score: 0, streak: 0, to: null }] }), flying = () => /いけー/.test(board.seats.textContent); window.document.body.append(board.seats);
+  give(1); ws.onmessage({ data: JSON.stringify({ type: "cheer", id: "go-1", from: [{ id: 1, option: "a", word: 0, n: 9 }] }) }); mock.timers.tick(500); a.equal(flying(), true); give(2); mock.timers.tick(1300); mock.timers.tick(1300); a.equal(flying(), false);
 }));
 t("スマホ: つなぎ直している間に、片付けて同じ id で出し直されたら、前の相手も、ためた声援も残さない", () => withPage((page) => {
   const [root, ws] = sit(page), on = () => root.querySelector('.targets [aria-pressed="true"]')?.textContent ?? null, give = (turn) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, carry: false, turn }, me: { ...ME, to: null } });
