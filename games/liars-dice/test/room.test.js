@@ -350,3 +350,9 @@ t("待っている手: 休止から戻っても、AI をもう一度呼ばずに
     r.restart(); await r.ring(); a.equal(calls, 1); a.equal((await r.state("spectator")).game.bids[0].say, "ほりゅう中");
   } finally { globalThis.fetch = real; }
 });
+t("会場の進行: 観戦画面が開いている間は、開始も次の試合も観戦画面から。読み込み直しただけでは始まらず、観戦画面がなければ準備完了で始まる", async () => {
+  const r = await makeRoom(makeServer(), { blue: human("A"), red: program("B") }), ws = await r.socket("spectator"); a.equal((await r.post("blue", "start")).body.phase, "lobby"); a.equal((await r.state("blue")).hosted, true);
+  ws.close(1000); await r.obj.webSocketClose(ws.peer); a.equal((await r.state("blue")).phase, "lobby"); a.equal((await r.state("blue")).hosted, false); a.equal((await r.post("blue", "start")).body.phase, "bidding");
+  const host = await r.socket("spectator"); for (let i = 0; i < 80 && (await r.state("blue")).phase !== "match_over"; i++) { const v = await r.state("blue"); if (v.options) await r.move("blue", v.options.canDoubt ? { action: "doubt" } : { action: "bid", count: 1, face: 1 }); else await r.ring(); }
+  a.equal((await r.post("blue", "rematch")).status, 409); host.close(1000); a.equal((await r.post("blue", "rematch")).status, 200);
+});

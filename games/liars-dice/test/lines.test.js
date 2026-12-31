@@ -13,13 +13,13 @@ const bid = (s, face, count, say) => L.play(s, s.turn, { action: "bid", face, co
 t("宣言・ダウト・判定の文: 数字は読み間違えない書き方で、言った人の声になる。始まりと判定は実況", () => {
   let s = L.newMatch({ mode: "rounds" }).state; a.deepEqual(currentLines(room(s)).map((x) => [x.id, x.voice]), [["2-start", "host"], ["2-names", "host"]]); a.equal(findLine(room(s), "2-names").text, "あおと、あかの対決！"); a.deepEqual(currentLines(room(null)), []);
   const first = s.turn, second = L.other(first);
-  s = bid(s, 3, 1, "どうだ"); a.deepEqual(currentLines(room(s)), [{ id: "2-1-1", voice: first, text: "3の目が、1個！" }, { id: "2-1-1-say", voice: first, text: "どうだ" }]);
-  s = bid(s, 4, 2, ""); a.deepEqual(currentLines(room(s)), [{ id: "2-1-2", voice: second, text: "4の目が、2個！" }]);
+  s = bid(s, 3, 1, "どうだ"); a.deepEqual(currentLines(room(s)), [{ id: "2-1-1", voice: first, text: "さんが、いっこ。" }, { id: "2-1-1-say", voice: first, text: "どうだ" }]);
+  s = bid(s, 4, 2, ""); a.deepEqual(currentLines(room(s)), [{ id: "2-1-2", voice: second, text: "よんが、にこ。" }]);
   s = L.play(s, s.turn, { action: "doubt", say: "ウソだね", think: "本音です" }).state; const h = s.history[0];
-  const [doubt, why, open, count, verdict, winner, ...rest] = currentLines(room(s)); a.deepEqual(rest, []); a.deepEqual([doubt, why], [{ id: "2-1-doubt", voice: first, text: "ダウト！", tone: "excited" }, { id: "2-1-doubt-say", voice: first, text: "ウソだね" }]); a.deepEqual([open.id, open.voice], ["2-1-open", "host"]); a.match(open.text, /オープン/);
+  const [doubt, why, open, count, verdict, winner, ...rest] = currentLines(room(s)); a.deepEqual(rest, []); a.deepEqual([doubt, why], [{ id: "2-1-doubt", voice: first, text: "ダウト！" }, { id: "2-1-doubt-say", voice: first, text: "ウソだね" }]); a.deepEqual([open.id, open.voice], ["2-1-open", "host"]); a.match(open.text, /オープン/);
   a.equal(count.text, h.actual ? `あったのは、${h.actual}個！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！ 優勝に、王手！`, tone: "excited", typed: true });
   s = L.nextRound(s).state; a.deepEqual(currentLines(room(s)), [], "次のラウンドの始まりで、勝者を読む声を止めない");
-  a.equal(findLine(room(s), "2-1-1").text, "3の目が、1個！"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
+  a.equal(findLine(room(s), "2-1-1").text, "さんが、いっこ。"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
 });
 t("実況: 出目だけが違う試合では、開けるまでの文がまったく同じ。種類は番号で決まり、偏らない", () => {
   const moves = [[1, 1], [2, 1], [3, 1], [4, 2], [5, 3], [6, 3], [6, 6]], seen = new Set();
@@ -63,7 +63,7 @@ t("音声: 部屋が出した文だけを、鍵のある人に返す。観客・
   const asked = [], VOICE_DESK = { getByName: () => ({ speak: async (x) => { asked.push(x); return { audio: new Uint8Array([1, 2, 3]) }; } }) };
   const s = makeServer({ ELEVENLABS_API_KEY: "test-key-not-real", VOICE_DESK }), r = await makeRoom(s, { blue: human("あお"), red: human("あか") }); await r.post("spectator", "start");
   const { turn } = (await r.state("spectator")).game; await r.move(turn, { action: "bid", count: 2, face: 3, say: "どうだ" });
-  const v = await r.state("spectator"), [line, typed] = v.lines; a.equal(line.text, "3の目が、2個！");
+  const v = await r.state("spectator"), [line, typed] = v.lines; a.equal(line.text, "さんが、にこ。");
   a.deepEqual(typed, { id: `${line.id}-say`, voice: turn, text: "どうだ", typed: true }); await r.send("GET", `voice/${typed.id}`, "spectator"); a.equal(asked.pop().typed, true, "人が書いた文は、別の上限で数える"); a.deepEqual((await r.state("red")).lines, v.lines); a.ok(!("lines" in (await r.state("audience"))));
   r.restart(); for (const role of ["spectator", "blue"]) a.equal((await r.send("GET", `voice/${line.id}`, role)).status, 200); a.deepEqual(asked[0], { room: `liars-dice:${r.roomId}`, voice: turn, text: line.text, tone: undefined, typed: false }); a.equal(asked.length, 2);
   a.equal((await r.send("GET", "voice/hello", "spectator")).status, 200);

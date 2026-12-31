@@ -97,7 +97,8 @@ export function buildClientView(room, role, info = {}) {
     if (role === s || role === "spectator") players[s].intro = a.intro ?? "";
   }
   const view = {
-    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
+    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady, hosted: !!info.hosted, // hosted: 観戦画面（会場の進行役）が開いている
+   
     players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
   if (phase === "reveal" || phase === "match_over") view.since = sinceDoubt(room, view.now); // ダウトからの経過（ミリ秒）。途中から見た画面が、続きから見せるために使う
