@@ -408,5 +408,11 @@ body[data-phase="battle"] .desk .audience .fly { display: none; } /* 言葉は�
 .used li { grid-template-columns: 1.6rem 1fr 4.4rem; } .used em { white-space: nowrap; }
 /* 大技を1発ためている機体の札 */
 .unit.charged { outline: .22em solid var(--go); outline-offset: -.1em; } .unit.charged .now { color: var(--go); } .unit.charged .rowno { background: var(--go); }
+/* 会場の大きな画面では、作戦の言葉と説明を、その機体の札の下にぶら下げる。同じ札の声援の言葉は、その間しまう */
+@media (min-width: 900px) {
+  .stage .unit :is(.phrase, .lesson).hung, .stage .unit > :is(.phrase, .lesson).hung { inset: 100% 0 auto; width: auto; max-width: none; margin: 0; padding: .3em .7em .4em; border-left: 0; border-top: .3em solid var(--c); box-shadow: none; filter: none; opacity: 1; }
+  .stage .hung.phrase b { font-size: .95em; } .stage .hung.phrase q { font-size: 1.45em; line-height: 1.25; word-break: auto-phrase; text-wrap: balance; } .stage .hung.lesson { font-size: 1.15em; line-height: 1.3; } .stage .hung.lesson b { font-size: 1.15em; }
+  .unit:has(.hung.on) .shoutout, .arena:has(.cut.high.on) :is(.shoutout, .hung) { visibility: hidden !important; } .unit:has(.hung.lesson.on) .hung.phrase { display: none; } .stage:has(.lesson.hung.on) .unit:not(:has(.lesson.hung.on)) .phrase.hung.on { visibility: visible; }
+}
 /* 観客の声援の言葉。機体の札の下に出す。戦っている機体には重ねない */
 .shoutout { position: absolute; top: calc(100% + .75em); left: .4em; z-index: 5; max-width: 96%; padding: .1em .7em .2em; background: var(--bone); color: var(--deep); border: .16em solid var(--c); font-size: 1.7em; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: shoutout 1.9s both; } @keyframes shoutout { from { opacity: 0; transform: translateY(-.5em); } 10%, 80% { opacity: 1; transform: none; } to { opacity: 0; } }

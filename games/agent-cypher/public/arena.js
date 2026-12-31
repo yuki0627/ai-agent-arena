@@ -8,6 +8,7 @@ import { spreadBodies } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
+import { aim, spotlights, staging, starring } from "./spotlight.js";
 import { soundTrack } from "./track.js";
 import { ROARS, giftOf } from "./shows.js";
 import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
@@ -150,6 +151,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
 
   // 会場の画面だけ、殴り合いの所へ寄る。pair は、決まり手の見せ直しで追う2機
   const scenes = stage && rec.show?.focus && !quiet && !focus ? brawls(rec) : [], last = finisher(rec), pair = last && [last.by, last.who];
+  // 3機以上が固まった時の、主役の1組（spotlight.js）。cast は、いまの機体ごとの見せ方。混戦でない時は null
+  const spotAt = (i, t) => read.bot(i, clamp(t, 0, rec.ticks)), spots = scenes.length || (stage && rec.show?.focus && !quiet && !focus) ? spotlights(rec, spotAt) : [], WIDE = 78; let cast = null;
+  // 倒れた機体は、倒れた時に見えていた所に残す。主役が替わっても、残骸が床を滑らない
+  const graves = roster.map((_, i) => { const e = outs.find((o) => o.who === i), c = e && staging(spots, spotAt, e.t, roster.length)?.[i]; if (!c?.w) return null; const b = spotAt(i, e.t); return { t: e.t, x: lerp(b.x, c.x, c.w), y: lerp(b.y, c.y, c.w) }; });
+  // WIDE は、主役に寄った時に画面の横幅に入る広さ
   let zoomed = 0; // 見せ直しも含めて、カメラが実際に寄っている割合
   let replaying = false, close = 0; // close は、いま、どれだけ寄っているか（0〜1）。寄っている間は、全体の小さな地図を出す
   function camera(t) {
@@ -246,11 +252,15 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const pack = (u) => { const live = roster.map((_, i) => read.bot(i, clamp(u, 0, rec.ticks))).filter((b) => !b.dead); return clamp((Math.max(0, ...live.map((a) => live.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 10).length)) - 2) / 2, 0, 1); };
   const packed = (t) => { let sum = 0; for (let d = -30; d <= 30; d += 6) sum += pack(t + d); return sum / 11; };
   function draw(t, ms) {
-    const cam = camera(t); if (stage) { const p = packed(t); cam.k *= 1 - 0.12 * p; BIG = lerp(1.25, 1.1, zoomed) * (1 - 0.16 * p); } // 寄った場面や、3機以上が固まった場面で大きいままだと、強い点滅になる（README の「点滅」）
+    const cam = camera(t), hold = spots.length && !replaying && W > 900 ? aim(spots, spotAt, t) : null; cast = hold && staging(spots, spotAt, t, roster.length);
+    if (stage) { const p = packed(t) * (1 - (hold?.k ?? 0)); cam.k *= 1 - 0.12 * p; BIG = lerp(1.25, 1.1, zoomed) * (1 - 0.16 * p); } // 寄った場面や、3機以上が固まった場面で大きいままだと、強い点滅になる（README の「点滅」）
+    if (hold) { cam.x = lerp(cam.x, hold.x, hold.k); cam.y = lerp(cam.y, hold.y - 5.5, hold.k); cam.k = lerp(cam.k, Math.min(W / WIDE, H / (WIDE * 0.42 * TILT)), hold.k); BIG = lerp(BIG, 1.25, hold.k); close = Math.max(close, hold.k); }
+    // 後ろの機体が主役を殴った時は、その間だけ明るくして、誰が当てたかを見せる
+    const star = (e, by, to) => !cast || starring(spots, e, to), cutin = (i) => rec.events.reduce((a, e) => (e.type === "hit" && e.kind !== "gun" && e.by === i && t >= e.t - 3 && t < e.t + 12 && star(e, i, e.to) ? Math.max(a, clamp((t - e.t + 3) / 3, 0, 1) * clamp((e.t + 12 - t) / 4, 0, 1)) : a), 0), shine = cast && cast.map((c, i) => (c.dim ? cutin(i) : 0)), lit2 = (i) => (cast ? 1 - cast[i].dim * (1 - shine[i]) : 1), go = (i, v, axis) => (!replaying && t >= (graves[i]?.t ?? 1e9) ? graves[i][axis] ?? v : cast?.[i].w ? lerp(v, cast[i][axis], cast[i].w) : v);
     if (ground) { const side = Math.max(0, ((TUNE.zoneFrom + 0.6) * 2 * 0.44) / look.disc - W / 2 / cam.k); cam.x = clamp(cam.x, -side, side); } // 決勝の競技場の絵が途切れる所までは、横へ動かさない
     const fs = Math.max(11, cam.k * 1.02), level = cam.y, past = ms - eased.ms, ease = (was, to, ms) => (past < 0 || past > 500 || was === undefined ? to : was + (to - was) * (1 - Math.exp(-past / ms))); eased.ms = ms;
     // 機体が上の時計にかかる時は、一番下の機体が切れない所まで下げる。時計に近づくほど効くので、急には動かない
-    const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
+    const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (go(i, b.x + moved[i], "x") - cam.x) * cam.k, y: H / 2 + (go(i, b.y, "y") - cam.y) * cam.k * TILT }));
     // 会場の大きな画面では、時計は絵の上の帯にあるので、よけなくてよい（clockSize は0）
     //   熱と電力の説明が出ている間は、その札もよける
     const told = stage && lessonBox.w > 0 && lesson.classList.contains("high"), under = 8 + (told ? lessonBox.h : clockSize * (zoneNote.textContent ? 1.4 : 1)), half = told ? lessonBox.w / 2 : clockSize * 0.62, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
@@ -307,35 +317,41 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => (q.kind === "melee" ? q.by === i || q.to === i : q.kind === "super" && q.to === i) && t >= q.t && t < q.t + 5); if (!e) return t; const d = t - e.t; return e.t + (d < 0.5 ? d * 3 : d < 2.5 ? 1.5 : 1.5 + (d - 2.5) * 1.4); };
     // 押し合う機体の細かい揺れは、寄ると点滅のように見える。寄っている分だけ、前後0.3秒の平均の位置へ近づける
     const steady = (i, u) => { const p = read.bot(i, u); if (!close) return p; const near7 = [-6, -4, -2, 0, 2, 4, 6].map((d) => read.bot(i, clamp(u + d, 0, rec.ticks))), mean = (k) => near7.reduce((q, v) => q + v[k], 0) / 7; return { x: lerp(p.x, mean("x"), close), y: lerp(p.y, mean("y"), close) }; };
-    const S = 8.4 * BIG * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = steady(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by, gait: gait(i, u) }; });
+    const S = 8.4 * BIG * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = steady(i, u); return { ...b, x: go(i, bx + (u === t ? aside : apart(u))[i], "x"), y: go(i, by, "y"), gait: gait(i, u) }; });
+    // 主役の位置へ動かした分。弾と爆発も、見えている機体に合わせてずらす
+    const drawn = state.map((b, i) => { if (!cast) return { x: 0, y: 0 }; const p = read.bot(i, t); return { x: b.x - p.x, y: b.y - p.y }; }), pull = (i, axis) => (typeof i === "number" ? drawn[i][axis] : 0);
     // 殴る時と殴られた時は、必ず相手の方を向く。上下に並んだ2機が、背中合わせで打ち合って見えないように
     const facing = state.map((b, i) => { const s = posture(i, b, at[i]).swing, e = s ? s.to : hits.findLast((q) => q.to === i && q.kind === "melee" && t >= q.t && t < q.t + 14)?.by, d = e === undefined ? 0 : state[e].x - b.x; return Math.abs(d) > 0.05 ? Math.sign(d) : 0; });
+    // 主役の2機は、殴り合いの合間も向かい合わせる
+    if (cast) { const two = cast.map((c, i) => (c.star > 0.5 && !state[i].dead ? i : -1)).filter((i) => i >= 0); if (two.length === 2) for (const [i, j] of [two, two.toReversed()]) facing[i] = Math.sign(state[j].x - state[i].x) || facing[i]; }
     state.forEach((b, i) => { if (facing[i]) b.dir = facing[i]; });
+    // 主役の一撃の向き。当てた機体の足元から、受けた機体の足元へ、当てた機体の色のくさびを床に伸ばす
+    if (cast) for (const e of near(swings, 11)) { if (!e.hit || !star(e, e.by, e.to)) continue; const a = state[e.by], b = state[e.to], d = t - e.t, f = clamp(d / 2, 0, 1), ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y), n = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / n, uy = (by - ay) / n, tip = lerp(0, n + K * 1.4, f), w = K * 1.5; x.globalAlpha = 0.9 * (1 - (d / 11) ** 3); x.beginPath(); x.moveTo(ax, ay); x.lineTo(ax + ux * tip * 0.72 - uy * w * 0.6, ay + uy * tip * 0.72 + ux * w * 0.6); x.lineTo(ax + ux * tip * 0.72 - uy * w * 1.25, ay + uy * tip * 0.72 + ux * w * 1.25); x.lineTo(ax + ux * tip, ay + uy * tip); x.lineTo(ax + ux * tip * 0.72 + uy * w * 1.25, ay + uy * tip * 0.72 - ux * w * 1.25); x.lineTo(ax + ux * tip * 0.72 + uy * w * 0.6, ay + uy * tip * 0.72 - ux * w * 0.6); x.closePath(); x.lineWidth = K * 0.4; x.strokeStyle = INK; x.stroke(); x.fillStyle = COLORS[e.by]; x.fill(); x.globalAlpha = 1; }
     state.forEach((b, i) => {
       jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
         const px = X(b.x), py = Y(b.y), { swing, body: acting } = posture(i, b, at[i]), falling = b.dead ? t - b.out : 99;
         const body = b.dead ? (falling < 15 && !quiet ? 8 : 3) : acting ?? b.gait.body, img = bodies[i][body] ?? bodies[i][STAND_IN[body]] ?? bodies[i][0];
-        const hurt = lit.some((e) => e.who === i && t >= e.t && t < e.t + 2), run = !b.dead && b.gait.mode === RUN && !quiet && !swing, m = quiet ? STILL : motion(i, b, at[i], swing, falling, state);
+        const seen = lit2(i), hurt = seen > 0.5 && lit.some((e) => e.who === i && t >= e.t && t < e.t + 2), run = !b.dead && b.gait.mode === RUN && !quiet && !swing && !cast?.[i].w, m = quiet ? STILL : motion(i, b, at[i], swing, falling, state);
         if (run) for (let q = 1; q < 4; q++) { const p = read.bot(i, Math.max(0, t - q * 3)), f = q / 4; x.globalAlpha = 0.3 * (1 - f); x.fillStyle = "#cfc8ba"; x.beginPath(); x.arc(X(p.x) - b.dir * K, Y(p.y) + K * 0.4 - f * K * 0.5, K * (0.35 + f * 0.6), 0, 7); x.fill(); } x.globalAlpha = 1;
         x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6 * BIG, K * 1.15 * BIG, 0, 0, 7); x.fill();
         // 会場の画面では、殴っている機体の足元を、その機体の色で塗る。だれが殴ったかが、混戦でも分かるように
-        const lead = stage && swing && !b.dead; if (lead) { x.globalAlpha = 0.55 * Math.sin(clamp((t - swing.t + 4) / 11, 0, 1) * Math.PI); x.fillStyle = COLORS[i]; x.beginPath(); x.ellipse(px, py, K * 3.4 * BIG, K * 1.6 * BIG, 0, 0, 7); x.fill(); x.globalAlpha = 1; }
+        const lead = stage && swing && !b.dead && seen > 0.5; if (lead) { x.globalAlpha = 0.55 * Math.sin(clamp((t - swing.t + 4) / 11, 0, 1) * Math.PI); x.fillStyle = COLORS[i]; x.beginPath(); x.ellipse(px, py, K * 3.4 * BIG, K * 1.6 * BIG, 0, 0, 7); x.fill(); x.globalAlpha = 1; }
         // 足元の輪が、残りHPの目盛りになる。減ると、奥の方から手前へ縮む。前は頭の上に名前と棒を出していて、集まると重なって読めなかった
-        if (!b.dead) { const rx = K * 2.9 * BIG, ry = K * 1.4 * BIG, part = Math.PI * clamp(b.hp / 100, 0.04, 1); x.lineCap = "butt"; for (const [c, w, a] of [[INK, 0.86, Math.PI], ["#55555e", 0.5, Math.PI], [b.hp <= 30 && Math.floor(t / 12) % 2 ? "#ff3b1f" : COLORS[i], 0.5, part]]) { x.strokeStyle = c; x.lineWidth = Math.max(w * 5, K * w); x.beginPath(); x.ellipse(px, py, rx, ry, 0, Math.PI / 2 - a, Math.PI / 2 + a); x.stroke(); } }
+        if (!b.dead) { const rx = K * 2.9 * BIG, ry = K * 1.4 * BIG, part = Math.PI * clamp(b.hp / 100, 0.04, 1); x.lineCap = "butt"; x.globalAlpha = 0.35 + 0.65 * seen; for (const [c, w, a] of [[INK, 0.86, Math.PI], ["#55555e", 0.5, Math.PI], [b.hp <= 30 && Math.floor(t / 12) % 2 ? "#ff3b1f" : COLORS[i], 0.5, part]]) { x.strokeStyle = c; x.lineWidth = Math.max(w * 5, K * w); x.beginPath(); x.ellipse(px, py, rx, ry, 0, Math.PI / 2 - a, Math.PI / 2 + a); x.stroke(); } x.globalAlpha = 1; }
         if (b.charged && !b.dead) charging(i, px, py, K, t);
         if (!img) return;
         // 掛け声を出した機体は、体を大きく伸ばして吠え、足元から輪が2つ広がる
         const cry = b.dead || quiet || replaying ? null : crying(i); if (cry !== null) { const up = Math.sin(Math.min(1, cry * 2.2) * Math.PI) * 0.16; m.tall *= 1 + up; m.wide *= 1 + up * 0.7; for (const late of [0, 0.16]) { const f = (cry - late) * 2.4; if (f > 0 && f < 1) { x.globalAlpha = 1 - f; ring2(px, py, K * (3 + f * 7), COLORS[i]); x.globalAlpha = 1; } } }
         const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox + m.x * K, py + oy + K * (0.7 - m.up)); x.rotate(m.turn); x.scale(b.dir * m.wide, m.tall); limber(c, S, m.bend * K); x.restore(); };
-        if (b.dash) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
+        if (b.dash && !cast?.[i].w) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
         rims[i] = (alpha) => one(img.rim, 0, 0, alpha * 0.9);
-        one(img.c, 0, 0, 1); if (b.dead && falling > 15) one(img.dark, 0, 0, 0.55); if (hurt) one(img.white, 0, 0, quiet ? 0.2 : stage ? 0.26 : 0.45);
+        one(img.c, 0, 0, 1); if (b.dead && falling > 15) one(img.dark, 0, 0, 0.55); else if (seen < 0.98) one(img.dark, 0, 0, 0.58 * (1 - seen)); if (hurt) one(img.white, 0, 0, quiet ? 0.2 : stage ? 0.26 : 0.45);
         if (b.jam) { x.strokeStyle = "rgba(242,240,234,.75)"; x.lineWidth = K * 0.2; for (let q = 0; q < 3; q++) { const u = ((t * 0.05 + q / 3) % 1), ox = (q - 1) * K * 1.1; x.globalAlpha = 1 - u; x.beginPath(); x.moveTo(px + ox, py - K * (4 + u * 3)); x.bezierCurveTo(px + ox + K * 0.7, py - K * (4.7 + u * 3), px + ox - K * 0.7, py - K * (5.3 + u * 3), px + ox, py - K * (6 + u * 3)); x.stroke(); } x.globalAlpha = 1; }
       }]);
     });
     jobs.sort((p, q) => p[0] - q[0]).forEach((j) => j[1]());
     // 手前の機体に隠れた機体は、輪郭だけを上から重ねる
-    if (!replaying) state.forEach((b, i) => { if (b.dead || !rims[i]) return; const cover = Math.max(0, ...state.map((o, j) => (j === i || o.dead || o.y <= b.y ? 0 : clamp(1.6 - Math.abs(o.x - b.x) / 3.2, 0, 1) * clamp(1.5 - (o.y - b.y) / 4, 0, 1)))); if (cover > 0.05) rims[i](cover); });
+    if (!replaying) state.forEach((b, i) => { if (b.dead || !rims[i]) return; const cover = Math.max(0, ...state.map((o, j) => (j === i || o.dead || o.y <= b.y ? 0 : clamp(1.6 - Math.abs(o.x - b.x) / 3.2, 0, 1) * clamp(1.5 - (o.y - b.y) / 4, 0, 1)))); if (cover * lit2(i) > 0.05) rims[i](cover * lit2(i)); });
 
     /* 弾・ミサイル */
     const high = (s) => (typeof s.hit === "number" ? S * 0.36 : K * 2.1); // 当たる高さ。機体には胴の真ん中、壁には低い所
@@ -344,22 +360,24 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       const c = COLORS[s.by], lift = K * 2.2;
       if (s.kind !== "missile") { // 弾は、墨で縁取った玉に、先細りの尾を引かせる。大技は、その3倍の大きさ
         const big = s.kind === "super", gun = gunOf(roster[s.by].type), side = s.ex >= s.x ? 1 : -1, near = Math.min(1, Math.abs(s.ex - s.x) / 50 / 9); // 撃つ所は、口や砲。相手がすぐ前か、真上・真下にいる時は、体の中心へ寄せる
-        const ax = X(s.x / 50) + side * S * gun.at[0] * near, ay = Y(s.y / 50) - S * gun.at[1], bx = X(s.ex / 50), by = Y(s.ey / 50) - high(s), f = (t - s.t) / Math.max(1, s.end - s.t), px = lerp(ax, bx, f), py = lerp(ay, by, f), far = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / far, uy = (by - ay) / far, p = { px, py, ux, uy, K, far, go: f, t, color: c, ink: INK, core: BONE };
+        x.save(); if (cast && !big && !star(s, s.by, s.hit)) x.globalAlpha = 0.3; // 混戦の間は、主役でない弾を薄くする
+        const ax = X(s.x / 50 + pull(s.by, "x")) + side * S * gun.at[0] * near, ay = Y(s.y / 50 + pull(s.by, "y")) - S * gun.at[1], bx = X(s.ex / 50 + pull(s.hit, "x")), by = Y(s.ey / 50 + pull(s.hit, "y")) - high(s), f = (t - s.t) / Math.max(1, s.end - s.t), px = lerp(ax, bx, f), py = lerp(ay, by, f), far = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / far, uy = (by - ay) / far, p = { px, py, ux, uy, K, far, go: f, t, color: c, ink: INK, core: BONE };
         if (big) streak(x, { ...p, size: 1.55, tail: Math.min(far * f, K * 6.5) }); else bullet(x, gun, p);
         if (big && !quiet) for (let n = 0; n < 2; n++) { const r = K * (2 + ((t * 0.35 + n * 0.5) % 1) * 1.6); x.globalAlpha = 0.7 * (1 - ((t * 0.35 + n * 0.5) % 1)); x.strokeStyle = c; x.lineWidth = K * 0.26; x.beginPath(); x.ellipse(px - ux * K, py - uy * K, r * 0.45, r, Math.atan2(uy, ux), 0, 7); x.stroke(); x.globalAlpha = 1; }
-        if (t - s.t < (big ? 3 : 2)) burst(ax + ux * K * 0.8, ay + uy * K * 0.8, K * (big ? 2.4 : gun.flash), big ? 11 : 7, big ? c : "#ffd26a", s.id);
+        if (t - s.t < (big ? 3 : 2) && star(s, s.by, s.hit)) burst(ax + ux * K * 0.8, ay + uy * K * 0.8, K * (big ? 2.4 : gun.flash), big ? 11 : 7, big ? c : "#ffd26a", s.id);
+        x.restore();
       } else {
-        const p = s.path, pos = (u) => { let a = [s.t, s.x, s.y], b = a; for (let q = 0; q < p.length; q += 3) { b = [p[q], p[q + 1], p[q + 2]]; if (b[0] >= u) break; a = b; } const f = b[0] > a[0] ? clamp((u - a[0]) / (b[0] - a[0]), 0, 1) : 1; return [X(lerp(a[1], b[1], f) / 50), Y(lerp(a[2], b[2], f) / 50) - lift]; };
+        const p = s.path, pos = (u) => { let a = [s.t, s.x, s.y], b = a; for (let q = 0; q < p.length; q += 3) { b = [p[q], p[q + 1], p[q + 2]]; if (b[0] >= u) break; a = b; } const f = b[0] > a[0] ? clamp((u - a[0]) / (b[0] - a[0]), 0, 1) : 1, g = clamp((u - s.t) / Math.max(1, s.end - s.t), 0, 1); return [X(lerp(a[1], b[1], f) / 50 + lerp(pull(s.by, "x"), pull(s.hit, "x"), g)), Y(lerp(a[2], b[2], f) / 50 + lerp(pull(s.by, "y"), pull(s.hit, "y"), g)) - lift]; };
         for (let q = 14; q > 0; q--) { const u = t - q * 1.3; if (u < s.t) continue; const [a, b] = pos(u); x.globalAlpha = 0.65 * (1 - q / 15); x.fillStyle = q < 4 ? "#ffcf24" : "#d8d4cc"; x.beginPath(); x.arc(a, b, K * (0.25 + q * 0.055), 0, 7); x.fill(); } x.globalAlpha = 1;
         const [a, b] = pos(t), [a0, b0] = pos(t - 1.5), ang = Math.atan2(b - b0, a - a0); x.save(); x.translate(a, b); x.rotate(ang); x.fillStyle = c; x.strokeStyle = INK; x.lineWidth = K * 0.16; x.beginPath(); x.moveTo(K * 1.3, 0); x.lineTo(K * 0.4, -K * 0.42); x.lineTo(-K * 0.9, -K * 0.42); x.lineTo(-K * 1.3, -K * 0.85); x.lineTo(-K * 1.1, 0); x.lineTo(-K * 1.3, K * 0.85); x.lineTo(-K * 0.9, K * 0.42); x.lineTo(K * 0.4, K * 0.42); x.closePath(); x.stroke(); x.fill(); x.restore();
       }
     }
     /* 当たり・爆発・叫びの文字 */
     const glow = (who, at) => lit.some((e) => e.who === who && Math.abs(e.t - at) <= 1); // 明るい火花も、光らせてよい当たりだけ。ほかは暗い色で出す
-    for (const s of shots) if (s.kind === "gun" && s.hit !== null && t >= s.end && t < s.end + 4) burst(X(s.ex / 50), Y(s.ey / 50) - high(s), K * (s.hit === "wall" ? 0.7 : 1.25), 7, s.hit === "wall" ? "#8d8a86" : glow(s.hit, s.end) ? "#ffd26a" : "#a8622a", s.id);
+    for (const s of shots) if (s.kind === "gun" && s.hit !== null && t >= s.end && t < s.end + 4 && star(s, s.by, s.hit)) burst(X(s.ex / 50 + pull(s.hit, "x")), Y(s.ey / 50 + pull(s.hit, "y")) - high(s), K * (s.hit === "wall" ? 0.7 : 1.25), 7, s.hit === "wall" ? "#8d8a86" : glow(s.hit, s.end) ? "#ffd26a" : "#a8622a", s.id);
     // 当たった所から、装甲の破片が、弾の進む向きへ飛ぶ
-    if (!quiet) for (const s of shots) if (s.kind !== "missile" && s.hit !== null && t >= s.end && t < s.end + 7) {
-      const f = (t - s.end) / 7, big = s.kind === "super", ox = X(s.ex / 50), oy = Y(s.ey / 50) - high(s), turn = Math.atan2((s.ey - s.y) * TILT, s.ex - s.x); x.globalAlpha = 1 - f * f;
+    if (!quiet) for (const s of shots) if (s.kind !== "missile" && s.hit !== null && t >= s.end && t < s.end + 7 && (s.kind === "super" || star(s, s.by, s.hit))) {
+      const f = (t - s.end) / 7, big = s.kind === "super", ox = X(s.ex / 50 + pull(s.hit, "x")), oy = Y(s.ey / 50 + pull(s.hit, "y")) - high(s), turn = Math.atan2((s.ey - s.y) * TILT, s.ex - s.x); x.globalAlpha = 1 - f * f;
       for (let n = 0; n < (big ? 14 : 5); n++) { const a = turn + (((n * 37 + s.id * 11) % 100) / 100 - 0.5) * (big ? 3.2 : 1.9), r = K * (0.6 + f * (2.2 + ((n * 13 + s.id) % 7) * (big ? 0.9 : 0.4))), w = K * (big ? 0.5 : 0.34); x.save(); x.translate(ox + Math.cos(a) * r, oy + Math.sin(a) * r + f * f * K * 1.6); x.rotate(a + f * 5); x.fillStyle = INK; x.fillRect(-w - K * 0.08, -w * 0.5 - K * 0.08, w * 2 + K * 0.16, w + K * 0.16); x.fillStyle = n % 3 && typeof s.hit === "number" ? COLORS[s.hit] : "#8d8a86"; x.fillRect(-w, -w * 0.5, w * 2, w); x.restore(); }
       x.globalAlpha = 1;
     }
@@ -367,18 +385,19 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     for (const s of shots) if (s.kind === "super" && t >= s.t && t < s.t + 12 && !(typeof s.hit === "number" && (t >= s.end || s.end - s.t < 6))) { const b = state[s.by], f = (t - s.t) / 12; shout("大技！！", X(b.x), Y(b.y) - K * (8 + f * 1.2), K * 2.6, BONE, 1 - f * f * f, b.dir * -0.1, COLORS[s.by]); }
     for (const e of near(dashes, 8)) { const a = 1 - (t - e.t) / 8, p = read.bot(e.by, e.t), q = state[e.by]; x.globalAlpha = a; x.strokeStyle = BONE; x.lineWidth = K * 0.14; x.beginPath(); for (let j = -2; j <= 2; j++) { x.moveTo(X(p.x), Y(p.y) - K * (2.4 + j * 0.8)); x.lineTo(lerp(X(p.x), X(q.x), 0.8), lerp(Y(p.y), Y(q.y), 0.8) - K * (2.4 + j * 0.8)); } x.stroke(); x.globalAlpha = 1; }
     // 会場の画面では、叫びの文字は一番新しい一撃の1つだけにし、殴った機体の色で縁取る。弾き飛ばした一撃は、後の一撃に消されない
-    const struck = near(swings, 7).filter((e) => e.hit), loud = struck.findLast((e) => e.blow) ?? struck.at(-1);
+    const struck = near(swings, 7).filter((e) => e.hit && star(e, e.by, e.to) && (!cast || e.blow)), loud = struck.findLast((e) => e.blow) ?? struck.at(-1);
     // 当たった火花は3刻みで消す。よろけた姿勢が見えるように
-    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, far = stage ? 1.05 : 0.6, ax = lerp(X(a.x), X(b.x), far), ay = lerp(Y(a.y), Y(b.y), far) - K * 2.4; /* 会場の画面では、伸ばした腕を隠さないよう、火花と弧は拳の先に出す */ x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (stage ? 0.85 + f * 1.2 : 1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; if (!stage || e === loud) shout(e.big ? "大技 ズガァァン！！" : e.blow ? "ドッゴォォン！" : e.t % 3 ? "ドガッ" : "ガギィン", stage ? lerp(X(a.x), X(b.x), 0.5) : ax + a.dir * K * 2, stage ? Math.min(H - K * 2, Math.max(Y(a.y), Y(b.y)) + K * (4.6 + f * 0.6)) : ay - K * (2.2 + f * 1.4), K * (e.blow ? 2.5 : 1.9), stage ? BONE : "#ffcf24", 1 - f * f, a.dir * -0.14, stage && COLORS[e.by]); } x.globalAlpha = 1; }
+    for (const e of near(swings, 7)) { if (!star(e, e.by, e.to)) continue; const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, far = stage ? 1.05 : 0.6, ax = lerp(X(a.x), X(b.x), far), ay = lerp(Y(a.y), Y(b.y), far) - K * 2.4; /* 会場の画面では、伸ばした腕を隠さないよう、火花と弧は拳の先に出す */ x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (stage ? 0.85 + f * 1.2 : 1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; if (!stage || e === loud) shout(e.big ? "大技 ズガァァン！！" : e.blow ? "ドッゴォォン！" : e.t % 3 ? "ドガッ" : "ガギィン", stage ? lerp(X(a.x), X(b.x), 0.5) : ax + a.dir * K * 2, stage ? Math.min(H - K * 2, Math.max(Y(a.y), Y(b.y)) + K * ((cast ? 7.4 : 4.6) + f * 0.6)) : ay - K * (2.2 + f * 1.4), K * (e.blow ? 2.5 : 1.9), stage ? BONE : "#ffcf24", 1 - f * f, a.dir * -0.14, stage && COLORS[e.by]); } x.globalAlpha = 1; }
     const supersHit = near(ends, 12).filter((e) => e.big && typeof e.hit === "number"), top = supersHit.findLast((e) => outs.some((o) => o.t === e.t && o.who === e.hit)) ?? supersHit.at(-1); // 大技が同時に当たったら、文字は1つだけ。倒した方を優先する
-    for (const e of near(ends, 12)) { const f = (t - e.t) / 12, px = X(e.x), py = Y(e.y) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (e.big && !quiet && !outs.some((o) => o.t === e.t)) { x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 9), BONE); x.globalAlpha = 1; } if (big) e.big ? e === top && shout(stage ? "大技 ズガァァン！！" : "大技！！", clamp(px, W * 0.25, W * 0.75), Math.max(H * 0.2, py - K * (7 + f * 1.5)), K * 2.7, BONE, 1 - f * f, -0.1, COLORS[e.by]) : shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
-    for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1 || (stage && !big)) continue; /* 銃の細かい数字は、会場の画面では出さない。HPの棒で分かる */ x.globalAlpha = 1 - f * f; const off = stage && big && e.by !== undefined ? (b.x >= read.bot(e.by, e.t).x ? 1 : -1) * (e.blow ? 5.4 : 4) : 0; /* 殴られた機体の体に重ならない、外側へ出す */ text(`${v}`, X(b.x) + K * (off + (((e.t * 7) % 5) - 2) * 0.6), Y(b.y) - K * ((e.kind === "super" ? 1.6 : 6.4) + f * 2.2), K * (e.blow ? 3.8 : big ? 2.6 : 1.05), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
+    for (const e of near(ends, 12)) { if (!e.big && !star(e, e.by, e.hit)) continue; const f = (t - e.t) / 12, px = X(e.x + pull(e.hit, "x")), py = Y(e.y + pull(e.hit, "y")) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (e.big && !quiet && !outs.some((o) => o.t === e.t)) { x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 9), BONE); x.globalAlpha = 1; } if (big) e.big ? e === top && shout(stage ? "大技 ズガァァン！！" : "大技！！", clamp(px, W * 0.25, W * 0.75), Math.max(H * 0.2, py - K * (7 + f * 1.5)), K * 2.7, BONE, 1 - f * f, -0.1, COLORS[e.by]) : shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
+    for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1 || (stage && !big)) continue; if (cast) { if (e.kind !== "super" && !star(e, e.by, e.to)) continue; const c = state[e.to], mate = state.findIndex((_, i) => i !== e.to && cast[i].star > 0.5), third = mate >= 0 && mate !== e.by, out = Math.sign(c.x - state[third ? mate : e.by].x) || 1; x.globalAlpha = (1 - f ** 4) * (e.kind === "super" || e.blow ? 1 : cast[e.to].star); /* 後ろの機体からの一撃の数字は、主役どうしの数字に重ならないよう、さらに外側へ出す */ tally(`${v}`, X(c.x) + K * out * (third ? 6.4 : 2.2), Y(c.y) - K * (10.5 + f * 1.4), K * (e.blow || e.kind === "super" ? 4.6 : 3.4), COLORS[e.by]); x.globalAlpha = 1; continue; } /* 混戦の間は、主役の一撃だけを、当てた機体の色で縁取って出す */ /* 銃の細かい数字は、会場の画面では出さない。HPの棒で分かる */ x.globalAlpha = 1 - f * f; const off = stage && big && e.by !== undefined ? (b.x >= read.bot(e.by, e.t).x ? 1 : -1) * (e.blow ? 5.4 : 4) : 0; /* 殴られた機体の体に重ならない、外側へ出す */ text(`${v}`, X(b.x) + K * (off + (((e.t * 7) % 5) - 2) * 0.6), Y(b.y) - K * ((e.kind === "super" ? 1.6 : 6.4) + f * 2.2), K * (e.blow ? 3.8 : big ? 2.6 : 1.05), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
     for (const e of near(heals, 24)) { if (!e.amount) continue; const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
     for (const e of near(jams, 18)) { const b = state[e.by], f = (t - e.t) / 18; if (!b.dead && (!stage || hot1 === e)) shout("過熱！", X(b.x), Y(b.y) - K * (7 + f), K * 1.7, "#ff8a3c", 1 - f * f, 0.05); }
     for (const e of near(outs, 30)) { const b = state[e.who], f = (t - e.t) / 30, px = X(b.x), py = Y(b.y) - K * 1.6; x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 13), BONE); if (f < 0.2) { burst(px, py, K * (3 + f * 24), 16, "#ff5a2c", e.t); burst(px, py, K * (2 + f * 13), 12, "#ffe27a", e.t + 5); } for (let j = 0; j < 12; j++) { const a = j * 0.53 + e.who, r = K * (1 + f * (5 + (j * 37) % 5)); x.fillStyle = j % 3 ? COLORS[e.who] : "#8d8a86"; x.save(); x.translate(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.7 + f * f * K * 6); x.rotate(f * 9 + j); x.fillRect(-K * 0.35, -K * 0.2, K * 0.7, K * 0.4); x.restore(); } x.globalAlpha = 1; }
     /* 名札 */
     state.forEach((b, i) => {
-      if (b.dead) return; const px = X(b.x), py = Y(b.y) + K * 1.4 * BIG + fs * 1.05, wide = Math.max(fs * 2, label(i).length * fs * 0.5) + K * 2.6 * BIG;
+      if (b.dead) return; if (cast) { const a = clamp((cast[i].star - 0.55) * 4, 0, 1); eased.name[i] = a; if (a > 0.05) { const z = Math.max(17, K * 1.9), py = Y(b.y) + K * 1.4 * BIG + z * 1.1; x.save(); x.globalAlpha = a; x.font = `900 ${z}px "Zen Kaku Gothic New", sans-serif`; const w = x.measureText(label(i)).width + z * 0.9; x.fillStyle = INK; x.fillRect(X(b.x) - w / 2 - 3, py - z * 0.72 - 3, w + 6, z * 1.44 + 6); x.fillStyle = COLORS[i]; x.fillRect(X(b.x) - w / 2, py - z * 0.72, w, z * 1.44); x.fillStyle = INK; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(label(i), X(b.x), py); x.restore(); } return; } // 混戦の間は、主役の2機だけに、機体の色の名札を付ける
+      const px = X(b.x), py = Y(b.y) + K * 1.4 * BIG + fs * 1.05, wide = Math.max(fs * 2, label(i).length * fs * 0.5) + K * 2.6 * BIG;
       // 名前は足元に置く。手前の機体の体にかかる所では消す。だれかは、機体の色と、画面の端の札で分かる。自分の「あなた」だけは、いつも出す
       const hidden = i !== me && state.some((o, j) => j !== i && !o.dead && Math.abs(X(o.x) - px) < wide && Y(o.y) + K * 1.4 * BIG > py - fs && Y(o.y) - K * 6.6 * BIG < py), show = (eased.name[i] = ease(eased.name[i], hidden ? 0 : 1, 120)); if (show < 0.03) return;
       x.globalAlpha = show; text(label(i), px, py, fs * (i === me ? 1.15 : 1), i === me ? "#ffcf24" : "#fff", i === me ? "900 " : "700 ", '"Zen Kaku Gothic New", sans-serif'); x.globalAlpha = 1;
@@ -427,6 +446,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const ring2 = (a, b, r, c) => { x.strokeStyle = c; x.lineWidth = Math.max(2, r * 0.07); x.beginPath(); x.ellipse(a, b, r, r * TILT, 0, 0, 7); x.stroke(); };
   function burst(a, b, r, n, c, seed) { x.beginPath(); for (let i = 0; i < n * 2; i++) { const u = (i / (n * 2)) * 6.283 + seed, q = i % 2 ? r * 0.45 : r * (0.8 + ((seed * 13 + i * 7) % 5) * 0.1); x.lineTo(a + Math.cos(u) * q, b + Math.sin(u) * q); } x.closePath(); x.lineWidth = Math.max(1.5, r * 0.14); x.strokeStyle = INK; x.lineJoin = "miter"; x.stroke(); x.fillStyle = c; x.fill(); }
   function text(s, a, b, size, c, weight, font) { x.font = `${weight}${size}px ${font}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; x.lineWidth = Math.max(3, size * 0.2); x.strokeStyle = INK; x.strokeText(s, a, b); x.fillStyle = c; x.fillText(s, a, b); }
+  function tally(s, a, b, size, rim) { x.font = `italic 900 ${size}px ${NUM}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; for (const [w, c] of [[0.5, INK], [0.36, rim], [0.12, INK]]) { x.lineWidth = size * w; x.strokeStyle = c; x.strokeText(s, a, b); } x.fillStyle = "#fff"; x.fillText(s, a, b); }
   function shout(s, a, b, size, c, alpha, turn, rim) { const half = Math.max(15, size) * s.length * 0.5, lane = (stage && W > 900 ? W * 0.3 : W / 2) - half; if (lane > 0) a = clamp(a, W / 2 - lane, W / 2 + lane); x.save(); // 左右の表示に隠れない所へ寄せる
  x.globalAlpha = clamp(alpha, 0, 1); x.translate(a, b); x.rotate(turn); if (rim) { const z = Math.max(15, size); x.font = `${z}px ${SHOUT}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; for (const [w, col] of [[0.62, INK], [0.48, rim]]) { x.lineWidth = z * w; x.strokeStyle = col; x.strokeText(s, 0, 0); } } text(s, 0, 0, Math.max(15, size), c, "", SHOUT); x.restore(); }
 
@@ -452,7 +472,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); const box = std.parentNode, li = planRows[v] ?? std; if (v !== -9) box.scrollTop = li.offsetTop - box.offsetTop - (box.clientHeight - li.offsetHeight) / 2; });
     // 自分が脱落した時。見続けるだけの時間に、何が起きたかを画面に残す
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
-    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); dodge(lesson); }); // 機体の少ない方（上か下）に出す
+    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); hang(lesson, e.by); });
     if (stage) put("super", supers.some((s) => t >= s && t < s + 30), (v) => root.classList.toggle("super", v)); // 大技が出てから当たるまで、文字の札で隠さない
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
@@ -499,10 +519,12 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (!stage || !view.k || !H) return; const t = clamp(tickAt(rec, elapsed()), 0, rec.ticks), at = roster.map((_, i) => read.bot(i, t)).filter((b) => !b.dead).map((b) => 0.5 + ((b.y - view.y) * view.k * TILT) / H);
     el.classList.toggle("high", at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
   }
+  // 作戦の言葉と説明は、会場の大きな画面では、その機体の札のすぐ下に出す。真ん中に出すと、戦っている機体に重なる
+  function hang(el, i) { const own = stage && W > 900; if (own) cards[i].root.append(el); else if (el.parentNode !== root.firstChild) root.firstChild.append(el); el.classList.toggle("hung", own); if (!own) dodge(el); else el.classList.remove("high"); }
   let hush; const speak =({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
     if (late > 1800) return;
-    dodge(phrase); phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800 - Math.max(0, late));
+    hang(phrase, who); phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800 - Math.max(0, late));
   };
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない
