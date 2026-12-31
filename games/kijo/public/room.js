@@ -22,13 +22,13 @@ export function enterRoom(root, roomId, role, token) {
 
   const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, "つなぎ直しています…");
   let stage;
-  const stop = (title, text) => { over = true; root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
+  const stop = (title, text) => { over = true; audio.end(); root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me, sounds); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
   const hush = () => { clearTimeout(ending); voice.hush(); };
-  const H = hud({ me, audio: audio.el, sounds, onarm: (t) => control.arm(t) });
+  const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {} });
   root.className = `room ${role}`;
-  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("p", { class: "skip" }, "押すと結果へ"), link, panel);
+  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("p", { class: "skip" }, "押すと結果へ"), link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
   stage.onevent = (name, e) => H.event(name, e, stage);

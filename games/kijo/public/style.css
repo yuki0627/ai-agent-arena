@@ -160,7 +160,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .shout.huge { top: 15%; } [data-scene="winner"] .shout.huge { top: auto; bottom: 9%; } [data-scene="winner"] .caption { visibility: hidden; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
 .room:not(.spectator) .shout:not(.huge) { top: 20%; } .room:not(.spectator) .shout:not(.huge) b { font-size: clamp(2rem, 9vw, 4rem); }
 
-.bottom { position: absolute; inset: auto 0 0; z-index: 3; padding: 26px var(--edge) calc(10px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; gap: 8px; background: linear-gradient(transparent, #0b1014b3 60%); pointer-events: none; transition: opacity .3s; }
+.bottom { position: absolute; inset: auto 0 0; z-index: 3; padding: 26px var(--edge) calc(56px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; gap: 8px; background: linear-gradient(transparent, #0b1014b3 60%); pointer-events: none; transition: opacity .3s; }
 .bottom > * { pointer-events: auto; }
 .caption { max-width: min(100%, 24em); padding: 5px 18px; border-radius: 6px; background: #0b1014d9; border-left: 5px solid var(--lamp); font-weight: 900; font-size: clamp(1rem, 2.2vw, 2.1rem); line-height: 1.45; pointer-events: none; }
 .feed { position: relative; max-width: 100%; min-height: 1.9em; padding: 3px 14px; border-radius: 5px; background: #0b1014d9; font-weight: 700; font-size: clamp(.92rem, 1.2vw, 1.15rem); line-height: 1.5; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -174,11 +174,15 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .aim { position: relative; width: min(560px, 100%); overflow: hidden; padding: 4px 10px; border-radius: 6px; background: #0b1014b3; text-align: center; font-weight: 700; font-size: .92rem; line-height: 1.5; color: #d7cfbf; pointer-events: none; }
 .aim i { position: absolute; inset: 0 auto 0 0; background: #6b5a1d; } .aim span { position: relative; }
 .aim.ready { color: var(--ink); } .aim.ready i { background: var(--lamp); }
-.sounds { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; font-size: .82rem; }
-.sounds :is(button, summary) { min-height: 40px; } .sounds .sound-panel { top: auto; bottom: calc(100% + 8px); } /* ボタンが画面の下にあるので、上へ開く */
+/* 音のボタン。試合中は右下、準備と決着の後は、紙やボタンに隠れない上の端に置く */
+.sounds { position: absolute; right: var(--edge); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 11; font-size: .82rem; }
+.sounds :is(button, summary) { min-height: 40px; }
+.room:is([data-phase="lobby"], [data-phase="over"]) .sounds { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
+@media (min-width: 901px) { .room[data-phase="playing"] .sound-panel { top: auto; bottom: calc(100% + 8px); } .room[data-scene="card"] .sounds { right: auto; left: var(--edge); } .room[data-scene="card"] .sound-panel { right: auto; left: 0; } }
+@media (max-width: 900px) { .room .panel { padding-top: 58px; } }
 .orders { width: min(560px, 100%); display: grid; gap: 2px; max-height: 24dvh; overflow-y: auto; padding: 8px 12px; border-radius: 6px; background: #0b1014b3; font-size: .86rem; line-height: 1.5; }
 .orders li { display: flex; gap: 10px; color: #d7cfbf; } .orders li.done { color: var(--lamp); } .orders em { margin-left: auto; font-style: normal; }
-@media (min-width: 900px) { .spectator .feed { display: none; } .spectator .bottom { padding-bottom: 18px; } .spectator .sounds { position: absolute; right: var(--edge); bottom: 14px; opacity: .5; } .spectator .sounds:is(:hover, :focus-within, :has(.shut, [open])) { opacity: 1; } .spectator .caption { margin-bottom: 34px; } }
+@media (min-width: 900px) { .spectator .feed { display: none; } .spectator .bottom { padding-bottom: 18px; } .spectator[data-phase="playing"] .sounds { opacity: .5; } .spectator[data-phase="playing"] .sounds:is(:hover, :focus-within, :has(.shut, [open])) { opacity: 1; } .spectator .caption { margin-bottom: 34px; } }
 
 .count { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
 .count b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .count p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .count .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
@@ -194,7 +198,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .again { left: var(--edge); top: calc(var(--edge) + 8px); padding: 4px 16px; border-radius: 5px; background: #c8240c; color: #fff; font-size: clamp(1rem, 2vw, 1.8rem); }
 .skip { right: var(--edge); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); opacity: .75; font-size: .9rem; text-shadow: 0 1px 6px #000; }
 .room[data-scene="replay"] .again, .room:is([data-scene="replay"], [data-scene="winner"]) .skip { visibility: visible; }
-.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .top, .room:is([data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.tools, .aim, .orders, .feed, .sounds) { opacity: 0; pointer-events: none; }
+.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .top, .room:is([data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.tools, .aim, .orders, .feed) { opacity: 0; pointer-events: none; }
 .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::before, .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::after { content: ""; position: absolute; left: 0; right: 0; height: 6.5dvh; z-index: 2; background: #000; animation: bars .3s; } /* 映画のような上下の帯 */
 .room::before { top: 0; } .room::after { bottom: 0; }
 @keyframes bars { from { height: 0; } }
