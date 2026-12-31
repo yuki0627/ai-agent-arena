@@ -37,8 +37,8 @@ export function createBgm({ audience = false, track = null } = {}) {
   }
   // 選んだ曲だけを読み込んで、繰り返す。loop は、繰り返す範囲（秒）。前後に続きの音が付いているので、端末ごとの mp3 の頭のずれがあっても途切れない
   async function start() {
-    await known; const t = now(); if (!on || !isOpen() || !t || playing?.id === t.id) return;
-    const mine = ++turn;
+    await known; const t = now(); if (!on || !isOpen() || !t) return;
+    const mine = ++turn; if (playing?.id === t.id) return; // 読み込んでいる間に元の曲へ戻された時は、後から届いた曲を鳴らさない
     try {
       const res = await fetch(`/bgm/${t.file}`), buffer = res.ok && await audio.decodeAudioData(await res.arrayBuffer());
       if (!buffer || mine !== turn || !on || playing?.id === t.id) return;
@@ -50,7 +50,9 @@ export function createBgm({ audience = false, track = null } = {}) {
   function halt() { turn++; fadeOut(); }
 
   for (const type of ["click", "keydown"]) addEventListener(type, () => { if (on && !isOpen()) wake(); });
-  addEventListener("pagehide", () => audio?.suspend?.()); addEventListener("pageshow", () => { if (on && audio) audio.resume?.().catch(() => {}); });
+  // 裏に回ったタブでは止める。会場の PC で次の部屋を開いた時に、前の部屋の曲と重ならないようにする
+  const rest = () => { audio?.suspend?.()?.catch?.(() => {}); }, back = () => { if (on && audio && !document.hidden) audio.resume?.()?.then?.(start)?.catch?.(() => {}); };
+  addEventListener("pagehide", rest); addEventListener("pageshow", back); addEventListener("visibilitychange", () => (document.hidden ? rest() : back()));
   addEventListener("arena-voice", (e) => { speaking = !!e.detail?.speaking; slide(duck?.gain, speaking ? DUCK : 1, speaking ? 0.2 : 0.8); });
 
   /* ---------- 操作 ---------- */
@@ -70,5 +72,7 @@ export function createBgm({ audience = false, track = null } = {}) {
 
   function hush(seconds) { clearTimeout(quiet); slide(scene?.gain, 0, 0.15); quiet = setTimeout(() => slide(scene?.gain, mood, 0.6), seconds * 1000); }
   function level(x) { mood = Math.min(1, Math.max(0, x)); slide(scene?.gain, mood, 1); }
-  return { el, hush, level, open: isOpen, on: () => on };
+  // 部屋に入れなくなり、パネルが画面から消える時に呼ぶ。設定は変えない
+  function end() { on = false; draw(); halt(); }
+  return { el, hush, level, end, open: isOpen, on: () => on };
 }
