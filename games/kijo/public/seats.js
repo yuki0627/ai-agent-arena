@@ -1,6 +1,8 @@
 // 観戦の画面の、推しの兵士。共通の観客席の部品（/crowd.js）をつなぎ、選んだ人の名前を兵士の上に、声援を兵士のまわりに出す。
-import { SIDE_NAME, fill, h } from "./util.js";
+import { BASE } from "./base.js";
+import { SIDE_NAME, fill, h, svg } from "./util.js";
 import { crowdBoard } from "/crowd.js";
+import { qrSvg } from "/qr.js";
 
 const split = (id) => { const [side, n] = id.split("-"); return { side, number: Number(n) }; };
 
@@ -21,6 +23,7 @@ export function seats({ room, key, stage }) {
     },
     oncheer: ({ option, word, id }) => { moved.set(id, option); stage.fans = namesOn(last, moved); stage.cheer(split(option), word, last?.people.find((p) => p.id === id)?.name ?? ""); },
   });
+  board.join.querySelector(".qr").replaceWith(svg(qrSvg(`${location.origin}${BASE}/seat#${room}`))); // 共通のページではなく、紙と机の見た目のページ（seat.html）を開いてもらう
   const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
 
   // 結果の紙に出す、推しの成績。発表（一番の働きが決まる）の後に、点も出る

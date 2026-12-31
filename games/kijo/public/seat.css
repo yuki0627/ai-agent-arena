@@ -1,0 +1,32 @@
+/* 観客のスマホ。夜の机の上に、名札と作戦書の紙を1枚置く。部品と動きは共通の /crowd.css のままで、色・紙・書体だけを style.css にそろえる */
+:root { --ink: #0b1014; --paper: #f4eedf; --mute: #5a5040; --lamp: #ffd34d; --display: "Dela Gothic One", "Noto Sans JP", "Hiragino Kaku Gothic StdN", sans-serif; }
+body { min-height: 100svh; margin: 0; background: #0c1013 linear-gradient(#0b101466, #0b1014b3 40%) fixed; color: var(--paper); -webkit-text-size-adjust: 100%; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(#0b101480, #0b1014b3), url(/games/kijo/hero-tall.jpg) 50% 40% / cover; } /* fixed の背景は、iPhone で動かないことがあるので、別の面に敷く */
+#seat { min-height: 100svh; padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); }
+#seat.crowd-phone { --crowd-paper: #fffdf7; --crowd-ink: var(--ink); --crowd-gold: var(--lamp); gap: 10px; }
+
+#seat header { align-items: center; padding: 0 4px; } #seat .game { font-size: 1.1rem; font-weight: 900; color: #fff3d6; } #seat .score { padding: 2px 12px; border-radius: 4px; background: var(--lamp); color: var(--ink); } #seat .score:empty { display: none; }
+#seat .mine .crowd-tag { transform: rotate(-1.5deg); } #seat .crowd-tag :is(.front, .back) { border-radius: 4px; } #seat .crowd-tag .front { box-shadow: 0 3px 10px #000a; } #seat .crowd-tag[data-state="wait"] .front { background: #e6dcc3; }
+#seat .crowd-tag[data-state="wrong"] { opacity: .8; } #seat .rename { color: #f4eedf; } #seat .status { padding: 8px 14px !important; border-radius: 6px; background: var(--paper); color: var(--ink); }
+#seat .crowd-clock { background: #0b1014b3; }
+
+/* 作戦書の紙。上の端をテープで机に留める */
+#seat section { position: relative; flex: 0 1 auto; margin-top: 12px; padding: 24px 16px 26px; border-radius: 3px; background: repeating-linear-gradient(transparent 0 31px, #8a7a5a14 31px 32px), var(--paper); color: var(--ink); box-shadow: 0 2px 0 #fff6 inset, 0 24px 60px #000a; }
+#seat section::before { content: ""; position: absolute; left: 50%; top: -11px; width: 108px; height: 24px; transform: translateX(-50%) rotate(-1.5deg); background: #e6cf93; box-shadow: 0 1px 3px #0004; }
+#seat h1 { font-size: 1.4rem; } #seat .hint { color: var(--mute); font-weight: 700; }
+
+/* 押すボタン。兵士の軍の色で塗り、紙に印刷した札のように、角を小さく、縁を墨で囲む */
+#seat :is(.options, .words, .targets) button { border: 2px solid var(--ink); border-radius: 6px; text-shadow: none; box-shadow: 0 4px 0 var(--ink); }
+#seat :is(.options, .words, .targets) button:active { box-shadow: none !important; }
+#seat :is(.options, .words) { gap: 12px; } #seat .words button { min-height: 72px; }
+#seat .options:has([aria-pressed="true"]) [aria-pressed="false"] { opacity: 1; filter: saturate(.4); } /* 薄くすると、紙の上では白い字が読めない */ #seat [aria-pressed="true"] { outline: 4px solid #d98e00; outline-offset: 2px; }
+/* 応援する相手は、上に青、下に橙。10人でも2行に収め、声援のボタンまで1画面に入れる */
+#seat .targets { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 8px; } #seat .targets button { min-height: 54px; padding: 0; font-size: 1.02rem; white-space: nowrap; }
+#seat .targets button[style*="#1f6fc4"] { grid-row: 1; } #seat .targets button[style*="#c2540f"] { grid-row: 2; }
+
+#seat .ask.right h1 { color: #8a4b00; } #seat .ask.right h1, #seat .ask.wrong h1 { font: 400 2.1rem/1.3 var(--display); }
+#seat .counts li { background: linear-gradient(90deg, color-mix(in srgb, var(--c, #5c6fa8), #fff 62%) var(--w), #e6dcc3 0); color: var(--ink); border-radius: 4px; }
+#seat .entry { gap: 14px; } #seat .entry input { border: 2px solid var(--ink); border-radius: 6px; } #seat .go { border: 2px solid var(--ink); border-radius: 6px; background: var(--ink); color: var(--paper); box-shadow: none; }
+#seat .news { border: 2px solid var(--ink); border-radius: 6px; background: var(--lamp); color: var(--ink); }
+#seat .ended { padding: 24px 18px; border-radius: 3px; background: var(--paper); color: var(--ink); } #seat :focus-visible { outline: 3px solid #a63c00; outline-offset: 3px; } #seat .rename:focus-visible { outline-color: #fff; }
+@media (max-height: 700px) { #seat .mine .crowd-tag { --tag: 1.2rem; width: 8.4rem; } #seat .words button { min-height: 60px; } #seat section { padding-top: 20px; } }
