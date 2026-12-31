@@ -372,12 +372,14 @@ function run(fighters, seed, gift, arena) {
     for (const [e, u, blow] of pushes) { const k = blow ? T.melee.blow : T.melee.push; e.pushX += u.x * k; e.pushY += u.y * k; if (blow) { e.stun = sec(T.melee.stun); e.swing = 0; e.vx = e.vy = 0; } }
     // 機体どうしは重ならない
     // 動かす量を全部の組で先に数え、全機を同時に動かす。1組ずつ動かすと、後の組ほど動いた後の位置で数えることになる
+    //   壁に押し返されて離れきれない時は、1回おきに、壁に沿って横へもずらす。横の向きは2機で反対になる
     const live = alive();
-    for (let n = 0; n < 3; n++) {
+    for (let n = 0; n < 24; n++) {
       const move = live.map(() => ({ x: 0, y: 0 })); let touch = false;
       for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
-        const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d; if (over <= 1e-6) continue;
-        const u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; touch = true;
+        const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d; if (over <= 0.01) continue;
+        let u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; touch = true;
+        if (n > 2 && n % 2) u =unit(u.x - u.y * s.hand, u.y + u.x * s.hand);
         move[i].x += u.x * over / 2; move[i].y += u.y * over / 2; move[j].x -= u.x * over / 2; move[j].y -= u.y * over / 2;
       }
       if (!touch) break;
