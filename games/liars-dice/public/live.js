@@ -37,6 +37,8 @@ export function live({ root, roomId, role, token, apply, onlost, onended = () =>
 
   return {
     connect, post, refresh,
+    // 観戦画面が、読み上げの始まりと終わりを部屋に知らせる。届かなくても、部屋は待たずに進む
+    tell(message) { if (socket?.readyState === 1) socket.send(JSON.stringify(message)); },
     // 読み上げの音声を取りに行く（/voice.js から使う）
     sound: (id, signal) => fetch(url(`voice/${id}`), { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }),
     // 進んでいるはずの場面で更新が途絶えた時に聞き直す。まず WebSocket で聞き、前回の返事がまだなら HTTP で取り直す。

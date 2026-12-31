@@ -10,4 +10,10 @@ export const PRESETS = [
 export const HELLO = { id: "hello", voice: "host", text: "読み上げを始めます" };
 // ダウトのひとことを読み終えるまでに足す時間（ミリ秒）。公開中の長さ（src/room.js）と、画面の演出（room.js）の両方で使う
 export const talkMs = (say) => Math.min(60, [...(say ?? "")].length) * 110;
+// ダウトの後に見せる順番と、遅くともその順番へ進む時刻（ミリ秒。ひとことの分の talkMs を足す）。
+// 1 サイコロを開ける、2 数える、3 判定、4 優勝（試合が決まった時だけ）。実況の声が早ければ、観戦画面は早く進む。
+// 手元と観客の画面は、いつもこの時刻まで待つので、会場の画面より先に答えが出ない。3 までを、次のラウンドまでの時間（src/room.js の PACE.reveal）より短くする
+export const STAGE_MS = [2000, 3400, 5000, 6900];
+// 実況の声が早くても、これより前には進まない。「ダウト！」の画面と、開ける前のためを見せるため
+export const STAGE_MIN = [1500, 2500, 3500, 5000];
 export const LIMITS = { name: 16, intro: 24, strategy: 1000 };

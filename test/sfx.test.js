@@ -34,14 +34,14 @@ async function stage({ list = LIST, web = true, saved, audience = true, missing 
 
 t("画面: 押されるまでは鳴らず、その後は mp3 を、なければ合成音を鳴らす。知らない名前と連打は鳴らさない", async () => {
   const s = await stage(); a.equal(s.sfx.play("boom"), false); a.deepEqual(s.asked, ["/games/x/sfx/sounds.json"], "押されるまで mp3 を取りに行かない"); await s.touch(); a.deepEqual(s.asked.slice(1), ["/games/x/sfx/boom.mp3"]);
-  a.equal(s.sfx.play("boom"), true); a.equal(s.sfx.play("boom"), false, "連打"); a.deepEqual(s.heard, ["mp3"]); a.equal(s.sfx.play("tap"), true); a.ok(s.heard.includes("synth")); for (const x of ["nope", "constructor", undefined]) a.equal(s.sfx.play(x), false);
-  s.heard.length = 0; s.sfx.stop(); a.deepEqual(s.heard, ["cut", "cut"]);
+  a.equal(s.sfx.play("boom"), true); a.equal(s.sfx.play("boom"), false, "連打"); a.deepEqual(s.heard, ["mp3"]); a.equal(s.sfx.play("tap"), true); a.equal(s.sfx.play("tap", { delay: 0.2 }), true, "ずらして鳴らす音は、連打に数えない"); a.ok(s.heard.includes("synth")); for (const x of ["nope", "constructor", undefined]) a.equal(s.sfx.play(x), false);
+  s.heard.length = 0; s.sfx.stop(); a.deepEqual(s.heard, ["cut", "cut", "cut"]);
 });
 t("画面: 声の間だけ音量を下げる", async () => {
   const s = await stage(); await s.touch(); a.equal(s.duck(), 1); const tell = (speaking) => s.window.dispatchEvent(new s.window.CustomEvent("arena-voice", { detail: { speaking } })); tell(true); a.ok(s.duck() < 0.5); tell(false); a.equal(s.duck(), 1);
 });
 t("画面: 最初から鳴るのは会場の画面だけ。切った設定は次も残る。一覧や Web Audio がなくても壊れない", async () => {
-  const p = await stage({ audience: false }); await p.touch(); a.equal(p.sfx.play("boom"), false); await p.press(); a.deepEqual(p.heard, ["mp3"], "入れたら、すぐ1つ鳴る"); await p.press(); a.equal(p.sfx.play("tap"), false);
+  const p = await stage({ audience: false }); await p.touch(); a.equal(p.sfx.chosen(), false); a.equal(p.sfx.play("boom"), false); await p.press(); a.deepEqual(p.heard, ["mp3"], "入れたら、すぐ1つ鳴る"); await p.press(); a.equal(p.sfx.play("tap"), false); a.equal(p.sfx.chosen(), true);
   const off = await stage({ saved: '{"on":false}' }); await off.touch(); a.equal(off.sfx.play("boom"), false);
   for (const x of [{ web: false }, { missing: true }]) { const s = await stage(x); await s.touch(); a.equal(s.sfx.play("boom"), false); s.sfx.stop(); }
 });

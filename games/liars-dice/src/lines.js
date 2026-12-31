@@ -28,6 +28,13 @@ function rising(id, bids, i, total) {
   return i === 3 ? [call(`${id}-call`, "long")] : [];
 }
 
+// ラウンドの勝者の文。あと1回で決まる時は、それも言う。数字が入る文には札を付けない
+function winnerLine(id, { history, opt }, at, name) {
+  const r = history[at], loser = r.winner === "blue" ? "red" : "blue", wins = (s) => history.slice(0, at + 1).filter((x) => x.winner === s).length, line = (text, tone) => ({ id, voice: "host", text: `${name(r.winner)}${text}`, ...(tone && { tone }) });
+  if (opt.mode === "dice") return r.dice[loser].length === 2 ? line(`の勝ち！ ${name(loser)}は、残り1個！`) : line("の勝ち！", "excited");
+  return wins(loser) ? line("が、取り返した！ 次で決まる！", "excited") : line("の勝ち！ 優勝に、王手！", "excited");
+}
+
 // 言ったことの文。宣言とひとことは分ける。宣言は36通りしかないので、作った音声を使い回せる。試合が速い時に捨てるのも、ひとことの方になる。
 // 人が書いたひとこと（40字まで）には typed を付ける。部屋はだれでも作れるので、受付が、人の文だけの小さい上限（VOICE_TYPED_LIMIT）で数える。
 // typed の印が付く前に保存された試合もあるので、いまの種別が人の時も付ける
@@ -47,7 +54,7 @@ function scenes({ game: g, matchNo, config }) {
       call(`${id}-open`, "open"),
       { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！" },
       call(`${id}-verdict`, r.truth ? "truth" : "lie"),
-      { id: `${id}-winner`, voice: "host", text: g.phase === "match_over" && at === rounds.length - 1 ? `優勝は、${name(r.winner)}！` : `${name(r.winner)}の勝ち！`, tone: "excited" },
+      g.phase === "match_over" && at === rounds.length - 1 ? { id: `${id}-winner`, voice: "host", text: `優勝は、${name(r.winner)}！`, tone: "excited" } : winnerLine(`${id}-winner`, g, at, name),
     ]);
     return out;
   })];

@@ -34,6 +34,7 @@ APIキーがなくても遊べます。AI を選んだ側は、確率と乱数�
 | `VOICE_ROOM_LIMIT` | 1部屋の、1日の文字数 | 10000 |
 | `VOICE_DAILY_LIMIT` | 全部の部屋の合計の、1日の文字数。`0` なら ElevenLabs を使わない | 40000 |
 | `VOICE_TYPED_LIMIT` | 人が書いたひとことの、全部の部屋の合計の1日の文字数。`0` ならいつもブラウザの声 | 4000 |
+| `VOICE_WAIT` | `1` にすると、観戦画面が読み終わるまで、次の手を出さない（ライアーズダイス）。知らせが届かなくても、最長8秒（公開中は12秒）で進む | 0 |
 | `VOICE_CONCURRENCY` | 同時に作る数。ElevenLabs のプランの上限以下にする（Starter の v4 Turbo は、断られた時の応答で3だと確認） | 3 |
 | `ELEVENLABS_MODEL` | モデル | `eleven_v4_turbo` |
 | `VOICE_CAST` | 声の名前と ElevenLabs の voice_id | 青・赤・実況 |
