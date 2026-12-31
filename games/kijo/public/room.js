@@ -239,7 +239,7 @@ export function enterRoom(root, roomId, role, token) {
         }
         const missing = SIDES.filter((s) => view.sides[s].kind === "human" && !view.sides[s].here);
         start.disabled = missing.length > 0 || SIDES.some((s) => view.sides[s].preparing);
-        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
+        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。来ない時は、上の「だれが戦う？」を「AI」か「練習プログラム」に替えると、始められます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
       },
     };
   }
@@ -280,7 +280,8 @@ export function enterRoom(root, roomId, role, token) {
         const { kind } = view.sides[me];
         if (kind !== seenKind) { seenKind = kind; if (!picked) own.kind = kind; saved.kind = kind; }
         drawKind();
-        rival.textContent = `相手: ${view.sides[other(me)].name}（${KIND[view.sides[other(me)].kind]}） ─ ${seat(other(me))}`;
+        const foe = view.sides[other(me)];
+        rival.textContent = `相手: ${foe.name}（${KIND[foe.kind]}） ─ ${seat(other(me))}${foe.kind === "human" && !foe.here ? "。来ない時は、観戦の画面で、AIか練習プログラムに替えられます" : ""}`;
         refresh();
       },
     };
