@@ -169,6 +169,7 @@ sfx.play("count", { rate: 1.2, delay: 0.3, pan: -0.5, volume: 0.6 }); // 高さ�
 sfx.stop();     // 鳴っている効果音を全部止める
 bgm.hush(2);    // 2秒だけ BGM を消す（見せ場の前の静けさ）
 bgm.level(0.6); // 場面に合わせて BGM を小さくする（0〜1）
+bgm.suggest("trance"); // 場面に合わせて曲を替える（決勝・表彰など）。null で最初の曲に戻す。遊ぶ人が自分で曲を選んだ後は、選んだ曲のまま
 sound.close();  // createSound の返り値の close。自分の番や見せ場で、開いたままの「音」のパネルを閉じる（12秒触らない時は、自動で閉じる）
 if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
 ```
@@ -264,8 +265,8 @@ await crowd.best(1);                                       // [{ name, score, be
 
 | 呼び方 | すること |
 |---|---|
-| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
-| `ask({ id, title, note, options, ms, points, secret, stay, except })` | 聞く。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人（`admit` の `who`） |
+| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる（途中で替えると、前からいた観客は出る）。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
+| `ask({ id, title, note, options, ms, points, secret, stay, except, only })` | 聞く。返り値は `{ here, total }`（`here` は、いま見ていて、答えられる人の数）。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人、`only` はその人たちだけが答えられる人（どちらも `admit` の `who` の配列。両方に書いた人は答えられない） |
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
