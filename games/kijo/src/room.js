@@ -264,7 +264,7 @@ export class KijoRoom extends DurableObject {
     const no = this.room.matchNo;
     if (!this.picking || !(b.falls.length || b.result || b.time >= PICK_SECONDS)) return;
     this.picking = false;
-    this.crew.later(b.result ? 0 : SEEN + 100, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
+    this.crew.later(SEEN + 100, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
   }
 
   /* ---------- 作戦の答え合わせ ---------- */

@@ -4,6 +4,8 @@ import { SIDE_NAME, fill, h, svg } from "./util.js";
 import { crowdBoard } from "/crowd.js";
 import { qrSvg } from "/qr.js";
 
+// 声援の相手の番号（m<試合の番号>-blue-1。src/fans.js の pad）から、兵士の番号（blue-1）を引く
+export const soldierOf = (id) => id.replace(/^m\d+-/, "");
 const split = (id) => { const [side, n] = id.split("-"); return { side, number: Number(n) }; };
 
 // 兵士 → その上に出す名前。最初の推しの上に出し、別の兵士へ声援を送った人（moved: 人の番号 → 兵士）は、その兵士へ移す
@@ -21,7 +23,7 @@ export function seats({ room, key, stage }) {
       if (v.stay?.id !== last?.stay?.id) moved = new Map(); // 次の試合
       last = v; stage.fans = namesOn(v, moved); el.dataset.open = String(v.stay?.state === "open"); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、推しを選べる間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
-    oncheer: ({ option, word, id }) => { moved.set(id, option); stage.fans = namesOn(last, moved); stage.cheer(split(option), word, last?.people.find((p) => p.id === id)?.name ?? ""); },
+    oncheer: ({ option, word, id }) => { const to = soldierOf(option); moved.set(id, to); stage.fans = namesOn(last, moved); stage.cheer(split(to), word, last?.people.find((p) => p.id === id)?.name ?? ""); },
   });
   board.join.querySelector(".qr").replaceWith(svg(qrSvg(`${location.origin}${BASE}/seat#${room}`))); // 共通のページではなく、紙と机の見た目のページ（seat.html）を開いてもらう
   const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
