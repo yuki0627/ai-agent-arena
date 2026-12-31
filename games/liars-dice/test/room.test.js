@@ -4,6 +4,7 @@ import a from "node:assert/strict";
 import { BASE, ai, human, makeRoom, makeServer, program } from "./helpers.js";
 import { sameToken, newToken } from "../src/http.js";
 import { revealPlan } from "../public/reveal.js";
+import { STAGE_MS } from "../public/presets.js";
 
 const { KEEP_MS, MAX_AUDIENCE, MAX_WAITING, TOUCH_MS, gapOf } = await import("../src/room.js"); // helpers.js の差し替えの後に読む
 
@@ -241,7 +242,7 @@ t("いま1試合見る: 練習プログラムどうしの試合がすぐ始ま�
   }
 });
 t("部屋を作る回数: 見本と対戦を同じ受付（worker/rooms/）で数え、いっぱいなら 429。会場用の合言葉があれば作れる", async () => {
-  const PASS = "hall-pass-for-test", s = makeServer({ ROOM_SOURCE_LIMIT: "350", ARENA_PASS: PASS }), make = async (path, more) => { const r = await s.call("POST", path, {}, { "cf-connecting-ip": "192.0.2.1", ...more }); return r.body.error?.code ?? r.status; };
+  const PASS = "hall-pass-for-test", s = makeServer({ ROOM_SOURCE_LIMIT: "700", ARENA_PASS: PASS }), make = async (path, more) => { const r = await s.call("POST", path, {}, { "cf-connecting-ip": "192.0.2.1", ...more }); return r.body.error?.code ?? r.status; };
   a.deepEqual([await make("/api/watch"), await make("/api/rooms"), await make("/api/watch"), await make("/api/rooms")], [201, 201, "source_limit", "source_limit"]);
   a.equal(await make("/api/rooms", { "x-arena-pass": PASS }), 201); a.equal(await make("/api/rooms", { "x-arena-pass": "wrong-pass-for-test" }), "source_limit");
 });
@@ -250,7 +251,7 @@ t("仕掛け: 最初はオン。観戦者だけが変えられ、全員の画面
   a.equal((await r.post("spectator", "config", { tricks: { cups: "はい" } })).status, 400); await r.post("blue", "config", { tricks: { tower: false } }); a.deepEqual((await r.state("red")).tricks, on);
   a.deepEqual((await r.post("spectator", "config", { tricks: { tower: false } })).body.tricks, { ...on, tower: false }); delete r.obj.room.config.tricks; a.deepEqual((await r.state("red")).tricks, on, "仕掛けができる前に作られた部屋");
   await r.post("spectator", "start"); while (r.obj.room.game.phase === "bidding") await r.ring();
-  const h = r.obj.room.game.history[0], plan = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks: on }); a.equal(r.ctx.alarmAt - Date.now(), plan.next); a.deepEqual((await r.send("GET", "state", "audience", null)).body.story.doubt.wait, plan.at.slice(2));
+  const h = r.obj.room.game.history[0], plan = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks: on }); a.equal(r.ctx.alarmAt - Date.now(), plan.next); a.deepEqual((await r.send("GET", "state", "audience", null)).body.story.doubt.waits, plan.at.slice(2)); a.equal((await r.send("GET", "state", "audience", null)).body.story.doubt.wait + STAGE_MS[2], plan.at[2], "前から開いている画面にも、同じ時刻が伝わる");
 });
 t("席を外した人の代わり: 観戦者だけが、いまの場面を1手だけ進められる。戻れば本人が続けられる", async () => {
   const r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }), go = (role, rev) => r.post(role, "standin", { rev }); a.equal((await go("spectator", 1)).status, 409); await r.post("spectator", "start");

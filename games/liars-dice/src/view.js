@@ -1,7 +1,7 @@
 // 部屋の状態から、その役割に見せてよいものだけを組み立てる純粋関数。
 // 「消す」のではなく「見せてよいものを1つずつ書き写す」。項目が増えても、ここに書かない限り外へ出ない。
 import { SIDES, other, total, lastBid, legalBids, minCount, probability, atEdge } from "./engine.js";
-import { PRESETS } from "../public/presets.js";
+import { PRESETS, STAGE_MS } from "../public/presets.js";
 import { currentLines } from "./lines.js";
 import { revealPlan } from "../public/reveal.js";
 import { TRICKS } from "../public/tricks.js";
@@ -99,7 +99,7 @@ function storyView(g, room, now) {
   const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null, hold = voting(room, now);
   return {
     turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
-    doubt: r && { by: r.challenge.by, actual: hold ? null : r.actual, truth: hold ? null : r.truth, winner: hold ? null : r.winner, wait: hold ? null : planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)) }, // wait は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間。長さは出目で変わるので、選んでいる間は渡さない
+    doubt: r && { by: r.challenge.by, actual: hold ? null : r.actual, truth: hold ? null : r.truth, winner: hold ? null : r.winner, waits: hold ? null : planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)), wait: hold ? null : planOf(room, r).at[2] - STAGE_MS[2] - sinceDoubt(room, now) }, // wait は、更新する前から開いている画面のための、前の形。waits は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間。長さは出目で変わるので、選んでいる間は渡さない
   };
 }
 
