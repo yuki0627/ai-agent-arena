@@ -507,7 +507,8 @@ export class KijoRoom extends DurableObject {
     for (const role of ROLES) this.send(role, role === "spectator" ? frame : players);
     if (withEvents) { this.comment(events); if (this.room.seat && hasSeats(this.room.config)) this.crew.saw(this.room.matchNo, events, b.units); }
     for (const side of SIDES) {
-      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
+      if (!this.sockets(side).length) continue; // 送る相手がいない。つないだ時に、connect() がすぐ送る
+      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side, this.room.config[side].kind === "human"), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }
     }
   }

@@ -582,10 +582,10 @@ export class Battle {
     const r = (v) => Math.round(v * 1000) / 1000;
     return this.alive(side).filter((u) => u.state === "move").map((u) => [u.id, r(u.home.x), r(u.home.z)]);
   }
-  // 狙い撃ちの様子。狙っている本人にだけ送る。can は、いま押せば狙える敵
-  aimOf(side) {
+  // 狙い撃ちの様子。狙っている本人にだけ送る。can は、いま押せば狙える敵。射手と敵の組を全部調べて重いので、押す人がいない側（hands が false）では調べない
+  aimOf(side, hands = true) {
     const { aim, aimReadyAt } = this.team[side], r = (v) => Math.round(v * 100) / 100;
-    const can = this.result || this.time < aimReadyAt ? [] : this.alive(other(side)).filter((f) => this.pickShooter(side, f)).map((f) => f.id);
+    const can = !hands || this.result || this.time < aimReadyAt ? [] : this.alive(other(side)).filter((f) => this.pickShooter(side, f)).map((f) => f.id);
     return { readyAt: r(aimReadyAt), foe: aim?.foe.id ?? 0, by: aim?.shooter.id ?? 0, from: r(aim?.from ?? 0), can };
   }
 }

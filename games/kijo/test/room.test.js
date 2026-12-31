@@ -229,6 +229,16 @@ test("AI の呼び出しは試合の前だけ。同じ作戦なら呼び直さ�
   assert.doesNotMatch(JSON.stringify(blue.received), /test-key/);
 });
 
+test("狙える敵（can）は、操作している人がつながっている側だけで計算する。後からつないだ時は、すぐ届く", async (t) => {
+  clock(t);
+  const spy = (room) => { const b = room.obj.battle, own = b.pickShooter.bind(b), n = { blue: 0, orange: 0 }; let on = false; const aimOf = b.aimOf.bind(b); b.aimOf = (...a) => { on = true; try { return aimOf(...a); } finally { on = false; } }; b.pickShooter = (side, f) => { if (on) n[side]++; return own(side, f); }; return n; };
+  const demo = await makeRoom(makeServer(), { blue: ai(), orange: ai("守る。") }); await demo.join("spectator"); const mate = await demo.join("orange"); await demo.post("spectator", "start"); if (demo.obj.room.phase !== "playing") { await demo.post("orange", "ready"); await demo.post("orange", "ready"); await demo.post("spectator", "start"); }
+  assert.equal(demo.obj.room.phase, "playing"); const a = spy(demo); play(demo, 14); assert.deepEqual(a, { blue: 0, orange: 0 }, "AI に任せた側では、押す人がいない"); assert.ok(mate.last("mine").log, "作戦の進み具合は、今までどおり届く"); assert.deepEqual(mate.last("mine").aim.can, []);
+  const room = await makeRoom(makeServer(), { blue: human, orange: program }), blue = await room.join("blue"); await room.join("spectator"); await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start"); const b = spy(room);
+  play(room, 12); assert.ok(b.blue > 0); assert.equal(b.orange, 0); assert.ok(blue.received.some((m) => m.type === "mine" && m.aim.can.length), "操作する人には、狙える敵が届く");
+  await blue.leave(); const { blue: n } = b; play(room, 2); assert.equal(b.blue, n, "つながっていない間は、計算しない"); const back = await room.join("blue"); assert.ok(back.last("mine"), "つなぎ直したら、すぐ届く"); assert.ok(b.blue >= n);
+});
+
 test("試合の途中でサーバーが入れ替わったら、中断を知らせて準備画面に戻し、やり直せる", async (t) => {
   clock(t);
   const room = await makeRoom(makeServer(), { blue: human, orange: program }), blue = await room.join("blue");
