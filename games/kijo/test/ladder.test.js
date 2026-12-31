@@ -16,7 +16,14 @@ test("相手: 6人とも、作戦文が全部読めて、名前が部屋の名�
   for (const r of RIVALS) { assert.ok([...r.name].length <= LIMITS.name); assert.deepEqual(r.plan.unread ?? [], [], r.name); assert.ok(r.plan.rules.length > 0); }
 });
 
-test("相手: 最後の相手は、1人目よりずっと強い", () => {
+test("相手: 散る決まりのある相手は、手榴弾1つに入る味方が減る。無ければ、いままでと同じ動き", () => {
+  const near = (skill) => { let n = 0; for (let i = 0; i < 12; i++) { const b = new Battle({ seed: i * 13 + 7 }), c = new Commander(b, "orange", RIVALS[1].plan, skill); while (b.time < 10) { c.step(); b.step(); } const live = b.alive("orange"); for (const u of live) n += live.filter((o) => o !== u && Math.hypot(o.x - u.x, o.z - u.z) < 0.21).length; } return n; };
+  const { apart, ...plain } = RIVALS[1].skill, now = near(RIVALS[1].skill), before = near(plain);
+  assert.ok(apart > 0); assert.ok(now < before * 0.8, `${before} → ${now}`); assert.equal(near({ ...plain, apart: 0 }), before);
+  assert.deepEqual([0, 3].map((i) => RIVALS[i].skill.apart), [undefined, undefined], "練習の相手と、手榴弾で崩す相手には入れない");
+});
+
+test("相手: 最後の相手は、1人目よりずっと強い",() => {
   const wins = (r) => { let n = 0; for (let i = 0; i < 24; i++) { const b = new Battle({ seed: i * 13 + 7, desk: ["night", "breakfast", "workshop"][i % 3] }), c = [new Commander(b, "blue", DEFAULT_PLAN), new Commander(b, "orange", r.plan, r.skill)]; while (!b.result) { c.forEach((x) => x.step()); b.step(); } if (b.result.winner === "orange") n++; } return n; };
   const first = wins(RIVALS[0]), last = wins(RIVALS[5]);
   assert.ok(first <= 6, `1人目は AI に ${first}勝`); assert.ok(last >= first + 6, `最後の相手は ${last}勝`);
