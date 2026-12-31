@@ -1,0 +1,29 @@
+// 作戦の答え合わせ。作戦の命令が動いた後に、その軍が何人倒したかを数える。
+// 命令のおかげで倒したとは言い切れないので、画面では「その後に倒した」とだけ書く。
+export const SPAN = 6; // 命令が動いてから、何秒までの分を数えるか
+
+// log は [{ do, at }]（動いた順。at は秒を丸めた値）、falls は倒れた記録。log と同じ並びで、倒した人数を返す。
+// 手榴弾で倒した分は手榴弾の命令に、それ以外は手榴弾でない命令に付ける。1人は、直前の命令1つだけに付ける
+export function countAfter(log, falls, side) {
+  const out = log.map(() => 0);
+  for (const f of falls) {
+    if (f.own || f.by?.side !== side) continue;
+    const i = log.findLastIndex((o) => (o.do === "frag") === (f.cause === "frag") && o.at <= f.t + 0.5 && f.t - o.at <= SPAN);
+    if (i >= 0) out[i]++;
+  }
+  return out;
+}
+
+// 答え合わせで見せる場面。倒した人数の多い順に選び、起きた順に並べる。orders は { when, do, at: [], downs: [] }
+export function scenesOf(sides, limit = 4) {
+  const all = Object.entries(sides).flatMap(([side, { orders = [] }]) => orders.flatMap((o) => o.at.map((at, i) => ({ side, when: o.when, do: o.do, at, downs: o.downs?.[i] ?? 0 }))));
+  const hits = all.filter((s) => s.downs).sort((a, b) => b.downs - a.downs || a.at - b.at).slice(0, limit); // 倒した場面があれば、それだけを見せる。無ければ、最初に動いた命令を1つ
+  return (hits.length ? hits : all.sort((a, b) => a.at - b.at).slice(0, 1)).sort((a, b) => a.at - b.at);
+}
+
+// いちばん多く倒した命令。1人も倒していなければ null
+export function bestOrder(sides) {
+  const all = Object.entries(sides).flatMap(([side, { orders = [] }]) => orders.map((o) => ({ side, when: o.when, do: o.do, downs: (o.downs ?? []).reduce((a, b) => a + b, 0) })));
+  const [best] = all.sort((a, b) => b.downs - a.downs);
+  return best?.downs ? best : null;
+}

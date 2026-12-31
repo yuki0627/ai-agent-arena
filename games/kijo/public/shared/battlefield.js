@@ -35,6 +35,8 @@ export class Battlefield {
     this.H = base.H.slice(); // 土のうも含めた高さ
     this.lab = base.lab.slice(); // 0 は床、1〜 は机の物、1000〜 は土のう
     this.walls = [];
+    this.drops = []; // 観客が落とした物 { cells, h }
+    this.kept = null; // もうすぐ物が落ちてくる升目。土のうを置かせない
     this.wallId = 0;
     this.remap();
   }
@@ -43,6 +45,7 @@ export class Battlefield {
   // 高さの地図に書き込むので、隠れる・弾を防ぐ・よけて歩くは、机の物と同じに働く
   remap() {
     this.H.set(this.base.H); this.lab.set(this.base.lab);
+    for (const d of this.drops) for (const k of d.cells) { this.H[k] = Math.max(this.H[k], d.h); this.lab[k] ||= 126; }
     for (const w of this.walls) {
       w.rows = rowsOf(w.hp);
       const h = WALL.heights[w.rows];
@@ -60,8 +63,35 @@ export class Battlefield {
       if (k < 0) return null; // 机の外
       cells.add(k);
     }
-    const list = [...cells], free = list.filter((k) => this.play[k] && this.base.H[k] < LOW && !this.walls.some((w) => w.cells.includes(k)));
+    const list = [...cells], free = list.filter((k) => this.play[k] && this.base.H[k] < LOW && !this.kept?.includes(k) && !this.drops.some((d) => d.cells.includes(k)) && !this.walls.some((w) => w.cells.includes(k)));
     return free.length < list.length * 0.85 ? null : list;
+  }
+
+  /* ---------- 観客が落とす物 ---------- */
+  // (x,z) に yaw の向きで置いた、w×d の物の升目
+  dropCells(x, z, yaw, [w, d]) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), cells = [];
+    for (let k = 0; k < N; k++) { const p = pointOf(k), a = p.x - x, b = p.z - z; if (Math.abs(a * c - b * s) <= w / 2 && Math.abs(a * s + b * c) <= d / 2) cells.push(k); }
+    return cells;
+  }
+  // middle の近くで、置いても道をふさがない所。bad(p) が true の所は避ける。random は 0〜1 の乱数
+  dropPlace(size, middle, random, bad = () => false) {
+    const [, , h] = size, list = [];
+    // 正面の弾を防ぐよう横向きに置く。狭くて入らない時のために、ほかの向き（turn 1）も後ろに並べておく
+    for (const turn of [0, 1]) for (let i = -8; i <= 8; i++) for (let j = -6; j <= 6; j++) { const p = { x: middle.x + i * 0.05, z: middle.z + j * 0.05 }; list.push({ ...p, yaw: (random() - 0.5) * (turn ? Math.PI : 0.9), rank: turn * 9 + Math.hypot(p.x - middle.x, (p.z - middle.z) * 1.6) + random() * 0.12 }); }
+    const before = this.area; let tries = 0;
+    for (const { x, z, yaw } of list.sort((a, b) => a.rank - b.rank)) {
+      if (bad({ x, z })) continue;
+      const cells = this.dropCells(x, z, yaw, size);
+      if (!cells.length || cells.some((k) => !this.play[k] || this.H[k] > 0.02)) continue;
+      if (++tries > 6) return null;
+      for (const k of cells) this.H[k] = h; // 歩ける広さだけを、置いた形で数え直して、すぐ戻す
+      this.findWalkable(); const open = this.area > (before - cells.length * 3) * 0.95; // 周りの1升ぶんは、体が入らないので歩けなくなる
+      for (const k of cells) this.H[k] = this.base.H[k];
+      this.findWalkable();
+      if (open) return { x, z, yaw, cells, h };
+    }
+    return null;
   }
 
   // 置いて、歩ける広さが大きく減らない（道をふさがない）時だけ残す。hp は 1 から始まり、兵士が積み上げる

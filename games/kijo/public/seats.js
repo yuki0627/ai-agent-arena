@@ -1,0 +1,41 @@
+// 観戦の画面の、推しの兵士。共通の観客席の部品（/crowd.js）をつなぎ、選んだ人の名前を兵士の上に、声援を兵士のまわりに出す。
+import { SIDE_NAME, fill, h } from "./util.js";
+import { crowdBoard } from "/crowd.js";
+
+const split = (id) => { const [side, n] = id.split("-"); return { side, number: Number(n) }; };
+
+export function seats({ room, key, stage }) {
+  let last = null, picks = new Map(); // picks: 兵士 → 選んだ人の名前
+  const board = crowdBoard({
+    game: "kijo", room, key,
+    onview: (v) => {
+      last = v;
+      const names = new Map(v.people.map((p) => [String(p.id), p.name])); picks = new Map();
+      if (v.stay && v.stay.state !== "shown") for (const [who, id] of Object.entries(v.stay.picks ?? {})) if (names.has(who)) picks.set(id, [...(picks.get(id) ?? []), names.get(who)]);
+      stage.fans = picks; draw();
+    },
+    oncheer: ({ option, word, n }) => stage.cheer(split(option), word, n),
+  });
+  const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
+
+  // 結果の紙に出す、推しの成績。発表（一番の働きが決まる）の後に、点も出る
+  let match = null;
+  function draw() {
+    const poll = last?.stay, shown = match && poll?.id === `fan-${match.no}`; // 次の試合の推しを聞き始めたら、前の成績は残したまま直さない
+    if (!match || !shown) { if (!match) list.hidden = true; return; }
+    const rows = last.people.filter((p) => poll.picks?.[p.id]).map((p) => {
+      const { side, number } = split(poll.picks[p.id]), kills = match.last.falls.filter((f) => f.by?.side === side && f.by.number === number && !f.own).length, lived = match.alive.has(poll.picks[p.id]);
+      return { p, side, number, kills, lived, won: poll.state === "shown" && poll.answer === poll.picks[p.id] };
+    }).sort((a, b) => b.won - a.won || b.kills - a.kills || b.lived - a.lived);
+    list.hidden = !rows.length;
+    fill(list, h("h2", {}, "みんなの推し"), h("ul", {}, rows.slice(0, 8).map((r) => h("li", { class: r.won ? "won" : "" }, h("b", {}, r.p.name), h("span", { class: r.side }, `${SIDE_NAME[r.side]}${r.number}番`), h("span", {}, `${r.kills ? `${r.kills}人倒し` : ""}${r.lived ? (r.kills ? "て生き残った" : "生き残った") : r.kills ? "て倒れた" : "倒れた"}`), r.won && h("em", {}, "一番の働き +1点")))),
+      rows.length > 8 && h("p", { class: "note" }, `ほか${rows.length - 8}人`));
+  }
+  return {
+    el, list,
+    // 試合が終わった時に、1回だけ呼ぶ
+    result(no, result, alive) { match = { no, last: result, alive }; draw(); },
+    start() { match = null; list.hidden = true; },
+    close() { board.close(); stage.fans = new Map(); },
+  };
+}

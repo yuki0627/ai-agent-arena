@@ -28,4 +28,17 @@ export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfec
 // にらみ合い。両軍合わせて men 人以下で、wait 秒のあいだ1発も撃たれなければ、count 秒の秒読みをして、その時の人数で決める。差が無い間は、始めない
 export const CALM = { men: 4, wait: 8, count: 10 };
 
+// 仕掛け「ピンセットの救助」。人数の差が gap になってから delay 秒後に、負けている側の1人が体力 hp で戻る。1試合に1回だけ
+// lower: 置く前のこの秒数は、下ろし始めているので置き場所を大きく変えない ／ leave: 置いた後、ピンセットが上へ去るまで
+export const RESCUE = { gap: 2, delay: 4, hp: 2, lower: 0.8, leave: 1.4 };
+
+// 仕掛け「観客が机に物を落とす」。quiet 秒だれも倒れないと、観客が vote 秒で投票し、決まった物が warn 秒後に落ちる。1試合に times 回まで
+// size は [幅, 奥行き, 高さ]。どれも、しゃがんだ兵士が隠れられる高さ
+export const DROP = {
+  quiet: 10, vote: 7, warn: 3, times: 2, last: 25, // last: 残りがこの秒数より短ければ、もう聞かない
+  things: { eraser: { name: "消しゴム", size: [0.17, 0.075, 0.08] }, sugar: { name: "角砂糖", size: [0.09, 0.09, 0.088] }, pencil: { name: "赤えんぴつ", size: [0.44, 0.058, 0.062] } },
+};
+
+export const LINE = { blue: -0.9, orange: -1.4 }; // 自軍側の端の線（z）。守る側は、ふだんここを越えない。あいだが机の真ん中
+
 export const STEP = 0.05; // 計算の刻み（秒）

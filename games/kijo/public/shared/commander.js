@@ -1,7 +1,7 @@
 // 作戦（plan.js の形）のとおりに、片方の兵士5人へ命令を出す。AI の側と練習プログラムの側で使う。
 // 人と同じ order() だけを使うので、人にできないことはしない。
 import { clamp, dist } from "./battlefield.js";
-import { FRAG, RULES, SMOKE, SNIPE, WALL, other } from "./rules.js";
+import { FRAG, LINE, RULES, SMOKE, SNIPE, WALL, other } from "./rules.js";
 
 // 反応の速さと正確さ。練習プログラムは、わざと遅く・雑にしてある
 // fragFrom: 手榴弾を投げ始める時刻（秒）。練習プログラムは、相手の人が操作を覚えるまで待つ
@@ -19,7 +19,6 @@ const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 
 // 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
 // CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
 const CAMP_WAIT = 4, CAMP_LOOK = 9;
-const LINE = { blue: -0.9, orange: -1.4 }; // 守る側が、ふだん越えない線（z）。あいだが机の真ん中
 // 右から・左から回り込む時に、順に通る所。画面で見た右と左の端で、青の側から並べてある
 const LANES = { left: [{ x: -0.4, z: -0.8 }, { x: -0.53, z: -1.22 }], right: [{ x: 0.4, z: -0.68 }, { x: 0.52, z: -1.15 }] };
 const laneOf = (route, i, n) => { const left = i < (route === "left" ? 2 : 1), right = i >= n - (route === "right" ? 2 : 1); return left && (route === "left" || route === "both") ? "left" : right && (route === "right" || route === "both") ? "right" : null; };

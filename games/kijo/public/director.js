@@ -28,13 +28,18 @@ export class Director {
   // 決着の時に、最後の1人の倒れる所をもう映していたら、その向きのまま続ける
   set(mode, info = null) {
     const end = mode === "last" && info?.point(), film = end && this.film?.men.some((p) => Math.hypot(p.x - end.x, p.z - end.z) < 0.01) ? this.film : null;
- this.aside = false; this.mode = mode; this.t = 0; this.info = info && { ...info, film }; this.shot = this.film = null; this.met = false;
+    this.aside = false; this.mode = mode; this.t = 0; this.info = info && { ...info, film }; this.shot = this.film = this.next = null; this.met = false;
   }
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
-  free(weight) { return this.live && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
+  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
   // 2人を、同じ画面に入れて見せる
   duel(a, b, weight, seconds) { if (this.free(weight)) this.shot = { a, b, weight, seconds, t: 0, hidden: 0 }; }
+
+  // 動く物を、1つだけ追う。to は行き先で、そこも見える向きを選ぶ。back を大きくするほど引く。point の up は、机からどれだけ上を見るか。
+  // 倒れる瞬間を映している時は、それが終わるのを待ってから寄る（until まで）
+  follow(point, to, weight, seconds, back) { this.next = { a: point, to, weight, seconds, back, t: 0, hidden: 0, until: this.clock + seconds }; }
 
   // 目から p までの間に、物がないか
   sees([ex, ey, ez], p, y = 0.06) {
@@ -85,7 +90,7 @@ export class Director {
   stand(a, b, { side, tilt, back = 1 }, aspect) {
     const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = Math.max(a.y ?? 0, b.y ?? 0), d = Math.hypot(a.x - b.x, a.z - b.z), turn = Math.abs(Math.sin(side - Math.atan2(b.z - a.z, b.x - a.x)));
     const far = Math.max(aspect < 1 ? 0.62 : d < 0.01 ? 0.5 : 0.36, ((d / 2) * turn + 0.12) / (0.3 * Math.min(aspect, 1.9)) + (d / 2) * (1 - turn)), r = far * back * Math.min(1, 1.45 / Math.hypot(1, tilt)); // 真上に近い時も、離れすぎない
-    return { eye: [x + Math.cos(side) * r, y + 0.05 + r * tilt, z + Math.sin(side) * r], at: [x, y + 0.055 + 0.06 * far, z], fov: 36 }; // 少し上を見て、上の大きな文字に兵士が隠れないようにする
+    return { eye: [x + Math.cos(side) * r, y + 0.05 + r * tilt, z + Math.sin(side) * r], at: [x, y + 0.055 + 0.06 * far + (a.up ?? 0), z], fov: 36 }; // 少し上を見て、上の大きな文字に兵士が隠れないようにする
   }
 
   // 観戦のカメラを置く向き。ゆっくり左右に回る。右の奥には本の山と鉢植えがあるので、奥を見る時ほど手前へ回り込む
@@ -150,6 +155,8 @@ export class Director {
     }
     this.film = null;
     if (back) return { ...w, cut: true };
+    if (this.next && this.clock > this.next.until) this.next = null;
+    else if (this.next && this.free(this.next.weight)) { this.shot = this.next; this.next = null; }
     const s = this.shot;
     if (!s) { // 何も起きていない間は、全体と、いちばん近い敵同士のいる所とを、交互に見せる
       this.calmFor = (this.calmFor ?? 0) + dt;
@@ -161,6 +168,10 @@ export class Director {
     const men = [s.a(), s.b?.()].filter(Boolean), a = men[0], b = men[1] ?? a, fresh = !s.view;
     const seen = () => this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect); // ゆっくり回る分も入れた、実際に映す位置
     // 動いて物の陰に入ったか、見える向きが無い時は、無理に寄らず、全体に戻る
+    if (s.to) { // 運ばれる兵士・落ちてくる物。物の上を越えていくので、行き先が見える向きに決めたら、最後まで追う
+      if (fresh) s.view = { ...(this.compose([s.to], [], aspect) ?? this.above([s.to], aspect)), back: s.back };
+      return { ...seen(), quick: 7, free: true, cut: fresh };
+    }
     if (s.view) { const now = seen(); s.hidden = men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) ? 0 : s.hidden + dt; }
     if (fresh) s.view = this.compose(men, [], aspect);
     if (!s.view || s.hidden > 0.4) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }

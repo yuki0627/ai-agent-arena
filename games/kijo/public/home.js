@@ -3,9 +3,11 @@ import { BASE } from "./base.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
 import { invite, progress, rivalList } from "./ladder.js";
-import { qrSvg } from "./qr.js";
+import { TRICKS } from "./tricks.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
 import { passHeader } from "/pass.js";
+import { qrSvg } from "/qr.js";
+import { createTricks } from "/tricks.js";
 import { SAMPLES } from "./shared/plan.js";
 import { SIDES } from "./shared/rules.js";
 
@@ -24,23 +26,26 @@ const sideForm = (side, title, start) => {
 
 export function home(root) {
   const blue = sideForm("blue", "青軍", { name: "青軍", kind: "human", strategy: SAMPLES[0].text }), orange = sideForm("orange", "橙軍", { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text });
-  const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
+  const tricks = createTricks({ list: TRICKS, key: "kijo" }); // 前にこの端末で選んだ値から始まる
   // 部屋を作っている間は、入口のほかのボタンも押せなくする。続けて押すと、2つの部屋が同じ画面で動いてしまう
   const lock = (on) => { for (const b of root.querySelectorAll("button.way, .make button[type=submit]")) b.disabled = on; };
   let desk = "turn"; const field = deskField(desk, (v) => { desk = v; });
+  const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
       e.preventDefault(); if (go.disabled) return; lock(true); go.textContent = "作っています…";
-      try { made(form, await open({ blue: blue.value, orange: orange.value, desk }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
+      try { made(form, await open({ blue: blue.value, orange: orange.value, desk, tricks: tricks.value() }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
       lock(false); go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
-  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, warn, go);
+  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, tricks.el, warn, go);
 
   // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
   const enter = async (role, sides) => {
     lock(true);
     try {
-      const { roomId, urls } = await open({ ...sides, desk });
+      // 観戦では、選んだ仕掛けを使う。ルールが変わる物は、始める前に見せる画面がないので入れない。練習相手と1人で遊ぶ時は、どれも渡さない
+      const kept = Object.fromEntries(TRICKS.filter((x) => !x.rule).map((x) => [x.id, tricks.value()[x.id]]));
+      const { roomId, urls } = await open({ ...sides, desk, ...(role === "spectator" && { tricks: kept }) });
       try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
       // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない
       const to = new URL(urls[role], location.href);

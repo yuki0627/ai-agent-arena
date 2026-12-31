@@ -1,7 +1,7 @@
 // 試合中の表示。上に両軍の人数・時間・優勢、横に倒れた記録、中央に見せ場の大きな文字、下に実況の字幕と、道具（人）か作戦（AI）。
 import { ITEM, KIND, SIDE_NAME, fill, h, icon } from "./util.js";
 import { dist } from "./shared/battlefield.js";
-import { CALM, FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
+import { CALM, DROP, FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
 
 export const leftOf = (f) => Math.min(RULES.timeLimit, f.closeAt || Infinity) - f.t; // 残り時間。にらみ合いの秒読みの間は、その残り
 
@@ -153,6 +153,10 @@ export function hud({ me, sounds, onarm }) {
         if (danger && performance.now() - warned < 3500) sounds.warn(); // 続けて投げ込まれた時は、音だけにして、画面の真ん中を空ける
         else if (danger) { warned = performance.now(); big("逃げろ！", { sub: "赤い輪の外へ", tone: "danger", weight: 3, seconds: 1.3 }); sounds.warn(); } else if (unit) say(`${SIDE_NAME[unit.side]}軍が${ITEM[args[1]]}を使った`, unit.side);
       } else if (name === "order") { if (!me) ordered(args); } else if (name === "wall") say(`${SIDE_NAME[args[0]]}軍が土のうを積み始めた`, args[0]);
+      else if (name === "lift" && unit) { big("ピンセット救助！", { sub: me ? (unit.side === me ? `味方の${unit.number}番を助けに来た` : `敵の${unit.number}番を助けに来た`) : `${SIDE_NAME[unit.side]}${unit.number}番を助けに来た`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.rule(); }
+      else if (name === "back" && unit) { big(`${SIDE_NAME[unit.side]}${unit.number}番が復帰！`, { sub: `ピンセット救助。体力${unit.hp}から再開`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.ready(); }
+      else if (name === "vote") big("机に何を落とす？", { sub: me ? "観客がスマホで選んでいます" : "スマホで選んでください", tone: "gold", weight: 3, seconds: 2.6 });
+      else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 5, seconds: 2.4 }); if (me) sounds.warn(); }
       else if (name === "die" && unit) fell(unit, args[1], stage);
     },
   };

@@ -1,9 +1,11 @@
-// 部屋の設定（両者の名前・種別・作戦文）の検査。
+// 部屋の設定（両者の名前・種別・作戦文と、観客向けの仕掛け）の検査。
 import { HttpError } from "./http.js";
 import { isDeskChoice } from "../public/shared/desks.js";
 import { LIMITS, SAMPLES } from "../public/shared/plan.js";
 import { RIVALS, isRival } from "../public/shared/rivals.js";
 import { SIDES } from "../public/shared/rules.js";
+import { TRICKS } from "../public/tricks.js";
+import { mergeTricks } from "../../../site/tricks.js";
 
 export const KINDS = ["human", "ai", "program"];
 const DEFAULT_NAME = { blue: "青軍", orange: "橙軍" };
@@ -46,5 +48,6 @@ export function patchBoth(config, body) {
   const next = { ...config };
   for (const side of SIDES) if (body[side] !== undefined) next[side] = patchSide(config[side], body[side], side);
   if (body.desk !== undefined) { if (!isDeskChoice(body.desk)) throw bad("戦場は、一覧から選んでください"); next.desk = body.desk; }
+  if (body.tricks !== undefined &&!(next.tricks = mergeTricks(TRICKS, config.tricks, body.tricks))) throw bad("仕掛けの設定を読み取れません");
   return next;
 }

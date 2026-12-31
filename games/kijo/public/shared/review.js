@@ -62,11 +62,21 @@ function groupsOf(falls) {
 }
 
 // 倒れた順に人数を追い、勝った側に流れが来た所を1つ選ぶ。{ text, key } の key は、次に試すことの選び方。当てはまる物が無ければ null
-function turnOf({ falls, winner }) {
+// rescue は、ピンセットの救助で戻った兵士 { t, side, number }。その時から、その軍を1人増やして数える
+function turnOf({ falls, winner, rescue = null }) {
   if (!winner) return null;
   const loser = other(winner), left = { blue: RULES.soldiers, orange: RULES.soldiers }, blasts = [], kills = {};
   let lead = null, flip = null, ahead = null, first = null; // first: 最初に倒した側が、最後まで並ばれなかった時の、その1人目
+  const back = () => {
+    const was = left[winner] - left[loser], gap = was + (rescue.side === winner ? 1 : -1), e = { f: rescue, back: true };
+    left[rescue.side]++; e.score = `${left[winner]}対${left[loser]}`;
+    if (gap > 0 && lead === loser) flip = e;
+    if (gap <= 0) first = null;
+    ahead = gap <= 0 ? null : was <= 0 ? e : ahead;
+    lead = gap > 0 ? winner : gap < 0 ? loser : lead; rescue = null;
+  };
   for (const [at, group] of groupsOf(falls).entries()) {
+    if (rescue && group[0].t > rescue.t) back();
     const tied = left.blue === left.orange;
     for (const { side, by, own } of group) {
       left[side]--;
@@ -82,7 +92,9 @@ function turnOf({ falls, winner }) {
     lead = now;
     if (!left[loser]) { if (flip === e) flip = null; if (ahead === e) ahead = null; } // 最後の1発は、決着であって、流れが変わった所ではない（detailsOf が言う）
   }
-  const said = ({ f, n }, then) => {
+  if (rescue) back(); // だれかが戻った後、だれも倒れずに終わった
+  const said = ({ f, n, back }, then) => {
+    if (back) return { text: `${Math.round(f.t)}秒、${NAME[f.side]}${f.number}番がピンセットで戻り、${then}`, key: null };
     const how = f.own ? `${NAME[f.side]}${f.number}番が味方の手榴弾で倒れ、${NAME[winner]}が` : `${NAME[winner]}${f.by.number}番の${n > 1 ? `手榴弾1つで${n}人倒れ、` : `${BY[f.cause]}で`}`;
     return { text: `${Math.round(f.t)}秒、${how}${then}`, key: n > 1 ? "blast" : WAYS.find(([, is]) => is(f))[0] };
   };
@@ -109,7 +121,7 @@ export function detailsOf(last, side) {
   if (n > 1 && !/人のうち|人とも|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
   // 最後の1発の直前に、両軍とも1人だった時だけ「1対1」と言う
   const groups = groupsOf(last.falls), at = last.winner ? groups.findLastIndex((g) => g.some((f) => f.side !== last.winner)) : -1, end = groups[at]?.find((f) => f.side !== last.winner), before = groups.slice(0, Math.max(0, at)).flat();
-  if (last.reason === "wipeout" && end?.by && !end.own && ["blue", "orange"].every((s) => before.filter((f) => f.side === s).length === RULES.soldiers - 1)) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
+  if (last.reason === "wipeout" && end?.by && !end.own && ["blue", "orange"].every((s) => before.filter((f) => f.side === s).length - (last.rescue?.side === s && last.rescue.t <= end.t ? 1 : 0) === RULES.soldiers - 1)) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
   return out.slice(0, 2);
 }
 
@@ -125,7 +137,9 @@ export function review(last, side, kind) {
   const { used } = last.sides[side], tip = (key) => tipFor(key, kind, used), [way, n] = count(mine), blast = biggestBlast(mine);
   if (turn) return { text: turn.text, tip: tip(turn.key ?? way) };
   if (blast > 1 && (way === "frag" || blast >= n)) return { text: `手榴弾1つで、${blast}人がまとめて倒れた`, tip: tip("blast") };
-  const main = n && { text: `${n === RULES.soldiers ? `${n}人とも` : `${RULES.soldiers}人のうち${n}人が`}、${LOST[way]}`, tip: tip(way) };
+  const again = last.rescue?.side === side && mine.filter((f) => f.number === last.rescue.number).length > 1;
+  const who = again ?`のべ${n}人が` : n === RULES.soldiers ? `${n}人とも` : `${RULES.soldiers}人のうち${n}人が`; // 助けられた軍は、同じ兵士が2回倒れていることがある
+  const main = n && { text: `${who}、${LOST[way]}`, tip: tip(way) };
   if (n > 1 && n * 2 >= mine.length) return main; // 倒れた人数の半分以上が、同じ倒れ方
   if (gap) return { text: gap, tip: tip("time") };
   const left = ALL - Object.values(used).reduce((a, b) => a + b, 0);

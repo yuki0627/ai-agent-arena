@@ -12,22 +12,24 @@ export const titleOf = ({ last, sides }, me) => (!last.winner ? "引き分け" :
 
 // 倒れた順番を、時間の線の上に並べる
 function timeline(last) {
-  const { falls = [] } = last;
-  if (!falls.length) return null;
+  if (!last.falls?.length) return null;
+  const falls = [...last.falls, ...(last.rescue ? [{ ...last.rescue, back: true }] : [])].sort((a, b) => a.t - b.t); // ピンセットで戻った兵士は、もう一度倒れることがあるので、戻った時も並べる
+  const what = (f) => (f.back ? "ピンセットで復帰" : CAUSE[f.cause]?.[1] ?? "");
   const lanes = []; // 近い時刻に倒れた印は、重ならないように上へずらす
   const wide = innerWidth < 560 ? 17 : 11; // 印1つの幅（線の長さに対する割合）
   const lane = (at) => { let i = 0; while (lanes[i] > at - wide) i++; lanes[i] = at; return i; };
-  const marks = falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${CAUSE[f.cause]?.[1] ?? ""}` }, icon(CAUSE[f.cause]?.[0] ?? "shot"), String(f.number)); });
-  return h("section", { class: "line" }, h("h2", {}, "倒れた順番", h("small", {}, h("b", { class: "blue" }, "■"), "青軍 ", h("b", { class: "orange" }, "■"), "橙軍　数字は兵士の番号")), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
+  const marks = falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}${f.back ? " back" : ""}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${what(f)}` }, !f.back && icon(CAUSE[f.cause]?.[0] ?? "shot"), f.back ? `${f.number}復帰` : String(f.number)); });
+  return h("section", { class: "line" }, h("h2", {}, "倒れた順番", h("small", {}, h("b", { class: "blue" }, "■"), "青軍 ", h("b", { class: "orange" }, "■"), "橙軍　数字は兵士の番号")), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${what(f)}`).join("、") },
     marks),
     h("p", { class: "ends" }, h("span", {}, "開始"), h("span", {}, `${Math.round(last.time)}秒`)));
 }
 
+const kills = (order) => (order.downs ?? []).reduce((a, b) => a + b, 0);
 function camp(view, s) {
   const side = view.last.sides[s], { orders = [], summary } = side;
   return h("section", { class: `side ${s}` }, h("h3", {}, view.sides[s].name, h("small", {}, KIND[view.sides[s].kind])),
     summary && h("p", { class: "summary" }, summary),
-    orders.length > 0 && h("ul", { class: "fired" }, orders.map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`)))),
+    orders.length > 0 && h("ul", { class: "fired" }, orders.map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`), kills(o) > 0 && h("strong", {}, `その後 ${kills(o)}人倒した`)))),
     orders.length === 0 && view.sides[s].kind !== "human" && h("p", { class: "note" }, "動いた決まりは、ありませんでした。"));
 }
 
@@ -56,7 +58,7 @@ export function record({ last, sides, matchNo }, me, roomId, store = shelf()) {
   return ace && kills[ace] > mine[ace] ? `${ace}番の兵士は、これまでに合わせて${kills[ace]}人を倒している` : null;
 }
 
-export function resultCard(view, me, { again, edit, stay, roomId }) {
+export function resultCard(view, me, { again, edit, stay, roomId, answer, fans, seats }) {
   const { last, wins, sides } = view, won = last.winner, lost = won ? other(won) : null, focus = me ?? lost ?? "blue", told = review(last, focus, sides[focus].kind);
   const mark = record(view, me, roomId), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
@@ -66,8 +68,9 @@ export function resultCard(view, me, { again, edit, stay, roomId }) {
     told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, whose(told.text)), detailsOf(last, focus).map((t) => h("p", { class: "also" }, whose(t))), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
     last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),
+    fans, answer,
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),
-    h("details", {}, h("summary", {}, "くわしい数字"), h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "blue" }, sides.blue.name), h("td", {}), h("th", { class: "orange" }, sides.orange.name))),
+    seats, h("details", {}, h("summary", {}, "くわしい数字"), h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "blue" }, sides.blue.name), h("td", {}), h("th", { class: "orange" }, sides.orange.name))),
       h("tbody", {}, rows.map(([label, value]) => h("tr", {}, h("td", {}, value("blue")), h("th", { scope: "row" }, label), h("td", {}, value("orange"))))))),
     h("footer", {}, !rivalOf(view, me) && h("p", { class: "note" }, `この部屋の勝ち数　青 ${wins.blue} ─ ${wins.orange} 橙`), h("div", { class: "row" }, edit, again)));
 }
