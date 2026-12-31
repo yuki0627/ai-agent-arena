@@ -10,6 +10,7 @@ import { Drops } from "./drops.js";
 import { Finale, REACH, blown } from "./finale.js";
 import { below, chooseCalls, liftTag, markOf } from "./labels.js";
 import { Lens } from "./lens.js";
+import { lessonOf } from "./lesson.js";
 import { LIFE, Proof } from "./proof.js";
 import { puffLook } from "./puff.js";
 import { loadTable, tapeEdge } from "./table.js";
@@ -611,10 +612,8 @@ export class Stage {
     this.lesson.from ??= performance.now(); // 戦場の読み込みを待った時間は、数えない
     if (performance.now() - this.lesson.from > LESSON) { this.lesson = null; return; } // ずっと出していると、戦場をふさぐ
     if (!this.lesson.unit || this.lesson.unit.dead) {
-      const unit = [...mine].sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0], safe = (p) => foes.filter((f) => this.field.covered(p.x, p.z, f)).length;
-      const to = this.field.spots.filter((s) => dist(s, unit) > 0.16 && dist(s, unit) < 0.5).sort((a, b) => safe(b) - safe(a) || dist(a, unit) - dist(b, unit))[0];
-      if (!to) return;
-      this.lesson = { ...this.lesson, unit, to };
+      const way = lessonOf(this.field, mine, foes, this.cam.position); if (!way) { this.lesson = null; return; }
+      this.lesson = { ...this.lesson, ...way };
     }
     const { unit, to } = this.lesson, g = this.pen, k = ((performance.now() - this.lesson.from) / 1900) % 1, go = Math.max(0, Math.min(1, (k - 0.15) / 0.6)), e = go * go * (3 - 2 * go);
     const a = this.screen(unit.x, unit.y + 0.06, unit.z), b = this.screen(to.x, 0.006, to.z);
