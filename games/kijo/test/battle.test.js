@@ -136,6 +136,8 @@ test("始まりの並び: 3通りあり、どの戦場でも、両軍の全員�
       for (const u of b.units) { assert.ok(b.field.ok(u.x, u.z)); assert.ok(b.units.every((o) => o === u || dist(o, u) > BODY), `${desk} ${seed}`); }
     }
     assert.equal(seen.size, 3);
+    const deep = (s) => { const z = new Battle({ seed: 8, desk }).alive(s).map((u) => u.z); return Math.abs(z[2] - (z[0] + z[4]) / 2); }; // 「真ん中が前」で、真ん中が出ている長さ
+    for (const s of SIDES) assert.ok(deep(s) > 0.09, `${desk} ${s} ${deep(s)}`);
   }
 });
 

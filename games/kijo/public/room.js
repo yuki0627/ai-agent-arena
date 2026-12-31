@@ -50,9 +50,9 @@ export function enterRoom(root, roomId, role, token) {
     s.onclose = () => { if (s === ws) lost(); };
   }
   // 観戦の画面は、試合の間だけ、届いた物を全部 AHEAD 秒遅らせて出す。先に stage が見せ場を知り、起きる前にカメラを向けられる
-  const late = new Set();
+  const late = new Set(); let cameAt = 0; // cameAt: いまの状態が届いた時刻（遅らせて出す前の、本当の時刻）
   function arrive(m) {
-    if (m.type === "frame" && m.t > 0) heard = performance.now();
+    if (m.type === "frame" && m.t > 0) heard = performance.now(); else if (m.type === "state") { heard = 0; m.at = performance.now(); } // 試合が終わった後は、場面が届かなくても切れたとは言わない。at は、届いた時刻
     if (me || (!late.size && view?.phase !== "playing") || (m.type === "frame" && view?.phase === "playing" && !stage.last)) return receive(m); // 試合の最初の場面（紹介で写す兵士）は、すぐ出す
     if (m.type === "frame") stage.foresee(m);
     const id = setTimeout(() => { late.delete(id); receive(m); }, AHEAD * 1000);
@@ -60,7 +60,7 @@ export function enterRoom(root, roomId, role, token) {
   }
   // 電波が悪い時は、切れたと分かるまで時間がかかる。試合の場面が届かなくなったら、先に知らせる
   setInterval(() => { if (!over && ws?.readyState === 1) link.hidden = !(view?.phase === "playing" && heard && performance.now() - heard > 1500); }, 500);
-  function lost() { hush(); gap = true; for (const id of late) clearTimeout(id); late.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
+  function lost() { hush(); gap = true; for (const id of late) clearTimeout(id); late.clear(); stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
     const s = ws, from = Date.now();
@@ -79,7 +79,7 @@ export function enterRoom(root, roomId, role, token) {
   for (const name of ["pageshow", "online"]) addEventListener(name, () => probe(3000));
 
   function receive(m) {
-    if (m.type === "state") return show(m.view);
+    if (m.type === "state") { cameAt = m.at; return show(m.view); }
     if (m.type === "frame") { gap = false; stage.push(m); return clockSound(Math.ceil(leftOf(m))); }
     if (m.type === "say") {
       const speak = () => { voice.play(m.lines, { cut: !!m.quick }); H.caption(m.lines[0]); };
@@ -134,7 +134,7 @@ export function enterRoom(root, roomId, role, token) {
 
   function startMatch() {
     heard = 0;
-    const until = performance.now() + view.countdown + (me ? 0 : AHEAD * 1000), human = me && view.sides[me].kind === "human";
+    const until = cameAt + view.countdown + (me ? 0 : AHEAD * 1000), human = me && view.sides[me].kind === "human";
     stage.show("intro", { seconds: Math.max(1, view.countdown / 1000) }); stage.reset(); stage.fell = null; H.begin(view);
     let shown = 0, drawn = 0;
     const tick = () => {
@@ -238,7 +238,7 @@ export function enterRoom(root, roomId, role, token) {
     const { last } = view, won = last.winner, tone = won ?? "gold";
     const again = h("button", { type: "button", class: "btn go big", onclick: () => act(again, () => call("rematch")) }, "もう一度戦う");
     const edit = h("button", { type: "button", class: "btn big", onclick: () => act(edit, () => call("rematch", { edit: true })) }, !me ? "準備に戻る" : view.sides[me].kind === "ai" ? "作戦を変える" : "設定を変える");
-    const el = resultCard(view, me, { again, edit });
+    const el = resultCard(view, me, { again, edit, roomId });
     const say = (scene) => {
       root.dataset.scene = scene;
       if (scene === "decided") { H.quiet(); setTimeout(() => { if (root.dataset.scene === "decided") H.big("決着！", { tone: "huge", weight: 20, seconds: 1.3 }); }, 1000); } // 倒れる所を見せてから出す

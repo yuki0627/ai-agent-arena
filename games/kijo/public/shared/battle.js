@@ -35,7 +35,7 @@ export class Battle {
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
     this.result = null;
     this.falls = []; this.quietFrom = 0; // falls: だれが、だれに、どう倒されたか ／ quietFrom: 最後にだれかが倒れた時刻
-    this.shotAt = 0; this.closeAt = 0; // shotAt: 最後にだれかが撃つか投げるかした時刻 ／ closeAt: にらみ合いの秒読みが終わる時刻（0 は、秒読みをしていない）
+    this.shotAt = 0; this.closeAt = 0; // shotAt: 最後に弾か手榴弾が飛んだ時刻（煙幕と土のうは数えない） ／ closeAt: にらみ合いの秒読みが終わる時刻（0 は、秒読みをしていない）
     this.team = Object.fromEntries(SIDES.map((side) => [side, {
       items: { ...RULES.items }, used: { frag: 0, smoke: 0, wall: 0 }, focus: "near", aim: null, aimReadyAt: 0,
       stats: { shots: 0, hits: 0, kills: 0, snipes: 0, snipeHits: 0 },
@@ -44,7 +44,7 @@ export class Battle {
   }
 
   between(lo, hi) { return lo + this.random() * (hi - lo); }
-  emit(...event) { this.events.push(event); if (["shot", "throw", "boom"].includes(event[0])) this.shotAt = this.time; }
+  emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom") this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
   smoked(a, b) {
@@ -375,7 +375,7 @@ export class Battle {
     const hp = Object.fromEntries(SIDES.map((s) => [s, this.alive(s).reduce((n, u) => n + u.hp, 0)]));
     const wiped = SIDES.some((s) => !left[s]);
     const lead = left.blue - left.orange || hp.blue - hp.orange;
-    if (!lead || left.blue + left.orange > CALM.men || this.time - this.shotAt < CALM.wait) this.closeAt = 0; else this.closeAt ||= this.time + CALM.count;
+    if (!lead || left.blue + left.orange > CALM.men || this.time - this.shotAt < CALM.wait) this.closeAt = 0; else if (this.time + CALM.count < RULES.timeLimit) this.closeAt ||= this.time + CALM.count; // 時間切れの方が早い時は、始めない
     const early = this.closeAt > 0 && this.time >= this.closeAt && this.time < RULES.timeLimit;
     if (!wiped && !early && this.time < RULES.timeLimit) return;
     this.result = {
@@ -524,24 +524,22 @@ export class Battle {
 // 画面のたての位置（0 が上、1 が下）。青は手前、橙は奥に、横一列に並ぶ
 export const START = { blue: 0.71, orange: 0.16 };
 
-// 並び方は3通り。両軍とも同じ並びで始める。[横の位置, 前へ出る量]
+// 並び方は3通り。両軍とも同じ並びで始める。[横の位置, 相手の方へ出る長さ]
 const LINES = [
-  [[0.14, 0], [0.32, -0.035], [0.5, 0], [0.68, -0.035], [0.86, 0]], // 横一列
-  [[0.2, -0.05], [0.35, 0], [0.5, 0.04], [0.65, 0], [0.8, -0.05]], // 真ん中が前
-  [[0.12, 0.02], [0.24, -0.03], [0.5, -0.02], [0.76, -0.03], [0.88, 0.02]], // 両端に2人ずつ
+  null, // 横一列。両軍とも、同じ向きに互い違いになる
+  [[0.2, 0], [0.35, 0.07], [0.5, 0.14], [0.65, 0.07], [0.8, 0]], // 真ん中が前
+  [[0.12, 0.1], [0.25, 0.03], [0.5, 0], [0.75, 0.03], [0.88, 0.1]], // 両端に2人ずつ
 ];
 function startLine(field, v, count, shape) {
   const open = [];
   field.walk.forEach((ok, k) => { if (ok) { const p = pointOf(k); open.push({ ...p, at: onScreen(p.x, 0, p.z) }); } });
-  const out = [];
+  const out = [], nearest = (far) => open.reduce((best, p) => { const d = far(p) + out.filter((q) => dist(q, p) < 0.075).length * 0.6; return d < best[0] ? [d, p] : best; }, [Infinity, null])[1];
+  const onLine = (u, w) => nearest((p) => Math.hypot((p.at.u - u) * 0.7, (p.at.v - w) * 1.6)), toFoe = v > 0.45 ? -1 : 1;
   for (let i = 0; i < count; i++) {
-    const [u, ahead] = LINES[shape][i], w = shape ? v + ahead * (v > 0.45 ? -1 : 1) : v - ahead; // 前は、相手のいる方。横一列の時だけ、両軍とも同じ向きに互い違いにする
-    let best = null, score = Infinity;
-    for (const p of open) {
-      const d = Math.hypot((p.at.u - u) * 0.7, (p.at.v - w) * 1.6) + out.filter((q) => dist(q, p) < 0.075).length * 0.6;
-      if (d < score) { score = d; best = p; }
-    }
-    out.push({ x: best.x, z: best.z });
+    let p;
+    if (!shape) p = onLine(0.14 + (0.72 * i) / Math.max(1, count - 1), v + (i % 2) * 0.035);
+    else { const [u, ahead] = LINES[shape][i], base = onLine(u, v), to = { x: base.x, z: base.z + toFoe * ahead }; p = nearest((q) => dist(q, to)); } // 奥は画面では縮んで見えるので、前へ出る長さは、机の上の長さで決める
+    out.push({ x: p.x, z: p.z });
   }
   return out;
 }

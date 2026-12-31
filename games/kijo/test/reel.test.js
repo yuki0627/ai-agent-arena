@@ -31,4 +31,9 @@ test("撮る予定: 当たっただけの狙い撃ちは、倒れる瞬間に譲
 test("撮る予定: 1つの画面に入らない時は、1人ずつに分けて順に映す", () => {
   const reel = new Reel(); reel.book(man(5, "a")); reel.book(man(5.5, "b")); assert.equal(reel.films.length, 1);
   reel.split(); assert.deepEqual([5, 5.4].map((t) => reel.now(t).men[0].name), ["a", "b"]);
+  const same = new Reel(); for (const n of ["a", "b", "c"]) same.book(man(5, n)); same.split(); assert.deepEqual(same.now(5).men.map((m) => m.name), ["a", "b", "c"], "同時の時は分けない");
+});
+
+test("撮る予定: 飛ばした場面の分は捨て、これからの分は残す", () => {
+  const reel = new Reel(); reel.book(man(5)); reel.book(man(9)); reel.forget(6); assert.deepEqual(reel.films.map((f) => f.men[0].t), [9]);
 });

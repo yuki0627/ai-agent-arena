@@ -125,7 +125,7 @@ export function hud({ me, sounds, onarm }) {
       }
       const rest = leftOf(f);
       time.textContent = clock(rest); time.classList.toggle("hurry", rest <= 20);
-      if (f.closeAt && !last?.closeAt) big("にらみ合い", { sub: `${CALM.count}秒だれも撃たなければ、いまの人数で決着`, tone: "gold", weight: 6, seconds: 2.6 });
+      if (f.closeAt && !last?.closeAt) big("にらみ合い", { sub: `${CALM.count}秒だれも撃たなければ、${left.blue === left.orange ? "残りの体力" : "人数"}の多い方の勝ち`, tone: "gold", weight: 6, seconds: 2.6 });
       const ratio = hp.blue / (hp.blue + hp.orange || 1), gap = left.blue - left.orange || hp.blue - hp.orange;
       share.style.width = `${ratio * 100}%`;
       const ahead = Math.abs(left.blue - left.orange); // 人数の差で言う。同じ人数の時だけ、残りの体力で「少し優勢」

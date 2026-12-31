@@ -31,23 +31,24 @@ function camp(view, s) {
 }
 
 // この端末で自分が指揮した試合の記録。前の試合と比べて言えることを、1つだけ出す。端末の中だけに残し、どこにも送らない
-function record({ last, sides }, me) {
+export function record({ last, sides, matchNo }, me, roomId, store = globalThis.localStorage) {
   if (!me || sides[me].kind !== "human") return null;
-  let log; try { log = JSON.parse(localStorage.getItem("kijo-log")); } catch { return null; } // 覚えられない端末では、出さない
-  const { games = [], kills = {} } = log ?? {}, id = `${last.time}-${last.falls?.map((f) => f.t).join()}`, seen = games.at(-1)?.id === id; // 開き直した時は、数え直さない
-  const now = seen ? games.at(-1) : { id, won: last.winner === me, left: last.left[me], beat: last.sides[me].kills }, before = games.filter((g) => g !== now), prev = before.at(-1), mine = {};
-  for (const f of last.falls ?? []) if (f.by?.side === me && f.side !== me) { mine[f.by.number] = (mine[f.by.number] ?? 0) + 1; if (!seen) kills[f.by.number] = (kills[f.by.number] ?? 0) + 1; }
-  if (!seen) try { localStorage.setItem("kijo-log", JSON.stringify({ games: [...games, now].slice(-10), kills })); } catch { /* 残せなくても、結果は出す */ }
-  const lost = before.findLastIndex((g) => !g.won), streak = now.won ? before.length - lost : 0, [ace] = Object.keys(mine).sort((a, b) => mine[b] - mine[a]);
-  if (streak > 1) return `${streak}連勝中！`;
+  let log; try { log = JSON.parse(store.getItem("kijo-log")); } catch { return null; } // 覚えられない端末では、出さない
+  const games = Array.isArray(log?.games) ? log.games.filter((g) => g && typeof g === "object") : [], kills = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, Number(log?.kills?.[n]) || 0])), mine = {};
+  const id = `${roomId}-${matchNo}-${me}`, at = games.findIndex((g) => g.id === id), seen = at >= 0, prev = seen ? games[at - 1] : games.at(-1); // 開き直した時は、数え直さない
+  const now = seen ? games[at] : { id, streak: last.winner === me ? (Number(prev?.streak) || 0) + 1 : 0, left: last.left[me], beat: last.sides[me].kills };
+  for (const f of last.falls ?? []) if (f.by?.side === me && f.side !== me) { mine[f.by.number] = (mine[f.by.number] ?? 0) + 1; if (!seen) kills[f.by.number]++; }
+  if (!seen) try { store.setItem("kijo-log", JSON.stringify({ games: [...games, now].slice(-30), kills })); } catch { /* 残せなくても、結果は出す */ }
+  const [ace] = Object.keys(mine).sort((a, b) => mine[b] - mine[a]);
+  if (now.streak > 1) return `${now.streak}連勝中！`;
   if (prev && now.left > prev.left) return `前の試合より${now.left - prev.left}人多く生き残った`;
   if (prev && now.beat > prev.beat) return `前の試合より${now.beat - prev.beat}人多く倒した`;
   return ace && kills[ace] > mine[ace] ? `${ace}番の兵士は、これまでに合わせて${kills[ace]}人を倒している` : null;
 }
 
-export function resultCard(view, me, { again, edit }) {
+export function resultCard(view, me, { again, edit, roomId }) {
   const { last, wins, sides } = view, won = last.winner, lost = won ? other(won) : null, focus = me ?? lost ?? "blue", told = review(last, focus, sides[focus].kind);
-  const mark = record(view, me), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
+  const mark = record(view, me, roomId), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
     h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`), mark && h("p", { class: "mark-up" }, mark)),

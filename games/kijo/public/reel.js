@@ -3,6 +3,7 @@
 export const BEFORE = 0.85, AFTER = 1.05; // 倒れる何秒前から、何秒後まで映すか
 const JOIN = 0.75; // これより続けて倒れた時は、切り替えずに、1つの画面に一緒に入れる
 const CUT = 0.3; // 切り替えが間に合わなくても、倒れる瞬間より、これだけ前には映す
+const HOLD = 0.15; // 次の人へ切り替える前に、倒れた後をこれだけは見せる
 
 export class Reel {
   constructor() { this.clear(); }
@@ -19,13 +20,16 @@ export class Reel {
     this.films.push({ from, to: man.t + AFTER, men: [man], soft, view: null });
   }
 
-  // 一緒には入らなかった時、いまの予定を1人ずつに分けて、順に映す
+  // 一緒には入らなかった時、いまの予定を分けて、順に映す。続けて倒れて、切り替えが間に合わない人たちは、分けない
   split() {
-    const { from, to, men } = this.films.shift();
-    this.films.unshift(...men.map((man, i) => ({ from: i ? this.part(men, i) : from, to: i < men.length - 1 ? this.part(men, i + 1) : to, men: [man], soft: false, view: null })));
+    const { from, to, men } = this.films.shift(), groups = [];
+    for (const man of men) { const near = groups.at(-1); if (near && man.t - near.at(-1).t < CUT + HOLD) near.push(man); else groups.push([man]); }
+    const starts = groups.map((g, i) => (i ? g[0].t - CUT : from));
+    this.films.unshift(...groups.map((g, i) => ({ from: starts[i], to: starts[i + 1] ?? to, men: g, soft: false, view: null })));
     return this.films[0];
   }
-  part(men, i) { return Math.max(men[i - 1].t + 0.15, men[i].t - CUT); }
+  // clock までに倒れた分の予定を捨てる（隠れたタブで、場面を飛ばした時）
+  forget(clock) { this.films = this.films.filter((f) => f.men.at(-1).t > clock); }
 
   // いま映す物。終わった予定は捨てる
   now(clock) {
