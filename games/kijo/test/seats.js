@@ -8,7 +8,7 @@ import { CHOOSE } from "../src/fans.js";
 const { COUNTDOWN } = await import("../src/room.js"), { CrowdRoom } = await import("../../../worker/crowd/room.js");
 
 export const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); };
-export const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
+export const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(async () => { await settle(); mock.timers.reset(); }); }; // 途中の処理が済んでから戻す。先に戻すと、本物の時計で何日も先の予約が入り、テストが終わらない
 export const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
 export const ai = (strategy) => ({ kind: "ai", strategy }), sides = { blue: ai("横から回り込む"), orange: ai("守る") };
 

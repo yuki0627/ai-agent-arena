@@ -85,7 +85,7 @@ test("答え合わせ: だれも書いていない作戦（見本のまま・空
 
 test("続けて次の試合を始めても、前の試合の発表は抜けず、新しい推しを聞く", async (t) => {
   clock(t);
-  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await settle();
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await pass(CHOOSE); // 選ぶ時間の途中で始めると、早くだれかが倒れた時に、予想を聞かない
   await room.post("spectator", "start"); await run(room, () => room.obj.room.phase === "over");
   await room.post("spectator", "rematch"); room.obj.battle.hurt = () => {}; await pass(9500); // 会場の画面に結果の紙が出る時刻まで、発表も次の推しも待つ（test/award.test.js）
   assert.deepEqual(crowd.asked.filter(([m]) => m === "show" || m === "ask").map(([m, x]) => `${m} ${x.id ?? x}`), ["ask fan-1", "ask win-1", "show fan-1", "show win-1", "ask fan-2"]);

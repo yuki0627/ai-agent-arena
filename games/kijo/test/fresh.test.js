@@ -5,7 +5,7 @@ import { makeRoom, makeServer } from "./helpers.js";
 import { SEEN } from "../src/fans.js";
 
 const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); };
-const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
+const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); mock.timers.reset(); }); }; // 途中の処理が済んでから戻す（seats.js と同じ）
 const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
 const ai = (strategy) => ({ kind: "ai", strategy }), views = (seat) => seat.received.filter((m) => m.type === "state").map((m) => m.view);
 
