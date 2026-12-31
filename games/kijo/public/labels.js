@@ -3,6 +3,9 @@ export const MOST = 3; // 吹き出しを同時に出す数
 
 export const hits = (a, b, gap = 2) => a[0] < b[0] + b[2] + gap && b[0] < a[0] + a[2] + gap && a[1] < b[1] + b[3] + gap && b[1] < a[1] + a[3] + gap;
 
+// 兵士の番号と体力を、上の点数の帯（brim = その下の端）に重ねない。head = 印のいちばん上、foot = 兵士の足。下げる長さを返す。兵士が丸ごと帯の裏にいる時は null（出さない）
+export const below = (head, foot, brim) => (foot <= brim ? null : Math.max(0, brim + 4 - head));
+
 // 名札の場所。ほかの名札と重なる時は、2つ分まで上へずらす。blocks（画面の表示）に掛かる時と、空かない時は null（出さない）
 export function liftTag([x, y, w, h], blocks, taken) {
   for (const up of [0, 1, 2]) { const at = [x, y - up * (h + 3), w, h]; if (blocks.some((b) => hits(at, b))) return null; if (!taken.some((b) => hits(at, b))) return at; }

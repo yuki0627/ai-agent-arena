@@ -1,7 +1,7 @@
 // 観戦の画面の、名札と声援の吹き出しの置き場所（public/labels.js）。四角は [左, 上, 幅, 高さ]
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MOST, chooseCalls, hits, liftTag } from "../public/labels.js";
+import { MOST, below, chooseCalls, hits, liftTag } from "../public/labels.js";
 
 const TOP = [0, 0, 1280, 120], KILLS = [1100, 130, 170, 90];
 
@@ -10,6 +10,10 @@ test("名札は、重なる時だけ上へずらす。上の表示や倒した�
   assert.deepEqual(liftTag(tag, [TOP], []), tag); const up = liftTag(tag, [TOP], [other]); assert.ok(up[1] < 300 && up[0] === 400 && !hits(up, other));
   assert.equal(liftTag([600, 60, 100, 20], [TOP, KILLS], []), null, "残り時間の上"); assert.equal(liftTag([1120, 150, 100, 20], [TOP, KILLS], []), null, "倒した表の上");
   assert.equal(liftTag(tag, [], [[380, 100, 200, 260]]), null);
+});
+
+test("兵士の番号と体力は、上の点数の帯の下まで下げる。兵士が丸ごと帯の裏にいる時は出さない", () => {
+  assert.equal(below(300, 380, 120), 0); assert.equal(below(100, 190, 120), 24); assert.equal(below(124, 190, 120), 0); assert.equal(below(20, 110, 120), null);
 });
 
 test("吹き出しは、同時に3つまで。ほかの吹き出し・名札・上の表示に重なる物は出さない。出した物は、読み終わるまで替えない", () => {

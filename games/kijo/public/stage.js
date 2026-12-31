@@ -8,7 +8,7 @@ import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Drops } from "./drops.js";
 import { Finale, REACH, blown } from "./finale.js";
-import { chooseCalls, liftTag } from "./labels.js";
+import { below, chooseCalls, liftTag } from "./labels.js";
 import { Lens } from "./lens.js";
 import { puffLook } from "./puff.js";
 import { loadTable, tapeEdge } from "./table.js";
@@ -36,7 +36,7 @@ export class Stage {
     this.field = new Battlefield();
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
-    this.fans = new Map(); this.covers = () => []; this.mapAt = null; this.said = []; // said: いま出している吹き出し ／ fans: 兵士 → 推している人の名前（seats.js が置く） ／ covers: 画面の表示がある所の四角（room.js が置く） ／ mapAt: 左下の図の四角
+    this.fans = new Map(); this.covers = () => []; this.mapAt = null; this.said = []; this.brim = 0; // brim: 上の点数の帯の、下の端（room.js が置く） ／ said: いま出している吹き出し ／ fans: 兵士 → 推している人の名前（seats.js が置く） ／ covers: 画面の表示がある所の四角（room.js が置く） ／ mapAt: 左下の図の四角
     this.tape = []; this.near = true; // tape: 答え合わせで見せる、1試合の分の場面。near: 見どころに寄る（仕掛けの設定。room.js が切り替える）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
@@ -448,7 +448,8 @@ export class Stage {
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
       const p = this.screen(u.x, u.y + this.high(u) * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
-      const own = u.side === this.me, size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])), y = p[1] - size, c = this.cam.position;
+      const own = u.side === this.me, size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])), rise = size * (own || !this.me ? 2.35 : 2) + 6, down = below(p[1] - rise, this.screen(u.x, u.y, u.z)?.[1] ?? p[1], this.brim), y = p[1] - size + down, c = this.cam.position; // rise: 印の先から、体力の目盛りの上まで
+      if (down === null) continue;
       g.globalAlpha = this.field.ray(c.x, c.y, c.z, u.x, u.y + SOLDIER.height * 0.5, u.z) < 0.98 ? (this.me ? 0.62 : 0.34) : 1; // 物の陰にいる兵士の印は、薄くする
       g.fillStyle = now - (u.hurtAt ?? 0) < 160 ? WHITE : COLOR[u.side]; g.strokeStyle = "#0b0f12"; g.lineWidth = 2;
       g.beginPath();
@@ -535,7 +536,7 @@ export class Stage {
         for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; g.moveTo(q[0] + Math.cos(a) * r * 1.12, cy + Math.sin(a) * r * 1.12); g.lineTo(q[0] + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r * 1.45); }
         g.stroke(); g.globalAlpha = 1;
       }
-      const size = Math.max(p.big ? 34 : 17, this.H * (p.big ? 0.062 : 0.03) / Math.sqrt(q[2])) * (p.big ? 1.7 - 0.7 * k : 1), side = size * 0.7, x = Math.min(this.W - side, Math.max(side, q[0])), y = Math.max(this.me && p.big ? this.H * (this.W < this.H ? 0.32 : 0.46) : 0, q[1] - 22) - p.t * 34; // 画面の端と、上に出る字幕・見出しに隠れない所へ寄せる
+      const size = Math.max(p.big ? 34 : 17, this.H * (p.big ? 0.062 : 0.03) / Math.sqrt(q[2])) * (p.big ? 1.7 - 0.7 * k : 1), side = size * 0.7, x = Math.min(this.W - side, Math.max(side, q[0])), y = Math.max(this.brim + side + 34, this.me && p.big ? this.H * (this.W < this.H ? 0.32 : 0.46) : 0, q[1] - 22) - p.t * 34; // 画面の端と、上に出る字幕・見出しに隠れない所へ寄せる
       const s = this.stamp(p.text, p.big ? GOLD : WHITE, 1), z = size / s.size;
       g.globalAlpha = Math.min(1, (1.1 - p.t) * 3); g.drawImage(s.c, x - (s.c.width * z) / 2, y - (s.c.height * z) / 2, s.c.width * z, s.c.height * z); g.globalAlpha = 1;
     }
