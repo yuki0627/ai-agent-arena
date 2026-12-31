@@ -7,14 +7,22 @@ import { FRAG, RULES, SMOKE, SNIPE, WALL, other } from "./rules.js";
 // fragFrom: 手榴弾を投げ始める時刻（秒）。練習プログラムは、相手の人が操作を覚えるまで待つ
 // push: だれも倒れない時間が何秒続いたら攻めを強め始め、何秒で一番強くするか。練習は動きが遅いので、早めに始める
 export const SKILL = {
-  ai: { think: [2.5, 5], dodge: 0.75, spread: 0.02, snipeEvery: 5, steady: 0.35, fragFrom: 0, push: [7, 10] },
-  program: { think: [4.5, 9], dodge: 0.3, spread: 0.06, snipeEvery: 4, steady: 0.2, fragFrom: 15, push: [5, 9] },
+  ai: { think: [2.5, 5], dodge: 0.75, spread: 0.02, snipeEvery: 5, steady: 0.35, fragFrom: 0, push: [10, 14] },
+  program: { think: [4.5, 9], dodge: 0.3, spread: 0.06, snipeEvery: 4, steady: 0.2, fragFrom: 15, push: [8, 12] },
 };
 const GAP = 5; // 同じ条件でくり返す時に、あける秒数
+const MEET = 0.3; // 走っている途中で、これより近くに敵が見えたら、止まって撃ち合う
 const CLOSE = 0.42; // これより近い敵を「近づいてきた」とみなす
 // だれも倒れない時間が続いた時に、攻めを強めた先の値。強まり始める時刻と一番強くなる時刻は SKILL の push。
 // want: 敵との間合い ／ guard: 物陰の大事さ ／ side: 敵の横へ出る大事さ ／ next: 次に動くまでの秒数 ／ stay: ここまで近づいて撃てるなら、止まって撃ち続ける
-const PUSH = { want: 0.12, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 0.8, stay: 0.3, steady: 0.8, stance: { attack: 1, balanced: 1, defend: 0.7 } }; // 守りの作戦には、弱めに効かせる
+const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 0.8, stay: 0.3, steady: 0.8, stance: { attack: 1, balanced: 1, defend: 0.7, camp: 1 } }; // 守りの作戦には、弱めに効かせる
+// 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
+// CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
+const CAMP_WAIT = 4, CAMP_LOOK = 9;
+const LINE = { blue: -0.9, orange: -1.4 }; // 守る側が、ふだん越えない線（z）。あいだが机の真ん中
+// 右から・左から回り込む時に、順に通る所。画面で見た右と左の端で、青の側から並べてある
+const LANES = { left: [{ x: -0.4, z: -0.8 }, { x: -0.53, z: -1.22 }], right: [{ x: 0.4, z: -0.68 }, { x: 0.52, z: -1.15 }] };
+const laneOf = (route, i, n) => { const left = i < (route === "left" ? 2 : 1), right = i >= n - (route === "right" ? 2 : 1); return left && (route === "left" || route === "both") ? "left" : right && (route === "right" || route === "both") ? "right" : null; };
 const mix = (a, b, k) => a + (b - a) * k;
 
 export class Commander {
@@ -23,8 +31,11 @@ export class Commander {
     this.stance = plan.stance; this.formation = plan.formation;
     this.rules = plan.rules.map((r) => ({ ...r, left: r.times, nextAt: 0 }));
     this.log = []; // どの条件が、いつ動いたか（本人の画面に出す）
-    this.nextLook = 0; this.nextSnipe = 3; this.fireAt = null;
-    this.minds = new Map(battle.alive(side).map((u, i) => [u.id, { flank: i % 2 === 1, thinkAt: battle.between(0.3, 2.5), dodged: new Set() }]));
+    this.nextLook = 0; this.nextSnipe = 3 + battle.random() * 4; this.lull = 0; this.fireAt = null; // lull: 次に狙うまでの間の、ばらつき（秒）
+    this.minds = new Map(battle.alive(side).map((u, i, all) => {
+      const lane = laneOf(plan.route, i, all.length); // 通る側が決まっている時は、その端に近い兵士が回り込む
+      return [u.id, { flank: lane ? true : (plan.route ?? "any") === "any" && i % 2 === 1, lane, leg: 0, tries: 0, thinkAt: battle.between(0.3, 2.5), dodged: new Set() }];
+    }));
     battle.team[side].focus = plan.focus;
   }
 
@@ -32,9 +43,15 @@ export class Commander {
   get foes() { return this.battle.alive(other(this.side)); }
   // 攻めの強さ 0〜1。だれかが倒れると 0 に戻る
   get push() {
-    const [from, full] = this.skill.push;
-    return clamp((this.battle.time - this.battle.quietFrom - from) / (full - from), 0, 1) * PUSH.stance[this.stance];
+    const rout = this.mine.length >= this.foes.length + 3 ? 0.4 : 1; // 3人以上多い側は、待たずに詰める（勝負が見えてからの間延びを防ぐ）
+    const [from, full] = this.skill.push.map((v) => v * rout), { time, quietFrom } = this.battle;
+    const wait = this.stance !== "camp" ? 0 : time < CAMP_LOOK || this.foesCome ? CAMP_WAIT : -CAMP_WAIT;
+    return clamp((time - quietFrom - from - wait) / (full - from), 0, 1) * PUSH.stance[this.stance];
   }
+  // 敵のだれかが、敵の側の線を越えて出てきているか
+  get foesCome() { return this.foes.some((f) => (this.side === "blue" ? f.z > LINE.orange : f.z < LINE.blue)); }
+  // 守る側の線を、どれだけ越えているか。越えていなければ 0
+  beyond(p) { return Math.max(0, this.side === "blue" ? LINE.blue - p.z : p.z - LINE.orange); }
 
   step() {
     const b = this.battle;
@@ -43,7 +60,7 @@ export class Commander {
     if (b.time < this.nextLook) return;
     this.nextLook = b.time + 0.2;
     if (!this.mine.length || !this.foes.length) return;
-    this.dodge(); this.runRules(); this.snipe();
+    this.dodge(); this.meet(); this.runRules(); this.snipe();
     for (const u of this.mine) this.think(u);
   }
 
@@ -51,6 +68,7 @@ export class Commander {
   runRules() {
     for (const [i, r] of this.rules.entries()) {
       if (r.left <= 0 || this.battle.time < r.nextAt || !this.holds(r)) continue;
+      if (r.keep && this.battle.team[this.side].items[r.do] <= r.keep) continue; // ほかの決まりで使った分も数えて、残すと書かれた数は残す
       if (!this.act(r)) { r.nextAt = this.battle.time + 0.6; continue; } // 投げられる相手がいない等。少し待って見直す
       r.left--; r.nextAt = this.battle.time + GAP;
       this.log.push({ rule: i, at: Math.round(this.battle.time) });
@@ -132,23 +150,41 @@ export class Commander {
         mind.dodged.add(g.id);
         if (this.battle.random() > this.skill.dodge) continue;
         const away = Math.atan2(u.z - g.z, u.x - g.x);
-        for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
+        const out = (turn) => (this.stance === "camp" ? this.beyond({ z: g.z + Math.sin(away + turn) * FRAG.radius }) : 0); // 「動かずに守る」側は、よける時も線を越えない向きから試す
+        for (const turn of [0, 0.7, -0.7, 1.4, -1.4].sort((p, q) => out(p) - out(q))) {
           const x = g.x + Math.cos(away + turn) * (FRAG.radius + 0.05), z = g.z + Math.sin(away + turn) * (FRAG.radius + 0.05);
           if (this.battle.field.ok(x, z) && this.battle.order(this.side, { type: "move", id: u.id, x, z }).ok) break;
         }
-        mind.thinkAt = this.battle.time + 2;
+        mind.thinkAt = this.battle.time + 2; mind.rushTo = this.battle.time + 1.2; // よけている間は、敵がいても止まらない
       }
     }
   }
 
+  // 走っている途中で敵と出くわしたら、走り抜けずに、止まって撃ち合う
+  meet() {
+    const b = this.battle;
+    for (const u of this.mine) {
+      const mind = this.minds.get(u.id);
+      if (u.state !== "move" || u.job || b.time < (mind.rushTo ?? 0) || !this.met(u, this.retreats(u))) continue;
+      b.halt(u); mind.thinkAt = b.time + 1.6;
+    }
+  }
+  // ahead: 下がっている途中の兵士は、行く手にいる敵だけを見る（離れていく敵の前では、止まらずに逃げ切る）
+  met(u, ahead = false) { const b = this.battle, to = ahead && u.path?.[0]; return this.foes.some((f) => dist(u, f) < MEET && (!to || (to.x - u.x) * (f.x - u.x) + (to.z - u.z) * (f.z - u.z) > 0) && b.field.visible(u.x, u.z, "kneel", f) > 0.3 && !b.smoked(u, f)); }
+  retreats(u) { return u.hp <= this.plan.retreatHp && this.mine.length > 1 && this.push < 0.5; } // 傷ついて、下がろうとしている
+
   snipe() {
     const b = this.battle, aiming = b.team[this.side].aim;
-    if (!this.plan.snipe || aiming || this.fireAt || b.time < b.team[this.side].aimReadyAt + this.skill.snipeEvery * (1 - this.push) || b.time < this.nextSnipe) return;
+    // どちらも動かない時は、前へ出るより先に、狙い撃ちを増やす
+    const push = this.stance === "camp" && !this.foesCome ? Math.max(this.push, clamp((b.time - b.quietFrom - 4) / 3, 0, 1)) : this.push;
+    const heard = b.team[other(this.side)].aimReadyAt - SNIPE.cooldown; // 相手が最後に撃った時刻。直後は待って、両軍の一発が重ならないようにする
+    if (!this.plan.snipe || aiming || this.fireAt || b.time < b.team[this.side].aimReadyAt + (this.skill.snipeEvery + this.lull) * (1 - push) || b.time < this.nextSnipe || (heard > 0 && b.time < heard + 1.5)) return;
     this.nextSnipe = b.time + 1;
     const value = (f) => (this.plan.focus === "weak" ? -f.hp : this.plan.focus === "moving" ? Number(f.state === "move") : 0) * 2 - Math.min(...this.mine.map((u) => dist(u, f)));
     for (const f of [...this.foes].sort((p, q) => value(q) - value(p))) {
       if (!b.order(this.side, { type: "aim", id: f.id }).ok) continue;
-      this.fireAt = b.time + SNIPE.close + (b.random() < mix(this.skill.steady, PUSH.steady, this.push) ? 0.1 : b.between(-0.4, 0.9)); // 毎回ぴったりにはしない
+      this.fireAt = b.time + SNIPE.close + (b.random() < mix(this.skill.steady, PUSH.steady, push) ? 0.1 : b.between(-0.4, 0.9)); // 毎回ぴったりにはしない
+      this.lull = b.between(-3, 3);
       return;
     }
   }
@@ -157,21 +193,37 @@ export class Commander {
     const b = this.battle, mind = this.minds.get(u.id), { push } = this;
     if (u.state !== "hold" || u.job || b.team[this.side].aim?.shooter === u) return;
     if (push > 0) mind.thinkAt = Math.min(mind.thinkAt, b.time + mix(this.skill.think[1], PUSH.next, push)); // 前に決めた「次に動く時刻」も早める
+    if (u.peek && !this.retreats(u) && this.met(u)) return; // 目の前に敵がいる間は、動かずに撃ち合う
     if (push > 0.3 && u.peek && u.foe && !u.foe.dead && !b.smoked(u, u.foe) && dist(u, u.foe) < PUSH.stay) return;
+    if (this.runLane(u, mind)) return;
+    if (this.stance === "camp" && push < 0.3 && u.covered && u.blind < 2.4 && !this.beyond(u.home)) return; // 自分の側の物陰に入ったら、動かない
     if (b.time < mind.thinkAt && u.blind < 2.4) return;
     if (this.mine.filter((o) => o.state === "move").length >= Math.max(1, Math.ceil(this.mine.length * 0.4))) { mind.thinkAt = b.time + 0.5; return; } // 一度に走るのは2人まで
-    mind.thinkAt = b.time + b.between(...this.skill.think) * (this.stance === "attack" ? 0.7 : this.stance === "defend" ? 1.4 : 1) * mix(1, PUSH.think, push);
+    mind.thinkAt = b.time + b.between(...this.skill.think) * (this.stance === "attack" ? 0.7 : this.stance === "defend" || this.stance === "camp" ? 1.4 : 1) * mix(1, PUSH.think, push);
     const spot = this.pickSpot(u, mind);
     if (spot && dist(spot, u.home) > 0.05) b.order(this.side, { type: "move", id: u.id, x: spot.x, z: spot.z });
     u.blind = 0;
   }
 
+  // 「右から回り込む」と書かれた側の兵士を、その端の道へ走らせる。まだ途中なら true
+  runLane(u, mind) {
+    const b = this.battle, points = LANES[mind.lane];
+    if (!points || this.formation !== "flank" || mind.leg >= points.length) return false;
+    if (u.peek && u.foe && !u.foe.dead && dist(u, u.foe) < PUSH.stay) return true; // 途中で敵に会ったら、止まって撃つ
+    if (b.time < mind.thinkAt) return true;
+    const p = this.side === "blue" ? points[mind.leg] : points[points.length - 1 - mind.leg];
+    mind.thinkAt = b.time + 0.5;
+    if (dist(u, p) < 0.12 || ++mind.tries > 4 || !b.order(this.side, { type: "move", id: u.id, ...p }).ok) { mind.leg++; mind.tries = 0; }
+    return true;
+  }
+
   // 次に向かう物陰を選ぶ。敵から守られ、こちらからは撃て、構えに合った距離の所ほど点が高い
   pickSpot(u, mind) {
     const b = this.battle, { foes, mine, stance, formation, push } = this, near = foes.reduce((p, q) => (dist(p, u) < dist(q, u) ? p : q));
-    const retreat = u.hp <= this.plan.retreatHp && mine.length > 1 && push < 0.5, flank = formation === "flank" && mind.flank;
-    const usual = retreat ? 0.95 : stance === "attack" ? clamp(0.7 - b.time * 0.01, 0.3, 0.7) : stance === "defend" ? 0.95 : clamp(0.85 - b.time * 0.006, 0.45, 0.85);
-    const want = mix(usual, PUSH.want, push), guard = mix(stance === "defend" || retreat ? 2.8 : 2.1, PUSH.guard, push), side = flank ? 2.8 : mix(0.8, PUSH.side, push);
+    const retreat = this.retreats(u), flank = formation === "flank" && mind.flank;
+    const guards = stance === "defend" || stance === "camp", stay = (flank ? 0 : stance === "camp" ? 24 : stance === "defend" ? 3 : 0) * clamp(1 - push * 1.4, 0, 1);
+    const usual = retreat || guards ? 0.95 : stance === "attack" ? clamp(0.85 - b.time * 0.008, 0.42, 0.85) : clamp(0.85 - b.time * 0.006, 0.45, 0.85);
+    const want = mix(usual, PUSH.want, push), guard = mix(guards || retreat ? 2.8 : 2.1, PUSH.guard, push), side = flank ? 2.8 : mix(0.8, PUSH.side, push);
     const mates = mine.filter((o) => o !== u), cx = mates.reduce((n, o) => n + o.home.x, 0) / (mates.length || 1), cz = mates.reduce((n, o) => n + o.home.z, 0) / (mates.length || 1);
     let best = null, score = -Infinity;
     for (const s of b.field.spots) {
@@ -180,7 +232,9 @@ export class Commander {
       const covered = foes.filter((f) => b.field.covered(s.x, s.z, f)).length / foes.length;
       const flanks = foes.filter((f) => !b.field.covered(f.home.x, f.home.z, { ...s, y: 0 })).length / foes.length; // 敵の物陰の横に出られるか
       const canShoot = b.peekAt({ home: s }, near);
-      let v = covered * guard + (canShoot ? 1.3 : retreat ? 0 : -0.6) + flanks * side -Math.abs(dist(s, near) - (flank ? Math.min(want, 0.4) : want)) * 2.2 - walk * 0.5 + b.between(0, 0.7);
+      let v = covered * guard + (canShoot ? 1.3 : retreat ? 0 : -0.6) + flanks * side -Math.abs(dist(s, near) - (flank ? Math.min(want, 0.5) : want)) * 2.2 - walk * 0.5 + b.between(0, 0.7);
+      if (stay) v -= this.beyond(s) * stay;
+      if (flank && mind.lane) v -= Math.max(0, 0.2 + (mind.lane === "left" ? s.x : -s.x)) * 2; // 回り込んだ側に残る
       if (formation === "together" && mates.length) v -= Math.hypot(s.x - cx, s.z - cz) * 1.6;
       if (formation === "line" && mates.some((o) => Math.abs(o.home.x - s.x) < 0.07)) v -= 0.4;
       if (v > score) { score = v; best = s; }

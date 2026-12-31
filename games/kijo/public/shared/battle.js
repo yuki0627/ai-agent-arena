@@ -1,12 +1,19 @@
 // 戦闘の計算。位置と判断だけを持ち、絵や音は画面側（public/stage.js）に任せる。
 // 部屋（サーバー）が step() で少しずつ進め、起きたことを events に積む。青と橙に同じ計算を使う。
 import { Battlefield, EYE, TOP, cellIndex, clamp, dist, pointOf, rowsOf } from "./battlefield.js";
-import { FRAG, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
+import { CALM, FRAG, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
 import { onScreen } from "./view.js";
+import { CELL } from "../solo/kijo/field.js";
 
 const LABEL = { frag: "手榴弾", smoke: "煙幕", wall: "土のう" };
 const no = (reason) => ({ ok: false, reason });
 const EASY = { stand: 1, kneel: 0.8, prone: 0.45, duck: 0.6, run: 0.5 }; // 姿勢ごとの、撃たれた時の当たりやすさ
+
+export const BODY = 0.06; // 生きている兵士どうしの間に、必ずあける長さ（体の幅くらい）
+const APART = 0.13; // 敵どうしの間にあける長さ。銃が相手の体に重ならないだけ離す
+const NEAR = 0.34, NEAR_HIT = 0.14; // これより近い撃ち合いは、隠れずに撃ち続ける。0.16 近づくまでに、当たりやすさが NEAR_HIT まで上がる
+const AIM = 0.74; // ふだんの1発の当たりやすさ。1つの試合が45秒より短くならないよう、simulate.mjs で決めた
+const TURNS = [0, 0.5, 1, 1.5, -0.5, -1, -1.5, 2.2, -2.2]; // 前がふさがっている時に試す向き。だれもが同じ側へよけるので、すれ違える
 
 // 種つきの乱数。同じ種なら同じ試合になるので、テストで確かめられる
 export function seeded(seed) {
@@ -21,22 +28,23 @@ export function seeded(seed) {
 }
 
 export class Battle {
-  constructor({ seed = 1, start = START } = {}) {
+  constructor({ seed = 1, start = START, desk = "night" } = {}) {
     this.random = seeded(seed);
-    this.field = new Battlefield();
+    this.field = new Battlefield(desk);
     this.time = 0; this.tick = 0; this.nextId = 0;
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
     this.result = null;
     this.falls = []; this.quietFrom = 0; // falls: だれが、だれに、どう倒されたか ／ quietFrom: 最後にだれかが倒れた時刻
+    this.shotAt = 0; this.closeAt = 0; // shotAt: 最後に弾か手榴弾が飛んだ時刻（煙幕と土のうは数えない） ／ closeAt: にらみ合いの秒読みが終わる時刻（0 は、秒読みをしていない）
     this.team = Object.fromEntries(SIDES.map((side) => [side, {
       items: { ...RULES.items }, used: { frag: 0, smoke: 0, wall: 0 }, focus: "near", aim: null, aimReadyAt: 0,
       stats: { shots: 0, hits: 0, kills: 0, snipes: 0, snipeHits: 0 },
     }]));
-    for (const side of SIDES) for (const p of startLine(this.field, start[side], RULES.soldiers)) this.addUnit(side, p);
+    for (const side of SIDES) for (const p of startLine(this.field, start[side], RULES.soldiers, (seed >>> 3) % LINES.length)) this.addUnit(side, p);
   }
 
   between(lo, hi) { return lo + this.random() * (hi - lo); }
-  emit(...event) { this.events.push(event); }
+  emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom" || (event[0] === "throw" && event[3] === "frag")) this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
   smoked(a, b) {
@@ -51,7 +59,7 @@ export class Battle {
       id: ++this.nextId, side, number: this.units.filter((u) => u.side === side).length + 1, kills: 0, x: p.x, z: p.z, y: 0, yaw: side === "blue" ? Math.PI : 0, hp: RULES.hp, dead: false,
       state: "hold", post: "kneel", // state: hold=その場で戦う move=走る throw=投げる
       home: { ...p }, path: null, foe: null, peek: null, retarget: 0, phase: 0, wait: this.between(0, 1.4), burst: 0,
-      fear: 0, still: 0, blind: 0, covered: false, job: null, throwing: 0,
+      fear: 0, still: 0, blind: 0, covered: false, job: null, throwing: 0, jam: 0,
     });
   }
 
@@ -78,11 +86,17 @@ export class Battle {
   }
 
   moveUnit(u, p) {
-    const path = this.field.path(u, p);
+    const goal = this.openSpot(u, p), path = this.field.path(u, goal, this.bodies(u)) ?? this.field.path(u, goal);
     if (!path) return false;
     if (this.team[u.side].aim?.shooter === u) this.endAim(u.side);
-    u.path = path; u.state = "move"; u.peek = null; u.job = null; u.home = { ...path.at(-1) }; u.still = 0; u.blind = 0;
+    u.path = path; u.state = "move"; u.peek = null; u.job = null; u.home = { ...path.at(-1) }; u.still = 0; u.blind = 0; u.jam = 0;
     return true;
+  }
+
+  // p のすぐ近くで、ほかの兵士の場所と重ならない所。敵の行き先は使わない（どこへ向かうかが、相手に伝わってしまうため）
+  openSpot(u, p) {
+    const taken = this.units.filter((o) => o !== u && !o.dead).map((o) => (o.side === u.side ? [o.home, BODY] : [o, APART]));
+    return this.field.near(p.x, p.z, 0.16, (q) => taken.every(([o, room]) => dist(o, q) >= room)) ?? p;
   }
 
   // 一番近くて届く兵士が投げる
@@ -145,10 +159,18 @@ export class Battle {
     if (!foe) return no("その敵はもういません");
     if (this.time < team.aimReadyAt) return no(`狙い撃ちは、あと${Math.ceil(team.aimReadyAt - this.time)}秒`);
     const shooter = this.pickShooter(side, foe);
-    if (!shooter) return no("いま狙える兵士がいません");
+    if (!shooter) return no(this.whyNoShot(side, foe));
     this.endAim(side);
     team.aim = { shooter, foe, from: this.time, place: this.peekAt(shooter, foe) };
     return { ok: true };
+  }
+
+  // 狙える兵士がいない訳。次に何をすればよいかが分かるように言う
+  whyNoShot(side, foe) {
+    const [free, busy] = [true, false].map((idle) => this.alive(side).filter((u) => (u.state === "hold" && !u.job) === idle));
+    if (free.some((u) => this.peekAt(u, foe))) return "煙幕で見えません。晴れるのを待つ";
+    if (!free.length || busy.some((u) => this.field.visible(u.x, u.z, "stand", foe) > 0.3 && !this.smoked(u, foe))) return "見える兵士が動いています。止まるのを待つ";
+    return "物の陰で、だれからも見えません。兵士を動かす";
   }
 
   pickShooter(side, foe) {
@@ -167,9 +189,10 @@ export class Battle {
     const team = this.team[side], aim = team.aim;
     if (!aim) return no("だれも狙っていません");
     const { shooter: u, foe } = aim, held = this.time - aim.from, seen = this.field.visible(u.x, u.z, u.post, foe);
+    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no("物の陰に隠れられた。すぐに狙い直せる"); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
     const perfect = held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect;
     const chance = this.smoked(u, foe) ? 0.1 : held >= SNIPE.close - 0.1 ? (perfect ? 1 : 0.7) : 0.2 + 0.5 * (held / SNIPE.close);
-    const hit = seen > 0 && this.random() < chance;
+    const hit = this.random() < chance;
     this.endAim(side);
     team.aimReadyAt = this.time + SNIPE.cooldown; team.stats.snipes++;
     const y = u.y + EYE[u.post];
@@ -212,7 +235,7 @@ export class Battle {
     let best = null, score = -Infinity;
     for (const foe of this.alive(other(u.side))) {
       const place = this.peekAt(u, foe);
-      let s = -dist(u, foe) * (focus === "near" ? 2.4 : 1.4) + (place ? 1.6 : 0) + (foe === u.foe ? 0.35 : 0);
+      let s = -dist(u, foe) * (focus === "near" ? 2.4 : 1.4) + (place ? 1.6 : 0) + (foe === u.foe ? 0.35 : 0) + (place && dist(u, foe) < NEAR ? 2 : 0);
       s += (RULES.hp - foe.hp) * (focus === "weak" ? 0.9 : 0.25) + (foe.state === "move" ? (focus === "moving" ? 1.4 : 0.4) : 0);
       if (this.smoked(u, foe)) s -= 2;
       if (s > score) { score = s; best = foe; u.peek = place; }
@@ -222,8 +245,9 @@ export class Battle {
 
   shoot(u, foe) {
     const y = u.y + EYE[u.post], d = dist(u, foe), seen = this.field.visible(u.x, u.z, u.post, foe), stats = this.team[u.side].stats;
-    let chance = SOLDIER.hitRate * EASY[foe.post] * (clamp(1.2 - d * 0.62, 0.22, 1.1) + Math.max(0, 0.25 - d) * 4) * (u.fear > 1 ? 0.6 : 1) * (0.25 + 0.75 * seen);
+    let chance = AIM * SOLDIER.hitRate * EASY[foe.post] * (clamp(1.2 - d * 0.62, 0.22, 1.1) + Math.max(0, 0.25 - d) * 4) * (u.fear > 1 ? 0.6 : 1) * (0.25 + 0.75 * seen);
     if (this.smoked(u, foe)) chance *= 0.12;
+    chance += (NEAR_HIT - chance) * clamp((NEAR - d) / 0.16, 0, 1); // 目の前の敵には、姿勢や煙に関係なく当たる
     const hit = seen > 0 && this.random() < chance, j = hit ? 0.006 : 0.035;
     const tx = foe.x + this.between(-j, j), tz = foe.z + this.between(-j, j), body = foe.y + TOP[foe.post] * 0.6;
     stats.shots++;
@@ -263,20 +287,22 @@ export class Battle {
     this.falls.push({
       t: Math.round(this.time * 10) / 10, side: u.side, number: u.number, by: by ? { side: by.side, number: by.number } : null, cause, covered, moving, own,
       flanked: !moving && !covered && !own && u.covered && by !== u.foe, // 向き合っていた敵からは隠れていたのに、別の敵に横から撃たれた
+      ...(cause === "frag" && { blast: this.blast }), // どの手榴弾か。同じ爆発で倒れた敵と味方を、1つの出来事として読むため
     });
     this.quietFrom = this.time;
     if (by && !own) by.kills++;
   }
-  // 一番多く倒した兵士。同じ数なら、先にその数になった方
+  // 一番多く倒した兵士。同じ数なら、勝った側、生き残った方、先にその数になった方の順に選ぶ
   best() {
-    const count = {};
-    let best = null;
-    for (const { by, own } of this.falls) {
+    const found = new Map();
+    for (const [at, { by, own }] of this.falls.entries()) {
       if (!by || own) continue;
-      const kills = (count[by.side + by.number] = (count[by.side + by.number] ?? 0) + 1);
-      if (kills > (best?.kills ?? 0)) best = { ...by, kills };
+      const key = by.side + by.number, kills = (found.get(key)?.kills ?? 0) + 1;
+      found.set(key, { ...by, kills, at });
     }
-    return best;
+    const won = (m) => Number(m.side === this.result?.winner), alive = (m) => Number(this.units.some((u) => !u.dead && u.side === m.side && u.number === m.number));
+    const [best] = [...found.values()].sort((a, b) => b.kills - a.kills || won(b) - won(a) || alive(b) - alive(a) || a.at - b.at);
+    return best ? { side: best.side, number: best.number, kills: best.kills } : null;
   }
 
   // 撃たれた向きに倒れる。物にめり込む時は、空いている向きへずらす
@@ -308,19 +334,16 @@ export class Battle {
 
   // 土のうが増えて立てなくなった兵士を、すぐ横へずらす
   settle() {
-    for (const u of this.units) if (!u.dead && u.state !== "move" && !this.field.ok(u.home.x, u.home.z)) { const p = this.field.near(u.home.x, u.home.z); if (p) { u.home = p; u.phase = 0; } }
+    for (const u of this.units) if (!u.dead && u.state !== "move" && !this.field.ok(u.home.x, u.home.z)) { const p = this.openSpot(u, u.home); if (this.field.ok(p.x, p.z)) { u.home = p; u.phase = 0; } }
   }
 
   explode(g) {
     this.emit("boom", g.id, g.x, g.z);
     for (const u of this.units) {
       if (u.dead) continue;
-      const d = dist(u, g);
-      if (d > FRAG.radius) continue;
-      const damage = d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
-      const behind = this.field.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1; // 物の陰なら軽くなる
-      const left = behind ? damage - 2 : damage;
-      if (left > 0) this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag");
+      if (dist(u, g) > FRAG.radius) continue;
+      const left = this.field.blast(g, u);
+      if (left > 0) { this.blast = g.id; this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag"); }
       u.fear = 2.4;
     }
     this.hitWalls(g.x, g.z, WALL.fragDamage, true);
@@ -351,9 +374,12 @@ export class Battle {
     const left = Object.fromEntries(SIDES.map((s) => [s, this.alive(s).length]));
     const hp = Object.fromEntries(SIDES.map((s) => [s, this.alive(s).reduce((n, u) => n + u.hp, 0)]));
     const wiped = SIDES.some((s) => !left[s]);
-    if (!wiped && this.time < RULES.timeLimit) return;
     const lead = left.blue - left.orange || hp.blue - hp.orange;
+    if (!lead || left.blue + left.orange > CALM.men || this.time - this.shotAt < CALM.wait) this.closeAt = 0; else if (this.time + CALM.count < RULES.timeLimit) this.closeAt ||= this.time + CALM.count; // 時間切れの方が早い時は、始めない
+    const early = this.closeAt > 0 && this.time >= this.closeAt && this.time < RULES.timeLimit;
+    if (!wiped && !early && this.time < RULES.timeLimit) return;
     this.result = {
+      early: early && !wiped, // 時間を残して、にらみ合いの判定で終わった
       winner: lead > 0 ? "blue" : lead < 0 ? "orange" : null, left, hp, time: this.time,
       reason: !lead ? "draw" : wiped ? "wipeout" : left.blue !== left.orange ? "soldiers" : "hp",
     };
@@ -364,11 +390,17 @@ export class Battle {
     u.yaw += clamp(d, -speed * dt, speed * dt);
     return Math.abs(d);
   }
+  // (x,z) に動いても、ほかの兵士の体に重ならないか。もう近すぎる時は、離れる向きだけを許す
+  roomAt(u, p) {
+    return this.units.every((o) => { if (o === u || o.dead) return true; const d = dist(o, p); return d >= (o.side === u.side ? BODY : APART) || d > dist(o, u); });
+  }
+  // 着いたら true。ほかの兵士がいて進めない時も、そこで戦えるように true
   slide(u, p, speed, dt) {
     const d = dist(u, p);
     if (d < 0.004) return true;
-    const s = Math.min(d, speed * dt);
-    u.x += ((p.x - u.x) / d) * s; u.z += ((p.z - u.z) / d) * s;
+    const s = Math.min(d, speed * dt), q = { x: u.x + ((p.x - u.x) / d) * s, z: u.z + ((p.z - u.z) / d) * s };
+    if (!this.roomAt(u, q)) return true;
+    Object.assign(u, q);
     return d - s < 0.004;
   }
 
@@ -388,22 +420,45 @@ export class Battle {
   }
 
   stepRun(u, dt) {
-    const go = SOLDIER.runSpeed * dt, next = u.path[0], d = dist(u, next);
-    u.post = "run"; this.turn(u, Math.atan2(next.x - u.x, next.z - u.z), 12, dt);
-    if (d <= go) {
-      u.x = next.x; u.z = next.z; u.path.shift();
-      if (!u.path.length) { u.state = "hold"; u.path = null; u.phase = 0; u.wait = 0.25; u.post = "duck"; }
+    const go = SOLDIER.runSpeed * dt, next = u.path[0], d = dist(u, next), ahead = Math.atan2(next.x - u.x, next.z - u.z);
+    u.post = "run";
+    if (d <= go && this.roomAt(u, next)) {
+      u.x = next.x; u.z = next.z; u.path.shift(); this.turn(u, ahead, 12, dt);
+      if (!u.path.length) this.arrive(u);
       return;
     }
-    let x = u.x + ((next.x - u.x) / d) * go, z = u.z + ((next.z - u.z) / d) * go;
-    for (const o of this.units) { // 重ならないように少し押し合う
-      if (o === u || o.dead) continue;
-      const e = dist(o, { x, z });
-      if (e >= 0.04 || e < 1e-4) continue;
-      const k = (0.04 - e) * 0.12, ax = x + ((x - o.x) / e) * k, az = z + ((z - o.z) / e) * k;
-      if (this.field.ok(ax, az)) { x = ax; z = az; }
+    // ほかの兵士が前にいたら、横へよけて進む
+    const inside = this.field.ok(u.x, u.z), way = TURNS.find((t) => {
+      const p = { x: u.x + Math.sin(ahead + t) * go, z: u.z + Math.cos(ahead + t) * go };
+      return (!t || !inside || this.field.ok(p.x, p.z)) && this.roomAt(u, p);
+    });
+    this.turn(u, ahead + (way ?? 0), 12, dt);
+    if (way !== undefined) { u.x += Math.sin(ahead + way) * go; u.z += Math.cos(ahead + way) * go; }
+    if (way === 0) { u.jam = Math.max(0, u.jam - dt); return; }
+    // よけた後は、元の道が物にふさがれていることがある。進めない時も、立っている兵士を避ける道を探し直す
+    const before = u.jam;
+    u.jam += way === undefined ? dt : dt / 2;
+    if (u.path.length === 1 && d < BODY * 1.5 && way === undefined) return this.arrive(u);
+    if (u.jam > 0.8) return this.arrive(u); // 細い道で向かい合った時など。あきらめて、ここで戦う
+    if (Math.floor(u.jam / 0.2) === Math.floor(before / 0.2) && (way === undefined || this.field.clear(u, next))) return;
+    const path = this.field.path(u, u.home, this.bodies(u));
+    if (path) u.path = path; else if (way === undefined) this.arrive(u);
+  }
+  // 走るのをやめて、その場で戦う
+  halt(u) { if (u.state === "move" && !u.job) { u.path = [{ x: u.x, z: u.z }]; this.arrive(u); } }
+  arrive(u) {
+    if (u.path?.length) u.home = this.field.ok(u.x, u.z) ? { x: u.x, z: u.z } : this.openSpot(u, u);
+    u.state = "hold"; u.path = null; u.phase = 0; u.wait = 0.25; u.post = "duck"; u.jam = 0;
+  }
+  // 立ち止まっている兵士がふさいでいる升目
+  bodies(u) {
+    const shut = new Set();
+    for (const o of this.units) {
+      if (o === u || o.dead || o.state === "move") continue;
+      const r = o.side === u.side ? BODY : APART;
+      for (let x = -r; x <= r; x += CELL / 2) for (let z = -r; z <= r; z += CELL / 2) if (Math.hypot(x, z) < r) shut.add(cellIndex(o.x + x, o.z + z));
     }
-    u.x = x; u.z = z;
+    return shut;
   }
 
   stepWork(u, dt) {
@@ -424,17 +479,18 @@ export class Battle {
     u.covered = this.field.covered(u.home.x, u.home.z, foe);
     u.blind = u.peek ? 0 : u.blind + dt;
     u.wait -= dt;
-    const off = this.turn(u, Math.atan2(foe.x - u.x, foe.z - u.z), 9, dt);
+    const off = this.turn(u, Math.atan2(foe.x - u.x, foe.z - u.z), 9, dt), near = !!u.peek && dist(u, foe) < NEAR;
+    if (near && u.phase === 0) u.wait = Math.min(u.wait, 0.15); // 目の前の敵とは、隠れて待たずに、すぐ撃ち合う
     if (u.phase === 0) {
-      const back = this.slide(u, u.home, 0.17, dt);
-      u.post = u.covered ? "duck" : u.fear > 0.7 ? "prone" : "kneel";
-      if (back && u.wait <= 0 && u.peek && u.fear < 1.9 && !this.smoked(u, foe)) { u.phase = 1; u.stand = u.peek; u.wait = this.between(0.28, 0.48); }
+      const back = near || this.slide(u, u.home, 0.17, dt);
+      u.post = u.covered ? "duck" : u.fear > 0.7 && !near ? "prone" : "kneel";
+      if (back && u.wait <= 0 && u.peek && (near || (u.fear < 1.9 && !this.smoked(u, foe)))) { u.phase = 1; u.stand = u.peek; u.wait = near ? 0.15 : this.between(0.28, 0.48); }
     } else if (u.phase === 1) {
       const there = this.slide(u, u.stand, 0.17, dt);
-      u.post = !u.covered && u.fear > 0.7 && this.field.visible(u.x, u.z, "prone", foe) > 0.3 ? "prone" : u.stand.post;
+      u.post = !near && !u.covered && u.fear > 0.7 && this.field.visible(u.x, u.z, "prone", foe) > 0.3 ? "prone" : u.stand.post;
       if (there && u.wait <= 0 && off < 0.25) { u.phase = 2; u.burst = SOLDIER.burst[0] + Math.floor(this.random() * (SOLDIER.burst[1] - SOLDIER.burst[0] + 1)); u.wait = 0; }
     } else if (u.wait <= 0 && off < 0.4) {
-      if (u.burst-- <= 0 || u.fear > 2) { u.phase = 0; u.wait = u.covered ? this.between(0.75, 1.5) : this.between(0.5, 1); }
+      if (u.burst-- <= 0 || (u.fear > 2 && !near)) { u.phase = 0; u.wait = u.covered ? this.between(0.75, 1.5) : this.between(0.5, 1); }
       else { this.shoot(u, foe); u.wait = SOLDIER.shotGap; }
     }
   }
@@ -444,7 +500,7 @@ export class Battle {
   snapshot() {
     const r = (v) => Math.round(v * 1000) / 1000;
     return {
-      t: r(this.time),
+      t: r(this.time), closeAt: r(this.closeAt),
       units: this.units.map((u) => [u.id, u.side === "blue" ? 0 : 1, r(u.x), r(u.z), r(u.y), r(u.yaw), u.state, u.post, u.hp]),
       nades: this.nades.map((g) => [g.id, g.kind, g.side === "blue" ? 0 : 1, r(g.x0), r(g.z0), r(g.x), r(g.z), r(g.t), r(g.flight), g.by.id]),
       walls: this.field.walls.map((w) => [w.id, w.side === "blue" ? 0 : 1, r(w.a.x), r(w.a.z), r(w.b.x), r(w.b.z), Math.round(w.hp), this.units.some((u) => u.job === w) ? 1 : 0]),
@@ -468,18 +524,22 @@ export class Battle {
 // 画面のたての位置（0 が上、1 が下）。青は手前、橙は奥に、横一列に並ぶ
 export const START = { blue: 0.71, orange: 0.16 };
 
-function startLine(field, v, count) {
+// 並び方は3通り。両軍とも同じ並びで始める。[横の位置, 相手の方へ出る長さ]
+const LINES = [
+  null, // 横一列。両軍とも、同じ向きに互い違いになる
+  [[0.2, 0], [0.35, 0.07], [0.5, 0.14], [0.65, 0.07], [0.8, 0]], // 真ん中が前
+  [[0.12, 0.1], [0.25, 0.03], [0.5, 0], [0.75, 0.03], [0.88, 0.1]], // 両端に2人ずつ
+];
+function startLine(field, v, count, shape) {
   const open = [];
   field.walk.forEach((ok, k) => { if (ok) { const p = pointOf(k); open.push({ ...p, at: onScreen(p.x, 0, p.z) }); } });
-  const out = [];
+  const out = [], nearest = (far) => open.reduce((best, p) => { const d = far(p) + out.filter((q) => dist(q, p) < 0.075).length * 0.6; return d < best[0] ? [d, p] : best; }, [Infinity, null])[1];
+  const onLine = (u, w) => nearest((p) => Math.hypot((p.at.u - u) * 0.7, (p.at.v - w) * 1.6)), toFoe = v > 0.45 ? -1 : 1;
   for (let i = 0; i < count; i++) {
-    const u = 0.14 + (0.72 * i) / Math.max(1, count - 1), w = v + (i % 2) * 0.035;
-    let best = null, score = Infinity;
-    for (const p of open) {
-      const d = Math.hypot((p.at.u - u) * 0.7, (p.at.v - w) * 1.6) + out.filter((q) => dist(q, p) < 0.075).length * 0.6;
-      if (d < score) { score = d; best = p; }
-    }
-    out.push({ x: best.x, z: best.z });
+    let p;
+    if (!shape) p = onLine(0.14 + (0.72 * i) / Math.max(1, count - 1), v + (i % 2) * 0.035);
+    else { const [u, ahead] = LINES[shape][i], base = onLine(u, v), to = { x: base.x, z: base.z + toFoe * ahead }; p = nearest((q) => dist(q, to)); } // 奥は画面では縮んで見えるので、前へ出る長さは、机の上の長さで決める
+    out.push({ x: p.x, z: p.z });
   }
   return out;
 }

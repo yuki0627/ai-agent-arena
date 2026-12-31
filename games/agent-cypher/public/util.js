@@ -24,10 +24,10 @@ export function toast(text) {
 }
 
 export class ApiError extends Error { constructor(code, message) { super(message); this.code = code; } }
-export async function call(method, path, token, body) {
+export async function call(method, path, token, body, more = {}) {
   let res, data;
   try {
-    res = await fetch(BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) });
+    res = await fetch(BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }), ...more }, body: body && JSON.stringify(body) });
     data = await res.json();
   } catch { throw new ApiError("network", "通信できませんでした。電波を確かめて、もう一度押してください"); }
   if (!res.ok) throw new ApiError(data.error?.code, data.error?.message ?? "うまくいきませんでした。ページを読み込み直して、もう一度押してください");
@@ -50,7 +50,7 @@ export function button(label, cls, run) {
 }
 
 // 部屋とのつながり。様子が変わるたびに onView を呼ぶ。切れたら自分でつなぎ直す
-export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
+export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords = () => {}) {
   let ws, tries = 0, view = null, ended = false, skew = 0, best = Infinity;
   const got = (v, delay = 0) => {
     if (ended || (view && v.rev < view.rev)) return;
@@ -75,7 +75,7 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
     if (ended) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${room}`);
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
-    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else got(d.view, 80); };
+    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else if (d.type === "words") { if (view?.step === d.step) onWords(d); } else got(d.view, 80); };
     ws.onclose = (e) => {
       if (e.code === 4001) return over("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。");
       if (e.code === 4004) return over("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。");
@@ -86,7 +86,7 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
   };
   timers.push(setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 25000));
   // 場面が変わる時刻や、優勝を発表する時刻を過ぎても知らせが来ない時は、自分から聞きに行く
-  timers.push(setInterval(() => { const c = view?.cup, at = view?.match?.endsAt ?? view?.edit?.until ?? (c?.award && !c.champion ? c.award.champion : null); if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000));
+  timers.push(setInterval(() => { const c = view?.cup, at = view?.match?.endsAt ?? view?.edit?.until ?? view?.gift?.until ?? (c?.award && !c.champion ? c.award.champion : null); if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000));
   addEventListener("visibilitychange", seen);
   api.refresh().then(open, (e) => { toast(e.message); open(); });
   return api;

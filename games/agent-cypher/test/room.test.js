@@ -151,6 +151,7 @@ t("決勝の最後の戦いから投票が終わるまで、優勝者も合計�
     if (v.phase === "result" && v.match.id === "final-0-2") { checked++; for (const k of [host, p, r.tokens.watch]) a.deepEqual((await r.view(k)).cup.final, []); }
     const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
     if (cup.at === 9) a.deepEqual(v.cup.semi.map((x) => x.players), [[], []]); // 準決勝の組と位置は、紹介まで分からない
+    if (cup.at === 10) { a.equal(v.cup.semi[0].players.length, 4); a.deepEqual(v.cup.semi[1].players, []); } // B組は、B組の紹介まで
     if (v.phase === "edit" && cup.at === 9) { const q = v.edit.who; a.deepEqual(q.slice(0, 5), v.cup.qual.map((g) => g[0].id)); }
     if (v.phase === "edit" && cup.at === 11) { a.deepEqual(v.edit.who, v.cup.finalists); a.deepEqual((await r.view(r.tokens.watch)).cup.guess.players, v.cup.finalists); }
     v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);

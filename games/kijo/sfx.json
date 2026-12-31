@@ -44,5 +44,6 @@
   "rise": {"scene":"決着から勝ち名乗りへ切り替わる","synth":"rise","volume":0.686,"source":"Kenney（CC0 1.0）の sci-fi-sounds/Audio/thrusterFire_000 と、計算で作った合成音"},
   "win": {"scene":"決着。勝ち、または観戦","synth":"fanfare","volume":0.787,"source":"計算で作った合成音"},
   "lose": {"scene":"決着。自分の負け","synth":"lose","volume":0.602,"source":"計算で作った合成音"},
-  "draw": {"scene":"決着。引き分け","synth":"open","volume":0.659,"source":"計算で作った合成音"}
+  "draw": {"scene":"決着。引き分け","synth":"open","volume":0.659,"source":"計算で作った合成音"},
+  "perfect": {"scene":"自分の狙い撃ちが、ちょうど合って当たった","synth":"win","volume":0.601,"source":"計算で作った合成音"}
 }
