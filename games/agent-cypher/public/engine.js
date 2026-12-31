@@ -304,12 +304,12 @@ export function simulate(fighters, seed, gift = null) {
           if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
-        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
+        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
         const gun = p.fire === "gun" && now >= b.gunAt, missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
           const w = gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
           const u = unit(p.at.x + p.at.vx * lead - b.x, p.at.y + p.at.vy * lead - b.y), j = gun ? (rnd() + rnd() - 1) * T.gun.spread : 0, d = unit(u.x - u.y * j, u.y + u.x * j);
-          const m = { id: nextId++, kind: p.fire, by: b.i, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
+          const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
           s.shots.push(m); b.firedAt = now; b.heat += w.heat;
           if (gun) b.gunAt = now + sec(w.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
           m.log = { id: m.id, kind: m.kind, by: b.i, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
@@ -325,7 +325,7 @@ export function simulate(fighters, seed, gift = null) {
     for (const e of new Set(landed.map(([, to]) => to))) {
       const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, strong = chain < T.melee.chain ? null : by[by.length > 1 ? Math.floor(rnd() * by.length) : 0];
       for (const b of by) {
-        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
+        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
         pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
         if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
         add("swing", { by: b.i, to: e.i, hit: true, ...(blow && { blow }) });
@@ -358,7 +358,7 @@ export function simulate(fighters, seed, gift = null) {
       const done = best || wall !== null || now >= m.ends, k = best || wall !== null ? at : 1;
       m.x += (nx - m.x) * k; m.y += (ny - m.y) * k;
       if (m.log.path && (now % 2 === 0 || done)) m.log.path.push(now, r2(m.x), r2(m.y));
-      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind });
+      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind, row: m.row });
       if (done) Object.assign(m.log, { end: now, ex: r2(m.x), ey: r2(m.y), hit: best ? best.i : wall !== null ? "wall" : null });
       return !done;
     });
@@ -367,7 +367,7 @@ export function simulate(fighters, seed, gift = null) {
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK, s.rule)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row }); }
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null }); } // row は倒れた側の行、how は倒した側が攻撃を始めた時の行
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
@@ -400,7 +400,7 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
     for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
-    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind }; s.bots[winner.by].kills++; }
+    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind, row: winner.row }; s.bots[winner.by].kills++; }
   }
 }
 

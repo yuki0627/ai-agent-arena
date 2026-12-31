@@ -16,9 +16,9 @@ async function createRoom(request, env) {
   const body = await readBody(request), mode = body.mode;
   if (mode !== "battle" && mode !== "cup") throw new HttpError(400, "bad_mode", "対戦か大会かを選んでください");
   if (body.type !== undefined && !Object.hasOwn(TYPES, body.type)) throw new HttpError(400, "bad_type", "機体の型を選んでください");
-  const full = await takeRoom(env, request, { cost: COST[mode] }); if (full) throw new HttpError(429, full.code, full.message);
-  const roomId = newToken(), tokens = { host: newToken(), watch: newToken(), join: newToken() }, room = env.AGENT_CYPHER_ROOM.getByName(roomId);
   const player = mode === "battle" ? { name: readName(body.name), loadout: body.type ? { ...presetLoadout(body.type), by: "preset" } : null } : null;
+  const full = await takeRoom(env, request, { cost: COST[mode] }); if (full) throw new HttpError(429, full.code, full.message); // 入力の誤りで回数を減らさないよう、検査を全部済ませてから数える
+  const roomId = newToken(), tokens = { host: newToken(), watch: newToken(), join: newToken() }, room = env.AGENT_CYPHER_ROOM.getByName(roomId);
   const made = await room.create({ id: roomId, mode, tokens, player });
   return json({ roomId, tokens: { ...tokens, player: made } }, 201);
 }

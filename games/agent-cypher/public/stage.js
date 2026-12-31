@@ -18,7 +18,7 @@ const NOW = { battle: "対戦中。終わると、結果の画面に自動で変
 export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
   const audience = location.pathname.startsWith(`${BASE}/watch/`), sounds = soundPanel({ room, token, loud: audience }), { voice } = sounds;
-  let key = "", update = null, arena = null, board = null;
+  let key = "", update = null, arena = null, board = null, early = null; // early は、戦闘の記録を読み込んでいる間に届いた、作戦の文
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
   const api = joinRoom(room, token, (v) => {
@@ -29,7 +29,7 @@ export function enterStage(root, room, token) {
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }), (w) => arena?.speak(w));
+  }, (why, hint) => { key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }), (w) => { if (arena) arena.speak(w); else early = { key, w, at: performance.now() }; });
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));
@@ -43,7 +43,7 @@ export function enterStage(root, room, token) {
       lobby: () => [watch, v.mode === "cup" ? close : run("対戦を始める", "start")],
       draw: () => [watch, run("最初の戦いへ", "next")], ready: () => [watch, run("戦闘開始", "start", "go big")],
       battle: () => [sure("結果へ進む", "再生を終わらせて、結果を表示します。", "skip")],
-      gift: () => [sure("投票を締め切る", "残り時間を待たずに、投票を締め切ります。", "skip")],
+      gift: () => [v.gift.picked ? run("戦闘を始める", "skip") : sure("投票を締め切る", "残り時間を待たずに、投票を締め切ります。", "skip")],
       result: () => (v.cup ? [run(after(), "next")] : [run("作戦を直す", "again", "", { edit: true }), run("もう一度戦う", "again")]),
       edit: () => [sure("修正を締め切る", "残り時間を待たずに、作戦の修正を終わらせます。", "next")],
       table: () => [run(next[v.cup.table.kind], "next")], vote: () => [run("投票を締め切って表彰へ", "next")], champion: () => [h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ")],
@@ -65,14 +65,16 @@ export function enterStage(root, room, token) {
       return door;
     },
     gift(main, v) {
-      const cards = GIFTS.map((g) => h("div", { class: "offer", "data-id": g.id, vars: { c: g.color } }, h("i", {}, g.icon), h("b", {}, g.name), h("small", {}, g.note))), head = h("h2", { class: "huge" }), clock = h("div", { class: "hugetimer" }), box = h("div", { class: "ballots" });
+      const cards = GIFTS.map((g) => h("div", { class: "offer", "data-id": g.id, vars: { c: g.color } }, h("i", {}, g.icon), h("b", {}, g.name), h("small", {}, g.note), h("em", {}))), head = h("h2", { class: "huge" }), clock = h("div", { class: "hugetimer" }), box = h("div", { class: "ballots" });
       main.append(head, h("div", { class: "offers" }, cards), clock, box); let open = null;
-      return (n) => { const { picked, until } = n.gift; if (board && !box.firstChild) box.append(board.el); if (open === !picked) return; open = !picked; head.textContent = picked ? "差し入れが決まりました" : "観客の差し入れ。スマホで選んでください"; clock.replaceChildren(...(picked ? [] : [countdown(until, api.now), h("span", {}, "秒")])); for (const c of cards) c.className = `offer${picked ? (c.dataset.id === picked ? " picked" : " lost") : ""}`; };
+      return (n) => { const { picked, until, votes } = n.gift; if (board && !box.firstChild) box.append(board.el); if (open === !picked) return; open = !picked;
+        box.hidden = !!picked; if (picked && n.role === "host") document.querySelector(".desk .row")?.replaceChildren(...controls(n)); for (const c of cards) c.lastChild.textContent = picked ? `${votes?.[c.dataset.id] ?? 0}票` : ""; /* 数えた票だけを出す */
+ head.textContent = picked ? "差し入れが決まりました" : "観客の差し入れ。スマホで選んでください"; clock.replaceChildren(...(picked ? [] : [countdown(until, api.now), h("span", {}, "秒")])); for (const c of cards) c.className = `offer${picked ? (c.dataset.id === picked ? " picked" : " lost") : ""}`; };
     },
     ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : spare(v, v.match.players) ? h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。") : ""); return (n) => crowd.replaceChildren(guessCount(n)); },
     battle(main, v) {
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
-      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
+      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key && (early.w.final || performance.now() - early.at < 2000)) arena.speak(early.w); early = null; }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
     },
     result(main, v) {
       const box = h("div", {}), foul = h("div", {}); main.append(h("h2", {}, `${v.match.label} の結果`), box, foul); let open = false;

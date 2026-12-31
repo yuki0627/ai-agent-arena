@@ -86,7 +86,7 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords =
   };
   timers.push(setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 25000));
   // 場面が変わる時刻や、優勝を発表する時刻を過ぎても知らせが来ない時は、自分から聞きに行く
-  timers.push(setInterval(() => { const c = view?.cup, at = view?.match?.endsAt ?? view?.edit?.until ?? (c?.award && !c.champion ? c.award.champion : null); if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000));
+  timers.push(setInterval(() => { const c = view?.cup, at = view?.match?.endsAt ?? view?.edit?.until ?? view?.gift?.until ?? (c?.award && !c.champion ? c.award.champion : null); if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000));
   addEventListener("visibilitychange", seen);
   api.refresh().then(open, (e) => { toast(e.message); open(); });
   return api;

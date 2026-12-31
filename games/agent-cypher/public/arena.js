@@ -116,7 +116,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const scenes = stage && rec.show?.focus && !quiet && !focus ? brawls(rec) : [], last = finisher(rec), pair = last && [last.by, last.who];
   let replaying = false, close = 0; // close は、いま、どれだけ寄っているか（0〜1）。寄っている間は、全体の小さな地図を出す
   function camera(t) {
-    const base = wide(t), shot = replaying ? { who: pair, k: 1 } : closeUp(scenes, t); close = 0; if (!shot) return base;
+    const base = wide(t), shot = replaying ? !quiet && { who: pair, k: 1 } : closeUp(scenes, t); close = 0; if (!shot) return base;
     const n = 6, at = shot.who.flatMap((i) => Array.from({ length: n }, (_, j) => read.bot(i, clamp(t - 9 + j * 4, 0, rec.ticks)))); if (!fits(at)) return base;
     const xs = at.map((p) => p.x), ys = at.map((p) => p.y), mid = (list) => list.reduce((a, b) => a + b, 0) / list.length, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     // これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。ゆっくりの見せ直しでも同じ

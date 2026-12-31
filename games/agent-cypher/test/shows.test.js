@@ -102,6 +102,38 @@ t("差し入れ: 会場のQRコードから入った人の票は、何台ぶん�
   const vote = (p, option) => desk().obj.pick({ send() {}, deserializeAttachment: () => ({ role: "phone", person: p.id }) }, p, { poll: [...desk().obj.polls.keys()].at(-1), option });
   for (const p of guests) vote(p, "heal"); pick(idle()[0], "zone"); while (r.entry.obj.room.match.gift === undefined) await r.tick(); a.equal((await r.view(host)).gift.picked, "zone");
 }));
+t("差し入れ: 会場に出す票数は、数えた票だけ。締め切るまでは、どの画面にも票数を送らない", () => party(async ({ r, host, idle, desk, pick }) => {
+  const guests = Array.from({ length: 3 }, (_, i) => desk().obj.add(`guest-${i}`, `客${i}`)); await r.run("start", host); await settled(r);
+  for (const p of guests) desk().obj.pick({ send() {}, deserializeAttachment: () => ({ role: "phone", person: p.id }) }, p, { poll: [...desk().obj.polls.keys()].at(-1), option: "heal" });
+  pick(idle()[0], "zone"); a.equal((await r.view(host)).gift.votes, null); while (r.entry.obj.room.match.gift === undefined) await r.tick();
+  a.deepEqual((await r.view(r.tokens.watch)).gift.votes, { zone: 1 }); a.equal([...desk().obj.polls.values()].at(-1).state, "closed", "観客席では、数えない票の混ざった割れ方を見せない");
+}));
+t("差し入れ: 締め切りの途中で部屋が止まっても、次の予約が残っている", () => party(async ({ r, host, s, desk }) => {
+  await r.run("start", host); await settled(r); const { obj, ctx } = r.entry; mock.timers.tick(10000); let free; const hold = new Promise((done) => { free = done; }), close = desk().obj.close.bind(desk().obj); desk().obj.close = async (...x) => { await hold; return close(...x); };
+  ctx.alarmAt = null; const run = obj.alarm(); await new Promise((done) => setImmediate(done)); a.equal(ctx.alarmAt, Date.now() + 5000); free(); await run; a.ok(s);
+}));
+t("差し入れ: 投票なしで始めた戦いは、再試合でも投票しない", () => party(async ({ r, host }) => {
+  const { obj } = r.entry, was = obj.askGift; obj.askGift = async () => false; await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); obj.askGift = was;
+  await r.run("skip", host); await r.run("redo", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle");
+}));
+t("戦いの記録には順位点を入れない。決勝3戦目の点は、記録からも読めない", () => cup(async (r, host) => {
+  await enter(r, "ア", false); await r.run("start", host); await r.run("next", host); await r.run("start", host); const { body } = await r.record(r.entry.obj.room.match.no, r.tokens.watch); a.equal(body.ranking.length, 4); a.ok(body.ranking.every((x) => x.points === undefined && x.rank));
+}));
+t("作戦の言葉: 前の作りの同意（戦闘中を含まない）で保存した部屋では、戦闘中に出さない", () => cup(async (r, host) => {
+  await enter(r, "ア", true); const { room } = r.entry.obj; delete room.players[0].live; await r.run("start", host); await r.run("next", host); await r.run("start", host); a.equal(r.entry.obj.room.say.cues.filter((c) => c.words).length, 0);
+}));
+t("作戦の言葉: 元の文が分からない行は出さない。決まり手の文は、その攻撃を始めた時の行", () => {
+  let n = 0; for (let i = 0; i < 80; i++) {
+    const r = fight(i), crew = crewOf(i), e = finisher(r); a.deepEqual(wordCues(r, crew.map((c) => ({ open: true, rules: c.rules.map(({ source, ...x }) => x) }))), []);
+    const last = wordCues(r, crew.map((c) => ({ open: true, rules: c.rules }))).find((c) => c.words.final); if (!e) { a.equal(last, undefined); continue; }
+    const act = crew[e.by].rules[e.how].do; a.ok({ gun: ["shoot"], melee: ["melee"], missile: ["missile"] }[e.kind].includes(act), `${e.kind} ${act}`); n++;
+  } a.ok(n > 40);
+});
+t("作戦の言葉: 見せ直しの途中から開いた画面にも、決まり手の文が届く", () => cup(async (r, host) => {
+  await enter(r, "ア", true); await r.socket(`auth ${r.tokens.watch}`); await r.run("start", host); await r.run("next", host); await r.run("start", host); const { room } = r.entry.obj, who = room.match.players.findIndex((id) => id === "p1");
+  room.say = { from: Date.now() - 3000, next: 1, cues: [{ at: 0, cut: false, lines: [], words: { who, text: "見せ直しの文", final: true } }] }; const late = await r.socket(`auth ${r.tokens.watch}`); a.deepEqual(late.received.filter((m) => m.type === "words").map((m) => m.text), ["見せ直しの文"]);
+  const join = await r.socket(`auth ${r.tokens.join}`); a.ok(!join.received.some((m) => m.type === "words")); room.players[0].live = false; const off = await r.socket(`auth ${r.tokens.watch}`); a.ok(!off.received.some((m) => m.type === "words"));
+}));
 t("差し入れ: だれも選ばない時・切ってある時・観客席につながらない時は、待たずに、いつもの条件で始まる", async () => {
   await party(async ({ r, host }) => { await r.run("start", host); await settled(r); a.equal((await r.view(host)).phase, "gift"); await r.ring(); const v = await r.view(host); a.equal(v.phase, "battle"); a.equal((await r.record(v.match.no, host)).body.gift, undefined); });
   await party(async ({ r, host }) => { await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); }, { gift: false });
