@@ -383,7 +383,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       x.globalAlpha = show; text(label(i), px, py, fs * (i === me ? 1.15 : 1), i === me ? "#ffcf24" : "#fff", i === me ? "900 " : "700 ", '"Zen Kaku Gothic New", sans-serif'); x.globalAlpha = 1;
     });
     // 掛け声。言葉が機体の上に吹き出しで出る
-    if (!replaying) state.forEach((b, i) => { const f = crying(i); if (b.dead || f === null) return; const size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)), pop = quiet ? 1 : Math.min(1, f * 9) * (1 + 0.25 * Math.max(0, 1 - f * 7)); balloon(cries[i].word, X(b.x), Y(b.y) - S * 0.9, size * pop, COLORS[i], Math.min(1, (1 - f) * 6)); });
+    root.classList.toggle("yelling", !replaying && state.some((b, i) => !b.dead && crying(i) !== null)); // 1戦に1回だけの掛け声なので、出ている間は、作戦の言葉と説明の札をしまう
+    if (!replaying) state.forEach((b, i) => { const f = crying(i); if (b.dead || f === null) return; const c = cries[i], size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)); c.box ??= seat(c.word, X(b.x), Y(b.y) - S * 0.9, size, cries.filter((o, k) => k !== i && o?.box && crying(k) !== null).map((o) => o.box)); balloon(c.word, c.box, quiet ? 1 : Math.min(1, f * 9) * (1 + 0.15 * Math.max(0, 1 - f * 7)), COLORS[i], Math.min(1, (1 - f) * 6)); });
     // 声援が届いた機体は、足元の輪が一度広がる。言葉は、画面の上の札から出す（cheer）。機体の横に出すと、混戦を隠していた
     if (!replaying) for (const [i, b] of state.entries()) { const f = (performance.now() - cheers[i].at) / 1400; if (b.dead || f < 0 || f >= 1) continue; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); x.globalAlpha = 1; }
     // 強い一撃と撃破では、画面のふちから中心へ向かう墨の線（集中線）を出す。暗い色なので、点滅にはならない
@@ -407,12 +408,19 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (!quiet) for (let n = 0; n < 12; n++) { const f = (t * 0.07 + n * 0.29) % 1, u = n * 2.4 + i, r = K * (6.4 * (1 - f) + 0.8); x.globalAlpha = 0.9 * Math.min(1, f * 3); x.strokeStyle = COLORS[i]; x.lineWidth = K * 0.3; x.lineCap = "round"; const px = a + Math.cos(u) * r, py = b - K * 2.4 + Math.sin(u) * r * 0.8; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(u) * K * 1.1, py + Math.sin(u) * K * 0.9); x.stroke(); }
     x.restore();
   }
-  // とがった吹き出し。画面の端では、切れない所へ寄せる。しっぽは機体を指す
-  function balloon(s, a, b, size, c, alpha) {
-    x.save(); x.font = `${size}px ${SHOUT}`; const w = x.measureText(s).width / 2 + size * 0.7, h2 = size * 0.95, edge = stage && W > 900 ? W * 0.2 : 8, px = clamp(a, edge + w, W - edge - w), py = Math.max(b - h2 - size * 0.7, h2 * 1.2 + (stage ? H * 0.04 : 62)); // 手元の画面では、上の時計の下に出す
- x.globalAlpha = alpha;
+  // 吹き出しを出す所。出した時の機体の上に決めたら、消えるまで動かさない（機体に付いて動くと、文字の縁が細かく明滅する）。
+  // 画面の端では切れない所へ寄せ、手元の画面では上の時計の下に出す。ほかの吹き出し（taken）とは重ねない
+  function seat(s, a, b, size, taken) {
+    x.save(); x.font = `${size}px ${SHOUT}`; const w = x.measureText(s).width / 2 + size * 0.7, h2 = size * 0.95; x.restore();
+    const edge = stage && W > 900 ? W * 0.2 : 8, px = clamp(a, edge + w, W - edge - w), top = h2 * 1.2 + (stage ? H * 0.04 : 62), low = H - h2 * 1.8, base = clamp(b - h2 - size * 0.7, top, Math.max(top, low));
+    const free = (py) => py >= top && py <= low && taken.every((o) => Math.abs(o.px - px) > (o.w + w) * 1.08 || Math.abs(o.py - py) > (o.h2 + h2) * 1.25);
+    return { px, py: Array.from({ length: 33 }, (_, n) => base + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * h2 * 0.5).find(free) ?? base, w, h2, size, lean: clamp(a - px, -w * 0.6, w * 0.6) };
+  }
+  // とがった吹き出し。pop は出る時の大きさ
+  function balloon(s, { px: cx, py: cy, w, h2, size, lean }, pop, c, alpha) {
+    const px = 0, py = 0; x.save(); x.translate(cx, cy); x.scale(pop, pop); x.font = `${size}px ${SHOUT}`; x.globalAlpha = alpha;
     x.beginPath(); for (let n = 0; n < 28; n++) { const u = (n / 28) * 6.283, k = n % 2 ? 1 : 1.17; x.lineTo(px + Math.sign(Math.cos(u)) * Math.abs(Math.cos(u)) ** 0.6 * w * (n % 2 ? 1 : 1.06), py + Math.sign(Math.sin(u)) * Math.abs(Math.sin(u)) ** 0.6 * h2 * k); } x.closePath();
-    const tail = () => { x.beginPath(); x.moveTo(px + clamp(a - px, -w * 0.6, w * 0.6) - size * 0.4, py + h2 * 0.8); x.lineTo(a, Math.max(b, py + h2 + size * 0.5)); x.lineTo(px + clamp(a - px, -w * 0.6, w * 0.6) + size * 0.4, py + h2 * 0.8); x.closePath(); };
+    const tail = () => { x.beginPath(); x.moveTo(lean - size * 0.4, h2 * 0.8); x.lineTo(lean * 1.2, h2 + size * 0.6); x.lineTo(lean + size * 0.4, h2 * 0.8); x.closePath(); };
     x.lineJoin = "round"; x.lineWidth = size * 0.26; x.strokeStyle = INK; x.stroke(); x.fillStyle = c; x.fill(); tail(); x.stroke(); x.fill(); x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = size * 0.2; x.strokeText(s, px, py); x.fillStyle = "#fff"; x.fillText(s, px, py); x.restore();
   }
   const ring2 = (a, b, r, c) => { x.strokeStyle = c; x.lineWidth = Math.max(2, r * 0.07); x.beginPath(); x.ellipse(a, b, r, r * TILT, 0, 0, 7); x.stroke(); };
