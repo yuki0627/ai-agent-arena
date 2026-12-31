@@ -1,0 +1,58 @@
+// 部屋との通信（live.js）と、観客の予想の画面（vote.js）。本物のコードを、代用品の fetch と WebSocket で動かす。
+import t, { mock } from "node:test";
+import a from "node:assert/strict";
+import { element } from "./dom.js";
+import { live } from "../public/live.js";
+import { enterVote, hitText, share } from "../public/vote.js";
+
+mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((ok) => setImmediate(ok)); };
+const store = new Map();
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+
+// 代用品のサーバー。answer(path, init) が [番号, 中身] を返す
+function net(answer) {
+  const seen = { calls: [], sockets: [] };
+  globalThis.fetch = async (path, init) => { seen.calls.push({ path, init }); const [status, data] = answer(path, init); return { ok: status < 400, status, json: async () => data }; };
+  globalThis.WebSocket = class { constructor(url, protocols) { Object.assign(this, { url, protocols, readyState: 1, sent: [] }); seen.sockets.push(this); } send(x) { this.sent.push(x); } close() {} };
+  return seen;
+}
+
+t("鍵は URL のどこにも載せない。API はヘッダー、WebSocket は最初のメッセージで渡す", async () => {
+  const seen = net(() => [200, { rev: 1 }]), got = [], c = live({ root: element("div"), roomId: "ROOM", role: "blue", token: "SECRET", apply: (v) => got.push(v), onlost() {} });
+  c.connect(); await settle(); const [ws] = seen.sockets; ws.onopen(); await c.post("start");
+  for (const { path, init } of seen.calls) { a.ok(!path.includes("SECRET"), path); a.equal(init.headers.authorization, "Bearer SECRET"); }
+  a.equal(ws.url, "wss://dice.test/games/liars-dice/ws/rooms/ROOM"); a.equal(ws.protocols, undefined); a.deepEqual(ws.sent.map((x) => JSON.parse(x)), [{ type: "hello", role: "blue", token: "SECRET" }]); a.equal(got.length, 2);
+});
+t("終わり方: 鍵が違う・部屋が消えた・満員の時は、つなぎ直さず理由を出す。それ以外は間をあけてつなぎ直す", async () => {
+  for (const [code, words] of [[4401, "このURLでは入れません"], [4404, "部屋が見つかりません"], [4429, "満員です"]]) {
+    const seen = net(() => [200, { rev: 1 }]), root = element("div"); let ended = 0, lost = 0; live({ root, roomId: "R", role: "blue", token: "t", apply() {}, onlost: () => lost++, onended: () => ended++ }).connect(); await settle();
+    seen.sockets[0].onclose({ code }); mock.timers.tick(60000); await settle(); a.deepEqual([ended, lost, seen.sockets.length], [1, 0, 1]); a.ok(root.textContent.includes(words));
+  }
+  for (const [status, words] of [[401, "このURLでは入れません"], [404, "部屋が見つかりません"]]) { const root = element("div"); net(() => [status, null]); live({ root, roomId: "R", role: "blue", token: "t", apply() {}, onlost() {} }).connect(); await settle(); a.ok(root.textContent.includes(words)); }
+  for (const code of [1006, 4408]) { const seen = net(() => [200, { rev: 1 }]); let lost = 0; live({ root: element("div"), roomId: "R", role: "blue", token: "t", apply() {}, onlost: () => lost++ }).connect(); await settle(); seen.sockets[0].onclose({ code }); a.equal(lost, 1); mock.timers.tick(800); await settle(); a.equal(seen.sockets.length, 2); }
+});
+
+const player = (name) => ({ name, kind: "ai", catch: "ひとこと紹介" });
+const lobby = { rev: 1, role: "audience", phase: "lobby", mode: "rounds", matchNo: 0, players: { blue: player("あお"), red: player("あか") }, result: null, votes: { open: true, blue: 0, red: 0, total: 0, right: null } };
+const live1 = { ...lobby, phase: "bidding", matchNo: 1, result: { round: 1, score: { blue: 0, red: 0 }, count: { blue: 3, red: 3 }, winner: null }, votes: { open: false, blue: 1, red: 0, total: 1, right: null } };
+async function openVote(room, view, answer) {
+  const seen = net((path, init) => (init.method === "POST" ? answer(JSON.parse(init.body)) : [200, view])), root = element("div"); enterVote(root, room); await settle();
+  return { seen, root, picks: () => root.querySelectorAll("button"), push: (v) => seen.sockets.at(-1).onmessage({ data: JSON.stringify({ type: "state", view: v }) }) };
+}
+
+t("予想の画面: 押すと送り、開き直しても選んだ側と端末の番号を覚えている。始まると押せなくなり、終わると当たりはずれが出る", async () => {
+  const sent = [], answer = (b) => { sent.push(b); return [200, { ...lobby, rev: 2, votes: { ...lobby.votes, blue: 1, total: 1 } }]; };
+  let p = await openVote("ROOM-A", lobby, answer); a.equal(p.picks().length, 2); p.picks()[0].fire("click"); await settle();
+  a.match(sent[0].voter, /^[\w-]{22}$/); a.equal(sent[0].side, "blue"); a.ok(p.root.textContent.includes("「あお」で受け付けました")); a.equal(p.seen.calls.at(-1).init.headers.authorization, undefined);
+  p = await openVote("ROOM-A", { ...lobby, rev: 2 }, answer); a.ok(p.root.textContent.includes("「あお」で受け付けました")); p.picks()[1].fire("click"); await settle(); a.equal(sent[1].voter, sent[0].voter); p.picks()[0].fire("click"); await settle();
+  p.push({ ...live1, rev: 3 }); a.equal(p.picks().length, 0); a.ok(p.root.textContent.includes("予想は締め切りました") && p.root.textContent.includes("あなたの予想は「あお」"));
+  const over = (winner, right) => ({ ...live1, rev: 9, phase: "match_over", result: { ...live1.result, score: { blue: 2, red: 1 }, winner }, votes: { ...live1.votes, right } });
+  p.push(over("blue", 1)); a.ok(p.root.textContent.includes("当たり！") && p.root.textContent.includes("1人中1人が的中（100%）")); p.push({ ...over("red", 0), rev: 10 }); a.ok(p.root.textContent.includes("はずれ"));
+  p.push({ ...lobby, rev: 11, matchNo: 1 }); a.equal(p.picks().length, 2); a.ok(p.root.textContent.includes("名前を押すと予想できます")); // 次の試合では、前の予想を引き継がない
+});
+t("予想の画面: 締め切った後に届いた予想は、断られた理由を出し、選んだことにしない", async () => {
+  let view = lobby; const seen = net((_p, init) => (init.method === "POST" ? ((view = { ...live1, rev: 2, votes: { ...live1.votes, blue: 0, total: 0 } }), [409, { error: { code: "vote_closed", message: "締め切り" } }]) : [200, view])), root = element("div"); enterVote(root, "ROOM-B"); await settle();
+  root.querySelectorAll("button")[0].fire("click"); await settle(); a.ok(seen.calls.length >= 3); a.ok(root.textContent.includes("予想は締め切りました") && !root.textContent.includes("あなたの予想"));
+});
+t("当たった割合の書き方", () => { a.deepEqual([share(1, 3), share(0, 0), hitText({ right: 2, total: 3 }), hitText({ right: 0, total: 0 })], ["33%", "0%", "3人中2人が的中（67%）", "予想した人はいませんでした"]); });

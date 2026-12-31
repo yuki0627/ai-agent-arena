@@ -15,16 +15,16 @@ t("ファイルのない URL は、共通の「見つかりません」ページ
 t("ライアーズダイス: API は /games/liars-dice/ の下だけで動き、部屋の URL も同じ場所になる", async () => {
   const { env } = makeServer(), made = await (await call(arena, env, "POST", `${BASE}/api/rooms`, cast)).json(), { roomId, tokens } = made;
   a.equal(made.urls.blue, `${HOST}${BASE}/r/${roomId}/blue#${tokens.blue}`);
-  const q = `?role=blue&token=${tokens.blue}`, state = await call(arena, env, "GET", `${BASE}/api/rooms/${roomId}/state${q}`); a.equal(state.status, 200); a.equal((await state.json()).role, "blue");
+  const q = "?role=blue", state = await call(arena, env, "GET", `${BASE}/api/rooms/${roomId}/state${q}`, null, { authorization: `Bearer ${tokens.blue}` }); a.equal(state.status, 200); a.equal((await state.json()).role, "blue");
   a.equal((await call(arena, env, "GET", `${BASE}/ws/rooms/${roomId}${q}`, null, { upgrade: "websocket" })).status, 101);
   const page = await call(arena, env, "GET", `${BASE}/r/${roomId}/blue`); a.deepEqual([page.status, await page.text()], [200, `page ${BASE}/`]);
   for (const path of ["/api/meta", `/api/rooms/${roomId}/state${q}`, `/r/${roomId}/blue`, `/ws/rooms/${roomId}${q}`]) a.equal((await call(arena, env, "GET", path)).status, 404, path); // 旧 URL は既定の Worker では使わない
 });
-t("旧 Worker: /r/... は新しい場所へ転送し、古い画面が使う API と WebSocket はそのまま受ける", async () => {
-  const { env } = makeServer(), made = await (await call(legacy, env, "POST", "/api/rooms", cast)).json(), { roomId, tokens } = made, q = `?role=red&token=${tokens.red}`;
+t("旧 Worker: /r/... は新しい場所へ転送し、API と WebSocket はそのまま受ける。鍵を URL に載せる古い画面には、開き直すよう伝える", async () => {
+  const { env } = makeServer(), made = await (await call(legacy, env, "POST", "/api/rooms", cast)).json(), { roomId, tokens } = made, q = "?role=red", key = { authorization: `Bearer ${tokens.red}` };
   a.equal(made.urls.red, `${HOST}${BASE}/r/${roomId}/red#${tokens.red}`);
   const moved = await call(legacy, env, "GET", `/r/${roomId}/red`); a.equal(moved.status, 302); a.equal(moved.headers.get("location"), `${BASE}/r/${roomId}/red`); // # がないので、ブラウザが元の # を引き継ぐ
-  for (const base of ["", BASE]) { a.equal((await (await call(legacy, env, "GET", `${base}/api/rooms/${roomId}/state${q}`)).json()).role, "red"); a.equal((await call(legacy, env, "GET", `${base}/ws/rooms/${roomId}${q}`, null, { upgrade: "websocket" })).status, 101); }
+  for (const base of ["", BASE]) { a.equal((await (await call(legacy, env, "GET", `${base}/api/rooms/${roomId}/state${q}`, null, key)).json()).role, "red"); const old = await call(legacy, env, "GET", `${base}/api/rooms/${roomId}/state${q}&token=${tokens.red}`); a.deepEqual([old.status, (await old.json()).error.code], [401, "old_client"]); a.equal((await call(legacy, env, "GET", `${base}/ws/rooms/${roomId}${q}`, null, { upgrade: "websocket" })).status, 101); }
   a.equal((await call(legacy, env, "GET", "/api/meta")).status, 200); a.equal((await call(legacy, env, "GET", "/nothing")).status, 404);
 });
 t("旧 URL の転送先は必ず同じサイトの中", async () => {
