@@ -59,13 +59,14 @@ export function foyer({ stage, start, why, settings, spot, seat, open = false })
 // 試合の後。次の試合（matchNo の次）の推しを聞き始めたら、結果の紙（paper）を、入場待ちの画面に1回だけ替える。結果へは、いつでも戻れる
 // again: 次の試合を始めるボタン ／ back: 準備に戻る ／ busy(): 決着の場面や、作戦の答え合わせの途中 ／ onturn(): 替わった時
 export function afterParty({ paper, again, back, spot, matchNo, busy, onturn }) {
-  let done = false; const button = (text, onclick) => h("button", { type: "button", class: "btn big", onclick }, text);
+  let done = false, last = null; const button = (text, onclick) => h("button", { type: "button", class: "btn big", onclick }, text);
   const turn = (on) => { el.hidden = !on; paper.hidden = on; onturn(); };
   const paperOf = button("結果を見る", () => turn(false)); // 「見せる」がまだなら、押す所が結果の紙にあると分かる文にする
   const { el, update } = hall({ buttons: [paperOf, button("準備に戻る", (e) => back(e.currentTarget)), again], state: (s, view) => `${view.wins[s]}勝`, spot }); el.hidden = true;
   return {
     el, update(view) { update(view); paperOf.textContent = view.answer && !view.answer.texts ? "結果と作戦の答え合わせ" : "結果を見る"; },
-    asked({ stay }) { if (done || busy() || stay?.id !== `fan-${matchNo + 1}` || stay.state !== "open") return; done = true; turn(true); },
+    // 観客席の様子が届くたびに呼ぶ。答え合わせなどが終わった時は、何も渡さずに呼ぶと、最後に届いた様子で決め直す
+    asked(crowd = last) { last = crowd; const stay = crowd?.stay; if (done || busy() || stay?.id !== `fan-${matchNo + 1}` || stay.state !== "open") return; done = true; turn(true); },
     close() { if (!el.hidden) turn(false); },
   };
 }

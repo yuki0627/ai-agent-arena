@@ -324,7 +324,7 @@ export function enterRoom(root, roomId, role, token) {
       if (reel || root.dataset.scene !== "card") return;
       party?.close();
       root.dataset.scene = "answer"; panel.hidden = true; H.quiet();
-      reel = answerShow({ view, stage, done: () => { reel = null; if (view.phase !== "over") return; stage.show("end", { short: true, winner: won, ending, say() {}, done: () => { root.dataset.scene = "card"; panel.hidden = false; } }); } });
+      reel = answerShow({ view, stage, done: () => { reel = null; if (view.phase !== "over") return; stage.show("end", { short: true, winner: won, ending, say() {}, done: () => { root.dataset.scene = "card"; panel.hidden = false; party?.asked(); } }); } });
       root.append(reel.el);
     };
     const answer = answerBox({ press: (b) => act(b, () => call("reveal")), watch: me ? null : watch });
@@ -341,7 +341,7 @@ export function enterRoom(root, roomId, role, token) {
       else if (scene === "winner") { bgm.level(1); H.quiet(); H.big(titleOf(view, me), { sub: ending?.line ?? "", tone: `huge ${tone}`, weight: 21, seconds: 5 }); sounds.rise(); sounds.play(!won ? "draw" : !me || won === me ? "win" : "lose", { delay: 1.2 }); }
     };
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
-    const done = () => { root.dataset.scene = "card"; stage.readyDesk(view.desk.next); bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
+    const done = () => { root.dataset.scene = "card"; stage.readyDesk(view.desk.next); bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; setTimeout(() => party?.asked(), short ? 0 : 6000); }; // 決着の場面の間に、次の推しの受付が始まっていた時も、結果を読む間を置いてから替える
     return {
       el: [el, party?.el], asked: party?.asked, short, say, done, ending, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
       leave() { reel?.end(); },

@@ -38,6 +38,11 @@ test("対戦カードの名前は、長いほど小さくし、長すぎる名�
   assert.deepEqual([nameSize("ゆき"), nameSize("さくらさくらさく"), nameSize("あ".repeat(16))], [2.7, 17 / 8, 1.5]);
 });
 
+test("試合の後: 答え合わせの途中で推しの受付が始まり、その後だれも選ばなくても、答え合わせが終われば替わる", () => {
+  let busy = true; const paper = h("div"), p = afterParty({ paper, again: h("button"), back() {}, spot: { el: h("div") }, matchNo: 3, busy: () => busy, onturn() {} });
+  p.asked(); assert.equal(p.el.hidden, true, "まだ何も届いていない"); p.asked({ stay: { id: "fan-4", state: "open" } }); assert.equal(p.el.hidden, true); busy = false; p.asked(); assert.equal(p.el.hidden, false); assert.equal(paper.hidden, true);
+});
+
 test("試合の後: 次の試合の推しを聞き始めたら、入場待ちの画面に1回だけ替わる。結果へ戻れて、戻った後は勝手に替わらない", () => {
   const paper = h("div"), state = { busy: true, turns: 0 }, again = () => h("button", {}, "もう一度戦う"), asked = (no, state = "open") => ({ stay: { id: `fan-${no}`, state } });
   const p = afterParty({ paper, again: again(), back: () => {}, spot: { el: h("div") }, matchNo: 3, busy: () => state.busy, onturn: () => state.turns++ }); p.update(view());
