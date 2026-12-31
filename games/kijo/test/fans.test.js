@@ -287,6 +287,15 @@ test("サーバーが入れ替わった後の片付けが失敗しても、部�
   state.down = false; const n = sweeps(); await pass(4000); assert.equal(sweeps(), n + 1, "やり直していない"); assert.equal(fans(), 1); await pass(10000); assert.equal(sweeps(), n + 1, "届いた後は、くり返さない");
 });
 
+test("片付けが残っている間に別の投票が出ていたら、推しは聞かずに待ち、投票が片付いたら呼び直す。投票を聞けなかった時も、そこで止まらない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const a = slowSeats(), done = []; a.slow.fail = "ask drop-1-1"; await a.fans.vote(1, 1, [], () => {}, (x) => done.push(x)); assert.deepEqual(done, [null]); assert.equal(a.fans.voted, null, "聞けなかった投票が、出たままの扱いになっている");
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await settle(); await room.post("spectator", "start"); await pass(1000); crash(room); // 片付けが残る
+  const { crew } = room.obj, fans = () => crowd.of("ask").filter(([, x]) => x.id === "fan-2").length, sweeps = () => crowd.of("clear").filter((x) => x.length === 2).length;
+  assert.equal(room.obj.room.messy, true); crew.vote(1, 1, [], () => {}, () => {}); await settle(); const n = sweeps(); await room.obj.openSeats(); assert.deepEqual([sweeps(), fans()], [n, 0], "投票を残したまま、推しを聞いている");
+  await pass(DROP.vote * 1000 + 500); assert.deepEqual([sweeps(), fans(), room.obj.room.messy], [n + 1, 1, false]); await pass(5000); assert.deepEqual([sweeps(), fans()], [n + 1, 1]);
+});
+
 test("試合の直前に推しを聞き、すぐサーバーが入れ替わっても、選ぶ時間（CHOOSE）は変わらない", async (t) => {
   clock(t);
   const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides), closed = () => crowd.of("close").length; await room.join("spectator"); await settle(); assert.equal(crowd.of("ask").length, 1);

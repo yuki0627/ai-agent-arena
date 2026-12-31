@@ -244,7 +244,10 @@ export class KijoRoom extends DurableObject {
   }
 
   /* ---------- 観客席（推しの兵士） ---------- */
-  get crew() { return (this.fans ??= new Fans(this.env, this.room.id)); }
+  get crew() {
+    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onfree = () => { if (this.room.messy) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
+    return this.fans;
+  }
 
   // 観客席を開き、推しを聞く。何度呼んでもよい。asked は、推しを聞いた試合の番号
   // messy: サーバーが入れ替わる前の投票などが、片付かずに残っている。片付くまで、推しは聞かない（前の投票が、推しの画面を隠すため）。届かなければ、間をあけて left 回までやり直す
@@ -263,7 +266,8 @@ export class KijoRoom extends DurableObject {
         this.settled(r.due.no); if (over) return void soon(READ); // 結果を読み終わる頃に、続きをする
       }
       if (r.phase === "over" && this.crew.timers.size) return; // 結果を発表している間は、待つ
-      if (r.messy && !this.crew.voted) { // この試合の投票の途中なら、一緒に消さないよう、次の機会にする
+      if (r.messy) {
+        if (this.crew.voted) return; // この試合の投票の途中。一緒に消さないよう、投票が片付いてから（onfree）続きをする。先に推しを聞くと、その推しまで片付けてしまう
         if (!await this.crew.sweep()) return retry();
         r.messy = false; this.save();
       }

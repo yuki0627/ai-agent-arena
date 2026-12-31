@@ -30,7 +30,8 @@ export class Fans {
     this.likes = new Set(); // だれかの推しになっている兵士
     this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
-    this.guessed = 0; // 勝つ方の予想を、最後に聞いた試合の番号
+    this.onfree = () => {}; // 途中の投票や予想を片付けた時に呼ぶ
+    this.guessed = 0; //勝つ方の予想を、最後に聞いた試合の番号
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
     this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
     this.fell = 0; // この試合で、最初の1人が倒れた時刻
@@ -90,7 +91,7 @@ export class Fans {
   }
   // 途中で聞く投票と予想は、一度に1つだけ。put() で片付ける。片付けた後と、次へ進んだ後（settle）は live() が false になり、順番や返事を待っていた続きは、何もしない
   hold(id) {
-    const put = () => { if (this.voted === put) this.voted = null; this.left.add(id); if (this.left.size > 3) this.left.delete([...this.left][0]); return this.clean(id); }; // 観客席が止まったままでも、やり直しを溜めない
+    const put = () => { if (this.voted === put) this.voted = null; this.left.add(id); if (this.left.size > 3) this.left.delete([...this.left][0]); return this.clean(id).then(() => this.onfree()); }; // 観客席が止まったままでも、やり直しを溜めない
     this.voted = put; return { put, live: () => this.voted === put };
   }
   // 観客席は、届かなかった時に null を返す（例外にはしない）。届くまで番号を left に残し、次へ進む時に、もう一度片付ける
@@ -105,7 +106,7 @@ export class Fans {
       if (!live()) return;
       const seen = await this.crowd.ask({ id, title: "机に何を落とす？", note: "いちばん多い物が、両軍の間に落ちます。兵士は、押し出されるだけです", options: things, ms: DROP.vote * 1000 });
       if (!live()) return;
-      if (!seen?.here) { if (seen) await put(); return void done(null); }
+      if (!seen?.here) { await put(); return void done(null); } // 返事がなかった時（null）も、観客席では開いているかもしれないので、片付ける
       begin();
       this.later(DROP.vote * 1000 + 200, () => this.run(async () => {
         if (!live()) return;
