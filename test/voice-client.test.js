@@ -4,7 +4,8 @@ import a from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { WAIT_MS, createVoice } from "../site/voice.js";
 
-const flush = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+const flush = async () => { for (let i = 0, end = performance.now() + 10; i < 30 || performance.now() < end; i++) await // 端末が混んでいると30回では足りないことがあるので、長さでも待つ
+ new Promise((r) => setImmediate(r)); };
 const line = (id, text = id) => ({ id, voice: "blue", text });
 
 // reply(line, signal) で音声の応答を決める。heard には、鳴った順に「声:文」が入る
@@ -38,6 +39,11 @@ t("割り込み: cut を付けると、いまの声を止めてすぐ始める�
   const s = stage(), started = [], onstart = (l) => { started.push(l.id); if (l.id === "c") throw new Error("画面側の失敗"); }; mock.method(console, "error", () => {}); a.equal(s.voice.play([line("x")], { onstart }), false); await s.touch();
   a.equal(s.voice.play([line("a"), line("b")], { onstart }), true); await flush(); a.deepEqual(started, ["a"]);
   s.voice.play([line("c"), line("d")], { cut: true, onstart }); await flush(); a.deepEqual([s.heard, started], [["el:a", "stop", "el:c"], ["a", "c"]]);
+});
+t("after を付けた文は、前の文が早く終わっても、その長さがたつまで読まない。割り込まれたら、待つのをやめる", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] }); const s = stage(); await s.touch(); s.voice.play([line("a"), { ...line("b"), after: 3000 }]); await flush(); await s.end(); a.deepEqual(s.heard, ["el:a"]);
+  mock.timers.tick(2900); await flush(); a.deepEqual(s.heard, ["el:a"]); mock.timers.tick(200); await flush(); a.deepEqual(s.heard, ["el:a", "el:b"]); await s.end();
+  s.voice.play([{ ...line("c"), after: 5000 }]); await flush(); s.voice.play([line("d")], { cut: true }); await flush(); a.deepEqual(s.heard, ["el:a", "el:b", "el:d"]);
 });
 t("onstart は、声が実際に出た文でだけ呼ぶ。声を出す手段がなければ呼ばない。切った時は onoff で知らせる", async () => {
   const started = [], onstart = (l) => started.push(l.id); let off = 0; const s = stage({ reply: () => new Response("{}", { status: 503 }), onoff: () => off++ }); await s.touch(); s.voice.play([line("a")], { onstart }); await flush(); a.deepEqual(started, ["a"]);

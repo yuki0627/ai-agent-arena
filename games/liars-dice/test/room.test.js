@@ -3,6 +3,7 @@ import t, { mock, beforeEach, afterEach } from "node:test";
 import a from "node:assert/strict";
 import { BASE, ai, human, makeRoom, makeServer, program } from "./helpers.js";
 import { sameToken, newToken } from "../src/http.js";
+import { revealPlan } from "../public/reveal.js";
 
 const { KEEP_MS, MAX_AUDIENCE, MAX_WAITING, TOUCH_MS, gapOf } = await import("../src/room.js"); // helpers.js の差し替えの後に読む
 
@@ -89,7 +90,7 @@ t("開始: 人どうしは両方の準備がそろってから。AI の側も、
   r = await makeRoom(makeServer(), { blue: human("A"), red: ai("B") }); await r.socket("red"); a.equal((await r.post("blue", "start")).body.phase, "lobby"); a.equal((await r.post("red", "start")).body.phase, "bidding");
 });
 t("人対人: 決着まで進み、手番・反則・代理の手を断り、相手の出目は最後まで届かない", async () => {
-  const r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }); a.equal((await r.move("blue", { action: "bid", count: 1, face: 1 })).body.error.code, "not_started");
+  const r = await makeRoom(makeServer(), { blue: human("A"), red: human("B"), tricks: { cups: false } }); a.equal((await r.move("blue", { action: "bid", count: 1, face: 1 })).body.error.code, "not_started");
   await r.post("spectator", "start"); let rounds = 0;
   for (;;) {
     let v = await r.state("spectator"); if (v.phase === "match_over") break;
@@ -246,6 +247,13 @@ t("部屋を作る回数: 接続元ごとと全体の1日の上限で止まり�
   mock.timers.setTime(Date.now() + 86_400_000); a.equal(await make("/api/watch", "192.0.2.1"), 201); a.equal(s.open("__global_quota__").ctx.db.prepare("SELECT count(*) AS n FROM made").get().n, 2, "前の日の接続元は残さない");
   const real = s.env.LIARS_DICE_ROOM; s.env.LIARS_DICE_ROOM = { getByName: (name) => (name === "__global_quota__" ? { takeRoom: async () => { throw new Error("down"); } } : real.getByName(name)) }; for (let i = 0; i < 4; i++) a.equal(await make("/api/rooms", "192.0.2.1"), 201);
   const venue = makeServer(); for (let i = 0; i < 300; i++) a.equal((await venue.call("POST", "/api/watch", {}, { "cf-connecting-ip": "192.0.2.9" })).status, 201);
+});
+t("仕掛け: 最初はオン。観戦者だけが変えられ、全員の画面に届く。開ける長さの分だけ、次のラウンドまでと、観客への答えを遅らせる", async () => {
+  const s = makeServer(), r = await makeRoom(s, { blue: program("A"), red: program("B") }), on = { cups: true, tower: true }; for (const role of ["spectator", "blue"]) a.deepEqual((await r.state(role)).tricks, on);
+  a.equal((await r.post("spectator", "config", { tricks: { cups: "はい" } })).status, 400); await r.post("blue", "config", { tricks: { tower: false } }); a.deepEqual((await r.state("red")).tricks, on);
+  a.deepEqual((await r.post("spectator", "config", { tricks: { tower: false } })).body.tricks, { cups: true, tower: false }); delete r.obj.room.config.tricks; a.deepEqual((await r.state("red")).tricks, on, "仕掛けができる前に作られた部屋");
+  await r.post("spectator", "start"); while (r.obj.room.game.phase === "bidding") await r.ring();
+  const h = r.obj.room.game.history[0], plan = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks: on }); a.equal(r.ctx.alarmAt - Date.now(), plan.next); a.deepEqual((await r.send("GET", "state", "audience", null)).body.story.doubt.wait, plan.at.slice(2));
 });
 t("設定: 観戦者と本人が別の項目を同時に変えても、両方が残る", async () => {
   const r = await makeRoom(makeServer(), { blue: ai("A", "元の作戦") });

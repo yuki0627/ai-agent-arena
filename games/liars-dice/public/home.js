@@ -4,26 +4,28 @@ import { BASE } from "./base.js";
 import { beast, cupScene, logo } from "./art.js";
 import { choices, fighterForm } from "./form.js";
 import { PRESETS } from "./presets.js";
+import { TRICKS } from "./tricks.js";
+import { createTricks } from "/tricks.js";
 
 export const RULES = [["rounds", "3本先取"], ["dice", "サイコロ減少"]];
 export const RULE_NOTE = { rounds: "先に3ラウンド取った方が勝ち。1試合は2〜3分です。", dice: "負けるたびにサイコロが1個減り、0個になったら負け。じっくり戦えます。" };
 
 export function home(root) {
-  let mode = "rounds";
+  let mode = "rounds"; const tricks = createTricks({ list: TRICKS, key: "liars-dice" });
   const ruleNote = h("p", { class: "note" }, RULE_NOTE[mode]), keyNote = h("p", { class: "note warn", hidden: true });
   const blue = fighterForm("blue", { ...PRESETS[0], kind: "ai" }, { title: "プレイヤーA（青）" }), red = fighterForm("red", { ...PRESETS[1], kind: "ai" }, { title: "プレイヤーB（赤）" });
   const go = h("button", { type: "submit", class: "btn gold big" }, "対戦ルームを作る");
   const form = h("form", {
     class: "glass", id: "make", onsubmit: async (e) => {
       e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
-      try { made(form, (await api(`${BASE}/api/rooms`, { mode, blue: blue.value(), red: red.value() })).urls); } catch (err) { toast(err.message); }
+      try { made(form, (await api(`${BASE}/api/rooms`, { mode, tricks: tricks.value(), blue: blue.value(), red: red.value() })).urls); } catch (err) { toast(err.message); }
       go.disabled = false; go.textContent = "対戦ルームを作る";
     },
-  }, h("h2", {}, "対戦カードを組む"), choices("ルール", RULES, mode, (m) => { mode = m; ruleNote.textContent = RULE_NOTE[m]; }), ruleNote, h("div", { class: "versus" }, blue.el, red.el), keyNote, go);
+  }, h("h2", {}, "対戦カードを組む"), choices("ルール", RULES, mode, (m) => { mode = m; ruleNote.textContent = RULE_NOTE[m]; }), ruleNote, tricks.el, h("div", { class: "versus" }, blue.el, red.el), keyNote, go);
 
   const solo = h("button", { type: "button", class: "btn plain big", onclick: async () => {
     solo.disabled = true;
-    try { location.href = (await api(`${BASE}/api/rooms`, { mode, blue: { name: "あなた", kind: "human", strategy: "", intro: "" }, red: { name: "練習相手", kind: "program", strategy: "", intro: "" } })).urls.blue; } catch (err) { toast(err.message); }
+    try { location.href = (await api(`${BASE}/api/rooms`, { mode, tricks: tricks.value(), blue: { name: "あなた", kind: "human", strategy: "", intro: "" }, red: { name: "練習相手", kind: "program", strategy: "", intro: "" } })).urls.blue; } catch (err) { toast(err.message); }
     solo.disabled = false;
   } }, "ひとりで練習");
   root.className = "home";

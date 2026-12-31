@@ -1,12 +1,12 @@
 // 1部屋 = 1 Durable Object。状態の保存、進行（alarm で1手ずつ）、リアルタイム配信を受け持つ。
 import { DurableObject } from "cloudflare:workers";
-import { LIMITS, TARGET, talkMs } from "../public/presets.js";
+import { LIMITS, TARGET } from "../public/presets.js";
 import { SIDES, RuleError, newMatch, nextRound, play } from "./engine.js";
 import { claudeMove, programMove, readMove } from "./players.js";
 import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.js";
 import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js";
 import { patchAgent, patchAll } from "./config.js";
-import { buildClientView } from "./view.js";
+import { buildClientView, planOf } from "./view.js";
 import { findLine } from "./lines.js";
 import { QUOTA_ID, takeCall, takeRoom } from "./quota.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
@@ -24,13 +24,13 @@ export const MAX_AUDIENCE = 300; // 観客の画面の数と、投票できる�
 // WebSocket を閉じる理由（public/live.js も同じ番号を見る）
 export const CLOSED = { auth: 4401, gone: 4404, late: 4408, full: 4429 };
 const VOTER = /^[\w-]{22}$/;
-// reveal は、サイコロを開けて判定を見せ終わるまでの長さ。ダウトのひとことの分（talkMs）を足して使う。画面の順番は public/presets.js の STAGE_MS
+// サイコロを開けて判定を見せ終わるまでの長さは、public/reveal.js の revealPlan が決める
 // ai は考え始めるまで。gap は、宣言と宣言の間（観戦画面が開いている時）。宣言が進むほど、ためを長くする。alone は、だれも観戦していない時の間
-export const PACE = { ai: 900, alone: 1500, reveal: 6600, versus: 4200, deal: 1300 };
+export const PACE = { ai: 900, alone: 1500, versus: 4200, deal: 1300 };
 export const gapOf = (bids) => Math.min(3500, 2500 + 250 * bids);
 // VOICE_WAIT を入れた時だけ使う。観戦画面が読み終わるまで次の手を出さない。知らせが来なくても、これだけ待ったら進む
 // 宣言1つにつき7秒まで。公開中は、ダウトから勝者までの5つの文を続けて読むので長くする
-export const READ_MS = { bidding: 7000, round_over: 12000 };
+export const READ_MS = { bidding: 7000, round_over: 16000 };
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
@@ -262,7 +262,7 @@ export class LiarsDiceRoom extends DurableObject {
   async commit(extra = 0) {
     const r = this.room, g = r.game, kind = g && r.config.sides[g.turn].kind;
     r.rev += 1; r.nextAt = null; r.usedAt = Date.now(); r.held = null; this.reading = null;
-    if (g?.phase === "round_over") r.nextAt = Date.now() + PACE.reveal + talkMs(g.history.at(-1).challenge.say);
+    if (g?.phase === "round_over") r.nextAt = Date.now() + planOf(r, g.history.at(-1)).next;
     else if (g?.phase === "bidding" && kind !== "human") { const at = Date.now() + extra + (this.hosted() ? gapOf(g.bids.length) : PACE.alone); this.earliest = { rev: r.rev, at }; r.nextAt = kind === "ai" ? Date.now() + extra + PACE.ai : at; }
     this.save();
     const scheduled = this.ctx.storage.setAlarm(this.dueAt());
