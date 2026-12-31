@@ -9,6 +9,7 @@ import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
 import { hud, leftOf } from "./hud.js";
 import { againLabel, rivalOf, wanted } from "./ladder.js";
+import { AHEAD, waits } from "./late.js";
 import { LETTERS, inked } from "./letters.js";
 import { planCard } from "./plan-card.js";
 import { seats } from "./seats.js";
@@ -22,7 +23,7 @@ import { createSound } from "/sound.js";
 import { createTricks, ruleNotice } from "/tricks.js";
 import { SIDES, other } from "./shared/rules.js";
 
-const AHEAD = 2, LOST = "つなぎ直しています…";
+const LOST = "つなぎ直しています…";
 
 export function enterRoom(root, roomId, role, token) {
   const me = role === "spectator" ? null : role, call = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}`, { body, token, extra: action === "config" ? passHeader() : {} }); // 重い設定へ変えると、増えた分を数えるので、会場用の合言葉を付ける
@@ -62,7 +63,7 @@ export function enterRoom(root, roomId, role, token) {
     const now = performance.now(); if (now - coversAt < 200) return covers; coversAt = now;
     return (covers = [...root.querySelectorAll(".score, .share, .kills li, .act.show, .shout.show > *, .corner .seats, .caption:not([hidden])")].filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }).filter((r) => r[2] && r[3]));
   };
-  new ResizeObserver(() => { stage.brim = H.top.querySelector(".share").getBoundingClientRect().bottom; }).observe(H.top.querySelector(".score"));
+  new ResizeObserver(() => { stage.brim = H.top.querySelector(".share").getBoundingClientRect().bottom; root.style.setProperty("--brim", `${stage.brim}px`); }).observe(H.top.querySelector(".score"));
   let standing = 0; // いま残っている、両軍の兵士の数
   stage.onevent = (name, e) => H.event(name, e, stage);
   stage.onframe = (f) => {
@@ -81,11 +82,11 @@ export function enterRoom(root, roomId, role, token) {
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else arrive(JSON.parse(e.data)); };
     s.onclose = () => { if (s === ws) lost(); };
   }
-  // 観戦の画面は、試合の間だけ、届いた物を全部 AHEAD 秒遅らせて出す。先に stage が見せ場を知り、起きる前にカメラを向けられる
-  const late = new Set(); let cameAt = 0; // cameAt: いまの状態が届いた時刻（遅らせて出す前の、本当の時刻）
+  const late = new Set(); // 遅らせて出すのを待っている物（late.js）
+ let cameAt = 0; // cameAt: いまの状態が届いた時刻（遅らせて出す前の、本当の時刻）
   function arrive(m) {
     if (m.type === "frame" && m.t > 0) heard = performance.now(); else if (m.type === "state") { heard = 0; m.at = performance.now(); } // 試合が終わった後は、場面が届かなくても切れたとは言わない。at は、届いた時刻
-    if (me || (!late.size && view?.phase !== "playing") || (m.type === "frame" && view?.phase === "playing" && !stage.last)) return receive(m); // 試合の最初の場面（紹介で写す兵士）は、すぐ出す
+    if (!waits(m, { me, playing: view?.phase === "playing", queued: late.size > 0, last: stage.last })) return receive(m);
     if (m.type === "frame") stage.foresee(m);
     const wait = { keep: m.type === "say" && !!m.cut, id: setTimeout(() => { late.delete(wait); receive(m); }, AHEAD * 1000) };
     late.add(wait);

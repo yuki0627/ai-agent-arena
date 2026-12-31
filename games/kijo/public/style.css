@@ -240,10 +240,11 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
 @media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
 #app:not([class]) { min-height: 100svh; background: url(/games/kijo/hero.jpg) 50% 50% / cover; } @media (max-width: 560px) { #app:not([class]) { background-image: url(/games/kijo/hero-tall.jpg); } } /* 部屋を開いている間も、黒い画面にしない */
+.room[data-phase="playing"]:has(.opening:not(.gone)) :is(.score, .share) { visibility: hidden; } /* 兵士が描けるまでは、点数も出さない。途中から開いた画面で、まだ5対5に見えないように */
 .room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
 @keyframes near { to { transform: scale(1.35); } }
-.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; text-align: center; border-radius: 6px; pointer-events: none; }
+.link-lost { position: absolute; inset: calc(var(--brim, 0px) + 2px) 0 auto; z-index: 20; margin: 0; padding: 1px 8px; background: var(--paper); color: var(--ink); font-size: .85rem; line-height: 1.5; font-weight: 700; text-align: center; pointer-events: none; } /* 点数の帯のすぐ下の、細い帯。戦場を隠さない。--brim は room.js */
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }

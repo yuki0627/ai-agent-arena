@@ -428,7 +428,7 @@ export class Stage {
     const dt = this.stretch(real); this.director.near = this.near;
     this.finale?.update(real);
     this.advance(dt); this.ontick();
-    this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない
+    this.fx.quiet = this.quiet; this.dark = ["intro", "wide"].includes(this.director.mode) && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない
     if (this.onopen && this.dark < 1 && !this.waiting) { this.onopen(); this.onopen = null; }
     this.director.clock = this.now ?? 0;
     const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
