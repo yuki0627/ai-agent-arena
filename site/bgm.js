@@ -19,8 +19,10 @@ export function createBgm({ audience = false, track = null } = {}) {
   const slide = (param, value, seconds) => param?.setTargetAtTime(value, audio.currentTime, seconds / 3);
   const now = () => list.find((x) => x.id === picked) ?? list.find((x) => x.id === hint) ?? list.find((x) => x.id === track) ?? list[0];
   // 一覧や曲を読み込めなくても、BGM が鳴らないだけで、ゲームは止めない
-  let known = null, asking = false, paused = false;
-  function ask() { if (asking || list.length) return; asking = true; known = fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {}).finally(() => { asking = false; }); }
+  let known = null, asking = false, again = false, paused = false;
+  const get = () => fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {});
+  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に1回だけ取り直す
+  function ask() { if (list.length) return; if (asking) { again = true; return; } asking = true; known = get().then(() => (again && !list.length ? get() : null)).finally(() => { asking = again = false; }); }
   ask();
 
   // ブラウザは、画面が一度押されるまで音を出させない

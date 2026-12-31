@@ -103,7 +103,12 @@ t("止めて、また始める: 止めている間は押されても鳴らず、
 t("止めて、また始める: 読み込んでいる途中で止めたら、後から届いた曲を鳴らさない。前に読めなかった一覧・曲・効果音は、resume で取り直す", async () => {
   const s = await music({ missing: true, make: ({ audience }) => createSound({ audience, sfx: { base: "/games/x/sfx/" } }) }), { made } = s, get = (lost = []) => mock.method(globalThis, "fetch", async (url) => { s.asked.push(url); return lost.some((x) => url.endsWith(x)) ? new Response("", { status: 503 }) : url.endsWith("tracks.json") ? Response.json(TRACKS) : url.endsWith(".json") ? Response.json(LIST) : new Response("x"); }), loops = () => s.sources.filter((x) => x.loop).length;
   await s.touch(); a.equal(made.sfx.play("boom"), false); a.equal(loops(), 0); made.pause(); get(["one.mp3", "boom.mp3"]); made.resume(); await flush(); a.equal(loops(), 0); get(); made.pause(); made.resume(); await flush(); a.equal(loops(), 1); a.equal(s.asked.at(-1).endsWith(".mp3"), true); a.equal(made.sfx.play("boom"), true); a.equal(s.sources.length, 2, "合成音でなく mp3 で鳴る");
-  const mid = await music(); mid.made.pause(); mid.made.resume(); await flush(); a.equal(mid.sources.length, 1); const cut = await music(); cut.made.resume(); cut.made.pause(); await flush(); a.equal(cut.sources.length, 0);
+});
+t("止めて、また始める: 取りに行っている途中の曲・一覧・効果音が、止めた後に届いても鳴らない", async () => {
+  const hold = (want) => { const wait = []; mock.method(globalThis, "fetch", (url) => (url.endsWith(want) ? new Promise((done) => wait.push(done)) : Promise.resolve(url.endsWith("tracks.json") ? Response.json(TRACKS) : url.endsWith(".json") ? Response.json(LIST) : new Response("x")))); return wait; };
+  const s = await music(), old = hold("one.mp3"); await s.touch(); a.equal(old.length, 1, "取りに行っている"); s.made.pause(); old[0](new Response("x")); await flush(); a.equal(s.sources.length, 0); s.made.resume(); await flush(); s.made.pause(); s.made.resume(); await flush(); a.equal(old.length, 3); old[1](new Response("x")); await flush(); a.equal(s.sources.length, 0, "前の頼みの曲は使わない"); old[2](new Response("x")); await flush(); a.equal(s.sources.length, 1);
+  let lists; const late = await music({ make: (x) => { lists = hold("tracks.json"); return createBgm(x); } }); await late.touch(); late.made.pause(); late.made.resume(); lists[0](new Response("", { status: 503 })); await flush(); a.equal(lists.length, 2, "途中で頼み直されていたら、失敗した時に取り直す"); lists[1](Response.json(TRACKS)); await flush(); a.equal(late.sources.length, 1);
+  const f = await stage({ audience: false }), mp3 = hold("boom.mp3"); f.sfx.turn(true); await flush(); a.equal(mp3.length, 1); f.sfx.stop(); mp3[0](new Response("x")); await flush(); a.deepEqual(f.heard, [], "入れた時の確認の音も鳴らさない"); a.equal(f.sfx.play("boom"), true);
 });
 
 /* ---------- 一覧 ---------- */
