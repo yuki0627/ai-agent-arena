@@ -2,9 +2,11 @@
 // tone は演技の札で、声だけに効く（画面の字幕には出さない）。入れるのは、声に出して言ったことと勝ち負けだけ。出目・本音・作戦は入れない（会場の全員に聞こえるため）
 import { GIVEN_NAMES, HELLO } from "../public/presets.js";
 
-// 宣言は「5の目が、3個！」と、ふつうの数字で書く。青と赤の声で36通りずつ作り、文字起こしで比べて選んだ書き方。
-// 「5が、3個！」やひらがなは、「に」が「み」、「ごが」が「ボガ」に聞こえることがあった。演技の札（tone）も、付けると「さん」が「なん」に聞こえたので、宣言には付けない
-const bidLine = (b) => `${b.face}の目が、${b.count}個！`;
+// 宣言は「ごが、さんこ。」と、ひらがなで書く。いまの青と赤の声で36通りずつ作り、文字起こしで比べて選んだ書き方。
+// 「4の目が、3個！」は、赤の声が「しのめ」と読む。青の「にが、ごこ。」だけは「ぼこ」に聞こえたので、数字で書く。声を替えたら、作り直して比べること。
+// 演技の札（tone）は、数字や「ダウト！」が崩れて聞こえることがあったので、プレイヤーの声には付けない
+const FACE = ["", "いち", "に", "さん", "よん", "ご", "ろく"], COUNT = ["", "いっこ", "にこ", "さんこ", "よんこ", "ごこ", "ろっこ"];
+const bidLine = (b) => (b.face === 2 && b.count === 5 ? "2が、5個。" : `${FACE[b.face]}が、${COUNT[b.count]}。`);
 
 // 実況（host）の決まり文句。名前も数字も入れないので、一度作った音声を、どの部屋でも使い回せる。
 // 種類は文の id から選ぶ。音声を頼まれるたびに組み立て直すので、乱数で選ぶと、画面と違う文を作ってしまう
@@ -38,7 +40,7 @@ function winnerLine(id, { history, opt }, at, name, typed) {
 // 言ったことの文。宣言とひとことは分ける。宣言は36通りしかないので、作った音声を使い回せる。試合が速い時に捨てるのも、ひとことの方になる。
 // 人が書いたひとこと（40字まで）には typed を付ける。部屋はだれでも作れるので、受付が、人の文だけの小さい上限（VOICE_TYPED_LIMIT）で数える。
 // typed の印が付く前に保存された試合もあるので、いまの種別が人の時も付ける
-const spoken = (id, call, x, sides, tone) => [{ id, voice: x.by, text: call, ...(tone && { tone }) }, ...(x.say ? [{ id: `${id}-say`, voice: x.by, text: x.say, ...((x.typed || sides[x.by].kind === "human") && { typed: true }) }] : [])];
+const spoken = (id, call, x, sides) => [{ id, voice: x.by, text: call }, ...(x.say ? [{ id: `${id}-say`, voice: x.by, text: x.say, ...((x.typed || sides[x.by].kind === "human") && { typed: true }) }] : [])];
 
 // 場面ごとの文。1つの場面 = 試合の始まり、宣言1つ、またはダウトから判定まで。
 // ダウトの場面の -open・-count・-verdict は、画面がサイコロを開ける・数える・判定を出す合図にも使う（public/room.js）
@@ -51,7 +53,7 @@ function scenes({ game: g, matchNo, config }) {
     const id = `${matchNo}-${r.round}`, total = r.dice.blue.length + r.dice.red.length;
     const out = r.bids.map((b, i) => [...spoken(`${id}-${i + 1}`, bidLine(b), b, config.sides), ...rising(`${id}-${i + 1}`, r.bids, i, total)]);
     if (r.challenge) out.push([
-      ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides, "excited"),
+      ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides),
       call(`${id}-open`, "open"),
       { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！" },
       call(`${id}-verdict`, r.truth ? "truth" : "lie"),

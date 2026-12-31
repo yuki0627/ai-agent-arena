@@ -6,7 +6,7 @@ const TAGGED = /^eleven_v[34]/; // [excited] のような演技の札を読め�
 // 画面は先にあきらめてブラウザの声で読むが、作り終えれば次から使える。初めて使う声は15秒ほどかかるので、それより長くする
 export const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 1_500_000; // Durable Object の SQLite は、1行 2MB まで
-const SETTINGS = { stability: 0.5, similarity_boost: 0.75 }; // v4 で使えるのは、この2つだけ
+const SEED = 859; // 声を選んだ時の見本と同じ値。声の細かい設定（voice_settings）は付けず、声ごとの既定のまま使う
 const RETRY_MS = 700; // 混み合って断られた時に、もう一度頼むまで
 
 // code は画面にも返す。rest は、しばらく呼ばない方がよい失敗（キーの間違い、クレジット切れ、など）
@@ -15,7 +15,7 @@ export class VoiceError extends Error {
 }
 
 // tone は演技の札（"excited" など）。画面の字幕には出さない
-export const recipe = (model, voiceId, text, tone) => ({ url: `${ENDPOINT}/${encodeURIComponent(voiceId)}?output_format=${FORMAT}`, body: { text: tone && TAGGED.test(model) ? `[${tone}] ${text}` : text, model_id: model, language_code: "ja", voice_settings: SETTINGS } });
+export const recipe = (model, voiceId, text, tone) => ({ url: `${ENDPOINT}/${encodeURIComponent(voiceId)}?output_format=${FORMAT}`, body: { text: tone && TAGGED.test(model) ? `[${tone}] ${text}` : text, model_id: model, language_code: "ja", seed: SEED } });
 
 // 409 はその声の準備中、429 は同時に頼みすぎ。どちらも少し待てば通るので、1回だけ頼み直す
 export async function synthesize(apiKey, order) {
