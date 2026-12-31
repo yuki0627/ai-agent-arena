@@ -70,14 +70,27 @@ const clear = (a, b, pad = 0) => wallHit(a.x, a.y, b.x, b.y, pad) === null;
 function route(from, to) {
   const pad = TUNE.body * 0.9;
   if (clear(from, to, pad)) return to;
-  let best = null, cost = Infinity;
-  for (const w of WALLS) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const c = { x: w.x + sx * (w.w + TUNE.body + 0.35), y: w.y + sy * (w.h + TUNE.body + 0.35) };
-    if (gap(from, c) < 0.5 || !clear(from, c, pad)) continue;
-    const d = gap(from, c) + gap(c, to) + (clear(c, to, pad) ? 0 : 12);
-    if (d < cost) { cost = d; best = c; }
+  const corners = WALLS.flatMap((w) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: w.x + sx * (w.w + TUNE.body + 0.35), y: w.y + sy * (w.h + TUNE.body + 0.35) }))));
+  const seen = corners.filter((c) => gap(from, c) >= 0.05 && clear(from, c, pad));
+  const shortest = (list, far) => { let best = null, cost = Infinity; for (const c of list) { const d = gap(from, c) + far(c); if (d < cost) { cost = d; best = c; } } return best; };
+  const one = shortest(seen.filter((c) => gap(from, c) >= 0.5), (c) => gap(c, to) + (clear(c, to, pad) ? 0 : 12));
+  if (one && clear(one, to, pad)) return one;
+  // 角を1つ曲がっても目的地が見えない時は、角をつないだ道の長さで選ぶ。見えない角を一律の距離で数えると、2つの角の間を行ったり来たりして動けなくなる
+  //   この時は、すぐそばの角も目指す。次の角がまだ見えない所で飛ばすと、引き返してしまう
+  const rest = roads(corners, to, pad);
+  return shortest(seen, (c) => rest.get(c)) ?? one ?? to; // 目的地が壁の中にあると、道が1つも無い。その時は上で選んだ角へ向かう
+}
+// それぞれの角から、角をつないで目的地まで行く道の長さ。行けない角は Infinity
+function roads(corners, to, pad) {
+  const rest = new Map(corners.map((c) => [c, clear(c, to, pad) ? gap(c, to) : Infinity]));
+  for (let more = true; more;) {
+    more = false;
+    for (const c of corners) for (const n of corners) {
+      const d = gap(c, n) + rest.get(n);
+      if (d < rest.get(c) - 1e-9 && clear(c, n, pad)) { rest.set(c, d); more = true; }
+    }
   }
-  return best ?? to;
+  return rest;
 }
 function keepOut(b) {
   for (const w of WALLS) {
@@ -216,6 +229,7 @@ const PLAN = {
     if (m && gap(b, m) > 1.5) return { go: go(b, m) };
     if (!b.roam || gap(b, b.roam) < 2 || len(b.roam.x, b.roam.y) > v.zone - 2) {
       const u = unit(rnd() * 2 - 1, rnd() * 2 - 1), k = v.zone * (0.2 + 0.5 * rnd()); b.roam = { x: u.x * k, y: u.y * k };
+      keepOut(b.roam); // 壁の中を行き先にすると、着けないので行き先が変わらず、壁の角で行ったり来たりする
     }
     return { go: go(b, b.roam) };
   },
