@@ -100,7 +100,7 @@ export class LiarsDiceRoom extends DurableObject {
       const body = action === "state" ? null : await readBody(request);
       if (!(await this.gone())) await this.ensureAlarm();
       if (await this.gone()) throw new HttpError(404, "no_room", "この部屋は見つかりません"); // 本文や予約を待つ間に、期限が過ぎたか、消えた
-      if (body) await this.act(action, role, body);
+      if (action !== "state") await this.act(action, role, body);
       this.touch(); // 断った操作では、ここまで来ないので期限は延びない
       return json(this.viewOf(role));
     } catch (e) {
