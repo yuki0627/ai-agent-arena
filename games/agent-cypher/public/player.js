@@ -61,7 +61,7 @@ export function enterPlayer(root, room, token) {
         if (me >= 0 && v.match.roars?.on) { // 掛け声。自分の機体が動いている間だけ、1回押せる。勝ち負けには関わらない
           const until = out ? msAt(rec, out.t) : INTRO_MS + fightMs(rec); let shown = "";
           const look = () => {
-            if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const t = api.now() - v.match.startsAt, said = (api.view.match.roars?.list ?? []).find((x) => x.who === me), now = t < INTRO_MS || t >= until ? "" : said ? "said" : "ask"; if (now === shown) return; shown = now;
+            if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const t = api.now() - v.match.startsAt, said = (api.view.match.roars?.list ?? []).find((x) => x.who === me), now = t < INTRO_MS || t >= until ? "" : !said ? "ask" : t - said.at < 3000 ? "said" : ""; if (now === shown) return; shown = now;
             roarBox.replaceChildren(...(now === "ask" ? [h("b", {}, "掛け声を出す（1回だけ）"), h("div", {}, ROARS.map((w, k) => button(w, "roarbtn", () => api.post("roar", { word: k, step }))))] : now ? [h("p", {}, `「${ROARS[said.word]}」`)] : []));
           }, timer = setInterval(look, 200); look();
         }
