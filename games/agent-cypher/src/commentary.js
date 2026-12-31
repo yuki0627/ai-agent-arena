@@ -10,13 +10,14 @@ import { HIT_AT, INTRO_MS, comeback, fallenMs, lastDuel, msAt, mutual, replayMs,
 const COLOR = ["赤", "青", "黄色", "緑"]; // public/util.js の COLORS と同じ順
 const GROUP = ["エー", "ビー", "シー", "ディー", "イー"];
 const BIG_HIT = 12, LOW_HP = 20; // 「大きな一撃」と呼ぶダメージと、「あとがない」と呼ぶ残りHP
-const HOT = "excited", LOUD = ["go", "first", "melee", "missile", "duel", "showdown", "hurry"]; // 声を張る文
+const HOT = "excited", LOUD = ["go", "first", "melee", "missile", "super", "duel", "showdown", "hurry"]; // 声を張る文
 export const POOL = {
   open: ["さあ、注目の一戦です！", "全機、位置につきました！", "勝ち残るのは、どの機体か！"],
   go: ["試合開始！", "いま、動き出した！", "戦闘開始です！"],
   first: ["最初の攻撃が当たった！", "さあ、ぶつかり合いだ！", "先に仕掛けた！"],
   melee: ["強烈な一撃！", "重い一撃が入った！", "これは痛い！", "まともに食らった！"],
   missile: ["ミサイルが命中！", "ミサイルが直撃だ！"],
+  super: ["大技が決まった！", "大技が、直撃だ！"],
   soon: ["まもなく、円が縮みます！", "円が縮む時間が、近づいてきた！"],
   zone: ["円が縮み始めた！", "安全な場所が狭くなる！", "さあ、中央へ追い込まれる！"],
   mid: ["どの機体も、まだ譲らない！", "誰が抜け出すか、目が離せません！", "作戦の読み合いが続きます！"],

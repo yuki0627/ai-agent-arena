@@ -35,7 +35,7 @@ t("時計: 演出を入れても、刻みと時刻は行き来でき、後戻り
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
   let n = 0; const names = new Set();
   for (let i = 0; i < 80; i++) { const r = fight(i), e = finisher(r); if (!e) { a.equal(replayMs(r), 0); continue; } n++; names.add(finishName(r)); a.equal(replayMs(r), REPLAY_MS); let was = -1; for (let ms = 0; ms <= REPLAY_MS; ms += 50) { const k = replayTick(r, ms); a.ok(k >= was); was = k; } a.ok(replayTick(r, 0) < e.t && was > e.t); }
-  a.ok(n > 40, `${n}`); for (const x of names) a.ok(["射撃", "格闘", "ミサイル", "三連撃"].includes(x), x);
+  a.ok(n > 40, `${n}`); for (const x of names) a.ok(["射撃", "格闘", "ミサイル", "三連撃", "大技"].includes(x), x);
 });
 t("実況: 見せ直しがある時も重ならず、勝者の名前は見せ直しの後に読む", () => {
   for (let i = 0; i < 80; i++) { const r = fight(i), cues = battleCues(r, i + 1, NAMES).sort((x, y) => x.at - y.at); for (let k = 1; k < cues.length; k++) a.ok(cues[k].at >= cues[k - 1].at + cues[k - 1].lines.reduce((s, l) => s + speakMs(l.text), 0) - 1, `${i} ${JSON.stringify(cues.slice(k - 1, k + 1))}`); a.match(cues.at(-1).lines[0].text, /勝者/); a.ok(cues.at(-1).at >= winMs(r) - 501); a.equal(cues.some((c) => /決まり手は/.test(c.lines[0].text)), replayMs(r) > 0); }
@@ -205,7 +205,7 @@ t("作戦の言葉: 元の文が分からない行は出さない。決まり手
   let n = 0; for (let i = 0; i < 80; i++) {
     const r = fight(i), crew = crewOf(i), e = finisher(r); a.deepEqual(wordCues(r, crew.map((c) => ({ open: true, rules: c.rules.map(({ source, ...x }) => x) }))), []);
     const last = wordCues(r, crew.map((c) => ({ open: true, rules: c.rules }))).find((c) => c.words.final); if (!e) { a.equal(last, undefined); continue; }
-    const act = crew[e.by].rules[e.how].do; a.ok({ gun: ["shoot"], melee: ["melee"], missile: ["missile"] }[e.kind].includes(act), `${e.kind} ${act}`); n++;
+    const act = crew[e.by].rules[e.how].do; a.ok({ gun: ["shoot"], melee: ["melee"], missile: ["missile"], super: ["shoot", "melee"] }[e.kind].includes(act), `${e.kind} ${act}`); n++;
   } a.ok(n > 40);
 });
 t("作戦の言葉: 見せ直しの途中から開いた画面にも、決まり手の文が届く", () => cup(async (r, host) => {

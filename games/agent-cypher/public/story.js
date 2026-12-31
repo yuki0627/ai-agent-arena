@@ -5,7 +5,15 @@ import { TICK } from "./engine.js";
 // 見せ直す場面。負けたなら自分が倒れた時、勝ったなら最後の1機が倒れた時。時間切れまで残ったなら、ない
 export const lastBlow = (rec, me) => { const outs = rec.events.filter((e) => e.type === "out"); return outs.find((e) => e.who === me) ?? outs.find((e) => e.t === rec.ticks && e.by === me) ?? null; };
 
-const WAY ={ gun: "射撃", melee: "格闘", missile: "ミサイル" }, LAST = 3 * TICK; // 倒れる前の何刻みを見るか
+const WAY ={ gun: "射撃", melee: "格闘", missile: "ミサイル", super: "大技" }, LAST = 3 * TICK; // 倒れる前の何刻みを見るか
+
+// 倒れた時に、書いた行がどれも使えなかった理由。記録から分かる時だけ言う
+function whyNone(rec, me, t, rules) {
+  const hot = [t - 1, t - 2, t - 3].some((u) => (rec.frames?.[Math.floor(u / 2)]?.[me]?.[9] ?? 0) & 2);
+  if (hot) return "倒れた時は、過熱して撃つことも殴ることもできず、標準の動きをしていました。熱がたまる前に離れる行（「熱が70以上なら離れる」など）を書くと防げます。";
+  const search = rules.findIndex((x) => /^いつでも → .*敵を探す$/.test(x)); // 「いつでも」の行があるのに使えないのは、この行動だけ
+  return search >= 0 ? `倒れた時は、標準の動きをしていました。${search + 1}行目の「敵を探す」は、敵が見えている間は使われません。見えている敵への行（「敵が見えたら撃つ」など）を足せます。` : "倒れた時は、書いた行がどれも使えず、標準の動きをしていました。";
+}
 
 // 勝った時に足す文。撃破した相手と与えたダメージで1文、一番長く使った行で1文。分からないことは言わない
 function deeds(rec, me, names, rules, ticks, last) {
@@ -44,6 +52,6 @@ export function howItWent(rec, me, names, rules, ticks = rec.used?.[me]) {
   const out = [end.by === null ? `${at}秒、円の外にいる間にHPがなくなりました。` : `${at}秒、${names[end.by]}の${WAY[end.kind]}で倒れました。`];
   const near = new Set(rec.events.filter((e) => e.type === "hit" && e.to === me && e.t <= end.t && e.t > end.t - LAST).map((e) => e.by));
   if (near.size > 1) out.push(`倒れる前の3秒間に、${near.size}機から攻撃を受けていました。`);
-  out.push(rules[end.row] ? `倒れた時に動いていたのは、${end.row + 1}行目「${rules[end.row]}」です。` : "倒れた時は、書いた行がどれも使えず、標準の動きをしていました。");
+  out.push(rules[end.row] ? `倒れた時に動いていたのは、${end.row + 1}行目「${rules[end.row]}」です。` : whyNone(rec, me, end.t, rules));
   return out;
 }

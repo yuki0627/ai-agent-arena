@@ -62,7 +62,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (r.mode === "cup") v.show = { ...showDefaults(), ...r.show };
   if (r.phase === "lobby" && (who.role !== "player" || who.player.owner)) v.joinToken = r.tokens.join;
   if (v.canRun) v.watchToken = r.tokens.watch;
-  const m = r.match;
+  const m = r.match, climb = m ? m.climb : r.mode === "battle" && r.phase === "lobby" ? { at: 0, lap: 1, ...r.climb } : null; if (climb && v.count === 1) v.climb = climb; // 一人で遊ぶ時の勝ち抜き
   if (m) {
     v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots, arena: m.arena ?? null };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });

@@ -26,11 +26,13 @@ export function soundTrack(rec, crew) {
     if (e.type === "shot") {
       const s = e.shot, x = s.x / 50, end = s.ex / 50;
       if (s.kind === "gun") { tick(e.t, power[s.by] >= HEAVY ? "gun-heavy" : "gun", { x }); if (s.hit === "wall") tick(s.end, "wall", { x: end }); }
+      else if (s.kind === "super") { tick(e.t, "super", { x }); tick(s.end, typeof s.hit === "number" ? "boom" : "blast", { x: end }); }
       else { tick(e.t, "missile", { x }); tick(s.end, typeof s.hit === "number" ? "boom" : "blast", { x: end }); }
-    } else if (e.type === "swing" && e.blow) { tick(e.t, `melee-${kind[e.by]}`, { x: where(e.by, e.t) }); tick(e.t, "boom", { x: where(e.to, e.t), gain: 0.7 }); } // 弾き飛ばしは、重い音を重ねる
+    } else if (e.type === "swing" && e.blow) { tick(e.t, `melee-${kind[e.by]}`, { x: where(e.by, e.t) }); tick(e.t, e.big ? "super" : "boom", { x: where(e.to, e.t), gain: e.big ? 1 : 0.7 }); } // 弾き飛ばしは、重い音を重ねる
     else if (e.type === "swing") tick(e.t, e.hit ? `melee-${kind[e.by]}` : "whiff", { x: where(e.by, e.t) });
     else if (e.type === "hit") { if (e.kind === "gun") tick(e.t, "hit", { x: where(e.to, e.t) }); else if (e.dmg >= BIG) cry(e.to, e.t); }
     else if (e.type === "overheat") { tick(e.t, "overheat", { x: where(e.by, e.t) }); }
+    else if (e.type === "charge") tick(e.t, "charge", { x: where(e.by, e.t) });
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
     else if (e.type === "heal" || e.type === "spoil") tick(e.t, "heal", { x: where(e.who, e.t) });
     else if (e.type === "item") tick(e.t, "item", { x: 0 });
@@ -53,7 +55,7 @@ export function soundTrack(rec, crew) {
     }
   });
   // 決まり手の見せ直し。当たる瞬間の音だけを、もう一度鳴らす
-  const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
+  const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "super" ? "super" : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
   put(winMs(rec), "win");
   // 銃声と着弾は、撃ち合いの間ずっと続く。近い時刻の物を間引いて、格闘・撃破・実況の声が埋もれないようにする
   const heard = {}, GAPS = { gun: 260, "gun-heavy": 260, hit: 320, wall: 420 };

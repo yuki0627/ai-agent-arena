@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
-import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
+import { CHEERS, CLIMB, GIFTS, TEAM, showDefaults } from "../public/shows.js";
 import { REPLAY_MS, callTime, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
@@ -227,7 +227,9 @@ export class AgentCypherRoom extends DurableObject {
     if (r.phase === "lobby") {
       if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
       r.players = r.players.filter((p) => !p.bot); this.fillBots(4);
-      r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [] };
+      // 一人で遊ぶ時は、勝ち抜き。1位になるたびに次の戦場へ進む（again）
+      const climb = r.players.filter((p) => !p.bot).length === 1 ? { at: 0, lap: 1, ...r.climb } : null;
+      r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [], ...(climb && { climb, ...(CLIMB[climb.at] && { arena: CLIMB[climb.at] }) }) };
       return this.fight();
     }
     if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません。ページを読み込み直して、いまの場面を確かめてください");
@@ -364,7 +366,9 @@ export class AgentCypherRoom extends DurableObject {
   async again(body) {
     const r = this.room;
     if (r.cup || r.phase !== "result") throw no(409, "wrong_phase", "対戦が終わってからできます");
-    r.players = r.players.filter((p) => !p.bot); r.match = null; this.go("lobby");
+    const { climb, ranking, players } = r.match; r.players = r.players.filter((p) => !p.bot);
+    if (climb) { const won = players[ranking[0].who] === r.players[0]?.id, at = climb.at + (won ? 1 : 0); r.climb = { at: at % CLIMB.length, lap: climb.lap + (at >= CLIMB.length ? 1 : 0) }; }
+    r.match = null; this.go("lobby");
     if (body.edit === true) return void (await this.commit());
     return this.start();
   }

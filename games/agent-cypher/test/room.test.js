@@ -4,6 +4,7 @@ import { mock } from "node:test";
 import { BASE, makeRoom, makeServer, worker } from "./helpers.js";
 import { requestBody } from "../src/ai.js";
 import { TYPES } from "../public/presets.js";
+import { CLIMB } from "../public/shows.js";
 
 const { KEEP_MS, QUOTA_ID } = await import("../src/room.js"); // 代用品を入れた後に読む
 const REAL = globalThis.fetch;
@@ -21,6 +22,17 @@ t("すぐ遊ぶ: 部屋を作って開始すると、練習機3機と戦いが�
   r.restart(); await r.ring(); const end = await r.view(me); a.equal(end.phase, "result"); a.equal(end.match.rows.length, 4); a.ok(end.me.used.ticks.length);
   a.equal((await r.run("again", me)).status, 200); a.equal((await r.view(me)).match.no, 2);
   await r.run("skip", me); await r.run("again", me, { edit: true }); const back = await r.view(me); a.equal(back.phase, "lobby"); a.equal(back.entrants.length, 1); a.equal(back.me.canEdit, true);
+});
+t("一人で遊ぶ時の勝ち抜き: 1位になった時だけ次の戦場へ進み、4つ勝つと2周目に入る。2人以上の部屋では起きない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア", type: "gorilla" }), me = r.tokens.player; let at = 0, lap = 1, ups = 0, stays = 0;
+  a.deepEqual((await r.view(me)).climb, { at: 0, lap: 1 }); await r.run("start", me);
+  for (let n = 0; n < 40; n++) {
+    let v = await r.view(me); a.deepEqual(v.climb, { at, lap }); a.equal(v.match.arena, CLIMB[at]); await r.run("skip", me); v = await r.view(me);
+    if (v.match.rows[0].id === v.me.id) { ups++; if (++at === CLIMB.length) { at = 0; lap++; } } else stays++;
+    await r.run("again", me);
+  }
+  a.ok(ups > 4 && stays > 4, `${ups} ${stays}`);
+  const q = await makeRoom(s, { mode: "battle", name: "ア" }), mine = q.tokens.player; await q.join("イ"); await q.run("start", mine); const v = await q.view(mine); a.equal(v.climb, undefined); a.equal(v.match.arena, null);
 });
 t("入室の鍵: 無い・違う・別の部屋の鍵では入れない。URL に鍵を書いても効かない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), o = await makeRoom(s, { mode: "cup" });

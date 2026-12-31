@@ -20,8 +20,10 @@ export const FIELDS = {
   duel: { name: "氷の港", note: "左右に分かれ、2機ずつ向かい合って始まる" },
   core: { name: "溶鉱炉", note: "4機が、中央のすぐ近くから始まる" },
 };
-// 決勝だけのルール。中身は engine.js の「最終対決」
-export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、攻撃が1.5倍";
+// 一人で遊ぶ時の勝ち抜き。1位になると次の戦場へ進み、4つとも勝つと制覇。null は、いつもの床（大会の予選と同じ）
+export const CLIMB = [null, "cross", "duel", "core"], climbName = (i) => FIELDS[CLIMB[i]]?.name ?? "鉄板の訓練場";
+// 決勝と、勝ち抜きの2つ目からのルール。中身は engine.js の「最終対決」
+export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、攻撃が1.5倍。熱がたまると大技";
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
 export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物

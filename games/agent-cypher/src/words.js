@@ -13,9 +13,9 @@ const say = (r) => (r?.source ?? "").trim().replace(/[。、！!]+$/u, "");
 // その行の動きが、本当に始まった刻み。撃つ・殴る・ダッシュは、選んだだけではまだ動いていないことがある（前の格闘の途中など）。動かなかった時は null
 // row はその行の番号。同じ頃に、ほかの行や標準の動きで始めた攻撃を、この行の物と数えない
 function started(rec, who, act, row, from, to) {
-  const shot = { shoot: "gun", missile: "missile" }[act], near = to + (act === "melee" ? 8 : 0); // 格闘は、振りかぶってから届くまで少しかかる
+  const shot = { shoot: ["gun", "super"], missile: ["missile"] }[act], near = to + (act === "melee" ? 8 : 0); // 一騎打ちの大技も、撃つ行の攻撃。格闘は、振りかぶってから届くまで少しかかる
   if (!shot && act !== "melee" && !act.startsWith("dash")) return from;
-  const type = shot ? "shot" : act === "melee" ? "swing" : "dash", mine = (e) => (shot ? e.shot.by === who && e.shot.row === row && e.shot.kind === shot : e.by === who && e.row === row);
+  const type = shot ? "shot" : act === "melee" ? "swing" : "dash", mine = (e) => (shot ? e.shot.by === who && e.shot.row === row && shot.includes(e.shot.kind) : e.by === who && e.row === row);
   return rec.events.find((e) => e.type === type && e.t >= from && e.t <= near && mine(e))?.t ?? null;
 }
 

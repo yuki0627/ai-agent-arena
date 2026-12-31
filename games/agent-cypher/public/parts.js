@@ -3,7 +3,7 @@ import { robot } from "./arena.js";
 import { RULE, arenaOf } from "./engine.js";
 import { candidates, typeName } from "./presets.js";
 import { isAlways, ruleText } from "./rules.js";
-import { FIELDS, LAST_NOTE } from "./shows.js";
+import { CLIMB, FIELDS, LAST_NOTE, climbName } from "./shows.js";
 import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
@@ -92,14 +92,14 @@ export function championView(first, now) {
     grow(v);
     tell(v, "seers", (_, { seers: s }) => { const p = prize("予想の名人", s.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${s.ids.length > 3 ? `ほか${s.ids.length - 3}人　` : ""}${s.count}戦的中`); prizes.prepend(p); return [p]; });
     if (v.cup.favorites?.winners.length) tell(v, "favorites", (_, { favorites: f }) => { const p = prize("人気賞", f.winners.map((id) => h("b", {}, `${who(v, id).name}（${f.count[id]}票）`))); prizes.append(p); return [p]; });
-    tell(v, "champion", () => { const c = crown(v, prize), finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, v.cup.final, 1)); teaser.replaceWith(c); shades.remove(); if (!race) el.append(finals); board.append(...[...board.children].sort((a, b) => v.cup.race.open[a.dataset.id].place - v.cup.race.open[b.dataset.id].place)); return [c]; }); // 発表が終わったら、順位の順に並べ直す
+    tell(v, "champion", () => { const c = crown(v, prize), finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, v.cup.final, 1)); el.classList.add("crowned"); el.style.setProperty("--c", tint(v, v.cup.champion)); teaser.replaceWith(c); shades.remove(); if (!race) el.append(finals); board.append(...[...board.children].sort((a, b) => v.cup.race.open[a.dataset.id].place - v.cup.race.open[b.dataset.id].place)); return [c]; }); // 発表が終わったら、順位の順に並べ直す
   };
   return { el, update };
 }
 function crown(v, prize) {
   const e = who(v, v.cup.champion), best = e.bot ? bestPerson(v) : null;
   return h("div", { class: "crown" }, !calm() && h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
-    robot(e.type, tint(v, e.id), 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text), best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)));
+    robot(e.type, tint(v, e.id), 2), h("p", {}, "優勝"), h("h1", { vars: { n: Math.max(4, [...e.name].length) } }, e.name), e.plan && h("q", {}, e.plan.text), best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)));
 }
 // 投票の手がかり。その機体が、準決勝までに何をしたか
 export function feat(v, id) {
@@ -124,10 +124,13 @@ export function advice(row, used) {
   const total = used.ticks.reduce((a, b) => a + b, 0) || 1, idle = used.rules.findIndex((r, i) => !used.ticks[i + 1] && (used.shade?.[i] ?? -1) >= 0 && !isAlways(r)), text = (i) => `${i + 1}行目「${ruleText(used.rules[i]).split(" → ")[0]}」`;
   if (idle >= 0 && row.rank !== 1) return `${text(idle)}は、一度も使われませんでした。${text(used.shade[idle])}が先に当てはまるからです。${idle + 1}行目の文を、${used.shade[idle] + 1}行目より前に書くと使われます。`;
   if (row.rank === 1) return "この作戦で勝てました。次は、使われた時間が短い行を入れ替えて試せます。";
-  if (row.damage < 10) return "ほとんど攻撃できませんでした。「敵が見えたら撃つ」を、逃げる行より上に書いてみてください。";
-  if (row.outAt !== null && row.outAt < 25 * 20) return `${Math.round(row.outAt / 20)}秒で脱落しました。「HPが40以下なら敵から離れる」を、一番上に書いてみてください。`;
-  if (used.ticks[0] / total > 0.5) return "半分より長い時間、書いた行がどれも使えず、標準の動きをしていました。「敵が見えなければ探す」のような行を足してみてください。";
-  return "倒しきれずに終わりました。「弱った敵がいれば撃つ」のように、狙う相手も書いてみてください。";
+  // もう書いてある行は勧めない。書いてあるのに効かなかった時は、位置か数字を変える話にする
+  const line = (f) => used.rules.findIndex(f), when = (r, ...k) => r.when.some((c) => k.includes(c.kind)), does = (r, ...k) => k.includes(r.do), flee = (r) => does(r, "retreat", "dash_away", "hide"), shoot = line((r) => does(r, "shoot") && !when(r, "hp_below", "enemy_hp_below")), safe = line((r) => when(r, "hp_below") && flee(r)), run = line(flee);
+  if (row.damage < 10) return shoot < 0 ? "ほとんど攻撃できませんでした。「敵が見えたら撃つ」を足してみてください。" : run >= 0 && run < shoot ? `ほとんど攻撃できませんでした。${text(shoot)}を、${run + 1}行目より前に書いてみてください。` : line((r) => does(r, "approach", "dash_in")) < 0 ? "ほとんど攻撃できませんでした。「敵が遠ければ近づく」を足してみてください。" : "ほとんど攻撃できませんでした。能力の「索敵」を上げると、敵を早く見つけられます。";
+  if (row.outAt !== null && row.outAt < 25 * 20) { const at = `${Math.round(row.outAt / 20)}秒で脱落しました。`; return safe < 0 ? `${at}「HPが40以下なら敵から離れる」を、上の方に書いてみてください。` : safe > 1 ? `${at}${text(safe)}を、もっと上に書いてみてください。` : line((r) => when(r, "incoming")) < 0 ? `${at}「弾が飛んできたら横へダッシュする」を足してみてください。` : `${at}能力の「装甲」を上げると、受けるダメージが減ります。`; }
+  if (used.ticks[0] / total > 0.5) return shoot < 0 ? "半分より長い時間、書いた行がどれも使えず、標準の動きをしていました。「敵が見えたら撃つ」のような、いつも使える行を足してみてください。" : line((r) => does(r, "melee")) < 0 ? "半分より長い時間、書いた行がどれも使えず、標準の動きをしていました。「敵が近ければ格闘する」を足してみてください。" : "半分より長い時間、書いた行がどれも使えず、標準の動きをしていました。行の条件をゆるめると、書いた作戦が使われる時間が増えます。";
+  const more = [[(r) => r.target === "weak" || when(r, "enemy_hp_below"), "「弱った敵がいれば撃つ」"], [(r) => does(r, "missile"), "「敵が遠ければミサイルを撃つ」"], [(r) => does(r, "melee"), "「敵が近ければ格闘する」"], [(r) => does(r, "get_item"), "「HPが50以下で回復があれば取りに行く」"], [(r) => when(r, "alive_at_most", "zone_shrinks"), "「残り2機になったら近づきながら撃つ」"]].find(([f]) => line(f) < 0);
+  return more ? `倒しきれずに終わりました。${more[1]}を足してみてください。` : "倒しきれずに終わりました。能力の「攻撃」を上げると、1発のダメージが増えます。";
 }
 
 // 勝者の予想。出番でない人だけが選べる
@@ -163,8 +166,14 @@ export function countdown(until, now) {
   tick(); return el;
 }
 
+// 一人で遊ぶ時の勝ち抜きの進み具合。at はいまの戦場、won はその戦いで1位になったか（結果の画面だけ）
+export function climbView({ at, lap }, won = null) {
+  const next = at + 1, last = next === CLIMB.length;
+  const says = won === null ? (at ? `次は「${climbName(at)}」。1位になると${last ? "制覇" : "次へ進む"}` : "1位になると、次の戦場へ進む") : won ? (last ? "4つの戦場を制覇！" : `「${climbName(next)}」へ進める！`) : `1位になると、${last ? "4つの戦場を制覇" : `次の「${climbName(next)}」へ進める`}`;
+  return h("section", { class: `climb${won ? " up" : ""}` }, h("b", {}, lap > 1 ? `勝ち抜き ${lap}周目` : "勝ち抜き"), h("ol", {}, CLIMB.map((_, i) => h("li", { class: i < at || (won && i === at) ? "done" : i === at ? "here" : "" }, climbName(i)))), h("p", {}, says));
+}
 // 30秒で分かる遊び方
 export const howto = () => h("div", { class: "howto" },
   h("ol", {}, [["作戦を書く", "「敵が近ければ格闘する」のように、日本語で300字まで。始まったら見守るだけ。"], ["4機で戦う", `HPは${RULE.HP}、1戦${RULE.SECONDS}秒。敵を倒すとHPが${RULE.KILL_HEAL}回復する。${RULE.ZONE_START}秒から円が縮み、外にいると毎秒${RULE.ZONE_DAMAGE}ずつ減る。`], ["直してもう一度", "どの行の作戦がどれだけ働いたかを見て、書き直す。"]].map(([a, b]) => h("li", {}, h("strong", {}, a), h("span", {}, b)))),
   h("dl", {}, h("div", { class: "win" }, h("dt", {}, "勝ち"), h("dd", {}, "最後の1機になる。時間切れなら、撃破した数、残りHP、与えたダメージの順で決まる。")), h("div", { class: "lose" }, h("dt", {}, "負け"), h("dd", {}, "HPが0になると脱落。円の外にいるだけでもHPは減る。"))),
-  h("details", {}, h("summary", {}, "もう少し詳しく"), h("ul", {}, ["能力は攻撃・速度・装甲・索敵・電力の5つ。それぞれ10〜30で、合計100になるように振り分ける。", `通常射撃は遠くまで届く。格闘は強いが、近づかないと当たらない。ミサイルは1戦${RULE.MISSILES}発。`, `攻撃を続けると熱がたまり、100で${RULE.OVERHEAT_SECONDS}秒間攻撃できない。`, "ダッシュは電力を使う。ダッシュ中は攻撃が当たらない。", `${RULE.ITEM_AT.join("秒と")}秒に、中央へ回復（HP${RULE.ITEM_HEAL}）が出る。出ているのは同時に1個まで。`, "灰色の壁は弾も視線もさえぎる。見失った敵の居場所は分からない。", `「壁に隠れる」を使えるのは、1戦で合計${RULE.HIDE_SECONDS}秒まで。敵を倒した時の回復は最大${RULE.KILL_HEAL}で、最後の1機を倒した時は回復しない。`, "書いた行がどれも使えない時（条件に当てはまらない、敵が見えないなど）は、標準の動きをする。近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう。"].map((t) => h("li", {}, t)))));
+  h("details", {}, h("summary", {}, "もう少し詳しく"), h("ul", {}, ["能力は攻撃・速度・装甲・索敵・電力の5つ。それぞれ10〜30で、合計100になるように振り分ける。", `通常射撃は遠くまで届く。格闘は強いが、近づかないと当たらない。ミサイルは1戦${RULE.MISSILES}発。`, `攻撃を続けると熱がたまり、100で${RULE.OVERHEAT_SECONDS}秒間攻撃できない。`, `円が縮み始めた後に残り2機になると、一騎打ち。攻撃が${RULE.LAST_ATTACK}倍になる。熱がいっぱいになると、過熱する代わりに、次の一撃が大技になる。敵を倒して残った機体は、大技を1発持って始まる。`, "ダッシュは電力を使う。ダッシュ中は攻撃が当たらない。", `${RULE.ITEM_AT.join("秒と")}秒に、中央へ回復（HP${RULE.ITEM_HEAL}）が出る。出ているのは同時に1個まで。`, "灰色の壁は弾も視線もさえぎる。見失った敵の居場所は分からない。", `「壁に隠れる」を使えるのは、1戦で合計${RULE.HIDE_SECONDS}秒まで。敵を倒した時の回復は最大${RULE.KILL_HEAL}で、最後の1機を倒した時は回復しない。`, "書いた行がどれも使えない時（条件に当てはまらない、敵が見えないなど）は、標準の動きをする。近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう。"].map((t) => h("li", {}, t)))));

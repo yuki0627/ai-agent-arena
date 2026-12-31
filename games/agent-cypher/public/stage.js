@@ -44,8 +44,14 @@ export function enterStage(root, room, token) {
     key = k; if (arena) { const all = arena.voices(), n = Math.max(...all); loudest = n && v.match ? { no: v.match.no, ids: v.match.players.filter((_, i) => all[i] === n), n } : null; } // 声援は、この画面に届いた分を数えている
     arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
-    update = screens[v.phase](main, v) ?? null; update?.(v);
+    update = screens[v.phase](main, v) ?? null; update?.(v); snug.disconnect(); if (audience && v.phase !== "battle") { snug.observe(main); for (const x of main.children) snug.observe(x); more.observe(main, { childList: true, subtree: true }); } else more.disconnect(); fit();
   };
+  // 会場に映す画面はスクロールできない。中身が下の帯まで届く時は、全体を縮めて1画面に入れる
+  const fit = () => {
+    const main = root.querySelector("main.hall:not(.battle)"), desk = root.querySelector(".desk"); if (!audience || !main || !desk || innerWidth < 900) return; const room = innerHeight - desk.offsetHeight; main.style.zoom = "";
+    for (let k = 0, z = 1; k < 4; k++) { const over = main.getBoundingClientRect().height / room; if (over <= 1.003 || z <= 0.55) break; z = Math.max(0.55, (z / over) * 0.99); main.style.zoom = z; }
+  };
+  let queued = 0; const soon = () => { queued ||= requestAnimationFrame(() => { queued = 0; fit(); snug.takeRecords?.(); }); }, snug = new ResizeObserver(soon), more = new MutationObserver(soon); addEventListener("resize", soon);
   const api = joinRoom(room, token, turn, (why, hint) => { clearTimeout(turning); turning = 0; root.inert = false; key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => { voice.play(lines, { cut }); captions(lines); }, (w) => { if (arena && !turning) arena.speak(w, api.now() - w.at); else early = { key: `${api.view.phase}|${api.view.step}`, w }; });
 
   function controls(v) {
