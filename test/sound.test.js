@@ -61,7 +61,7 @@ async function music({ audience = true, saved, web = true, missing = false, make
   const { window } = new JSDOM("<body></body>", { url: "https://arena.test/", pretendToBeVisual: true }), sources = [], gains = [], asked = [], param = (value = 1) => ({ value, setTargetAtTime(v) { this.value = v; } });
   class Context {
     constructor() { this.state = "suspended"; this.currentTime = 0; } async resume() { this.state = "running"; } async suspend() { this.state = "suspended"; } createGain() { const g = { gain: param(), connect() {}, disconnect() {} }; gains.push(g.gain); return g; } async decodeAudioData() { return { duration: 9 }; }
-    createBufferSource() { const s = { connect() {}, start(...x) { this.started = x; }, stop() { this.stopped = true; } }; sources.push(s); return s; }
+    createBufferSource() { const s = { playbackRate: param(), connect() {}, start(...x) { this.started = x; }, stop() { this.stopped = true; } }; sources.push(s); return s; }
   }
   if (web) window.AudioContext = Context; Object.assign(globalThis, { window, document: window.document, addEventListener: window.addEventListener.bind(window) }); Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
   if (saved) window.localStorage.setItem("arena-bgm-audience", saved); mock.method(globalThis, "fetch", async (url) => { asked.push(url); return missing ? new Response("", { status: 404 }) : url.endsWith("tracks.json") ? Response.json(TRACKS) : url.endsWith(".json") ? Response.json(LIST) : new Response("x"); });
@@ -93,6 +93,17 @@ t("BGM: 裏に回ったら止め、戻ったら続ける。読み込み中に元
 t("「音」のパネル: 3つを1つにまとめる。まだ鳴らせない時は、押せば鳴ると出す", async () => {
   const s = await music({ make: ({ audience }) => createSound({ audience, voice: { get: async () => new Response("", { status: 503 }) }, sfx: { base: "/games/x/sfx/" } }) }), head = s.made.el.querySelector("summary"); a.match(head.textContent, /押すと音が出ます/); a.equal(s.made.el.querySelectorAll(".sound-panel > .voice").length, 3); await s.touch(); a.equal(head.textContent, "🔊 音");
   for (const x of s.made.el.querySelectorAll(".sound-panel button")) await s.fire(x); a.equal(head.textContent, "🔇 音 OFF"); const phone = await music({ audience: false, make: ({ audience }) => createSound({ audience, sfx: { base: "/games/x/sfx/" } }) }); a.equal(phone.made.voice, null); a.match(phone.made.el.querySelector("summary").textContent, /OFF/);
+});
+t("止めて、また始める: 止めている間は押されても鳴らず、resume で続きから使える。設定は変えない。end の後は始まらない", async () => {
+  const s = await music({ make: ({ audience }) => createSound({ audience, sfx: { base: "/games/x/sfx/" } }) }), { pause, resume, end, bgm, sfx } = s.made, loops = () => s.sources.filter((x) => x.loop); await s.touch(); a.equal(loops().length, 1); const before = s.window.localStorage.length;
+  pause(); a.equal(loops()[0].stopped, true); await s.touch(); bgm.suggest("two"); await flush(); Object.defineProperty(s.window.document, "hidden", { configurable: true, value: false }); await s.fire(s.window.document, "visibilitychange"); a.equal(loops().length, 1); a.equal(bgm.on(), true); a.equal(sfx.play("boom"), true, "効果音は、呼べば鳴る");
+  resume(); await flush(); a.equal(loops().length, 2); a.equal(s.asked.at(-1), "/bgm/two.mp3"); resume(); await flush(); a.equal(loops().length, 2, "重ねて鳴らさない"); a.equal(s.asked.filter((x) => x.endsWith(".json")).length, 2, "読めた一覧は取り直さない"); a.equal(s.asked.filter((x) => x.endsWith("boom.mp3")).length, 1); a.equal(s.window.localStorage.length, before);
+  end(); resume(); await flush(); a.equal(loops().length, 2); a.equal(loops()[1].stopped, true);
+});
+t("止めて、また始める: 読み込んでいる途中で止めたら、後から届いた曲を鳴らさない。前に読めなかった一覧・曲・効果音は、resume で取り直す", async () => {
+  const s = await music({ missing: true, make: ({ audience }) => createSound({ audience, sfx: { base: "/games/x/sfx/" } }) }), { made } = s, get = (lost = []) => mock.method(globalThis, "fetch", async (url) => { s.asked.push(url); return lost.some((x) => url.endsWith(x)) ? new Response("", { status: 503 }) : url.endsWith("tracks.json") ? Response.json(TRACKS) : url.endsWith(".json") ? Response.json(LIST) : new Response("x"); }), loops = () => s.sources.filter((x) => x.loop).length;
+  await s.touch(); a.equal(made.sfx.play("boom"), false); a.equal(loops(), 0); made.pause(); get(["one.mp3", "boom.mp3"]); made.resume(); await flush(); a.equal(loops(), 0); get(); made.pause(); made.resume(); await flush(); a.equal(loops(), 1); a.equal(s.asked.at(-1).endsWith(".mp3"), true); a.equal(made.sfx.play("boom"), true); a.equal(s.sources.length, 2, "合成音でなく mp3 で鳴る");
+  const mid = await music(); mid.made.pause(); mid.made.resume(); await flush(); a.equal(mid.sources.length, 1); const cut = await music(); cut.made.resume(); cut.made.pause(); await flush(); a.equal(cut.sources.length, 0);
 });
 
 /* ---------- 一覧 ---------- */

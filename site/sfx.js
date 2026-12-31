@@ -41,7 +41,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 // base: 音の置き場所。`${BASE}/sfx/` のように書く。一覧（sounds.json）は、公開ファイルをまとめる時に sfx.json から作られる
 // audience: 会場で映す画面なら true。同じ音があちこちから鳴らないよう、最初から鳴らすのはこの画面だけにする
-// 返り値: el = ボタンと音量、turn(true か false) = 入れる・切る、chosen() = この端末で、入れるか切るかを選んだことがあるか、play(名前, { volume（gain でも同じ）, rate, delay, pan }) = 鳴らす（鳴らせたら true。delay は秒、pan は左 -1 から右 1）、stop() = 鳴っている音を全部止める、on() = 入れてあるか、open() = 音が出る状態か
+// 返り値: el = ボタンと音量、turn(true か false) = 入れる・切る、chosen() = この端末で、入れるか切るかを選んだことがあるか、play(名前, { volume（gain でも同じ）, rate, delay, pan }) = 鳴らす（鳴らせたら true。delay は秒、pan は左 -1 から右 1）、stop() = 鳴っている音を全部止める、reload() = 読み込めなかった物を取り直す、on() = 入れてあるか、open() = 音が出る状態か
 // synth: mp3 がない時の、このゲームだけの合成音 { 名前: (audio, out, at, rate) => {} }。なければ、sfx.json の synth で選んだ共通の合成音
 export function createSfx({ base, audience = false, synth = {} }) {
   const key = `arena-sfx-${audience ? "audience" : "player"}`, saved = read(key);
@@ -51,8 +51,12 @@ export function createSfx({ base, audience = false, synth = {} }) {
 
   /* ---------- 音の用意 ---------- */
   // 一覧や mp3 を読み込めなくても、合成音か無音になるだけで、ゲームは止めない
-  const known = fetch(`${base}sounds.json`).then((r) => (r.ok ? r.json() : {})).then((x) => { list = x; }).catch(() => {});
-  const load = () => (loading ??= known.then(() => Promise.all(Object.entries(list).filter(([, x]) => x.file).map(async ([name, x]) => {
+  let known = null, asking = false;
+  function ask() { if (asking || Object.keys(list).length) return; asking = true; known = fetch(`${base}sounds.json`).then((r) => (r.ok ? r.json() : {})).then((x) => { list = x; }).catch(() => {}).finally(() => { asking = false; }); }
+  ask();
+  // 前に読み込めなかった一覧と mp3 だけを、取り直す
+  function reload() { ask(); if (loading) loading = loading.then(() => { loading = null; return load(); }); }
+  const load = () => (loading ??= known.then(() => Promise.all(Object.entries(list).filter(([name, x]) => x.file && !buffers.has(name)).map(async ([name, x]) => {
     try { const r = await fetch(`${base}${x.file}`); if (r.ok) buffers.set(name, await audio.decodeAudioData(await r.arrayBuffer())); } catch { /* 合成音で鳴らす */ }
   }))));
 
@@ -110,5 +114,5 @@ export function createSfx({ base, audience = false, synth = {} }) {
   function stop() { for (const out of live.keys()) out.disconnect(); live.clear(); }
 
   draw();
-  return { el, play, stop, turn, on: () => on, open, chosen: () => typeof read(key).on === "boolean" };
+  return { el, play, stop, turn, reload, on: () => on, open, chosen: () => typeof read(key).on === "boolean" };
 }

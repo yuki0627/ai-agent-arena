@@ -9,7 +9,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 // audience: 会場で映す画面なら true。最初から鳴らすのはこの画面だけにする
 // track: このゲームの最初の曲（tracks.json の id）。遊ぶ人が選んだ後は、選んだ曲を全部のゲームで使う
-// 返り値: el = 入切・曲・音量、hush(秒) = その間だけ音を消す（ダウトの後の静けさなど）、level(0〜1) = 場面に合わせた大きさ、suggest(曲の id) = 場面に合わせた曲、open() = 音が出る状態か
+// 返り値: el = 入切・曲・音量、hush(秒) = その間だけ音を消す（ダウトの後の静けさなど）、level(0〜1) = 場面に合わせた大きさ、suggest(曲の id) = 場面に合わせた曲、pause()・resume() = 止める・また始める、open() = 音が出る状態か
 export function createBgm({ audience = false, track = null } = {}) {
   const key = `arena-bgm-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.35, picked = typeof saved.track === "string" ? saved.track : null;
@@ -19,11 +19,13 @@ export function createBgm({ audience = false, track = null } = {}) {
   const slide = (param, value, seconds) => param?.setTargetAtTime(value, audio.currentTime, seconds / 3);
   const now = () => list.find((x) => x.id === picked) ?? list.find((x) => x.id === hint) ?? list.find((x) => x.id === track) ?? list[0];
   // 一覧や曲を読み込めなくても、BGM が鳴らないだけで、ゲームは止めない
-  const known = fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {});
+  let known = null, asking = false, paused = false;
+  function ask() { if (asking || list.length) return; asking = true; known = fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {}).finally(() => { asking = false; }); }
+  ask();
 
   // ブラウザは、画面が一度押されるまで音を出させない
   function wake() {
-    if (!on || !Context) return Promise.resolve();
+    if (!on || paused || !Context) return Promise.resolve();
     if (!audio) try {
       audio = new Context(); [master, scene, duck] = [volume, mood, speaking ? DUCK : 1].map((v) => { const g = audio.createGain(); g.gain.value = v; return g; });
       duck.connect(scene); scene.connect(master); master.connect(audio.destination); audio.onstatechange = draw;
@@ -37,7 +39,7 @@ export function createBgm({ audience = false, track = null } = {}) {
   }
   // 選んだ曲だけを読み込んで、繰り返す。loop は、繰り返す範囲（秒）。前後に続きの音が付いているので、端末ごとの mp3 の頭のずれがあっても途切れない
   async function start() {
-    await known; const t = now(); if (!on || !isOpen() || !t) return;
+    await known; const t = now(); if (!on || paused || !isOpen() || !t) return;
     const mine = ++turn; if (playing?.id === t.id) return; // 読み込んでいる間に元の曲へ戻された時は、後から届いた曲を鳴らさない
     try {
       const res = await fetch(`/bgm/${t.file}`), buffer = res.ok && await audio.decodeAudioData(await res.arrayBuffer());
@@ -74,7 +76,11 @@ export function createBgm({ audience = false, track = null } = {}) {
   function level(x) { mood = Math.min(1, Math.max(0, x)); slide(scene?.gain, mood, 1); }
   // 場面に合わせて曲を替える（決勝・表彰など）。null で、このゲームの最初の曲に戻す。遊ぶ人が自分で曲を選んだ後は、選んだ曲のまま
   function suggest(id) { if (id === hint) return; hint = id; draw(); start(); }
-  // 部屋に入れなくなり、パネルが画面から消える時に呼ぶ。設定は変えない
+  // しばらく曲を止める・また始める（部屋を作れず、同じ道具でもう一度始める時など）。遊ぶ人の設定は変えない。止めている間に押されても鳴らない。
+  // resume は、前に読み込めなかった一覧と曲も取り直す。押された時の処理の中で、await より前に呼ぶ
+  function pause() { paused = true; halt(); }
+  function resume() { paused = false; ask(); wake(); }
+  // 部屋に入れなくなり、パネルが画面から消える時に呼ぶ。設定は変えない。この後は resume でも始まらない
   function end() { on = false; draw(); halt(); }
-  return { el, hush, level, suggest, end, open: isOpen, on: () => on };
+  return { el, hush, level, suggest, pause, resume, end, open: isOpen, on: () => on };
 }
