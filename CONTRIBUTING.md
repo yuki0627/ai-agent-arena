@@ -45,6 +45,7 @@
      art: "card.svg",
      // clip: "clip.mp4",  // 試合の映像。public/ に置く。音なし・6〜10秒・1.5MB まで・横1200×縦750
      // watch: "?watch",   // 開くとすぐに見本の試合が始まる場所。あると、入口に「見るだけ」のボタンが出る
+     // crowd: { css: "seat.css", theme: "#0c1013" }, // 観客のスマホの見た目（「観客がスマホで参加する」を参照）
    };
    ```
 4. `games/registry.js` に足す
@@ -270,14 +271,24 @@ await crowd.best(1);                                       // [{ name, score, be
 | `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる（途中で替えると、前からいた観客は出る）。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
 | `ask({ id, title, note, options, ms, points, secret, stay, except, only })` | 聞く。返り値は `{ here, total }`（`here` は、いま見ていて、答えられる人の数）。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人、`only` はその人たちだけが答えられる人（どちらも `admit` の `who` の配列。両方に書いた人は答えられない） |
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
-| `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
+| `show(id, answer, { vote })` | 正解を見せ、`points` なら点を入れる。`vote: true` を付けると、答え合わせではなく、投票で決まった物として見せる。スマホにも会場にも「◯◯に決まりました」と出し、当たり・はずれと言わず、点も、続けて当てた数も動かさない |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
-| `cheer({ id, title, options, words, of, except })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`except` は送れない人（`admit` の `who` の配列。その人にはボタンも出ない）。`cheer(null)` で片付ける |
+| `cheer({ id, title, options, words, of, start, carry, except })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`except` は送れない人（`admit` の `who` の配列。その人にはボタンも出ない）。`cheer(null)` で片付ける |
 | `tell(text, { poll, pick, buzz })` | スマホに短い知らせを出す。`poll` と `pick` で、その答えを選んだ人だけに届く |
 | `admit({ who, name })` | 出場者を入れる。`{ id, key }` を返すので、`key` は**その人の画面だけ**に渡す |
 | `best(n)`・`reset()`・`status()` | 点の多い人／点と答えを消す（名前は残る）／`{ here, total }` |
 
 `stay: true` を付けて聞いた物は、試合の間ずっと残ります（推しを選ぶ、勝つ方を予想する）。途中で別の投票をしても、`clear` すると元の画面に戻ります。`stay` の物と、そうでない物は、それぞれ1つずつ出せます。
+
+声援の相手は、書き方で3通りになります。
+
+- **何も書かない**: スマホで相手を選んでから送る。次の `cheer` にも同じ `id` の相手がいれば、選んだまま続く
+- **`start: "fan-3"`**: `ask` の `fan-3` で選んだ相手から始まり、後で替えられる。選んでいない人は、相手を選ぶ所から。前の `cheer` の相手は残らない。`of` と同じく、`fan-3` をめくるまで（`secret: false` なら、すぐ）ボタンは出ない。`of` と一緒には書けない
+- **`carry: false`**: 前の `cheer` の相手を残さず、毎回、選ぶ所から
+
+相手が1人だけの時は、選ばなくても、その相手へ送れます。
+
+同じ `id` で `cheer` を出し直すと（倒れた選手を `options` から外す時など）、応援先はそのまま続きます。次の試合では `id` を変えてください。
 
 **会場の画面**
 
@@ -285,11 +296,17 @@ await crowd.best(1);                                       // [{ name, score, be
 import { crowdBoard } from "/crowd.js";
 const board = crowdBoard({ game: "my-game", room: roomId, key: screen, onview: (view) => {}, oncheer: ({ option, word, n, id }) => {} });
 lobby.append(board.join);   // QR コードと、いまの人数。試合の前に大きく出す
-stage.append(board.el);     // 聞いている物と名札。聞いている間だけ出る。9人からは割合の帯も出る
+stage.append(board.el);     // 聞いている物と名札。聞いている間だけ出る（stay の物は、受付中と、めくった時、vote で決まった時）。9人からは割合の帯も出る
 footer.append(board.seats); // 客席。声援を送った人の名札が跳ね、言葉が飛ぶ
 ```
 
 声援が集まった相手を光らせるような演出は、`oncheer` を受けてゲームの側で描きます。色や紙の質感は、置いた所の CSS で `--crowd-paper`・`--crowd-ink`・`--crowd-gold`・`--crowd-text` を書き換えると、ゲームに合わせられます。
+
+だれがいま、どの相手を応援しているかは、`board.view().people[].to` で分かります（声援のボタンが出ている間だけ。まだ選んでいない人は `null`）。声援が届くたびに新しくなり、サーバーが覚えているので、画面を開き直しても戻りません（サーバーが作り直された時だけ、直前の10秒に替えた分が戻ることがあります）。`options` から外した相手も、そのまま返します。
+
+QR コードの行き先は、`crowdBoard({ …, url })` で替えられます（213バイトまで）。省くと `/crowd/<ゲームの id>/<部屋>` です。
+
+**観客のスマホの見た目**は、`game.js` に `crowd: { css: "seat.css", theme: "#0c1013" }` と書くと、ゲームに合わせられます。`css` は `public/` に置いたファイルで、共通の `/crowd.css` の後に読み込みます。同じセレクタで書けば、ゲームの側が勝ちます（色の変数、背景、`.crowd-phone button` の色と文字の色など。中身の並びは [site/crowd.css](site/crowd.css) を見てください）。`theme` は、スマホの上の帯の色です。書かなければ、共通の見た目のままです。URL も QR コードも変わりません。
 
 **出場者の手元の画面**にも同じ部品を埋め込めます（出番のない時に、声援や投票をしてもらう時など）。
 

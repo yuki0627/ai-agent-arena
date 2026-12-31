@@ -25,8 +25,8 @@ const runGame = (game, request, inner, env) => SERVERS[game.id](inner, env, { ba
 export async function route(request, env) {
   const { pathname } = new URL(request.url);
   const game = GAMES.find((g) => pathname.startsWith(`${baseOf(g)}/`));
-  // 観客席（/crowd/... と /ws/crowd/...）は、全部のゲームで共通
-  const response = game?.server ? await runGame(game, request, strip(request, baseOf(game)), env) : await crowdRoute(request, env, () => asset(request, env, "/crowd"));
+  // 観客席（/crowd/... と /ws/crowd/...）は、全部のゲームで共通。game.js に crowd があるゲームだけ、見た目を足したページを返す（scripts/assemble.js が作る）
+  const response = game?.server ? await runGame(game, request, strip(request, baseOf(game)), env) : await crowdRoute(request, env, (g) => asset(request, env, g.crowd ? `/crowd/${g.id}` : "/crowd"));
   return response ?? notFound(request, env);
 }
 
