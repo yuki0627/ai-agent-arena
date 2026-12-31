@@ -171,7 +171,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       if (d < 0) { const f = (d + 4) / 4; m.x = -b.dir * 0.9 * f; m.turn = -b.dir * 0.14 * f; m.wide = 1 + 0.07 * f; m.tall = 1 - 0.09 * f; }
       else { const f = d < 1.6 ? d / 1.6 : 1 - (d - 1.6) / 5.4; m.x = b.dir * 2 * f; m.turn = b.dir * 0.16 * f; m.wide = 1 + 0.1 * f; m.tall = 1 - 0.05 * f; }
     }
-    const e = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9);
+    const last = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9), e = last && (hits.find((q) => q.to === i && q.t === last.t && q.blow) ?? last); // 同じ瞬間に何発か当たったら、弾き飛ばした一撃で動かす
     if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; if (e.blow) { m.turn += away * 6.283 * (1 - f) * (1 + f); m.up += Math.sin((1 - f) * Math.PI) * 2.6; return m; } m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
     const s = shots.findLast((q) => q.by === i && t >= q.t && t < q.t + 3); if (s) m.x -= b.dir * (s.kind === "missile" ? 0.8 : 0.25) * (1 - (t - s.t) / 3);
     return m;
