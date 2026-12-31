@@ -1,6 +1,6 @@
 /* 観客のスマホ。夜の机の上に、名札と作戦書の紙を1枚置く。部品と動きは共通の /crowd.css のままで、色・紙・書体だけを style.css にそろえる */
 :root { --ink: #0b1014; --paper: #f4eedf; --mute: #5a5040; --lamp: #ffd34d; --display: "Dela Gothic One", "Noto Sans JP", "Hiragino Kaku Gothic StdN", sans-serif; }
-body { min-height: 100svh; margin: 0; background: #0c1013 linear-gradient(#0b101466, #0b1014b3 40%) fixed; color: var(--paper); -webkit-text-size-adjust: 100%; }
+body { min-height: 100svh; margin: 0; background: #0c1013 linear-gradient(#0b101466, #0b1014b3 40%) fixed; color: var(--paper); font: 700 1.05rem/1.7 "Noto Sans JP", "Hiragino Sans", sans-serif; -webkit-text-size-adjust: 100%; }
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(#0b101480, #0b1014b3), url(/games/kijo/hero-tall.jpg) 50% 40% / cover; } /* fixed の背景は、iPhone で動かないことがあるので、別の面に敷く */
 #seat { min-height: 100svh; padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); }
 #seat.crowd-phone { --crowd-paper: #fffdf7; --crowd-ink: var(--ink); --crowd-gold: var(--lamp); gap: 10px; }
