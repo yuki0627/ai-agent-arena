@@ -187,7 +187,7 @@ export class Battle {
     const team = this.team[side], aim = team.aim;
     if (!aim) return no("だれも狙っていません");
     const { shooter: u, foe } = aim, held = this.time - aim.from, seen = this.field.visible(u.x, u.z, u.post, foe);
-    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no("物の陰に隠れられた。すぐに狙い直せる"); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
+    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no(`物の陰に隠れられた。${SNIPE.again}秒で狙い直せる`); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
     const perfect = held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect;
     const chance = this.smoked(u, foe) ? 0.1 : held >= SNIPE.close - 0.1 ? (perfect ? 1 : 0.7) : 0.2 + 0.5 * (held / SNIPE.close);
     const hit = this.random() < chance;

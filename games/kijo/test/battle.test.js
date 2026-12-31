@@ -129,11 +129,11 @@ test("にらみ合い: 残りが少なく、だれも撃たない時だけ秒読
   assert.equal(still({ blue: 2, orange: 3 }, 30).result, null, "まだ5人いる間は、始めない");
 });
 
-test("狙い撃ち: 押した時に相手が物の陰なら、撃たずに、すぐ狙い直せる", () => {
+test("狙い撃ち: 押した時に相手が物の陰なら、撃たずに、1秒で狙い直せる。言葉も、その待ち時間に合わせる", () => {
   const b = new Battle(), [u] = b.alive("blue"), [foe] = b.alive("orange"), { visible } = b.field;
   b.field.visible = () => 0; b.team.blue.aim = { shooter: u, foe, from: 0, place: null }; b.time = SNIPE.close; b.takeEvents();
   const r = b.order("blue", { type: "fire" });
-  assert.equal(r.ok, false); assert.match(r.reason, /物の陰/); assert.equal(b.takeEvents().length, 0, "弾は出ない");
+  assert.equal(r.ok, false); assert.match(r.reason, /物の陰/); assert.ok(r.reason.includes(`${SNIPE.again}秒`)); assert.doesNotMatch(r.reason, /すぐ/); assert.equal(b.takeEvents().length, 0, "弾は出ない");
   assert.ok(Math.abs(b.team.blue.aimReadyAt - b.time - SNIPE.again) < 1e-9); assert.equal(b.team.blue.stats.snipes, 0);
   b.field.visible = visible;
 });
