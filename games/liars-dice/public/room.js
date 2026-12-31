@@ -8,7 +8,7 @@ import { RULES, RULE_NOTE } from "./home.js";
 import { live } from "./live.js";
 import { qrSvg } from "./qr.js";
 import { hitText, split } from "./vote.js";
-import { HELLO, STAGE_MIN, STAGE_MS, talkMs } from "./presets.js";
+import { HELLO, LIMITS, STAGE_MIN, STAGE_MS, talkMs } from "./presets.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
 import { createVoice } from "/voice.js";
 import { createSfx } from "/sfx.js";
@@ -59,16 +59,16 @@ export function enterRoom(root, roomId, role, token) {
     if (v && !cut && next.rev === v.rev && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
-    // 順番に見せるのは、次のラウンドまでに判定を出せる時だけ。つなぎ直して遅れて届いた時は、すぐ全部見せる（500 は、届いて描くまでの余裕）
-    const late = v.phase === "reveal" && v.left < STAGE_MS[2] + 500 + talkMs(v.game.history.at(-1).challenge.say);
-    const doubted = !late && prev?.phase === "bidding" && sceneOf(prev, "") === sceneOf(v, "") && (v.phase === "reveal" || v.phase === "match_over");
-    if (!prev || sceneOf(prev) !== sceneOf(v)) { stageTimers.forEach(clearTimeout); stage = doubted ? 0 : END; }
-    if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) clearShow();
+    // ダウトから判定までは、順番に見せる。途中から開いた時や、つなぎ直した時は、ダウトからの経過（v.since）の分だけ省いて続きから見せる
+    const fresh = !prev || sceneOf(prev) !== sceneOf(v), opening = fresh && (v.phase === "reveal" || v.phase === "match_over");
+    const at = opening ? STAGE_MS.map((ms) => ms + talkMs(v.game.history.at(-1).challenge.say) - v.since) : [], passed = at.filter((ms) => ms <= 0).length, doubted = opening && prev?.phase === "bidding" && v.since < 1000;
+    if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; }
+    if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) { clearShow(); sfx.stop(); }
     render(prev); effects(prev, doubted);
-    if (doubted) stageTimers = STAGE_MS.map((ms, i) => setTimeout(() => show(i + 1), ms + talkMs(v.game.history.at(-1).challenge.say)));
+    stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean);
     speak(prev, doubted);
-    const fresh = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
-    if (fresh && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
+    const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
+    if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
 
   const sceneOf = (x, phase = x.phase) => `${x.matchNo}-${x.game?.round}-${phase}`;
@@ -139,7 +139,7 @@ export function enterRoom(root, roomId, role, token) {
       kids.push(h("div", { class: `dice ${dealt ? "roll" : ""} ${opened && !mine && (!watching || hidden) ? "open" : ""} ${fell ? "fell" : ""}` }, dice));
       const doubt = over && last.challenge.by === side;
       kids.push(h("p", { class: `say ${act ? "" : "empty"}` }, act && h("span", { "aria-hidden": "true" }, "💬 "), act && (doubt ? `ダウト！ ${act.say}` : act.say || bidText(act))));
-      if (act?.think && !(hidden && !told)) kids.push(h("p", { class: "think" }, h("span", {}, "💭 本音 "), act.think));
+      if (act?.think && (!hidden || (over && told))) kids.push(h("p", { class: "think" }, h("span", {}, "💭 本音 "), act.think));
       if (act?.auto) kids.push(h("p", { class: "note" }, act.auto.fallback ? `この手は練習プログラムの代打ち（${act.auto.reason}）` : `自動で最低の宣言に変更（${act.auto.reason}）`));
       if (turn) kids.push(h("p", { class: "turn" }, p.kind === "human" ? (mine ? "あなたの番です" : "手を選んでいます") : "考え中"));
     }
@@ -233,7 +233,7 @@ export function enterRoom(root, roomId, role, token) {
   function movePanel(o) {
     const { rev } = v; // この欄を作った時の場面。サーバーは、いまの場面と違う手を受け取らない
     let face = o.low?.face, count = o.low?.count, sending = false;
-    const say = h("input", { type: "text", maxlength: 40, placeholder: "ひとこと（なくてもOK）", "aria-label": "相手へのひとこと", autocomplete: "off" }), hint = h("p", { class: "hint" });
+    const say = h("input", { type: "text", maxlength: LIMITS.say, placeholder: "ひとこと（なくてもOK）", "aria-label": "相手へのひとこと", autocomplete: "off" }), hint = h("p", { class: "hint" });
     const faces = o.faces.map((f) => h("button", { type: "button", disabled: !f.min, "aria-label": `${f.face}の目`, onclick: () => { face = f.face; count = Math.max(f.min, Math.min(count, o.max)); draw(); } }, die(f.face)));
     const counts = Array.from({ length: o.max }, (_, i) => h("button", { type: "button", onclick: () => { count = i + 1; draw(); } }, `${i + 1}個`));
     // 送っている間は両方のボタンを止める。断られた時や返事が届かなかった時は、いまの場面を取り直す

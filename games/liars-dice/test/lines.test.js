@@ -17,7 +17,7 @@ t("宣言・ダウト・判定の文: 数字は読み間違えない書き方で
   s = bid(s, 4, 2, ""); a.deepEqual(currentLines(room(s)), [{ id: "2-1-2", voice: second, text: "4の目が、2個！" }]);
   s = L.play(s, s.turn, { action: "doubt", say: "ウソだね", think: "本音です" }).state; const h = s.history[0];
   const [doubt, why, open, count, verdict, winner, ...rest] = currentLines(room(s)); a.deepEqual(rest, []); a.deepEqual([doubt, why], [{ id: "2-1-doubt", voice: first, text: "ダウト！", tone: "excited" }, { id: "2-1-doubt-say", voice: first, text: "ウソだね" }]); a.deepEqual([open.id, open.voice], ["2-1-open", "host"]); a.match(open.text, /オープン/);
-  a.equal(count.text, h.actual ? `あったのは、${h.actual}個！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！ 優勝に、王手！`, tone: "excited" });
+  a.equal(count.text, h.actual ? `あったのは、${h.actual}個！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！ 優勝に、王手！`, tone: "excited", typed: true });
   s = L.nextRound(s).state; a.deepEqual(currentLines(room(s)), [], "次のラウンドの始まりで、勝者を読む声を止めない");
   a.equal(findLine(room(s), "2-1-1").text, "3の目が、1個！"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
 });
@@ -33,6 +33,9 @@ t("実況: 出目だけが違う試合では、開けるまでの文がまった
     for (const x of texts[0].flat()) if (x.voice === "host") seen.add(x.text);
   }
   a.equal(seen.size, 6);
+});
+t("名前: 人が自由に付けた名前が入る文だけ、別の上限で数える", () => {
+  const { state } = L.newMatch({ mode: "rounds" }), at = (blue, red) => currentLines({ ...room(state), config: { sides: { blue: { name: blue }, red: { name: red } } } }).map((x) => x.typed); a.deepEqual(at("ハッタリ番長", "プレイヤーB"), [undefined, undefined]); a.deepEqual(at("ハッタリ番長", "じゆうな名前"), [undefined, true]);
 });
 t("勝者の文: あと1回で決まる時は、それも言う。数字が入る文には札を付けない", () => {
   const win = (mode, dice, face, count) => (s) => { s = { ...s, starter: "blue", turn: "blue", dice }; return L.play(bid(s, face, count, ""), "red", { action: "doubt", say: "" }).state; }, winner = (s) => currentLines(room(s)).at(-1), six = { blue: [1, 1, 1], red: [2, 2, 2] };

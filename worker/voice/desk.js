@@ -11,7 +11,7 @@ const FAILS = 3; // ほかの失敗も、これだけ続いたら休む。障害
 const QUEUE_MS = 1500; // 同時に作れる数がいっぱいの時や、その声の準備が終わらない時に、待つ長さ
 const READY_MS = 6 * 3_600_000; // 声を一度使ってから、準備ができているとみなす長さ
 const WARM_TEXT = "はい。"; // 声の準備のために読ませる、いちばん短い文
-export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 10000, VOICE_DAILY_LIMIT: 40000, VOICE_TYPED_LIMIT: 4000, VOICE_CONCURRENCY: 3 };
+export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 10000, VOICE_DAILY_LIMIT: 40000, VOICE_TYPED_LIMIT: 8000, VOICE_CONCURRENCY: 3 };
 
 const limitOf = (env, name) => { const n = Number.parseInt(env[name], 10); return Number.isInteger(n) && n >= 0 ? n : LIMITS[name]; };
 const today = () => new Date().toISOString().slice(0, 10); // 世界標準時。日本時間の朝9時に変わる
@@ -73,6 +73,7 @@ export class VoiceDesk extends DurableObject {
   // 初めて使う声は、最初の1回に10秒以上かかり、その間に同じ声をもう1つ頼むと断られる（409）。
   // 部屋ができた時に呼んでおき、試合の前に、使う声を1つずつ準備する。準備のできている声には何もしない
   warm(voices) {
+    if ([...WARM_TEXT].length > limitOf(this.env, "VOICE_LINE_LIMIT")) return this.warming;
     this.warming = this.warming.then(async () => {
       for (const id of new Set(voices.map((v) => this.idOf(v)))) {
         if (!id || this.isReady(id) || this.opening.has(id)) continue;

@@ -66,11 +66,12 @@ function votesView(votes, g) {
 }
 
 // 観客に見せる途中経過。対戦する2人の両方に、もう見えているものだけ（いまの宣言と、ダウトの結果）。出目・確率・ひとこと・本音は入れない
-function storyView(g, room) {
+const sinceDoubt = (room, now) => now - (room.openedAt ?? 0);
+function storyView(g, room, now) {
   const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null;
   return {
     turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
-    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, wait: talkMs(r.challenge.say) }, // wait は、会場の画面より先に答えを出さないための待ち時間
+    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, wait: talkMs(r.challenge.say) - sinceDoubt(room, now) }, // wait は、会場の画面より先に答えを出さないための待ち時間
   };
 }
 
@@ -80,7 +81,7 @@ function audienceView(room, info) {
   return {
     roomId: room.id, role: "audience", rev: room.rev, now: info.now ?? 0, phase: g ? PHASE[g.phase] : "lobby", matchNo: room.matchNo, mode: room.config.mode,
     players: Object.fromEntries(SIDES.map((s) => { const a = room.config.sides[s]; return [s, { name: a.name, kind: a.kind, catch: catchOf(a) }]; })),
-    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, story: g ? storyView(g, room) : null, votes: votesView(info.votes, g),
+    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, story: g ? storyView(g, room, info.now ?? 0) : null, votes: votesView(info.votes, g),
   };
 }
 
@@ -99,7 +100,7 @@ export function buildClientView(room, role, info = {}) {
     roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
     players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
-  if (phase === "reveal") view.left = room.nextAt - view.now; // 次のラウンドまでの残り（ミリ秒）。途中から見た画面が、演出を省くために使う
+  if (phase === "reveal" || phase === "match_over") view.since = sinceDoubt(room, view.now); // ダウトからの経過（ミリ秒）。途中から見た画面が、続きから見せるために使う
   if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g), waits: !!info.waits });
   else if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   return view;

@@ -1,6 +1,6 @@
 // 1部屋 = 1 Durable Object。状態の保存、進行（alarm で1手ずつ）、リアルタイム配信を受け持つ。
 import { DurableObject } from "cloudflare:workers";
-import { talkMs } from "../public/presets.js";
+import { LIMITS, talkMs } from "../public/presets.js";
 import { SIDES, RuleError, newMatch, nextRound, play } from "./engine.js";
 import { claudeMove, programMove, readMove } from "./players.js";
 import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.js";
@@ -42,7 +42,7 @@ export class LiarsDiceRoom extends DurableObject {
     this.room = null;
     this.votes = new Map(); // 端末の番号 → 予想した側
     this.stepping = false;
-    this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until }。消えても、待たずに進むだけなので保存しない
+    this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until, done }。休止で消えても、待たずに進むか、上限の時刻に進むだけなので保存しない
     this.held = null; // 読み終わるのを待っている手 { rev, move, auto }。画面には渡さない
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -66,9 +66,9 @@ export class LiarsDiceRoom extends DurableObject {
 
   // usedAt（最後に使った時刻）と covers（作り話用の手）は後から足したので、前からある部屋の記録にはない
   save() {
-    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers } = this.room;
+    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers, openedAt } = this.room;
     this.ctx.storage.sql.exec("UPDATE room SET config = ?, game = ?, stats = ?, progress = ? WHERE id = 1",
-      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers }));
+      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers, openedAt }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -222,7 +222,7 @@ export class LiarsDiceRoom extends DurableObject {
     // 古い画面からの操作や、送り直しで二重に届いた操作を、いまの場面の手として受け取らない
     if (rev !== r.rev) throw new HttpError(409, "stale", "画面が古くなっていました。いまの場面を見て、もう一度選んでください");
     // 検査した項目だけを渡す。think など、ほかの項目は何が入っていても読まない
-    this.apply(role, readMove({ action, count, face, say }));
+    this.apply(role, readMove({ action, count, face, say }, null, LIMITS.say));
     await this.commit();
   }
 
@@ -233,6 +233,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (auto) said.auto = auto;
     if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
     st.moves += 1; st.rounds = state.history.length;
+    if (state.phase !== "bidding") r.openedAt = Date.now(); // 画面が、ダウトから判定までの順番を合わせるための時刻
     if (state.phase === "match_over") st.endedAt = Date.now();
     r.game = state;
   }
@@ -313,7 +314,7 @@ export class LiarsDiceRoom extends DurableObject {
   // まだ読んでいれば、上限の時刻に予約し直して true を返す
   waitForVoice() {
     const x = this.reading, r = this.room;
-    if (x?.rev !== r.rev || Date.now() >= x.until) return false;
+    if (x?.rev !== r.rev || x.done || Date.now() >= x.until) return false;
     r.nextAt = x.until; this.save(); this.ctx.storage.setAlarm(x.until);
     return true;
   }
@@ -326,7 +327,7 @@ export class LiarsDiceRoom extends DurableObject {
   }
   // 待っていた手番を、すぐ進める。まだ決まった時刻より前なら、その時刻のまま
   goOn() {
-    const late = this.reading && this.room?.nextAt === this.reading.until; this.reading = null;
+    const late = !this.reading.done && this.room?.nextAt === this.reading.until; this.reading.done = true; // 残しておき、同じ場面でもう一度待たせない
     if (late && !this.stepping) { this.room.nextAt = Date.now(); this.save(); return this.ctx.storage.setAlarm(this.room.nextAt); }
   }
 
