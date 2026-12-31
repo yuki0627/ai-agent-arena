@@ -134,7 +134,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   //   開始から3秒の間は、始まりの合図と重なるので出さない。その時に出せるダッシュが無ければ、もう終わったダッシュのことを、空いた時に「ダッシュした」と出す
   const hot1 = focus ? null : jams[0], free = (e) => !hot1 || Math.abs(e.t - hot1.t) >= LESSON + 30, now1 = focus ? null : dashes.find((e) => e.t >= 60 && free(e));
   const past = focus || now1 || !dashes[0] ? null : [60, hot1 && hot1.t + LESSON + 30].map((t) => ({ ...dashes[0], t })).find((e) => e.t >= dashes[0].t && free(e) && e.t < rec.ticks), dash1 = now1 ?? past, lessons = [hot1 && { e: hot1, words: ["が過熱！", `撃つと熱がたまり、いっぱいになると${RULE.OVERHEAT_SECONDS}秒間、攻撃できない`] }, dash1 && { e: dash1, words: [now1 ? "がダッシュ！" : "がダッシュした", "電力を使って速く動く。その間は、攻撃が当たらない"] }].filter(Boolean);
-  const lesson = h("div", { class: "lesson" }); let lessonBox = { w: 0, h: 0 }; root.firstChild.append(lesson);
+  const supers = rec.events.filter((e) => e.shot?.kind === "super" || e.big || (e.type === "hit" && e.kind === "super")).map((e) => e.t), lesson = h("div", { class: "lesson" }); let lessonBox = { w: 0, h: 0 }; root.firstChild.append(lesson);
   new ResizeObserver(() => { lessonBox = { w: lesson.offsetWidth, h: lesson.offsetTop + lesson.offsetHeight }; }).observe(lesson); // 隠れている間は0になる。撃破の知らせの後で見えた時も、画面の大きさが変わった時も、測り直す
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "書いた行がどれも使えない時の、標準の動き"));
   const fell = h("p", { class: "fell" }, ""); if (me >= 0) root.firstChild.after(fell); // 中身は、脱落した時に初めて書く
@@ -245,7 +245,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
     // 会場の大きな画面では、時計は絵の上の帯にあるので、よけなくてよい（clockSize は0）
     //   熱と電力の説明が出ている間は、その札もよける
-    const told = stage && lessonBox.w > 0, under = 8 + (told ? lessonBox.h : clockSize * (zoneNote.textContent ? 1.4 : 1)), half = told ? lessonBox.w / 2 : clockSize * 0.62, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
+    const told = stage && lessonBox.w > 0 && lesson.classList.contains("high"), under = 8 + (told ? lessonBox.h : clockSize * (zoneNote.textContent ? 1.4 : 1)), half = told ? lessonBox.w / 2 : clockSize * 0.62, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
     const press = Math.max(0, ...here.map((p) => clamp((half + cam.k * 3 - Math.abs(p.x)) / (cam.k * 2) + 1, 0, 1) * Math.max(0, under - (p.y - cam.k * 7 * BIG))));
     cam.y = level + (eased.y = ease(eased.y, cam.y - Math.min(room, press) / (cam.k * TILT) - level, 700));
     const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
@@ -421,7 +421,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); const box = std.parentNode, li = planRows[v] ?? std; if (v !== -9) box.scrollTop = li.offsetTop - box.offsetTop - (box.clientHeight - li.offsetHeight) / 2; });
     // 自分が脱落した時。見続けるだけの時間に、何が起きたかを画面に残す
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
-    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); phrase.classList.remove("high"); }); // 上に出ていた作戦の文は、下へ移す
+    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); dodge(lesson); }); // 機体の少ない方（上か下）に出す
+    if (stage) put("super", supers.some((s) => t >= s && t < s + 30), (v) => root.classList.toggle("super", v)); // 大技が出てから当たるまで、文字の札で隠さない
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
     put("cut", latest && t - latest.t < 34 && t < rec.ticks && !(duel && t >= duel.t && latest.t < duel.t) ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { dodge(cut); cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
@@ -465,7 +466,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 会場の画面の札は、ふだんは下に出す。生きている機体が下の方に多い時は、上に出して、機体を隠さない
   function dodge(el) {
     if (!stage || !view.k || !H) return; const t = clamp(tickAt(rec, elapsed()), 0, rec.ticks), at = roster.map((_, i) => read.bot(i, t)).filter((b) => !b.dead).map((b) => 0.5 + ((b.y - view.y) * view.k * TILT) / H);
-    el.classList.toggle("high", !(el === phrase && lesson.classList.contains("on")) && at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
+    el.classList.toggle("high", at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
   }
   let hush; const speak =({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
