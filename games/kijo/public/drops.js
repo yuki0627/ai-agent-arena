@@ -52,9 +52,12 @@ export class Drops {
         const { size } = DROP.things[kind], root = new T.Group(), shade = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: this.blot, color: 0, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
         // 影だけだと、暗い机で見えにくい。落ちる所のまわりに、机に引いたチョークのような明るい線を出す
         const [w, d] = size, edge = new T.Shape(), a = w / 2 + 0.03, b = d / 2 + 0.03, hole = new T.Path(); for (const [p, k] of [[edge, 0.009], [hole, 0]]) { p.moveTo(-a - k, -b - k); p.lineTo(a + k, -b - k); p.lineTo(a + k, b + k); p.lineTo(-a - k, b + k); p.closePath(); }
-        edge.holes.push(hole); const line = new T.Mesh(new T.ShapeGeometry(edge).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); line.position.set(x, 0.004, z); line.rotation.y = yaw; line.renderOrder = 6; line.visible = false; s.scene.add(line);
+        edge.holes.push(hole); const line = new T.Mesh(new T.ShapeGeometry(edge).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: s.field.desk === "breakfast" ? 0xc8240c : 0xffd34d, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); 
+        // 皿や紙の上に落ちる時は、その上に出す（机の高さに置くと、皿の下に隠れて、落ちる所が見えない）
+        const under = s.field.dropCells(x, z, yaw, [w + 0.08, d + 0.08, size[2]]).map((c) => s.field.base.H[c]).filter((y) => y <= 0.02), floor = Math.max(0, ...under);
+        line.position.set(x, floor + 0.004, z); line.rotation.y = yaw; line.renderOrder = 6; line.visible = false; s.scene.add(line);
         root.add(...make[kind](size)); for (const m of root.children) { m.castShadow = true; m.receiveShadow = true; }
-        root.position.set(x, 0, z); root.rotation.y = yaw; root.visible = false; shade.position.set(x, 0.003, z); shade.rotation.y = yaw; shade.renderOrder = 5; s.scene.add(root, shade);
+        root.position.set(x, 0, z); root.rotation.y = yaw; root.visible = false; shade.position.set(x, floor + 0.003, z); shade.rotation.y = yaw; shade.renderOrder = 5; s.scene.add(root, shade);
         this.items.set(id, (q = { kind, x, z, yaw, size, root, shade, line, at: now + left, down: !left, still: !left, cells: s.field.dropCells(x, z, yaw, size), h: size[2] })); changed ||= !left;
       }
       if (left) { if (q.down) { q.down = q.still = false; changed = true; } q.at = now + left; } else if (!q.down) { q.down = true; q.at = Math.min(q.at, now); changed = true; }
