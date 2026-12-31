@@ -35,7 +35,8 @@ export const RESCUE = { gap: 2, delay: 4, hp: 2, lower: 0.8, leave: 1.4 };
 // 仕掛け「観客が机に物を落とす」。quiet 秒だれも倒れないと、観客が vote 秒で投票し、決まった物が warn 秒後に落ちる。1試合に times 回まで
 // size は [幅, 奥行き, 高さ]。どれも、しゃがんだ兵士が隠れられる高さ
 export const DROP = {
-  quiet: 10, vote: 7, warn: 3, times: 2, last: 25, // last: 残りがこの秒数より短ければ、もう聞かない
+  quiet: 10, vote: 5, warn: 3, times: 2, last: 25, front: 0.16, // last: 残りがこの秒数より短ければ、もう聞かない ／ front: 兵士から、敵の側へこれだけ離れた所に落とす（m）
+  // vote が長いと、静かな間に聞き始めても、落ちるまでに撃ち合いが終わる。AI どうしの1920試合で、7秒なら落ちるまでに3人以上倒れたのが27%、5秒なら15%
   things: { eraser: { name: "消しゴム", size: [0.17, 0.075, 0.08] }, sugar: { name: "角砂糖", size: [0.09, 0.09, 0.088] }, pencil: { name: "赤えんぴつ", size: [0.44, 0.058, 0.062] } },
 };
 

@@ -375,12 +375,15 @@ export class Battle {
   }
 
   /* ---------- 仕掛け「観客が机に物を落とす」 ---------- */
-  // 両軍の間の、空いた所を選んで影を出す。落とせる所がなければ false。落ちる所は、観客にも対戦する人にも、影が出るまで分からない
+  // 両軍の間の、空いた所を選んで影を出す。落とせる所がなければ false。落ちる所は、観客にも対戦する人にも、影が出るまで分からない。
+  // 真ん中そのものだと、人数が減って離れた時に、だれもいない所へ落ちる。どちらかの軍を抽選で選び（片方だけの得にしない）、真ん中にいちばん近い兵士の、いちばん近い敵の側（front）に落とす
   drop(kind) {
     if (this.result || this.falling || !Object.hasOwn(DROP.things, kind)) return false;
     const sides = SIDES.map((s) => this.alive(s)); if (sides.some((l) => !l.length)) return false;
     const mean = (l, k) => l.reduce((n, u) => n + u[k], 0) / l.length, middle = { x: (mean(sides[0], "x") + mean(sides[1], "x")) / 2, z: (mean(sides[0], "z") + mean(sides[1], "z")) / 2 };
-    const place = this.field.dropPlace(DROP.things[kind].size, middle, this.random, (p) => this.units.some((u) => u.dead && dist(u, p) < 0.12) || (this.rescue && dist(this.rescue.to, p) < 0.2));
+    const closest = (list, p) => list.reduce((a, b) => (dist(b, p) < dist(a, p) ? b : a)), who = this.random() < 0.5 ? 0 : 1, u = closest(sides[who], middle), foe = closest(sides[1 - who], u), part = Math.min(0.5, DROP.front / Math.max(dist(u, foe), 0.01));
+    const aim = { x: u.x + (foe.x - u.x) * part, z: u.z + (foe.z - u.z) * part };
+    const place = this.field.dropPlace(DROP.things[kind].size, aim, this.random, (p) => this.units.some((u) => u.dead && dist(u, p) < 0.12) || (this.rescue && dist(this.rescue.to, p) < 0.2));
     if (!place) return false;
     this.falling = { ...place, id: ++this.nextId, kind, at: this.time + DROP.warn }; this.field.kept = place.cells;
     this.emit("shadow", this.falling.id, kind);

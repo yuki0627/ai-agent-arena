@@ -12,16 +12,18 @@ import { makeRoom, makeServer } from "./helpers.js";
 
 const wait = (b, seconds) => { const end = b.time + seconds; while (b.time < end - 1e-6 && !b.result) b.step(); };
 
-for (const desk of Object.keys(DESKS)) test(`${DESKS[desk].name}: 影が出てから${DROP.warn}秒後に落ち、隠れ場所になる。道はふさがらない`, () => {
+for (const desk of Object.keys(DESKS)) test(`${DESKS[desk].name}: 影が出てから${DROP.warn}秒後に落ち、隠れ場所になる。道はふさがらない。片方の軍の前にばかり落ちない`, () => {
+  const fronts = []; // 青の近くに落ちたか
   for (const kind of Object.keys(DROP.things)) for (let seed = 1; seed <= 6; seed++) {
     const b = new Battle({ seed, desk }), area = b.field.area, spots = b.field.spots.length; b.step();
     assert.ok(b.drop(kind), `${kind} ${seed}: 置く所がない`); const { x, z, cells, h } = b.falling;
-    assert.equal(b.drop(kind), false, "落ちてくる間は、次を落とせない"); assert.ok(z < -0.6 && z > -1.75, `両軍の間 ${z}`);
+    assert.equal(b.drop(kind), false, "落ちてくる間は、次を落とせない"); const [blue, orange] = SIDES.map((s) => b.alive(s).map((u) => u.z)); assert.ok(z < Math.min(...blue) && z > Math.max(...orange), `両軍の間 ${z}`); fronts.push(Math.min(...blue) - z < z - Math.max(...orange));
     assert.ok(b.takeEvents().some((e) => e[0] === "shadow" && e[2] === kind)); assert.ok(b.snapshot().drops.at(-1)[5] > 2.9);
     wait(b, DROP.warn - 0.1); assert.equal(b.field.drops.length, 0); wait(b, 0.2); assert.equal(b.field.drops.length, 1); assert.equal(b.snapshot().drops[0][5], 0);
     assert.ok(cells.every((k) => b.field.H[k] >= h - 1e-6 && !b.field.walk[k])); assert.ok(b.field.area > area * 0.85); assert.ok(b.field.spots.length > spots * 0.9);
     assert.ok(b.field.spots.some((p) => dist(p, { x, z }) < 0.25), "そばに隠れる場所ができる");
   }
+  const blue = fronts.filter(Boolean).length; assert.ok(blue >= 4 && blue <= 14, `青の前に${fronts.length}回のうち${blue}回`);
 });
 
 test("下にいた兵士は倒れず、体力もそのままで、重ならない所へ押し出される。狙い撃ちは解ける", () => {
@@ -36,6 +38,16 @@ test("落ちてくる所には、土のうを積めない。終わった試合�
   const b = new Battle({ seed: 3 }); b.step(); assert.equal(b.drop("piano"), false); assert.equal(b.drop("constructor"), false); assert.ok(b.drop("pencil"));
   const { x, z } = b.falling; assert.equal(b.field.wallCells({ x: x - 0.09, z }, { x: x + 0.09, z }), null);
   const c = new Battle({ seed: 3 }); c.result = { winner: null }; assert.equal(c.drop("eraser"), false);
+});
+
+test("人数が減って両軍が離れていても、人のいない所には落とさない。いつも、真ん中に近い兵士の、敵の側の近くに影が出る", () => {
+  let made = 0; const far = [];
+  for (const desk of Object.keys(DESKS)) for (let seed = 1; seed <= 20; seed++) {
+    const b = new Battle({ seed, desk }), sides = SIDES.map((s, n) => new Commander(b, s, planFromWords(SAMPLES[(seed + n) % SAMPLES.length].text), SKILL.ai));
+    while (!b.result && b.falls.length < 4) { for (const c of sides) c.step(); b.step(); } if (b.result || !b.drop(Object.keys(DROP.things)[seed % 3])) continue;
+    made++; const near = Math.min(...SIDES.flatMap((s) => b.alive(s)).map((u) => dist(u, b.falling))); if (near > 0.34) far.push(`${desk} ${seed}: ${near.toFixed(2)}`);
+  }
+  assert.ok(made > 40, `${made}`); assert.ok(far.length <= made * 0.05, `${made}回のうち${far.length}回が遠い: ${far.join(" ／ ")}`);
 });
 
 test("動き回っている試合の途中で2回落としても、最後まで決着し、兵士が物の中に残らない", () => {
