@@ -140,7 +140,10 @@ export class LiarsDiceRoom extends DurableObject {
     if (action === "config") return this.configure(role, body);
     if (action === "start") return this.start(role);
     if (action === "move") return this.humanMove(role, body);
-    if (action === "rematch") return this.rematch(body);
+    if (action === "rematch") {
+      if (role !== "spectator" && this.hosted()) throw new HttpError(409, "hosted", "次の試合は、会場の画面から始めます");
+      return this.rematch(body);
+    }
     throw new HttpError(404, "not_found", "見つかりません");
   }
 
@@ -173,7 +176,8 @@ export class LiarsDiceRoom extends DurableObject {
   clearVotes() { this.ctx.storage.sql.exec("DELETE FROM vote"); this.votes.clear(); }
   tally() { const n = { blue: 0, red: 0 }; for (const side of this.votes.values()) n[side] += 1; return n; }
 
-  // 観戦（ホスト）はすぐ開始。プレイヤーは「準備完了」になり、待つ相手がいなければ開始する。
+  // 観戦（ホスト）はすぐ開始。プレイヤーは「準備完了」になる。観戦画面が開いている時は、観客の予想を集められるよう、開始はホストに任せる。
+  // 観戦画面がなければ、待つ相手がいなくなった時に開始する。
   // 待つ相手 = 人間の側と、いま画面を開いている側（AI の作戦を書いている途中かもしれない）
   async start(role) {
     const r = this.room;
@@ -188,7 +192,7 @@ export class LiarsDiceRoom extends DurableObject {
   // 試合前で、だれかが準備完了を押していて、もう待つ相手がいない
   allSet() {
     const r = this.room, here = this.presence();
-    return !r.game && SIDES.some((s) => r.ready[s]) && SIDES.every((s) => r.ready[s] || (r.config.sides[s].kind !== "human" && !here[s]));
+    return !r.game && !this.hosted() && SIDES.some((s) => r.ready[s]) && SIDES.every((s) => r.ready[s] || (r.config.sides[s].kind !== "human" && !here[s]));
   }
 
   async begin() {
@@ -402,9 +406,10 @@ export class LiarsDiceRoom extends DurableObject {
   }
 
   sockets(role) { return this.ctx.getWebSockets().filter((ws) => ws.readyState < 2 && roleOf(ws) === role); } // 2以上は閉じかけか、閉じた後
+  hosted() { return this.sockets("spectator").length > 0; }
   presence() { return Object.fromEntries(SIDES.map((s) => [s, this.sockets(s).length > 0])); }
   viewOf(role) {
-    return buildClientView(this.room, role, { now: Date.now(), presence: this.presence(), votes: this.tally(), aiReady: !!this.env.ANTHROPIC_API_KEY, aiLimit: callLimit(this.env), waits: this.waits() });
+    return buildClientView(this.room, role, { now: Date.now(), presence: this.presence(), votes: this.tally(), aiReady: !!this.env.ANTHROPIC_API_KEY, aiLimit: callLimit(this.env), waits: this.waits(), hosted: this.hosted() });
   }
 
   broadcast() {
@@ -437,6 +442,7 @@ export class LiarsDiceRoom extends DurableObject {
     try { ws.close(1000); } catch { /* すでに閉じている */ }
     if (this.reading?.ws === ws) await this.goOn(); // 読んでいた画面が閉じた
     if (!KEYED.includes(roleOf(ws)) || (await this.gone())) return;
-    if (this.allSet()) await this.begin(); else this.broadcast();
+    // 観戦画面が閉じただけでは始めない。ホストが読み込み直しただけのことがある
+    if (roleOf(ws) !== "spectator" && this.allSet()) await this.begin(); else this.broadcast();
   }
 }

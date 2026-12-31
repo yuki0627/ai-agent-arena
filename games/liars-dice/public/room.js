@@ -17,13 +17,13 @@ const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新
 // ダウトの後に見せる順番: 0 ダウト！、1 サイコロを開ける、2 数える、3 判定と勝者、4 優勝。実況がその文を読み始めた時か、STAGE_MS の時刻に進む
 const STAGE = { open: 1, count: 2, verdict: 3, winner: 4 }, END = 4;
 const peekKey = "liars-dice:hide-answers"; // 観戦画面で、出目と本当・ウソを開けるまで隠すか
-const readPeek = () => { try { return localStorage.getItem(peekKey) === "1"; } catch { return false; } };
+const readPeek = () => { try { return { 1: true, 0: false }[localStorage.getItem(peekKey)] ?? null; } catch { return null; } };
 const SIDES = ["blue", "red"], other = (s) => (s === "blue" ? "red" : "blue");
 const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "🔴 赤の手元" };
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], hidden = watching && readPeek(), reading = 0;
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
@@ -36,7 +36,7 @@ export function enterRoom(root, roomId, role, token) {
   const sfx = createSfx({ base: `${BASE}/sfx/`, audience: watching });
   // 読み終わったことを部屋に知らせる（待つ設定の時だけ、部屋が使う）
   function said() { if (reading) tell({ type: "read", rev: reading }); reading = 0; }
-  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => { hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
+  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => { chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
   function label() { if (peek) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
   label();
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
@@ -56,9 +56,11 @@ export function enterRoom(root, roomId, role, token) {
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
-    if (v && !cut && next.rev === v.rev && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
+    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
+    // 選んでいなければ、人が戦う時だけ隠す。会場の画面は、戦っている人からも見えるため
+    if (chosen === null) { hidden = SIDES.some((s) => v.players[s].kind === "human"); label(); }
     // ダウトから判定までは、順番に見せる。途中から開いた時や、つなぎ直した時は、ダウトからの経過（v.since）の分だけ省いて続きから見せる
     const fresh = !prev || sceneOf(prev) !== sceneOf(v), opening = fresh && (v.phase === "reveal" || v.phase === "match_over");
     const at = opening ? STAGE_MS.map((ms) => ms + talkMs(v.game.history.at(-1).challenge.say) - v.since) : [], passed = at.filter((ms) => ms <= 0).length, doubted = opening && prev?.phase === "bidding" && v.since < 1000;
@@ -68,6 +70,7 @@ export function enterRoom(root, roomId, role, token) {
     const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
     if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean);
     if (missed) voice.hush(); else speak(prev, doubted);
+    if (!watching && prev?.game?.round !== v.game?.round) globalThis.scrollTo?.(0, 0); // スマホで下まで動かしていても、次のラウンドは上から見せる
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
@@ -176,7 +179,7 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game;
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
     const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
-    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
+    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
     fill(panel, done ? summary() : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
   }
@@ -209,8 +212,8 @@ export function enterRoom(root, roomId, role, token) {
     const form = fighterForm(role, v.players[role], { title: "あなたの設定", onchange: () => save.touch() }), save = saver(form.take, form.settle);
     const go = press("準備完了", "gold big", async () => { await save.flush(); await post("start"); }), note = h("p", { class: "note" });
     return {
-      kids: [askSound(sfx), form.el, go, note, howto()],
-      update: () => { form.update(v.players[role]); const ready = v.players[role].ready; go.textContent = ready ? "準備完了しました" : "準備完了"; note.textContent = ready ? `${nameOf(other(role))}の準備を待っています。` : `ルールは「${RULES.find(([m]) => m === v.mode)[1]}」。${RULE_NOTE[v.mode]}`; },
+      kids: [askSound(sfx), form.el, h("div", { class: "ready" }, go, note), howto()],
+      update: () => { form.update(v.players[role]); const ready = v.players[role].ready; go.textContent = ready ? "準備完了しました" : "準備完了"; note.textContent = ready ? (v.hosted ? "会場の画面で、試合が始まるのを待っています。" : `${nameOf(other(role))}の準備を待っています。`) : `ルールは「${RULES.find(([m]) => m === v.mode)[1]}」。${RULE_NOTE[v.mode]}`; },
     };
   }
 
@@ -263,12 +266,13 @@ export function enterRoom(root, roomId, role, token) {
   function summary() {
     const g = v.game, s = v.stats, a = s.aiStats, card = (k, x, note) => h("div", {}, h("dt", {}, k), h("dd", {}, x), note && h("dd", { class: "note" }, note));
     const score = v.mode === "dice" ? `残り ${g.count.blue} 対 ${g.count.red}` : `${g.score.blue} 対 ${g.score.red}`;
-    const next = press(watching ? "次の試合へ（予想を受け付ける）" : "設定を変えて再戦", watching ? "gold big" : "plain big", () => post("rematch", { edit: true })), now = press(watching ? "予想なしで、すぐもう1試合" : "もう1試合", watching ? "plain big" : "gold big", () => post("rematch"));
-    return [h("div", { class: `champion ${g.winner}` }, beast(g.winner), h("div", {}, h("h2", {}, watching ? `${nameOf(g.winner)}の優勝！` : g.winner === role ? "あなたの優勝！" : `あなたの負け… ${nameOf(g.winner)}の優勝`), h("p", {}, score))),
+    const next = press(watching ? "次の試合へ" : "設定を変えて再戦", watching ? "gold big" : "plain big", () => post("rematch", { edit: true })), now = press(watching ? "すぐもう1試合" : "もう1試合", watching ? "plain big" : "gold big", () => post("rematch"));
+    return [h("div", { class: `champion ${g.winner}` }, beast(g.winner), h("div", {}, h("h2", {}, watching ? `${nameOf(g.winner)}の優勝！` : g.winner === role ? "あなたの優勝！" : "あなたの負け…"), !watching && g.winner !== role && h("p", {}, `優勝は ${nameOf(g.winner)}`), h("p", {}, score))),
+      !watching && v.hosted ? h("p", { class: "note" }, "次の試合は、会場の画面から始まります。") : h("div", { class: "acts" }, watching ? [now, next] : [next, now]),
+      watching && h("p", { class: "note" }, "「次の試合へ」は試合前の画面に戻り、観客の予想を受け付けます。「すぐもう1試合」は予想なしで始まります。"),
       watching && v.votes.total > 0 && h("section", { class: "guess" }, h("h2", {}, "会場の予想"), h("p", {}, hitText(v.votes)), split(v.votes, nameOf)),
       h("dl", { class: "stats" }, card("試合時間", seconds(s.durationMs)), card("手数", `${s.totalMoves}手`), card("ラウンド", `${s.totalRounds}回`), watching && a.calls > 0 && card("AIが考えた時間（1手の平均）", a.avgLatencyMs == null ? "—" : `${(a.avgLatencyMs / 1000).toFixed(1)}秒`, a.model), watching && a.fallbacks > 0 && card("AIの代わりに練習プログラムが指した手", `${a.fallbacks}回`)),
-      h("div", { class: "acts" }, watching ? [now, next] : [next, now]),
-      watching && h("p", { class: "note" }, "「次の試合へ」は試合前の画面に戻ります。作戦もルールも変えられます。")];
+    ];
   }
 
   /* ---------- 入場演出 ---------- */

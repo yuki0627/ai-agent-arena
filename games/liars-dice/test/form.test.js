@@ -50,7 +50,7 @@ t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ
   await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), since: 5100 }); a.match(text(), /ウソ！/);
   p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), since: 0 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3), since: 5000 }); a.match(text(), /ウソ！/);
   const q = await open("blue"); q.push({}, { phase: "bidding", matchNo: 1, game: live(2), lines, stats }); q.push({}, { phase: "match_over", game: over(2, "blue"), since: 0, stats: { ...stats, aiStats: { calls: 0, fallbacks: 0 } } });
-  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(5000); a.match(q.root.textContent, /ウソ！/); a.equal(q.root.dataset.phase, "reveal", "判定を見せてから、優勝を出す"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(1900); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
+  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(5000); a.match(q.root.textContent, /ウソ！/); a.equal(q.root.dataset.phase, "reveal", "判定を見せてから、優勝を出す"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(2600); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
 });
 t("答えを隠した観戦画面: 宣言中も判定の前も、出目・本音・本当かどうかを出さない。判定の後は出す", async () => {
   globalThis.localStorage = { getItem: (k) => (k === "liars-dice:hide-answers" ? "1" : null), setItem() {} };
