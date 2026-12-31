@@ -1,3 +1,5 @@
 # 手元で AI を使う時だけ、このファイルを .dev.vars という名前でコピーして値を書く。
 # .dev.vars は git に入らない。本番のキーは `npx wrangler secret put ANTHROPIC_API_KEY` で登録する。
 ANTHROPIC_API_KEY=
+# 読み上げに ElevenLabs の声を使う時だけ書く。なければブラウザの声で読む
+ELEVENLABS_API_KEY=

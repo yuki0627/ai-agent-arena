@@ -1,0 +1,5 @@
+// 画面のコードは "/voice.js" のように、公開後の URL で共通部品を読み込む。Node のテストでは、それを site/ のファイルに読み替える。
+// このファイルを import した後に、画面のコードを `await import("../public/room.js")` で読み込む（普通の import だと、読み替えが間に合わない）。
+import { registerHooks } from "node:module";
+
+registerHooks({ resolve: (spec, ctx, next) => next(spec === "/voice.js" ? new URL("../site/voice.js", import.meta.url).href : spec, ctx) });

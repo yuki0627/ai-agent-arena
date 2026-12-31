@@ -11,6 +11,8 @@ const { SERVERS } = await import("../games/servers.js");
 const ENTRY = { "wrangler.jsonc": await import("../worker/index.js"), "wrangler.legacy.jsonc": await import("../worker/legacy.js") };
 const ROOT = path.join(import.meta.dirname, ".."), at = (...p) => path.join(ROOT, ...p);
 const config = (file) => JSON.parse(fs.readFileSync(at(file), "utf8").replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, (_, text) => text ?? "").replace(/,(\s*[}\]])/g, "$1"));
+// どのゲームのものでもない、共通の Durable Object（読み上げの受付）
+const SHARED = [{ binding: "VOICE_DESK", className: "VoiceDesk" }];
 const files = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
 
 t("登録: id は重複せず、フォルダ・画面・絵がそろい、一覧に出す項目が埋まっている", () => {
@@ -31,8 +33,8 @@ t("登録: server: true のゲームだけが、servers.js に処理を持つ", 
   for (const f of Object.values(SERVERS)) a.equal(typeof f, "function");
 });
 t("設定: Durable Object は、game.js・wrangler.jsonc・worker/index.js の3か所が一致する", () => {
-  const { durable_objects: d } = config("wrangler.jsonc"), wanted = GAMES.flatMap((g) => g.durableObjects ?? []);
-  a.deepEqual(d.bindings.map((b) => ({ binding: b.name, className: b.class_name })), wanted);
+  const { durable_objects: d } = config("wrangler.jsonc"), wanted = [...SHARED, ...GAMES.flatMap((g) => g.durableObjects ?? [])], byName = (x, y) => (x.binding < y.binding ? -1 : 1);
+  a.deepEqual(d.bindings.map((b) => ({ binding: b.name, className: b.class_name })).sort(byName), wanted.sort(byName));
   a.equal(ENTRY["wrangler.jsonc"].LiarsDiceRoom, LiarsDiceRoom); a.equal(ENTRY["wrangler.legacy.jsonc"].MatchRoom, LiarsDiceRoom);
 });
 for (const file of Object.keys(ENTRY)) t(`設定 ${file}: 無料プランの SQLite だけを使い、クラスは入口から公開され、アカウント情報やキーを含まない`, () => {

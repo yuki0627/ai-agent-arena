@@ -8,9 +8,12 @@ const STUB = "data:text/javascript," + encodeURIComponent("export class DurableO
 registerHooks({ resolve: (spec, ctx, next) => (spec === "cloudflare:workers" ? { url: STUB, format: "module", shortCircuit: true } : next(spec, ctx)) });
 
 class FakeSocket {
-  readyState = 1; received = [];
+  readyState = 1; received = []; code = null; note = null;
   send(text) { if (this.readyState !== 1) throw new Error("closed"); this.peer.received.push(JSON.parse(text)); }
-  close() { this.readyState = 3; }
+  close(code) { if (this.readyState === 3) return; this.readyState = this.peer.readyState = 3; this.code = this.peer.code = code; }
+  // 休止しても残るのは、ここへ書いたものだけ。本物と同じく写しを持つ
+  serializeAttachment(x) { this.note = JSON.stringify(x); }
+  deserializeAttachment() { return JSON.parse(this.note); }
 }
 globalThis.WebSocketPair = class { constructor() { this[0] = new FakeSocket(); this[1] = new FakeSocket(); this[0].peer = this[1]; this[1].peer = this[0]; } };
 globalThis.WebSocketRequestResponsePair = class {};
@@ -30,11 +33,12 @@ class FakeContext {
     this.storage = {
       sql: { exec(q, ...args) { const st = db.prepare(q), rows = /^\s*SELECT/i.test(q) ? st.all(...args) : (st.run(...args), []); return { toArray: () => rows }; } },
       async setAlarm(t) { ctx.alarmAt = +t; }, async getAlarm() { return ctx.alarmAt; }, async deleteAlarm() { ctx.alarmAt = null; },
+      async deleteAll() { for (const name of ctx.tables()) db.exec(`DROP TABLE "${name}"`); ctx.alarmAt = null; }, // compatibility_date 2026-02-24 以降は alarm も消える
     };
   }
-  acceptWebSocket(ws, tags) { this.sockets.push({ ws, tags }); }
-  getWebSockets(tag) { return this.sockets.filter((x) => !tag || x.tags.includes(tag)).map((x) => x.ws); }
-  getTags(ws) { return this.sockets.find((x) => x.ws === ws).tags; }
+  tables() { return this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((x) => x.name); }
+  acceptWebSocket(ws) { this.sockets.push(ws); }
+  getWebSockets() { return this.sockets.filter((ws) => ws.readyState !== 3); }
   setWebSocketAutoResponse() {}
 }
 
@@ -55,19 +59,23 @@ export function makeServer(vars = {}) {
 
 export async function makeRoom(server, body = {}) {
   const made = (await server.call("POST", "/api/rooms", body)).body, { roomId, tokens } = made;
-  const q = (role, token = tokens[role]) => `?role=${role}&token=${encodeURIComponent(token)}`;
+  // 鍵はヘッダーで渡す。URL には役割だけを載せる
+  const send = (method, action, role, token = tokens[role], data) => server.call(method, `/api/rooms/${roomId}/${action}?role=${role}`, data, token === undefined ? {} : { authorization: `Bearer ${token}` });
   const entry = server.open(roomId);
+  // つないだだけの接続（まだ名乗っていない）。手元の側を返す
+  const knock = async () => { const res = await server.call("GET", `/ws/rooms/${roomId}`, undefined, { upgrade: "websocket" }); if (res.status !== 101) throw new Error(`つながらない: ${res.status}`); return res.webSocket; };
   return {
+    send, knock,
     made, roomId, tokens, ctx: entry.ctx,
     get obj() { return entry.obj; },
     // Durable Object が休止から復帰した状態を再現する（メモリは空、保存だけが残る）
     restart() { entry.obj = new LiarsDiceRoom(entry.ctx, server.env); },
-    state: async (role) => (await server.call("GET", `/api/rooms/${roomId}/state${q(role)}`)).body,
-    post: (role, action, data = {}) => server.call("POST", `/api/rooms/${roomId}/${action}${q(role)}`, data),
+    state: async (role) => (await send("GET", "state", role)).body,
+    post: (role, action, data = {}) => send("POST", action, role, undefined, data),
     // いまの場面を見てから指す（rev を付ける）。data に rev を書けば、そちらを送る
     async move(role, data) { return this.post(role, "move", { rev: (await this.state(role)).rev, ...data }); },
-    raw: (method, action, role, token, data) => server.call(method, `/api/rooms/${roomId}/${action}${q(role, token)}`, data),
-    socket: async (role, token) => (await server.call("GET", `/ws/rooms/${roomId}${q(role, token)}`, undefined, { upgrade: "websocket" })),
+    // つないで、最初のメッセージで名乗る
+    async socket(role, token = tokens[role]) { const ws = await knock(); await entry.obj.webSocketMessage(ws.peer, JSON.stringify({ type: "hello", role, token })); return ws; },
     async ring() { // 予約された時刻まで進めて alarm を1回動かす
       const at = entry.ctx.alarmAt; if (at === null) throw new Error("alarm の予約がない");
       if (at > Date.now()) mock.timers.tick(at - Date.now());

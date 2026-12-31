@@ -82,6 +82,45 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 
 有料の API を呼ぶ時は、ライアーズダイスのように、部屋ごとと1日ごとの上限を必ず付けてください。キーがない時も、遊べるか、そうと分かる表示にします。
 
+### 声を付ける
+
+試合の台詞を ElevenLabs の声で読む、共通の部品があります。キーがない時・上限に届いた時・遅い時は、自動でブラウザの声に切り替わります。つなぐ所は3つです。
+
+1. **部屋（Durable Object）が、読む文を自分の状態から組み立てる。** 画面に送る状態に `lines: [{ id, voice, text }]` を入れる。`voice` は `blue`・`red`・`host`（実況者）で、`wrangler.jsonc` の `VOICE_CAST` で足せる。数字と短い言葉は読み間違えることがある（「三個」は「参加」のように読まれた）。「さんこ」のようにひらがなで書き、必ず一度作って聞く
+2. **部屋に、音声を返す道を1つ足す。** 部屋の鍵を確かめた後、届いた `id` の文を、部屋の状態からもう一度組み立てて渡す
+
+   ```js
+   import { voiceResponse } from "../../../worker/voice/index.js";
+   // GET /api/rooms/<部屋>/voice/<id>
+   const line = linesOf(this.room).find((x) => x.id === id && !x.local);
+   if (!line) return failure(404, "no_line", "この文はありません");
+   return voiceResponse(this.env, { game: "my-game", room: this.room.id, line });
+   ```
+3. **画面で鳴らす。** `voice.el`（入切のボタンと音量）を画面に置き、新しい場面になるたびに `play` を呼ぶ
+
+   ```js
+   import { createVoice } from "/voice.js";
+   const voice = createVoice({
+     audience: role === "spectator", // 会場で重ならないよう、最初から鳴るのは観戦画面だけ
+     get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, headers }),
+   });
+   voice.play(state.lines); // 前の場面で読み残した文は捨てて、最新の場面へ進む
+   ```
+
+   結果の表示を声に合わせる時は `voice.play(lines, { cut, onstart })` を使う。`onstart(line)` は、その文の声が出始めた時に呼ばれる。`cut: true` は、いまの声を止めて割り込む。声を出せない時は `false` が返るので、待たずに結果を出す。読まれずに捨てられる文もあるので、`onstart` を待つ長さには上限を付ける
+
+守ってほしいこと:
+
+- **実況の種類は、乱数でなく文の `id` から選ぶ。** 音声を頼まれるたびに文を組み立て直すので、同じ `id` なら同じ文にする。種類を増やすのは名前も数字も入らない文だけにすると、作った音声を全部の部屋で使い回せる
+- **伏せている情報は、文にも、種類の選び方にも使わない。** 言い方が変わるだけで手がかりになる。伏せた情報だけが違う2つの状態で、文が同じになることをテストする（例: `games/liars-dice/test/lines.test.js`）
+- **画面から届いた文を `voiceResponse` に渡さない。** だれでも好きな文を読み上げさせられる入口になり、料金がかかります。画面から受け取るのは `id` だけにします
+- **人が自由に書いた文は `local: true` を付けて分ける。** 画面がブラウザの声で読みます。サーバーの声で読むのは、決まった言い回し・AI の台詞・短い名前までにし、`local` の文の `id` が届いたら 404 を返します
+- 読む文は、その役割の人に見せてよいものだけにする。相手に隠している手や本音を入れない
+- 読む文は ElevenLabs に送られ、作った音声は使い回すためにサーバーに残る（30日使われなければ、1日1回の片付けで消える）。個人情報を入れない
+- 画面のコードをテストで読み込む時は、`test/site-modules.js` を import した後に、`await import(...)` で読み込む
+
+ライアーズダイスの `src/lines.js`（文の組み立て）・`src/room.js` の `voice`・`public/room.js` の `speak` が見本です。
+
 ## 書き方の目安
 
 - 画面の文は日本語。PC とスマホ（幅390px）の両方で確かめる
