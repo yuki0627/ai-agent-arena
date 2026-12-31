@@ -18,7 +18,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 export function plan(gameDir, only) {
   const list = readSounds(gameDir) ?? {}, dir = path.join(gameDir, "public", "sfx"), log = path.join(gameDir, "sfx-made.json");
   const made = fs.existsSync(log) ? JSON.parse(fs.readFileSync(log, "utf8")) : {};
-  const jobs = Object.entries(list).filter(([name, x]) => (only ? name === only : made[name] !== hashOf(x) || !fs.existsSync(path.join(dir, `${name}.mp3`)))).map(([name, x]) => ({ name, ...x, credits: Math.ceil(x.seconds * PER_SECOND) }));
+  const jobs = Object.entries(list).filter(([name, x]) => (only ? name === only : made[name] !== hashOf(x) || !fs.existsSync(path.join(dir, `${name}.mp3`)))).map(([name, { prompt, seconds, scene }]) => ({ name, prompt, seconds, scene, credits: Math.ceil(seconds * PER_SECOND) }));
   return { dir, log, made, jobs };
 }
 
@@ -26,7 +26,8 @@ export function plan(gameDir, only) {
 export async function make({ dir, log, made, jobs }, apiKey) {
   fs.mkdirSync(dir, { recursive: true });
   for (const job of jobs) {
-    const res = await fetch(ENDPOINT, { method: "POST", signal: AbortSignal.timeout(90_000), headers: { "content-type": "application/json", "xi-api-key": apiKey }, body: JSON.stringify({ text: job.prompt, duration_seconds: job.seconds, prompt_influence: 0.5, model_id: MODEL }) });
+    const res = await fetch(ENDPOINT, { method: "POST", signal: AbortSignal.timeout(90_000), headers: { "content-type": "application/json", "xi-api-key": apiKey }, body: JSON.stringify({ text: job.prompt, duration_seconds: job.seconds, prompt_influence: 0.5, model_id: MODEL }) })
+      .catch((e) => { throw new Error(`${job.name}: 通信できませんでした（${e?.name}）`); }); // 元の文には、送ったヘッダー（キー）が入ることがあるので出さない
     if (!res.ok || !res.headers.get("content-type")?.startsWith("audio/")) {
       const code = (await res.json().catch(() => null))?.detail?.status;
       throw new Error(`${job.name}: 作れませんでした（${res.status}${typeof code === "string" ? ` ${code}` : ""}）`);

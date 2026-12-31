@@ -99,7 +99,7 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
     const seen = await r.state(foe); a.equal(seen.game.dice[first], null); a.ok(!("truth" in seen.game.bids[0])); a.equal(seen.options.low, null); a.equal(seen.options.canDoubt, true);
     a.equal((await r.move(foe, { action: "bid", count: 6, face: 6 })).body.error.code, "not_higher");
     v = (await r.move(foe, { action: "doubt" })).body; rounds++;
-    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 6600); a.equal(v.left, 6600); await r.ring(); }
+    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 6600); a.equal(v.since, 0); await r.ring(); }
   }
   const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 6600); a.equal(v.stats.aiStats.calls, 0); idle(r);
 });
@@ -337,7 +337,16 @@ t("読み終わるまで待つ設定: 読んでいる間は次の手を出さず
   await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n, "まだ読んでいる"); a.ok(!JSON.stringify(await s.r.state("spectator")).includes("held")); await s.tell("read", n - 1); await s.r.ring(); a.equal(await s.at(), n + 1, "上限の時刻で進む");
   await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n + 1); await s.tell("read"); a.equal(s.r.ctx.alarmAt, Date.now()); await s.r.ring(); a.equal(await s.at(), n + 2, "読み終わると、すぐ進む");
   if ((await s.r.state("spectator")).phase === "match_over") return;
+  { await s.tell("reading"); await s.tell("read"); await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n + 3, "同じ場面で、待つ時間を延ばせない"); if ((await s.r.state("spectator")).phase === "match_over") return; n += 1; }
   const due = s.r.ctx.alarmAt; await s.tell("reading"); await s.tell("read"); a.equal(s.r.ctx.alarmAt, due, "早く読み終わっても、決まった間より速くはならない");
   await s.r.say(s.ws, "{こわれた"); await s.r.say(s.ws, '{"type":"reading"}'); await s.r.ring(); a.equal(await s.at(), n + 3, "読めない知らせでは待たない");
   s = await open({ VOICE_WAIT: "1" }); n = await s.at(); await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n); await s.r.obj.webSocketClose(s.ws.peer); a.equal(s.r.ctx.alarmAt, Date.now(), "読んでいた画面が閉じたら、すぐ進む");
+});
+t("待っている手: 休止から戻っても、AI をもう一度呼ばずに同じ手を出す。画面には渡さない", async () => {
+  let calls = 0; const real = globalThis.fetch; globalThis.fetch = async () => { calls++; return Response.json({ content: [{ type: "text", text: JSON.stringify({ action: "bid", count: 1, face: 4, say: "ほりゅう中", think: "" }) }] }); };
+  try {
+    const r = await makeRoom(makeServer({ VOICE_WAIT: "1", ANTHROPIC_API_KEY: "test-key-not-real" }), { blue: ai("A"), red: ai("B") }), ws = await r.socket("spectator"); await r.post("spectator", "start"); const v = await r.state("spectator");
+    await r.say(ws, JSON.stringify({ type: "reading", rev: v.rev })); await r.ring(); a.equal(calls, 1); a.ok(!JSON.stringify(await r.state("spectator")).includes("ほりゅう中")); a.equal((await r.state("spectator")).rev, v.rev);
+    r.restart(); await r.ring(); a.equal(calls, 1); a.equal((await r.state("spectator")).game.bids[0].say, "ほりゅう中");
+  } finally { globalThis.fetch = real; }
 });

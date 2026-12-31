@@ -23,7 +23,7 @@ function noise(audio, out, at, { hz, to = hz, length, volume = 0.3 }) {
 }
 const notes = (list, step, extra) => (a, o, t) => list.forEach((from, i) => tone(a, o, t + i * step, { from, length: 0.28, type: "triangle", ...extra }));
 export const SYNTH = {
-  tick: (a, o, t) => tone(a, o, t, { from: 1400, length: 0.05, type: "square", volume: 0.08 }),
+  tick: (a, o, t, rate = 1) => tone(a, o, t, { from: 1400 * rate, length: 0.05, type: "square", volume: 0.08 }),
   click: (a, o, t) => { noise(a, o, t, { hz: 2400, length: 0.05 }); tone(a, o, t, { from: 420, to: 260, length: 0.07, volume: 0.2 }); },
   shake: (a, o, t) => { for (let i = 0; i < 7; i++) noise(a, o, t + i * 0.085, { hz: 1500 + (i % 3) * 700, length: 0.06, volume: 0.4 }); },
   whoosh: (a, o, t) => noise(a, o, t, { hz: 300, to: 3000, length: 0.35, volume: 0.35 }),
@@ -99,7 +99,7 @@ export function createSfx({ base, audience = false }) {
       const out = audio.createGain(), at = audio.currentTime + delay; out.gain.value = loud * (sound.volume ?? 1); out.connect(duck);
       const buffer = buffers.get(name); let length = 2;
       if (buffer) { const s = audio.createBufferSource(); s.buffer = buffer; s.playbackRate.value = rate; s.connect(out); s.start(at); length = buffer.duration / rate; }
-      else (SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at);
+      else (SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at, rate);
       live.add(out); setTimeout(() => { live.delete(out); out.disconnect(); }, (delay + length) * 1000 + 300);
       return true;
     } catch { return false; }

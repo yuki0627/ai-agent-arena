@@ -62,5 +62,7 @@ t("作る: ない音と、文を変えた音だけを作る。失敗したら止
   await a.rejects(make(plan(dir), "test-key-not-real"), (e) => /two.*401 missing_permissions/.test(e.message) && !e.message.includes("not-real")); a.deepEqual(names(), ["two"], "できた分は残る"); a.deepEqual(calls[0], { text: "a", duration_seconds: 0.5, prompt_influence: 0.5, model_id: "eleven_text_to_sound_v3" });
   a.deepEqual(manifest(dir), { one: { synth: "hit", file: "one.mp3" }, two: { synth: "hit" } }); fail = false; await make(plan(dir), "test-key-not-real"); a.deepEqual(names(), []); write({ one: sound("a"), two: sound("c") }); a.deepEqual(names(), ["two"]); a.deepEqual(names("one"), ["one"]);
   a.ok(!JSON.stringify(said.mock.calls.map((c) => c.arguments)).includes("not-real"));
+  write({ one: { ...sound("z"), name: "../../evil" } }); a.deepEqual(names(), ["one"], "保存先は、検査した名前だけで決まる");
+  mock.method(globalThis, "fetch", async () => { throw new TypeError("Headers.append: test-key-not-real is invalid"); }); await a.rejects(make(plan(dir), "test-key-not-real"), (e) => !`${e.message}${e.stack}${e.cause}`.includes("not-real"));
   for (const bad of [{ "A b": sound("a") }, { x: { ...sound("a"), synth: "nope" } }, { x: { ...sound("a"), seconds: 9 } }, { x: sound("") }]) { write(bad); a.throws(() => readSounds(dir)); }
 });

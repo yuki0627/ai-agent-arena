@@ -51,9 +51,11 @@ export function enterVote(root, roomId) {
     const at = (x) => `${x?.matchNo}-${x?.result?.round}-${!!x?.story?.doubt}`;
     if (at(prev) !== at(v)) {
       timers.forEach(clearTimeout); timers = []; stage = 2;
-      if (v.story?.doubt && prev?.story && !prev.story.doubt && prev.matchNo === v.matchNo && prev.result.round === v.result.round) {
-        stage = 0; sfx.play("doubt"); buzz([90, 50, 220]);
-        timers = [STAGE_MS[2], STAGE_MS[3]].map((ms, i) => setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms + v.story.doubt.wait));
+      if (v.story?.doubt) {
+        const rest = [STAGE_MS[2], STAGE_MS[3]].map((ms) => ms + v.story.doubt.wait); // 途中から開いた時は、残りの分だけ待つ
+        stage = rest.filter((ms) => ms <= 0).length;
+        if (prev && rest[0] > STAGE_MS[2] - 1000) { sfx.play("doubt"); buzz([90, 50, 220]); }
+        timers = rest.map((ms, i) => ms > 0 && setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms)).filter(Boolean);
       }
     }
     draw();
