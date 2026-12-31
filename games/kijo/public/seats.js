@@ -15,16 +15,17 @@ export function namesOn({ people, stay }) {
 // 参加用のQRコードを、試合中も隅に出しておくか。推しを選べる間と、まだだれも倒れていない間（声援の相手が全員残っている）
 export const inviting = ({ stay, cheer }) => stay?.state === "open" || cheer?.options.length === RULES.soldiers * 2;
 
-export function seats({ room, key, stage }) {
+// onview: 観客席の様子が変わるたびに呼ぶ
+export function seats({ room, key, stage, onview = () => {} }) {
   let last = null;
   const board = crowdBoard({
     game: "kijo", room, key,
     onview: (v) => {
-      last = v; stage.fans = namesOn(v); el.dataset.open = String(inviting(v)); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、誘っている間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
+      last = v; stage.fans = namesOn(v); el.dataset.open = String(inviting(v)); el.dataset.now = String(!!v.poll); el.dataset.people = String(v.people.length); draw(); onview(v); // people:0人の時に、準備の画面（foyer.css）で空の名札を見せる ／ 試合中の隅には、誘っている間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
     oncheer: ({ option, word, id }) => { stage.fans = namesOn(last); stage.cheer(split(option), word, last.people.find((p) => p.id === id)?.name ?? ""); }, // 送った人の to は、共通の部品がもう直している
   });
-  const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
+  const el = h("section", { class: "seats", "data-people": "0" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
 
   // 結果の紙に出す、推しの成績。発表（一番の働きが決まる）の後に、点も出る
   let match = null;

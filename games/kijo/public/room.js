@@ -5,6 +5,7 @@ import { BASE } from "./base.js";
 import { Control } from "./control.js";
 import { endingOf } from "./ending.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
+import { afterParty, foyer } from "./foyer.js";
 import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
 import { hud, leftOf } from "./hud.js";
@@ -59,12 +60,13 @@ export function enterRoom(root, roomId, role, token) {
   // 推しの名札と声援の吹き出しを重ねない所。測ると画面の組み直しが起きるので、0.2秒ごとにまとめて測る
   let covers = [], coversAt = -999; stage.covers = () => {
     const now = performance.now(); if (now - coversAt < 200) return covers; coversAt = now;
-    return (covers = [...root.querySelectorAll(".score, .share, .kills li, .act.show, .shout.show > *, .corner .seats, .caption:not([hidden])")].filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }).filter((r) => r[2] && r[3]));
+    return (covers = [...root.querySelectorAll(".score, .share, .kills li, .act.show, .shout.show > *, .corner .seats, .caption:not([hidden]), .foyer .paper, .foyer .today, .foyer .crowd-join, .foyer .crowd-board")].filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }).filter((r) => r[2] && r[3]));
   };
   new ResizeObserver(() => { stage.brim = H.top.querySelector(".share").getBoundingClientRect().bottom; }).observe(H.top.querySelector(".score"));
   let standing = 0; // いま残っている、両軍の兵士の数
   stage.onevent = (name, e) => H.event(name, e, stage);
   stage.onframe = (f) => {
+    if (view?.phase === "lobby") return; // 準備の間に、机へ並べた兵士（foyer.js）
     const n = f.units.filter((u) => u[8] > 0).length; if (n !== standing) { standing = n; bgm.level(n > 8 ? 0.55 : n > 5 ? 0.7 : n > 3 ? 0.85 : 1); } // 残りの人数が減るほど、BGM を大きくしていく
     H.frame(f, stage);
     root.classList.toggle("close", stage.director.reel.busy(f.t, 0.4)); // close: 倒れる所へ寄っている。作戦の札を引っこめる
@@ -176,7 +178,7 @@ export function enterRoom(root, roomId, role, token) {
     view = next; root.dataset.phase = view.phase;
     H.state(view); stage.near = view.tricks.camera;
     // 観客席の鍵（seat）が届くのは、推しか「物を落とす」がオンの部屋の、観戦の画面だけ
-    if (!me && !!view.seat !== !!crowd) { if (view.seat) crowd = seats({ room: roomId, key: view.seat, stage }); else { crowd.close(); crowd.el.remove(); crowd.list.remove(); crowd = null; } }
+    const turned = !me && !!view.seat !== !!crowd; if (turned) { if (view.seat) crowd = seats({ room: roomId, key: view.seat, stage, onview: (v) => screen?.asked?.(v) }); else { crowd.close(); crowd.el.remove(); crowd.list.remove(); crowd = null; } }
     if (view.phase === "playing" && crowd) corner.append(crowd.el);
     stage.setDesk(view.desk.now); stage.onlay(); if (view.phase === "over") stage.fetchDesk(view.desk.next);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
@@ -193,7 +195,7 @@ export function enterRoom(root, roomId, role, token) {
       fill(panel, screen?.el); panel.hidden = !screen || view.phase === "over"; panel.scrollTop = 0;
       if (view.phase === "over") stage.show("end", screen);
       document.getElementById("toast").classList.remove("show");
-    }
+    } else if (turned && view.phase === "lobby") { screen?.leave?.(); fill(panel, (screen = lobby(fiddled)).el); } // 準備の間に観客席を開くか閉じるかすると、画面の形が替わる
     if (view.notice && (before?.notice !== view.notice || before.phase !== view.phase)) toast(view.notice);
     screen?.update(view);
   }
@@ -219,17 +221,21 @@ export function enterRoom(root, roomId, role, token) {
   }
 
   /* ---------- 試合前 ---------- */
-  function lobby() { return me ? playerLobby() : hostLobby(); }
+  function lobby(open = false) { return me ? playerLobby() : hostLobby(open); }
 
   const seat = (s) => { const p = view.sides[s]; return p.preparing ? "作戦を読み取り中" : p.ready ? "準備完了" : p.kind !== "human" && !p.here ? "準備完了" : p.here ? "準備中" : "まだ画面を開いていません"; };
 
   // 入口の「試合を見る」「すぐ戦う」から来た時は、準備の紙を見せずに、そのまま始める（1回だけ）。始められなければ、紙を出す
+  let veiled = 0, fiddled = false; // veiled: この時刻までは、準備の画面を見せない ／ fiddled: 準備の画面で、仕掛けを替えた
+  const veil = (el, ms) => { veiled = Math.max(veiled, performance.now() + ms); if (veiled > performance.now()) { el.hidden = true; setTimeout(() => { el.hidden = false; }, veiled - performance.now()); } };
   function straight(el, button) {
+    veil(el, 0); // 始まるのを待つ間に、画面の形が替わった時
     try { if (!sessionStorage.getItem(goKey(roomId))) return; sessionStorage.removeItem(goKey(roomId)); } catch { return; } // ボタンを押せば始まる
-    el.hidden = true; button.click(); setTimeout(() => { el.hidden = false; }, 2500);
+    veil(el, 2500); button.click();
   }
 
-  function hostLobby() {
+  // open: 仕掛けの切り替えで画面の形が替わった時に、設定を開いたままにする
+  function hostLobby(open) {
     let links = null;
     try { links = JSON.parse(sessionStorage.getItem(linksKey(roomId))); } catch { /* 覚えていなければ出さない */ }
     const status = Object.fromEntries(SIDES.map((s) => [s, h("p", { class: "seat", role: "status" })])), names = Object.fromEntries(SIDES.map((s) => [s, h("h3", {})]));
@@ -238,14 +244,17 @@ export function enterRoom(root, roomId, role, token) {
     const test = h("button", { type: "button", class: "btn small", onclick: () => setTimeout(() => { // 最初の1回は、押された後に音の出口が開くので、少し待ってから鳴らす
       test.textContent = sounds.boom() ? "鳴らしました。聞こえなければ、端末の音量を上げてください" : "鳴りませんでした。「音」のボタンで効果音をONにして、もう一度押してください";
     }, 400) }, "音を鳴らして確かめる");
-    const tricks = createTricks({ list: TRICKS, value: view.tricks, key: "kijo", onchange: (patch) => call("config", { tricks: patch }).catch((e) => { toast(e.message); tricks.update(view.tricks); }) }), rules = h("div", {});
+    const tricks = createTricks({ list: TRICKS, value: view.tricks, key: "kijo", onchange: (patch) => (fiddled = true) && call("config", { tricks: patch }).catch((e) => { toast(e.message); tricks.update(view.tricks); }) }), rules = h("div", {});
     const desk = deskField(view.desk.choice, (v) => call("config", { desk: v }).catch((e) => { toast(e.message); desk.update(view.desk.choice); }));
-    const copy = {}, spot = crowdSpot(), el = h("div", { class: "paper wide host" }, h("h1", {}, "机上作戦"), h("div", { class: "versus" }, SIDES.map((s) => h("section", { class: `side ${s}` }, names[s], status[s], kinds[s], (copy[s] = h("div", {}, links?.[s] && copyButton(`${SIDE_NAME[s]}軍のURLをコピー`, links[s], "btn small")))))), // QRコードは席に入る鍵なので、会場に映るこの画面には出さない
-      rules, h("div", { class: "launch" }, start, why), spot.el, desk.el, tricks.el, h("p", { class: "note check" }, test, "この画面を、会場の大きな画面に映します。"), h("details", {}, h("summary", {}, "遊び方を見せる"), guide()));
+    const copy = {}, spot = crowdSpot(), versus = h("div", { class: "versus" }, SIDES.map((s) => h("section", { class: `side ${s}` }, names[s], status[s], kinds[s], (copy[s] = h("div", {}, links?.[s] && copyButton(`${SIDE_NAME[s]}軍のURLをコピー`, links[s], "btn small")))))), // 対戦する人のQRコードは席に入る鍵なので、会場に映るこの画面には出さない
+      rest = [desk.el, tricks.el, h("p", { class: "note check" }, test, "この画面を、会場の大きな画面に映します。"), h("details", {}, h("summary", {}, "遊び方を見せる"), guide())];
+    const hall = crowd && foyer({ stage, start, why, seat, spot, settings: [versus, rules, ...rest], open }); // 観客席を開いている部屋は、人を集める画面にする
+    const el = hall?.el ?? h("div", { class: "paper wide host" }, h("h1", {}, "机上作戦"), versus, rules, h("div", { class: "launch" }, start, why), ...rest);
+    if (!hall && (view.tricks.fan || view.tricks.drop)) { el.hidden = true; setTimeout(() => { if (performance.now() >= veiled) el.hidden = false; }, 1500); } // 観客席は、すぐ後に開く。画面が入れ替わって見えないよう、少し待つ
     straight(el, start);
     return {
-      el, update() {
-        spot.update(); desk.update(view.desk.choice); tricks.update(view.tricks); fill(rules, ruleNotice(TRICKS, view.tricks));
+      el, leave: hall?.leave, update() {
+        spot.update(); hall?.update(view); desk.update(view.desk.choice); tricks.update(view.tricks); fill(rules, ruleNotice(TRICKS, view.tricks));
         for (const s of SIDES) {
           const p = view.sides[s];
           names[s].textContent = p.name; status[s].textContent = seat(s); status[s].classList.toggle("ok", p.ready || (p.kind !== "human" && !p.here));
@@ -254,7 +263,7 @@ export function enterRoom(root, roomId, role, token) {
         }
         const missing = SIDES.filter((s) => view.sides[s].kind === "human" && !view.sides[s].here);
         start.disabled = missing.length > 0 || SIDES.some((s) => view.sides[s].preparing);
-        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。来ない時は、上で、AIか練習プログラムに替えます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
+        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。来ない時は、${hall ? "「設定」" : "上"}で、AIか練習プログラムに替えます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
       },
     };
   }
@@ -313,6 +322,7 @@ export function enterRoom(root, roomId, role, token) {
     let reel = null, opened = !!view.answer?.texts;
     const watch = () => {
       if (reel || root.dataset.scene !== "card") return;
+      party?.close();
       root.dataset.scene = "answer"; panel.hidden = true; H.quiet();
       reel = answerShow({ view, stage, done: () => { reel = null; if (view.phase !== "over") return; stage.show("end", { short: true, winner: won, ending, say() {}, done: () => { root.dataset.scene = "card"; panel.hidden = false; } }); } });
       root.append(reel.el);
@@ -321,6 +331,9 @@ export function enterRoom(root, roomId, role, token) {
     const spot = crowdSpot(), alive = stage.last?.units.filter((u) => u[8] > 0).map(([id]) => { const u = stage.units.get(id); return u && `${u.side}-${u.number}`; });
     crowd?.result(view.matchNo, last, new Set(alive));
     const el = resultCard(view, me, { again, edit, stay, roomId, answer: answer.el, fans: crowd?.list, seats: spot.el });
+    // 次の試合の推しを聞いている間は、入場待ちの画面に替える（foyer.js）
+    const next = h("button", { type: "button", class: "btn go big", onclick: () => act(next, () => call("rematch")) }, againLabel(view, me)), place = crowdSpot();
+    const party = crowd && afterParty({ paper: el, again: next, back: (b) => act(b, () => call("rematch", { edit: true })), spot: place, matchNo: view.matchNo, busy: () => !!reel || root.dataset.scene !== "card", onturn: () => { (party.el.hidden ? spot : place).update(); panel.scrollTop = 0; } });
     const say = (scene) => {
       root.dataset.scene = scene;
       drop(); if (!closing) H.caption(null); // 決着の前の字幕と、出すのを待っていた物は、残さない
@@ -330,9 +343,9 @@ export function enterRoom(root, roomId, role, token) {
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
     const done = () => { root.dataset.scene = "card"; stage.readyDesk(view.desk.next); bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
     return {
-      el, short, say, done, ending, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
+      el: [el, party?.el], asked: party?.asked, short, say, done, ending, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
       leave() { reel?.end(); },
-      update() { spot.update(); answer.update(view); if (view.answer?.texts && !opened) { opened = true; if (!me) watch(); } },
+      update() { (party && !party.el.hidden ? place : spot).update(); party?.update(view); answer.update(view); if (view.answer?.texts && !opened) { opened = true; if (!me) watch(); } },
     };
   }
 
