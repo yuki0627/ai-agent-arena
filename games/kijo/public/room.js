@@ -1,4 +1,5 @@
 // 部屋の画面。接続を保ち、試合前（説明・作戦）、試合中、結果の3つを切り替える。
+import { createAir } from "./air.js";
 import { answerBox, answerShow } from "./answer.js";
 import { BASE } from "./base.js";
 import { Control } from "./control.js";
@@ -26,7 +27,7 @@ export function enterRoom(root, roomId, role, token) {
   const act = async (button, work) => { button.disabled = true; try { await work(); } catch (e) { toast(e.message); } button.disabled = false; };
   let view = null, screen = null, ws = null, retry = 0, waiting = 0, checking = 0, over = false, ending = 0, second = 99, heard = 0, gap = false, taught = false; // gap: 切れてから、まだ試合の場面が届いていない。 taught: 一度でも兵士を動かした（手本はもう出さない）
   let alone = false; try { alone = !!sessionStorage.getItem(aloneKey(roomId)); } catch { /* 覚えていなければ、音は押すまで出さない */ }
-  const audio = createSound({ audience: !me || alone, sfx: { base: `${BASE}/sfx/` }, bgm: { track: "fight" }, voice: { get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }) } });
+  const air = createAir(), audio = createSound({ audience: !me || alone, sfx: { base: `${BASE}/sfx/`, synth: air.synth }, bgm: { track: "fight" }, voice: { get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }) } });
   const { voice, sfx, bgm } = audio, sounds = createSounds(sfx);
 
   const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "countdown", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, LOST), laying = h("p", { class: "laying", hidden: true, role: "status" }, "戦場を読み込んでいます…");
@@ -75,6 +76,7 @@ export function enterRoom(root, roomId, role, token) {
     const wait = { keep: m.type === "say" && !!m.cut, id: setTimeout(() => { late.delete(wait); receive(m); }, AHEAD * 1000) };
     late.add(wait);
   }
+  setInterval(() => { if (!over && view) air.tick(sfx, view.desk.now); }, 250);
   // 電波が悪い時は、切れたと分かるまで時間がかかる。試合の場面が届かなくなったら、先に知らせる
   // 相手の通信が切れた時も、急に動かなくなった理由が分かるように出す
   let goneAt = 0; // 相手の通信が切れたと知った時刻
@@ -165,7 +167,7 @@ export function enterRoom(root, roomId, role, token) {
     if (view.phase === "playing" && crowd) corner.append(crowd.el);
     stage.setDesk(view.desk.now); stage.onlay(); if (view.phase === "over") stage.fetchDesk(view.desk.next);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
-      if (view.phase !== "over") { hush(); sfx.stop(); } // 決着の文だけは、結果の画面でも最後まで読む。予約した勝ち負けの音は、次の試合に残さない
+      if (view.phase !== "over") { hush(); sfx.stop(); air.again(); } // 決着の文だけは、結果の画面でも最後まで読む。予約した勝ち負けの音は、次の試合に残さない
       screen?.leave?.(); screen = null; control?.enable(false); clearInterval(ticking); count.hidden = true; stage.lesson = null; root.dataset.scene = "";
       bgm.level(view.phase === "playing" ? 0.7 : 0.5);
       if (view.phase === "lobby") { stage.show("lobby"); screen = lobby(); }
