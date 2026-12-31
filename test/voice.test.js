@@ -10,6 +10,9 @@ const { voiceResponse } = await import("../worker/voice/index.js");
 const { default: arena } = await import("../worker/index.js");
 
 const KEY = "test-key-not-real", tick = () => new Promise((r) => setImmediate(r));
+// 端末が混んでいると進みが遅いので、回数を決めずに待つ。sped は、終わるまで偽の時計を進める
+const until = async (ok) => { for (const end = performance.now() + 5000; !ok();) { a.ok(performance.now() < end, "進まない"); await tick(); } };
+const sped = async (job, ms = 100) => { let done = false; job.finally(() => { done = true; }); await until(() => done || (mock.timers.tick(ms), false)); return job; };
 function makeDesk(vars = {}) {
   const db = new DatabaseSync(":memory:"), box = { alarm: null };
   const ctx = {
@@ -69,8 +72,6 @@ t("上限: 壊れた値は既定に戻り、0 なら1文字も作らない", asy
 t("同時に作る数: 上限を超えた分は順番を待ち、空かなければブラウザの声に回す", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 9) });
   const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk({ VOICE_CONCURRENCY: "2" }); b.ready();
-  // 端末が混んでいると進みが遅いので、回数でなく、状態がそろうまで待つ。頼んだ順に並ぶとは限らない
-  const until = async (ok) => { for (const end = performance.now() + 5000; !ok();) { a.ok(performance.now() < end, "進まない"); await tick(); } };
   const jobs = ["一", "二", "三", "四"].map((x) => b.say(x)); await until(() => gates.length === 2 && b.desk.waiting.length === 2); a.equal(calls.length, 2);
   gates[0](); await until(() => gates.length === 3); a.equal(b.desk.waiting.length, 1); mock.timers.tick(1500); gates[1](); gates[2]();
   const out = await Promise.all(jobs); a.equal(out.filter((x) => x.audio).length, 3); a.deepEqual(out.filter((x) => !x.audio), [{ error: "busy" }]); a.equal(b.desk.running, 0);
@@ -83,8 +84,8 @@ t("失敗: キーの間違い・クレジット切れの後は1分休む", async
 });
 t("混雑: 声の準備中（409）と、同時に頼みすぎ（429）は、少し待って1回だけ頼み直す", async () => {
   for (const status of [409, 429]) {
-    quiet(); mock.timers.enable({ apis: ["setTimeout"] }); const calls = eleven((n) => (n === 2 || n > 4 ? mp3() : new Response("{}", { status }))), b = makeDesk(), settle = async (job) => { for (let i = 0; i < 40; i++) await tick(); mock.timers.tick(700); return job; };
-    a.ok((await settle(b.say("一"))).audio); a.equal((await settle(b.say("二"))).error, `http_${status}`); a.equal(calls.length, 4); a.ok((await b.say("二")).audio, "混雑では休まない"); mock.timers.reset(); mock.restoreAll();
+    quiet(); mock.timers.enable({ apis: ["setTimeout"] }); const calls = eleven((n) => (n === 2 || n > 4 ? mp3() : new Response("{}", { status }))), b = makeDesk();
+    a.ok((await sped(b.say("一"))).audio); a.equal((await sped(b.say("二"))).error, `http_${status}`); a.equal(calls.length, 4); a.ok((await b.say("二")).audio, "混雑では休まない"); mock.timers.reset(); mock.restoreAll();
   }
 });
 t("声の準備: 初めての声は1つずつ、いちばん短い文で1回だけ呼ぶ。準備が済むまで、同じ声の文を重ねて頼まない", async () => {
@@ -110,14 +111,14 @@ t("失敗: 受付が再起動しても、続けて失敗した回数と、休ん
   a.equal((await b.say("一")).error, "resting"); a.equal(calls.length, 3); mock.timers.tick(60001); b.restart(); a.ok((await b.say("一")).audio);
 });
 t("片付け: 音声を作っている間に片付けが動いても、次の予約がなくならない", async () => {
-  let ok; eleven(() => new Promise((r) => { ok = () => r(mp3()); })); const b = makeDesk(), job = b.say("一"); for (let i = 0; i < 20; i++) await tick();
+  let ok; eleven(() => new Promise((r) => { ok = () => r(mp3()); })); const b = makeDesk(), job = b.say("一"); await until(() => ok);
   b.alarm = null; ok(); a.ok((await job).audio); a.ok(b.alarm);
 });
 t("失敗: 時間切れ・通信の失敗・音声でない応答でも例外にせず、壊れたものを取っておかない", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout"] });
   const replies = [(init) => new Promise((_, ng) => init.signal.addEventListener("abort", () => ng(new Error("aborted")))), () => Promise.reject(new TypeError("net")), () => Response.json({}), () => mp3([]), () => mp3()];
-  eleven((n, init) => replies[n - 1](init)); const b = makeDesk(), slow = b.say("一"); for (let i = 0; i < 20; i++) await tick(); mock.timers.tick(TIMEOUT_MS);
-  a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.remember(0);a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
+  eleven((n, init) => replies[n - 1](init)); const b = makeDesk(), slow = b.say("一");
+  a.equal((await sped(slow, TIMEOUT_MS)).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.remember(0);a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
 });
 t("文: タグと制御文字を除く。空の文と、知らない声は断る", async () => {
   const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5"); a.equal(clean("[gunshot] 青 /ˈtə/ 組["), "青 ˈtə 組");

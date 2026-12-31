@@ -60,6 +60,10 @@ function draw(now) {
 }
 const run = () => { if (!frame && seen && !still.matches && !document.hidden) frame = requestAnimationFrame(draw); };
 
+// カードの試合の映像は、見えている間だけ流す
+const clips = new IntersectionObserver((list) => list.forEach(({ target: v, isIntersecting }) => { if (isIntersecting && !still.matches) v.play().catch(() => {}); else v.pause(); }), { threshold: .4 });
+document.querySelectorAll(".card video").forEach((v) => clips.observe(v));
+
 measure(); run();
 addEventListener("resize", () => { measure(); run(); });
 addEventListener("load", measure);
