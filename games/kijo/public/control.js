@@ -3,7 +3,7 @@
 //  ・敵を押す → 狙う。もう一度どこかを押す → 撃つ
 //  ・道具のボタン（1・2・3 のキー）→ 場所を押す。土のうは、横に引いて向きを決められる
 import { dist } from "./shared/battlefield.js";
-import { FRAG, SMOKE, SOLDIER, WALL, other } from "./shared/rules.js";
+import { FRAG, SMOKE, WALL, other } from "./shared/rules.js";
 
 const FINGER = 7; // 指先は見た目より少し下に当たるので、その分を上へ直す
 const REACH = { frag: FRAG.reach, smoke: SMOKE.reach };
@@ -50,7 +50,7 @@ export class Control {
   pick(side, x, y, reach) {
     let best = null, score = reach;
     for (const u of this.stage.list(side)) {
-      const a = this.stage.screen(u.x, u.y, u.z), b = this.stage.screen(u.x, u.y + SOLDIER.height * 1.2, u.z);
+      const a = this.stage.screen(u.x, u.y, u.z), b = this.stage.screen(u.x, u.y + this.stage.tall * 1.2, u.z);
       if (!a || !b) continue;
       const X = b[0] - a[0], Y = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * X + (y - FINGER - a[1]) * Y) / (X * X + Y * Y || 1)));
       const d = Math.hypot(a[0] + X * t - x, a[1] + Y * t - y + FINGER);
@@ -117,7 +117,8 @@ export class Control {
     const tool = this.drag?.tool ?? this.tool, at = s.ground(x, y);
     if (!at) return null;
     if (tool === "wall") return (s.guide = this.wallAt(x, y, at));
-    return (s.guide = { kind: tool, at, ok: s.inside(at) && mine.some((u) => dist(u, at) <= REACH[tool]) });
+    const why = !s.inside(at) ? "机の線の中へ" : !mine.some((u) => dist(u, at) <= REACH[tool]) ? "遠すぎる。もっと近くへ" : null;
+    return (s.guide = { kind: tool, at, ok: !why, why, own: tool === "frag" && mine.some((u) => dist(u, at) < FRAG.radius) });
   }
 
   wallAt(x, y, at) {
@@ -126,6 +127,7 @@ export class Control {
     if (from && dist(from, at) >= WALL.min) { const k = Math.min(1, WALL.max / dist(from, at)); a = { x: from.x, z: from.z }; b = { x: from.x + (at.x - from.x) * k, z: from.z + (at.z - from.z) * k }; }
     else { const c = from ?? at; a = { x: c.x - 0.09, z: c.z }; b = { x: c.x + 0.09, z: c.z }; }
     const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    return { kind: "wall", a, b, ok: !!s.field.wallCells(a, b) && s.list(s.me).some((u) => dist(u, middle) <= WALL.reach) };
+    const why = !s.field.wallCells(a, b) ? (s.inside(a) && s.inside(b) ? "物に重なっている" : "机の線の中へ") : !s.list(s.me).some((u) => dist(u, middle) <= WALL.reach) ? "味方の近くに置く" : null;
+    return { kind: "wall", a, b, ok: !why, why };
   }
 }

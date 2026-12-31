@@ -158,6 +158,13 @@ export class Director {
     return { ...g, quick: 4.5, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };
   }
 
+  // 見せたいのに、いま物に隠れている兵士（2人まで）。この兵士とカメラの間の物は、机の側で透かす
+  get subjects() {
+    const s = this.shot, eye = [this.eye.x, this.eye.y, this.eye.z];
+    const list = this.mode === "replay" ? [this.info.point(), this.info.by] : this.mode === "last" ? [this.info.point()] : this.mode === "wide" && this.live && s ? (s.a ? [s.a(), s.b()] : [s.point]) : [];
+    return list.map((p) => (p && !this.sees(eye, p, 0.05) ? p : null));
+  }
+
   // 手前の箱や本が、見せたい所をふさぐ時に、カメラを持ち上げる高さ
   lift([ex, ey, ez], [ax, ay, az]) {
     for (let up = 0; up < 0.6; up += 0.05) {

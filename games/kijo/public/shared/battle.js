@@ -10,7 +10,8 @@ const no = (reason) => ({ ok: false, reason });
 const EASY = { stand: 1, kneel: 0.8, prone: 0.45, duck: 0.6, run: 0.5 }; // 姿勢ごとの、撃たれた時の当たりやすさ
 
 export const BODY = 0.06; // 生きている兵士どうしの間に、必ずあける長さ（体の幅くらい）
-const NEAR = 0.2, NEAR_HIT = 0.35; // これより近い撃ち合いは、隠れずに撃ち続ける。近いほど当たり、目の前なら3発に1発ほどが当たる
+const APART = 0.13; // 敵どうしの間にあける長さ。銃が相手の体に重ならないだけ離す
+const NEAR = 0.34, NEAR_HIT = 0.14; // これより近い撃ち合いは、隠れずに撃ち続ける。0.16 近づくまでに、当たりやすさが NEAR_HIT まで上がる
 const AIM = 0.74; // ふだんの1発の当たりやすさ。1つの試合が45秒より短くならないよう、simulate.mjs で決めた
 const TURNS = [0, 0.5, 1, 1.5, -0.5, -1, -1.5, 2.2, -2.2]; // 前がふさがっている時に試す向き。だれもが同じ側へよけるので、すれ違える
 
@@ -157,7 +158,7 @@ export class Battle {
     if (!foe) return no("その敵はもういません");
     if (this.time < team.aimReadyAt) return no(`狙い撃ちは、あと${Math.ceil(team.aimReadyAt - this.time)}秒`);
     const shooter = this.pickShooter(side, foe);
-    if (!shooter) return no("いま狙える兵士がいません");
+    if (!shooter) return no("物の陰で、だれからも見えません。兵士を動かす");
     this.endAim(side);
     team.aim = { shooter, foe, from: this.time, place: this.peekAt(shooter, foe) };
     return { ok: true };
@@ -236,7 +237,7 @@ export class Battle {
     const y = u.y + EYE[u.post], d = dist(u, foe), seen = this.field.visible(u.x, u.z, u.post, foe), stats = this.team[u.side].stats;
     let chance = AIM * SOLDIER.hitRate * EASY[foe.post] * (clamp(1.2 - d * 0.62, 0.22, 1.1) + Math.max(0, 0.25 - d) * 4) * (u.fear > 1 ? 0.6 : 1) * (0.25 + 0.75 * seen);
     if (this.smoked(u, foe)) chance *= 0.12;
-    chance += (NEAR_HIT - chance) * clamp((NEAR - d) / 0.12, 0, 1); // 目の前の敵には、姿勢や煙に関係なく当たる
+    chance += (NEAR_HIT - chance) * clamp((NEAR - d) / 0.16, 0, 1); // 目の前の敵には、姿勢や煙に関係なく当たる
     const hit = seen > 0 && this.random() < chance, j = hit ? 0.006 : 0.035;
     const tx = foe.x + this.between(-j, j), tz = foe.z + this.between(-j, j), body = foe.y + TOP[foe.post] * 0.6;
     stats.shots++;
@@ -381,7 +382,7 @@ export class Battle {
   }
   // (x,z) に動いても、ほかの兵士の体に重ならないか。もう近すぎる時は、離れる向きだけを許す
   roomAt(u, p) {
-    return this.units.every((o) => { if (o === u || o.dead) return true; const d = dist(o, p); return d >= BODY || d > dist(o, u); });
+    return this.units.every((o) => { if (o === u || o.dead) return true; const d = dist(o, p); return d >= (o.side === u.side ? BODY : APART) || d > dist(o, u); });
   }
   // 着いたら true。ほかの兵士がいて進めない時も、そこで戦えるように true
   slide(u, p, speed, dt) {
@@ -433,6 +434,8 @@ export class Battle {
     const path = this.field.path(u, u.home, this.bodies(u));
     if (path) u.path = path; else if (way === undefined) this.arrive(u);
   }
+  // 走るのをやめて、その場で戦う
+  halt(u) { if (u.state === "move" && !u.job) { u.path = [{ x: u.x, z: u.z }]; this.arrive(u); } }
   arrive(u) {
     if (u.path?.length) u.home = this.field.ok(u.x, u.z) ? { x: u.x, z: u.z } : this.openSpot(u, u);
     u.state = "hold"; u.path = null; u.phase = 0; u.wait = 0.25; u.post = "duck"; u.jam = 0;

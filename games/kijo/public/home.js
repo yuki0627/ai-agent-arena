@@ -19,7 +19,7 @@ const sideForm = (side, title, start) => {
 };
 
 export function home(root) {
-  const blue = sideForm("blue", "青軍（手前）", { name: "青軍", kind: "human", strategy: SAMPLES[0].text }), orange = sideForm("orange", "橙軍（奥）", { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text });
+  const blue = sideForm("blue", "青軍", { name: "青軍", kind: "human", strategy: SAMPLES[0].text }), orange = sideForm("orange", "橙軍", { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text });
   const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
   let desk = "turn"; const field = deskField(desk, (v) => { desk = v; });
   const form = h("form", {
@@ -36,7 +36,7 @@ export function home(root) {
       b.disabled = true;
       try {
         const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: sides });
-        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); if (role === "spectator") sessionStorage.setItem(goKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
+        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(role === "spectator" ? goKey(roomId) : aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
         location.href = urls[role];
       } catch (err) { toast(err.message); b.disabled = false; }
     } }, h("b", {}, label), h("small", {}, text));
@@ -58,7 +58,7 @@ export function home(root) {
 // スマホのカメラで読むと、その側の画面が開く。この端末の中で絵にするので、URLは外に出ない
 function qrBox(url) { const box = h("div", { class: "code", role: "img", "aria-label": "スマホのカメラで読むQRコード" }); try { box.innerHTML = qrSvg(url); } catch { box.hidden = true; } return box; }
 
-export const linksKey = (roomId) => `kijo-links-${roomId}`, goKey = (roomId) => `kijo-go-${roomId}`;
+export const linksKey = (roomId) => `kijo-links-${roomId}`, goKey = (roomId) => `kijo-go-${roomId}`, aloneKey = (roomId) => `kijo-alone-${roomId}`; // go = 開いたらすぐ始める、alone = 練習相手と1人で遊ぶ部屋
 // できた部屋の URL。人がいる側だけを「渡す」順に出し、最後に大きな画面を開いてもらう
 function made(form, { roomId, urls }, kinds) {
   const give = { human: "この人が、兵士を動かします。", ai: "この人が、作戦を書きます。渡さなければ、いまの作戦で戦います。" };

@@ -16,7 +16,7 @@ function timeline(last) {
   const wide = innerWidth < 560 ? 17 : 11; // 印1つの幅（線の長さに対する割合）
   const lane = (at) => { let i = 0; while (lanes[i] > at - wide) i++; lanes[i] = at; return i; };
   const marks = falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${CAUSE[f.cause]?.[1] ?? ""}` }, icon(CAUSE[f.cause]?.[0] ?? "shot"), String(f.number)); });
-  return h("section", { class: "line" }, h("h2", {}, "倒れた順番"), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
+  return h("section", { class: "line" }, h("h2", {}, "倒れた順番", h("small", {}, h("b", { class: "blue" }, "■"), "青軍 ", h("b", { class: "orange" }, "■"), "橙軍　数字は兵士の番号")), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
     marks),
     h("p", { class: "ends" }, h("span", {}, "開始"), h("span", {}, `${Math.round(last.time)}秒`)));
 }

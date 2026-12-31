@@ -53,8 +53,9 @@ export function hud({ me, sounds, onarm }) {
     while (kills.children.length > (me ? 3 : 5)) kills.lastChild.remove();
     // 続けて倒れた時は、まとめて1つの見せ場にする
     const now = performance.now(), winner = other(unit.side);
-    fallen = now - fallen.at < 700 ? { at: now, count: fallen.count + 1, side: fallen.side === unit.side ? unit.side : null } : { at: now, count: 1, side: unit.side };
-    if (fallen.count > 1) big(fallen.side ? `${fallen.count}人まとめて！` : "相打ち！", { sub: label, tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
+    fallen = now - fallen.at < 700 ? { at: now, count: fallen.count + 1, side: fallen.side === unit.side ? unit.side : null, same: fallen.same && fallen.cause === cause, cause } : { at: now, count: 1, side: unit.side, same: true, cause };
+    if (fallen.count > 1) big(!fallen.side ? "相打ち！" : fallen.same && cause === "boom" ? `${fallen.count}人まとめて！` : `続けて${fallen.count}人！`, { sub: fallen.same ? label : "", // 倒れ方が違う時は、1つの倒れ方を書かない
+ tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
     else if (cause === "snipe") big("狙い撃ち！", { sub: `${killer ? `${SIDE_NAME[killer.side]}${killer.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
     else if (!me) big(killer ? `${SIDE_NAME[killer.side]}${killer.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
     if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");

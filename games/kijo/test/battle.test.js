@@ -167,6 +167,20 @@ test("すれ違い: 向かい合って走る2人は、よけて、それぞれ�
   assert.ok(dist(u, right) < 0.15 && dist(v, left) < 0.15, `${dist(u, right)} ${dist(v, left)}`);
 });
 
+test("AI: 敵と出くわしたら、走り抜けずに止まって撃ち合う。敵どうしは、銃が重ならない間をあける", () => {
+  let near = 0, run = 0, closest = 9;
+  for (let seed = 1; seed <= 6; seed++) {
+    const b = new Battle({ seed }), minds = SIDES.map((s, i) => new Commander(b, s, planFromWords(SAMPLES[(seed + i) % SAMPLES.length].text), SKILL.ai));
+    while (!b.result) {
+      minds.forEach((m) => m.step()); b.step();
+      const pairs = b.alive("blue").flatMap((u) => b.alive("orange").map((f) => [u, f])), met = pairs.filter(([u, f]) => dist(u, f) < 0.25 && b.field.visible(u.x, u.z, "kneel", f) > 0.3);
+      closest = Math.min(closest, ...pairs.map(([u, f]) => dist(u, f)));
+      if (met.length) { near++; if (met.some((p) => p.some((u) => u.state === "move"))) run++; }
+    }
+  }
+  assert.ok(near > 200, `近くで向き合った回数 ${near}`); assert.ok(run / near < 0.35, `走っていた割合 ${run / near}`); assert.ok(closest > 0.1, `一番近い距離 ${closest}`);
+});
+
 test("作戦: 右から・左からは、その側の端を通って回り込む。動かずに守る側は、自分の側に残る", () => {
   for (const [route, sign] of [["right", 1], ["left", -1]]) for (const side of SIDES) {
     const b = new Battle({ seed: 4 }), plan = { ...DEFAULT_PLAN, stance: "attack", formation: "flank", route, rules: [] }, c = new Commander(b, side, plan); let edge = 0;

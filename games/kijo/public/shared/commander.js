@@ -11,10 +11,11 @@ export const SKILL = {
   program: { think: [4.5, 9], dodge: 0.3, spread: 0.06, snipeEvery: 4, steady: 0.2, fragFrom: 15, push: [8, 12] },
 };
 const GAP = 5; // 同じ条件でくり返す時に、あける秒数
+const MEET = 0.3; // 走っている途中で、これより近くに敵が見えたら、止まって撃ち合う
 const CLOSE = 0.42; // これより近い敵を「近づいてきた」とみなす
 // だれも倒れない時間が続いた時に、攻めを強めた先の値。強まり始める時刻と一番強くなる時刻は SKILL の push。
 // want: 敵との間合い ／ guard: 物陰の大事さ ／ side: 敵の横へ出る大事さ ／ next: 次に動くまでの秒数 ／ stay: ここまで近づいて撃てるなら、止まって撃ち続ける
-const PUSH = { want: 0.12, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 0.8, stay: 0.3, steady: 0.8, stance: { attack: 1, balanced: 1, defend: 0.7, camp: 1 } }; // 守りの作戦には、弱めに効かせる
+const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 0.8, stay: 0.3, steady: 0.8, stance: { attack: 1, balanced: 1, defend: 0.7, camp: 1 } }; // 守りの作戦には、弱めに効かせる
 // 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
 // CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
 const CAMP_WAIT = 4, CAMP_LOOK = 9;
@@ -59,7 +60,7 @@ export class Commander {
     if (b.time < this.nextLook) return;
     this.nextLook = b.time + 0.2;
     if (!this.mine.length || !this.foes.length) return;
-    this.dodge(); this.runRules(); this.snipe();
+    this.dodge(); this.meet(); this.runRules(); this.snipe();
     for (const u of this.mine) this.think(u);
   }
 
@@ -154,10 +155,22 @@ export class Commander {
           const x = g.x + Math.cos(away + turn) * (FRAG.radius + 0.05), z = g.z + Math.sin(away + turn) * (FRAG.radius + 0.05);
           if (this.battle.field.ok(x, z) && this.battle.order(this.side, { type: "move", id: u.id, x, z }).ok) break;
         }
-        mind.thinkAt = this.battle.time + 2;
+        mind.thinkAt = this.battle.time + 2; mind.rushTo = this.battle.time + 1.2; // よけている間は、敵がいても止まらない
       }
     }
   }
+
+  // 走っている途中で敵と出くわしたら、走り抜けずに、止まって撃ち合う
+  meet() {
+    const b = this.battle;
+    for (const u of this.mine) {
+      const mind = this.minds.get(u.id);
+      if (u.state !== "move" || u.job || this.retreats(u) || b.time < (mind.rushTo ?? 0) || !this.met(u)) continue;
+      b.halt(u); mind.thinkAt = b.time + 1.6;
+    }
+  }
+  met(u) { const b = this.battle; return this.foes.some((f) => dist(u, f) < MEET && b.field.visible(u.x, u.z, "kneel", f) > 0.3 && !b.smoked(u, f)); }
+  retreats(u) { return u.hp <= this.plan.retreatHp && this.mine.length > 1 && this.push < 0.5; } // 傷ついて、下がろうとしている
 
   snipe() {
     const b = this.battle, aiming = b.team[this.side].aim;
@@ -179,6 +192,7 @@ export class Commander {
     const b = this.battle, mind = this.minds.get(u.id), { push } = this;
     if (u.state !== "hold" || u.job || b.team[this.side].aim?.shooter === u) return;
     if (push > 0) mind.thinkAt = Math.min(mind.thinkAt, b.time + mix(this.skill.think[1], PUSH.next, push)); // 前に決めた「次に動く時刻」も早める
+    if (u.peek && !this.retreats(u) && this.met(u)) return; // 目の前に敵がいる間は、動かずに撃ち合う
     if (push > 0.3 && u.peek && u.foe && !u.foe.dead && !b.smoked(u, u.foe) && dist(u, u.foe) < PUSH.stay) return;
     if (this.runLane(u, mind)) return;
     if (this.stance === "camp" && push < 0.3 && u.covered && u.blind < 2.4 && !this.beyond(u.home)) return; // 自分の側の物陰に入ったら、動かない
@@ -205,7 +219,7 @@ export class Commander {
   // 次に向かう物陰を選ぶ。敵から守られ、こちらからは撃て、構えに合った距離の所ほど点が高い
   pickSpot(u, mind) {
     const b = this.battle, { foes, mine, stance, formation, push } = this, near = foes.reduce((p, q) => (dist(p, u) < dist(q, u) ? p : q));
-    const retreat = u.hp <= this.plan.retreatHp && mine.length > 1 && push < 0.5, flank = formation === "flank" && mind.flank;
+    const retreat = this.retreats(u), flank = formation === "flank" && mind.flank;
     const guards = stance === "defend" || stance === "camp", stay = (flank ? 0 : stance === "camp" ? 24 : stance === "defend" ? 3 : 0) * clamp(1 - push * 1.4, 0, 1);
     const usual = retreat || guards ? 0.95 : stance === "attack" ? clamp(0.85 - b.time * 0.008, 0.42, 0.85) : clamp(0.85 - b.time * 0.006, 0.45, 0.85);
     const want = mix(usual, PUSH.want, push), guard = mix(guards || retreat ? 2.8 : 2.1, PUSH.guard, push), side = flank ? 2.8 : mix(0.8, PUSH.side, push);

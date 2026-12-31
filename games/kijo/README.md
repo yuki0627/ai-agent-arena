@@ -144,7 +144,7 @@ blender -b -P games/kijo/tools/desk3d.py -- games/kijo/tools/art
 
 1人用の素材のライセンスの全文は `public/solo/LICENSES.txt` にある。2人対戦の画面の文字は Google Fonts から読み込む。
 
-見本の机は写真ではなく、`tools/desk.py` が Blender で描いた絵。2人対戦の机は、`tools/desk3d.py` が形を作り、Blender で光を焼き込んだもの。本の表紙・ノートの落書き・ティッシュ箱の柄・木目（`tools/art/`）、窓の夜景（`public/table/night.jpg`）、入口と一覧の絵（`public/hero.jpg`、`public/card.jpg`）は、このゲームのために OpenAI の画像生成（Codex に内蔵のもの）で作った。朝の食卓と工作台の絵（窓の外、工具の壁、シリアルの箱、牛乳パック、ジャムのラベル、合板）も同じ。実在の作品・人物・商品は元にしていない。布の格子・木目・オレンジの断面・カッターマットは、`tools/desks/` の中の計算で描いている。背中の荷物と銃、煙の形は、画面のプログラムがその場で作る。
+見本の机は写真ではなく、`tools/desk.py` が Blender で描いた絵。2人対戦の机は、`tools/desk3d.py` が形を作り、Blender で光を焼き込んだもの。本の表紙・ノートの落書き・ティッシュ箱の柄・木目（`tools/art/`）、窓の夜景（`public/table/night.jpg`）、入口と一覧の絵（`public/hero.jpg`、スマホ用の `public/hero-tall.jpg`、`public/card.jpg`）は、このゲームのために OpenAI の画像生成（Codex に内蔵のもの）で作った。朝の食卓と工作台の絵（窓の外、工具の壁、シリアルの箱、牛乳パック、ジャムのラベル、合板）も同じ。実在の作品・人物・商品は元にしていない。布の格子・木目・オレンジの断面・カッターマットは、`tools/desks/` の中の計算で描いている。背中の荷物と銃、煙の形は、画面のプログラムがその場で作る。
 
 2人対戦の効果音は、[Kenney](https://kenney.nl) が作った CC0 の効果音と、このゲームのために計算で作った合成音でできている。使った物は次の3つ。
 

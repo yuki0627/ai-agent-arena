@@ -26,7 +26,7 @@ test("負けた側: 一番多かった倒れ方を言い、次に試すことを
   assert.match(told([[{ cause: "frag", own: true, by: { side: "blue", number: 3 } }, 3], [{}, 2]]).text, /味方の手榴弾/);
   assert.match(told([[{ covered: true }, 1]], { reason: "soldiers", left: { blue: 4, orange: 5 } }).text, /人数が敵より1人少なかった/);
   const by = (number) => ({ by: { side: "orange", number } });
-  assert.match(told([[{ covered: true, ...by(1) }, 1], [by(2), 1], [{ moving: true, ...by(3) }, 1], [{ flanked: true, ...by(4) }, 1], [{ cause: "snipe", ...by(5) }, 1]],{ used: { ...NONE, wall: 1 } }).text, /道具8個のうち7個を、使わずに/);
+  assert.match(told([[{ covered: true, ...by(1) }, 1], [by(2), 1], [{ moving: true, ...by(3) }, 1], [{ flanked: true, ...by(4) }, 1], [{ cause: "snipe", ...by(5) }, 1]],{ used: { ...NONE, wall: 1 } }).text, /番の銃撃で先に1人倒し、一度も並ばれなかった/); // 倒れ方がばらばらで、差が開き続けた時は、最初の1人を言う
   assert.match(told([], { winner: null, reason: "draw", used: FULL }).text, /同じまま/);
 });
 

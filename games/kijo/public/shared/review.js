@@ -65,7 +65,7 @@ function groupsOf(falls) {
 function turnOf({ falls, winner }) {
   if (!winner) return null;
   const loser = other(winner), left = { blue: RULES.soldiers, orange: RULES.soldiers }, blasts = [], kills = {};
-  let lead = null, flip = null, ahead = null;
+  let lead = null, flip = null, ahead = null, first = null; // first: 最初に倒した側が、最後まで並ばれなかった時の、その1人目
   for (const [at, group] of groupsOf(falls).entries()) {
     const tied = left.blue === left.orange;
     for (const { side, by, own } of group) {
@@ -77,6 +77,7 @@ function turnOf({ falls, winner }) {
     const gap = left[winner] - left[loser], now = gap > 0 ? winner : gap < 0 ? loser : lead, e = { f, n: hit.length, score: `${left[winner]}対${left[loser]}` };
     if (e.n > 1) blasts.push(e);
     if (now === winner && lead === loser) flip = e;
+    first = gap <= 0 ? null : at ? first : e;
     ahead = gap <= 0 ? null : tied && at ? e : ahead; // 並んだ所から抜け出し、最後まで追いつかれなかった
     lead = now;
     if (!left[loser]) { if (flip === e) flip = null; if (ahead === e) ahead = null; } // 最後の1発は、決着であって、流れが変わった所ではない（detailsOf が言う）
@@ -89,7 +90,8 @@ function turnOf({ falls, winner }) {
   if (flip && !(blast?.n > 2 && blast !== flip)) return said(flip, `${flip.score}に逆転`);
   if (blast) return { text: `${Math.round(blast.f.t)}秒、${NAME[winner]}${blast.f.by.number}番の手榴弾1つで、${blast.n}人が倒れた`, key: "blast" };
   if (ahead) return said(ahead, `${ahead.score}とし、そのまま押し切った`);
-  return star ? { text: `${NAME[winner]}${star.number}番が、1人で${star.n}人を倒した`, key: null } : null;
+  if (star) return { text: `${NAME[winner]}${star.number}番が、1人で${star.n}人を倒した`, key: null };
+  return first && { ...said(first, "先に1人倒し、一度も並ばれなかった"), weak: true }; // weak: 倒れ方の集計で言えることが無い時だけ使う
 }
 
 // 時間切れの時の差。side から見て、人数か体力がいくつ違ったか
@@ -115,7 +117,7 @@ export function detailsOf(last, side) {
 export function review(last, side, kind) {
   if (!Array.isArray(last?.falls)) return null;
   const mine = last.falls.filter((f) => f.side === side), theirs = last.falls.filter((f) => f.side !== side), gap = gapOf(last, side);
-  const turn = turnOf(last); // 見ていた試合とつながるよう、出来事を先に選ぶ。集計は、当てはまる出来事が無い時だけ
+  const seen = turnOf(last), turn = seen?.weak ? null : seen; // 見ていた試合とつながるよう、出来事を先に選ぶ。集計は、当てはまる出来事が無い時だけ
   if (last.winner === side) {
     const [way, n] = count(theirs);
     return turn ? { text: turn.text, tip: null } : { text: n && (n > 1 || !gap) ? WON[way](n) : gap ?? "先に敵を全員倒した", tip: null };
@@ -127,6 +129,7 @@ export function review(last, side, kind) {
   if (n > 1 && n * 2 >= mine.length) return main; // 倒れた人数の半分以上が、同じ倒れ方
   if (gap) return { text: gap, tip: tip("time") };
   const left = ALL - Object.values(used).reduce((a, b) => a + b, 0);
+  if (seen) return { text: seen.text, tip: tip(left * 2 > ALL ? "tools" : seen.key ?? way) };
   if (left * 2 > ALL) return { text: left === ALL ? "道具を1つも使わずに終わった" : `道具${ALL}個のうち${left}個を、使わずに終わった`, tip: tip("tools") };
   return main || { text: "人数も体力も同じまま、時間切れになった", tip: tip("time") };
 }
