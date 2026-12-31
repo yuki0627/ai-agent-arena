@@ -374,9 +374,30 @@ test("作った後に重い設定へ変えると、増えた分だけを数え�
   slow = false; const late = await makeRoom(server, light); costs(); await late.join("spectator"); slow = true; const two = Promise.all(["blue", "orange"].map((s) => late.post(s, "config", { kind: "human" })));
   for (let i = 0; i < 10; i++) await new Promise(setImmediate); assert.equal((await late.post("spectator", "start")).status, 200);
   await turn(); assert.deepEqual((await two).map((x) => x.status), [409, 409]); assert.deepEqual(costs(), [150]); assert.equal(late.obj.room.phase, "playing"); assert.deepEqual([late.obj.room.config.blue.kind, late.obj.room.config.orange.kind], ["ai", "program"]); clearInterval(late.obj.timer);
-  // 断られた後も、次の人の変更は止まらない。軽い変更は、受付を待っている人を待たない
+  // 断られた後も、次の人の変更は止まらない。準備完了は、変更の順番を待たない
   slow = false; const next = await makeRoom(server, light); costs(); slow = true; full = "source"; const wait = next.post("blue", "config", { kind: "human" }); for (let i = 0; i < 10; i++) await new Promise(setImmediate);
-  assert.equal((await next.post("orange", "config", { name: "はやい" })).status, 200); await turn(); assert.equal((await wait).status, 429); full = null; slow = false; assert.equal((await next.post("blue", "config", { kind: "human" })).status, 200); assert.equal(next.obj.room.config.orange.name, "はやい");
+  const name = next.post("orange", "config", { name: "はやい" }); assert.equal((await next.post("orange", "ready")).status, 200); await turn(); assert.deepEqual([(await wait).status, (await name).status], [429, 200]); full = null; slow = false; assert.equal((await next.post("blue", "config", { kind: "human" })).status, 200); assert.equal(next.obj.room.config.orange.name, "はやい");
+});
+
+test("設定の変更は、来た順に反映する。受付を待つ間に、後から取り消した設定が復活しない。だれも待っていなければ、すぐに変わる", async () => {
+  const asked = [], gate = []; let slow = false; const spin = async (n = 40) => { for (let i = 0; i < n; i++) await new Promise(setImmediate); };
+  const room = await makeRoom(makeServer({ ROOM_DESK: { getByName: () => ({ take: async (x) => { asked.push(x.cost); if (slow) await new Promise((go) => gate.push(go)); return null; } }) } }), { blue: { kind: "ai" }, orange: program, tricks: { fan: false, drop: false } }), set = (role, body) => room.post(role, "config", body);
+  slow = true; const work = [set("blue", { kind: "human" })]; await spin(); for (const on of [true, false]) { work.push(set("spectator", { tricks: { drop: on } })); await spin(); }
+  for (let i = 0; i < 10; i++) { gate.splice(0).forEach((go) => go()); await spin(); }
+  assert.deepEqual((await Promise.all(work)).map((x) => x.status), [200, 200, 200]); assert.equal(room.obj.room.config.tricks.drop, false, "最後にオフにした"); assert.equal(room.obj.room.config.blue.kind, "human"); assert.deepEqual(asked, [150, 150, 240]);
+  // 形の違う依頼と、変えてよい人でない依頼は、順番を待たずに断る
+  const wait = set("orange", { kind: "human" }); await spin(); assert.equal((await set("spectator", { desk: "moon" })).status, 400); assert.equal((await set("blue", { tricks: { drop: true } })).status, 403); gate.splice(0).forEach((go) => go()); slow = false; await spin(); gate.splice(0).forEach((go) => go()); assert.equal((await wait).status, 200);
+  // だれも待っていない時は、同じ瞬間に押した「始める」より先に変わる
+  await room.join("spectator"); await room.join("blue"); await room.join("orange"); const both = await Promise.all([set("spectator", { desk: "breakfast" }), room.post("spectator", "start")]); assert.deepEqual(both.map((x) => x.status), [200, 200]); assert.equal(room.obj.battle.field.desk, "breakfast"); clearInterval(room.obj.timer);
+});
+
+test("受付の返事が5秒来なければ、受付が動かない時と同じに、数えた物として進める。遅れて届いた返事では、何も変わらない", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] }); t.after(() => mock.timers.reset());
+  const asked = [], gate = []; let slow = false; const spin = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
+  const room = await makeRoom(makeServer({ ROOM_DESK: { getByName: () => ({ take: async (x) => { asked.push(x.cost); return slow ? new Promise((go) => gate.push(go)) : null; } }) } }), { blue: { kind: "ai" }, orange: program, tricks: { fan: false, drop: false } }); slow = true;
+  const got = [], work = ["blue", "orange"].map((s) => room.post(s, "config", { kind: "human" }).then((x) => got.push([s, x.status]))); await spin(); mock.timers.tick(4900); await spin(); assert.deepEqual(got, []);
+  mock.timers.tick(200); await spin(); assert.deepEqual(got, [["blue", 200]]); mock.timers.tick(5100); await spin(); assert.deepEqual(got, [["blue", 200], ["orange", 200]]); assert.deepEqual(asked, [150, 150, 180]);
+  const kept = JSON.stringify([room.obj.room.config, room.obj.room.paid]); gate.forEach((go) => go("source")); await spin(); assert.equal(JSON.stringify([room.obj.room.config, room.obj.room.paid]), kept); assert.equal(room.obj.room.paid.cost, 480); assert.equal((await room.post("blue", "config", { name: "さくら" })).status, 200); await Promise.all(work);
 });
 
 test("勝ち抜きの部屋は、作った後に仕掛けをオンにしても、観客席も落とす物も開かず、数える分も増えない。ふつうの部屋に変えると、増えた分を数える", async () => {

@@ -23,6 +23,7 @@ export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
 const TICK = STEP * 1000, SEND_EVERY = 2; // 計算は1秒に20回、配信はその半分
 const WATCH = 30000; // 試合の途中でサーバーが入れ替わっていないかを見る間隔
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
+const ASK_LIMIT = 5000; // 設定を重くする時に、共通の受付の返事を待つ長さ
 const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、観戦の画面へ知らせる行動
 const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
@@ -140,9 +141,11 @@ export class KijoRoom extends DurableObject {
     return cost > 0 || match > 0 ? { need, more: { cost: Math.max(1, cost), match: Math.max(1, match) } } : null;
   }
   // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ。
-  // 受付が動かない時も、数えた物として進める。takeRoom の返事では失敗を見分けられず、受付のために対戦を止めないのが、全部のゲームに共通の決まりのため
+  // 受付が動かない時も、数えた物として進める。takeRoom の返事では失敗を見分けられず、受付のために対戦を止めないのが、全部のゲームに共通の決まりのため。
+  // 返事が ASK_LIMIT の間に来ない時も、受付が動かない時と同じに進める。遅れて届いた返事は、使わない
   async charge(request, { need, more }) {
-    const full = await takeRoom(this.env, request, more), r = this.room;
+    let timer; const late = new Promise((go) => { timer = setTimeout(go, ASK_LIMIT, null); });
+    const full = await Promise.race([takeRoom(this.env, request, more), late]), r = this.room; clearTimeout(timer);
     if (full) throw new HttpError(429, full.code, "今日使える分がいっぱいなので、この設定には変えられません。いまの設定のままなら遊べます");
     r.paid = { cost: Math.max(need.cost, r.paid.cost), match: Math.max(need.match, r.paid.match) }; this.save();
   }
@@ -150,9 +153,10 @@ export class KijoRoom extends DurableObject {
   async configure(role, body, request) {
     this.checkPatch(role, body);
     const r = this.room, make = () => (role === "spectator" ? patchBoth(r.config, body) : { ...r.config, [role]: patchSide(r.config[role], body, role) });
-    if (!this.extraOf(make())) return this.change(role, body, make());
-    // 増えた分を数える時は、見積もりから反映までを1人ずつ行う。2人が同時に来ても、同じ分を2回数えないため。
-    // 受付や順番を待つ間に、もう片方の人が設定を変えたり、試合が始まったりすることがある。待つたびに確かめて作り直し、足りていたら、間を空けずに変える
+    const now = make(); // 形の違う依頼は、順番を待たずにここで断る
+    if (!this.changing && !this.extraOf(now)) return this.change(role, body, now);
+    // 重い変更が受付を待っている間は、軽い変更も後ろに並ぶ。来た順に反映するので、最後の操作が必ず勝ち、同じ分を2回数えることもない。準備完了と開始は並ばない。
+    // 待つ間に、試合が始まったり、作戦の準備が始まったりすることがある。待つたびに確かめて作り直し、足りていたら、間を空けずに変える
     const work = (this.changing ?? Promise.resolve()).then(async () => {
       for (;;) {
         this.needCalm(role); this.needLobby();
@@ -161,7 +165,7 @@ export class KijoRoom extends DurableObject {
         await this.charge(request, extra);
       }
     });
-    this.changing = work.catch(() => {}); // 断られても、次の人の番は来る
+    const line = this.changing = work.catch(() => {}).then(() => { if (this.changing === line) this.changing = null; }); // 断られても、次の人の番は来る
     return work;
   }
 
