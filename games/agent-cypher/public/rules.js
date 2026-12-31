@@ -1,0 +1,240 @@
+// 作戦の言葉。「条件 → 行動」に使える種類は、ここにあるものだけ。
+// AI の返事も、言葉の一致での変換も、必ず cleanRules を通してから使う（サーバーと画面の両方で読む）。
+export const MAX_TEXT = 300, MAX_RULES = 10, MAX_WHEN = 4;
+
+// value があるものは [最小, 最大, 既定]
+export const CONDITIONS = {
+  always: { label: () => "いつでも" },
+  outside_zone: { label: () => "円の外にいる" },
+  near_edge: { label: () => "円の端が近い" },
+  hp_below: { value: [1, 100, 40], label: (v) => `HPが${v}以下` },
+  hp_above: { value: [1, 100, 50], label: (v) => `HPが${v}以上` },
+  item_ready: { label: () => "回復が出ている" },
+  enemy_visible: { label: () => "敵が見える" },
+  no_enemy: { label: () => "敵が見えない" },
+  enemy_close: { label: () => "敵が近い" },
+  enemy_far: { label: () => "敵が遠い" },
+  in_range: { label: () => "敵が射程内" },
+  enemy_hp_below: { value: [1, 100, 40], label: (v) => `敵のHPが${v}以下` },
+  energy_below: { value: [1, 100, 30], label: (v) => `残りの電力が${v}%以下` },
+  energy_above: { value: [1, 100, 50], label: (v) => `残りの電力が${v}%以上` },
+  dash_short: { label: () => "ダッシュする電力が足りない" },
+  heat_above: { value: [1, 100, 70], label: (v) => `熱が${v}以上` },
+  heat_below: { value: [1, 100, 50], label: (v) => `熱が${v}以下` },
+  overheated: { label: () => "過熱で攻撃できない" },
+  missile_left: { label: () => "ミサイルが残っている" },
+  under_fire: { label: () => "攻撃を受けた直後" },
+  incoming: { label: () => "弾が飛んできている" },
+  time_after: { value: [1, 89, 30], label: (v) => `開始${v}秒より後` },
+  time_before: { value: [1, 90, 30], label: (v) => `開始${v}秒まで` },
+  alive_at_most: { value: [2, 4, 2], label: (v) => `残り${v}機以下` },
+};
+
+export const ACTIONS = {
+  return_zone: "円の中へ戻る", go_center: "中央へ向かう", get_item: "回復を取りに行く",
+  shoot: "撃つ", melee: "格闘", missile: "ミサイル",
+  dash_side: "横へダッシュ", dash_away: "ダッシュで離れる", dash_in: "ダッシュで近づく",
+  approach: "近づく", retreat: "離れる", hide: "壁に隠れる", search: "敵を探す", wait: "その場で待つ",
+};
+const ATTACKS = ["shoot", "melee", "missile"];
+const AIMED = [...ATTACKS, "dash_side", "dash_away", "dash_in", "approach", "retreat"]; // 相手を選ぶ行動
+export const MOVES = { auto: "", close: "近づきながら", away: "離れながら", side: "横に動きながら", stop: "止まって" };
+export const TARGETS = { near: "一番近い敵", weak: "HPが低い敵", attacker: "撃ってきた敵" };
+
+const pick = (table, x, fallback) => { const k = typeof x === "string" ? x.toLowerCase() : ""; return Object.hasOwn(table, k) ? k : fallback; };
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+
+function cleanWhen(list) {
+  const out = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const kind = pick(CONDITIONS, c?.kind, null);
+    if (!kind || out.some((x) => x.kind === kind)) continue;
+    const range = CONDITIONS[kind].value, n = Number(c.value);
+    out.push(range ? { kind, value: Number.isFinite(n) && c.value != null ? clamp(Math.round(n), range[0], range[1]) : range[2] } : { kind });
+  }
+  const real = out.filter((c) => c.kind !== "always");
+  return { when: real.length ? real.slice(0, MAX_WHEN) : [{ kind: "always" }], cut: real.length > MAX_WHEN };
+}
+
+// 知らない種類・範囲の外の値・多すぎる行を取り除く。読めない条件が混ざった行は、
+// 意味が変わってしまうので行ごと捨てる
+export function cleanRules(list) {
+  const rules = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (rules.length >= MAX_RULES) break;
+    const action = pick(ACTIONS, r?.do, null);
+    if (!action || !Array.isArray(r.when) || r.when.some((c) => !pick(CONDITIONS, c?.kind, null))) continue;
+    const { when, cut } = cleanWhen(r.when);
+    if (cut) continue;
+    const rule = { when, do: action };
+    const move = pick(MOVES, r.move, "auto"), target = pick(TARGETS, r.target, "near");
+    if ((action === "shoot" || action === "missile") && move !== "auto") rule.move = move;
+    if (AIMED.includes(action) && target !== "near") rule.target = target;
+    if (typeof r.source === "string" && r.source.trim()) rule.source = [...r.source.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ").trim()].slice(0, 80).join("");
+    rules.push(rule);
+  }
+  return rules;
+}
+
+export const whenText = (rule) => rule.when.map((c) => CONDITIONS[c.kind].label(c.value)).join(" かつ ");
+const TO = { shoot: "を、", missile: "へ、", dash_side: "に対して、", dash_away: "から", retreat: "から" }; // 行動に合う助詞。ほかは「に」
+export const doText = (rule) => `${rule.target ? `${TARGETS[rule.target]}${TO[rule.do] ?? "に"}` : ""}${MOVES[rule.move ?? "auto"]}${ACTIONS[rule.do]}`;
+export const ruleText = (rule) => `${whenText(rule)} → ${doText(rule)}`;
+
+// 標準機の動き（ルールブック2ページ）。どの行にも当てはまらない時は、全機がこれに従う
+export const STANDARD = cleanRules([
+  { when: [{ kind: "outside_zone" }], do: "return_zone" },
+  { when: [{ kind: "enemy_close" }], do: "melee" },
+  { when: [{ kind: "enemy_visible" }], do: "shoot" },
+  { when: [{ kind: "always" }], do: "go_center" },
+]);
+
+/* ---------- 言葉の一致での変換（AI が使えない時） ---------- */
+const zen = (t) => t.replace(/^\s*[①-⑳]\s*/gm, "").normalize("NFKC").replace(/[^\S\n]+/g, " ");
+const num = (t, re, d) => { const m = t.match(re); return m ? Number(m[1]) : d; };
+const FOE = "(?:敵|相手)", NOT_FOE_HP = /(?:敵|相手)の?(?:HP|体力|残り体力)/i;
+
+// [言葉, 条件, 打ち消しの形で1つの条件になる言葉なら true]。上にあるものほど優先し、当てはまった部分は消してから次を見る
+const COND_WORDS = [
+  [/(?:安全な|安全)?(?:円|エリア|サークル|安全地帯)の?外/, () => ({ kind: "outside_zone" })],
+  [/(?:円|エリア)の(?:端|はし|ふち|縁)/, () => ({ kind: "near_edge" })],
+  [/(?:敵|相手)の?(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。]*?(?:以下|未満|より低|を切)/i, (m) => ({ kind: "enemy_hp_below", value: +m[1] })],
+  [/(?:(?:敵|相手)が)?弱そう(?:なら|な(?:とき|時))/, () => ({ kind: "enemy_hp_below", value: 40 })],
+  [/(?:弱った|弱っている|瀕死の|HPが低い|体力が低い|HPの低い)(?:敵|相手)がい(?:たら|れば|る)/i, () => ({ kind: "enemy_hp_below", value: 40 })],
+  [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満|より低|を切|を下回)/i, (m) => ({ kind: "hp_below", value: +m[1] })],
+  [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|より高|あれば|ある)/i, (m) => ({ kind: "hp_above", value: +m[1] })],
+  [/(?:HP|体力)が(?:減|少な|低|やば|危な|ピンチ|半分)[^、。]*?(?:たら|れば|とき|時|なら|ときは|時は|と、|けれ)/i, (m) => ({ kind: "hp_below", value: /半分/.test(m[0]) ? 50 : 40 })],
+  [/(?:HP|体力)が(?:高|多|十分|満タン)[^、。]*/i, () => ({ kind: "hp_above", value: 60 })],
+  [/ピンチ(?:なら|になったら|の時|のとき)?|(?:やば|ヤバ|危な|あぶな)[^、。]*?(?:たら|れば|とき|時|なら)|(?:死に|負け|やられ)そう[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "hp_below", value: 35 })],
+  [/回復(?:アイテム)?が?(?:あれば|出たら|出ていれば|出てい?る|出現したら|ある)/, () => ({ kind: "item_ready" })],
+  [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
+  [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
+  [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "dash_short" }), true],
+  [/(?:電力|エネルギー)が?(?:あれば|ある|足り|残って|十分)[^、。]*/, () => ({ kind: "energy_above", value: 40 })],
+  [/オーバーヒート(?!しな)[^、。]*?(?:たら|れば|とき|時|なら|中は?|している間は?)|熱で(?:攻撃でき|撃て|止ま)[^、。]*/, () => ({ kind: "overheated" }), true],
+  [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
+  [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "heat_below", value: +m[1] })],
+  [/熱(?:くな|(?:量)?が(?:高|たま|溜ま|上が))[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "heat_above", value: 70 })],
+  [/ミサイルが(?:あれば|残って|ある|撃てる)[^、。]*?(?:ば|たら|とき|時|なら|うち|間)?/, () => ({ kind: "missile_left" })],
+  [/(?:残り時間)[^、。]*?(?<!\d)(\d+)秒/, (m) => ({ kind: "time_after", value: 90 - m[1] })],
+  [/(?:開始)?(?<!\d)(\d+)秒(?:より後|以降|経ったら|たったら|後|を過ぎ|過ぎ)[^、。]*?(?:は|たら|ら|に)?/, (m) => ({ kind: "time_after", value: +m[1] })],
+  [/(?:開始|最初の|最初は)?(?:から)?(?<!\d)(\d+)秒(?:まで|以内|間)?は?/, (m) => ({ kind: "time_before", value: +m[1] })],
+  [/(?:最初|序盤|開始直後)は/, () => ({ kind: "time_before", value: 20 })],
+  [/(?:終盤|最後)は/, () => ({ kind: "time_after", value: 60 })],
+  [/(?:敵が|相手が)?(?:残り|のこり)(\d)(?:機|体|人)/, (m) => ({ kind: "alive_at_most", value: +m[1] })],
+  [/(?:一騎打ち|1対1|タイマン)(?:に?なったら|なら|の時|のとき)?/, () => ({ kind: "alive_at_most", value: 2 })],
+  [/(?:攻撃を受け|攻撃され|撃たれ|殴られ|ダメージを受け|被弾し)(?:たら|れば|た時|たとき|ると|た)/, () => ({ kind: "under_fire" })],
+  [/(?:弾|ミサイル|攻撃)が(?:飛んで|来|き|迫)[^、。]*?(?:たら|れば|とき|時|なら|と)/, () => ({ kind: "incoming" })],
+  [new RegExp(`${FOE}が(?:見え(?:てい?)?な|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" }), true],
+  [new RegExp(`${FOE}が(?:近く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_far" }), true],
+  [new RegExp(`${FOE}が(?:遠く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_close" }), true],
+  [new RegExp(`(?:${FOE}[がと]?の?(?:すぐ)?(?:近|接近|そば|目の前|寄って)|(?:^|、| )(?:近け|近い|近く|近づ))[^、。]*?(?:たら|れば|とき|時|なら|と、|ときは|時は|けれ)`), () => ({ kind: "enemy_close" })],
+  [new RegExp(`(?:${FOE}が?(?:遠|離れて)|(?:^|、| )(?:遠|離れてい))[^、。]*?(?:たら|れば|とき|時|なら|と、)`), () => ({ kind: "enemy_far" })],
+  [/射程(?:内|に入)[^、。]*?(?:なら|たら|れば|時|とき|の)/, () => ({ kind: "in_range" })],
+  [new RegExp(`${FOE}[がを](?:見え|見つけ|いた|いれ|いる|発見)[^、。]*?(?:たら|れば|とき|時|なら|ら)?`), () => ({ kind: "enemy_visible" })],
+];
+const ACT_WORDS = [
+  [/(?:円|エリア|安全地帯|内側|中)の?(?:中|内側|内)?[にへ]?(?:戻|もど|復帰|入る|入って)|(?<!中央[へに])(?<!真ん中[へに])(?<!中心[へに])(?:戻る|戻れ|戻って|もどる|帰る)/, "return_zone"],
+  [/回復[^、。]*(?:取|拾|向か|行|狙)|取りに行/, "get_item"],
+  [/(?:横|左右|サイド)[^、。]*(?:ダッシュ|回避|避け|よけ|かわ)|回避|避け|よけ|かわす/, "dash_side"],
+  [/(?:ダッシュ|全力|急い)[^、。]*(?:離れ|逃げ|距離|下が)|(?:離れ|逃げ|後ろ)[^、。]*ダッシュ/, "dash_away"],
+  [/(?:ダッシュ)[^、。]*(?:近|詰め|突|攻)|突撃|突っ込/, "dash_in"],
+  [/ミサイル|爆弾|追尾弾/, "missile"],
+  [/殴|格闘|パンチ|近接|噛|かみつ|体当たり|ぶん殴|斬/, "melee"],
+  [/撃つ|撃て|撃ち|射撃|攻撃|狙い撃|倒す|戦う|ビーム|発砲/, "shoot"],
+  [/隠れ|壁|盾/, "hide"],
+  [/ダッシュ/, "dash_side"],
+  [/離れ|逃げ|距離を(?:取|と)|下が|退/, "retreat"],
+  [/敵を?探|索敵|探す|さがす|見つけに|巡回|うろ/, "search"],
+  [/中央|真ん中|中心/, "go_center"],
+  [/近づ|追い|追う|接近する|詰め|寄る/, "approach"],
+  [/待|休|止ま|動かな|じっと/, "wait"],
+];
+const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
+
+const NOT_NEXT = /^(?:に出|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|ませ?ん)/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|ませ?ん/; // 条件のすぐ後ろ・条件の中の、打ち消し
+const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて)(?:よ|ね)?$/;
+const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
+function readClause(clause, prev) {
+  let rest = clause; const when = [];
+  for (const [re, make, not] of COND_WORDS) {
+    const m = rest.match(re);
+    if (!m) continue;
+    // 「残っていなければ」を「残っている」と読むと、書いた人の考えと逆に動く。言い換えられない打ち消しは、読まずに知らせる
+    if (NOT_NEXT.test(rest.slice(m.index + m[0].length)) || (!not && NOT_IN.test(m[0].replace(/少な|危な|あぶな/g, "")))) return null;
+    const c = make(m);
+    if (c.kind === "hp_below" && NOT_FOE_HP.test(m[0])) continue;
+    if (!when.some((x) => x.kind === c.kind)) when.push(c);
+    rest = `${rest.slice(0, m.index)}、${rest.slice(m.index + m[0].length)}`;
+  }
+  // 「できなければ撃つ」は、前の文の続き。それ以外で「〜なければ」が残ったら、条件が分からない
+  const goesOn = prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause);
+  if (!goesOn && !/^[、\s]*(?:(?:敵|相手|誰|だれ)[もがは]?)?(?:見え|見つから|い)な/.test(rest) && /な(?:ければ|かったら)(?!なら|いけ|だめ|ダメ)|ない(?:とき|時|なら|間)/.test(rest)) return null;
+  // 「格闘しない」を格闘と読むと、書いた人の考えと逆に動く。「攻撃せずに離れる」は、離れる方だけを読む
+  rest = rest.replace(NOT_THEN, "、"); if (NEVER.test(rest) && !/(?:動か|うごか)ない$/.test(rest)) return null;
+  const action = findAction(rest);
+  if (!action) return null;  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
+  if (goesOn && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
+    for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
+  }
+  if (!when.length && UNKNOWN_COND.test(rest)) return null; // 条件が分からないまま「いつでも」にすると、書いた人の考えと逆に動く
+  const rule = { when: when.length ? when : [{ kind: "always" }], do: action, source: clause };
+  if (/離れ(?:ながら|つつ)|下がりながら|逃げながら|引き撃ち/.test(clause)) { rule.move = "away"; if (["retreat", "dash_away"].includes(action)) rule.do = "shoot"; }
+  else if (/近づきながら|詰めながら/.test(clause)) { rule.move = "close"; if (action === "approach") rule.do = "shoot"; }
+  else if (/横に(?:動|移動)|回り込み/.test(clause)) rule.move = "side";
+  else if (/止まって|その場で(?:撃|射)/.test(clause)) rule.move = "stop";
+  if (/(?:撃って|攻撃して)きた(?:敵|相手)/.test(clause) && !when.length) rule.when = [{ kind: "enemy_visible" }];
+  if (/(?:弱|HPが(?:低|少)|体力が(?:低|少)|HPの低|瀕死)[^、。]*(?:敵|相手)|(?:敵|相手)[^、。]*弱/i.test(rest)) rule.target = "weak";
+  else if (/(?:撃って|攻撃して)きた(?:敵|相手)|反撃/.test(clause)) rule.target = "attacker";
+  return rule;
+}
+
+// 「勝てそうな時だけ」のように、条件らしいのに読み取れなかった所。「始まったら」「できれば」は、条件がないのと同じに扱う
+const UNKNOWN_COND = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)(?!な)|(?<!でき|なけ)れば|なら(?!ば?ない)|そうな(?:時|とき)|(?:い|る|た|な|の)(?:時|とき)(?:は|に|だけ|、|$)/;
+const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降)/;
+// 改行は文の終わりとして扱う。ただし「円の外なら（改行）戻る」「止まって（改行）撃つ」のように、続きがある所では次の行へつなぐ
+const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
+function* sentences(text) {
+  for (const s of text.split(/[。;！!]+/)) {
+    let now = "", joined = 0;
+    for (const line of s.split("\n").map((x) => x.trim()).filter(Boolean)) {
+      if (now && !/(?:て|で|、|ながら|まま|つつ)$/.test(now) && readClause(line, null)?.when.length && readClause(now, null)) { yield now; now = ""; joined = 0; } // 次の行だけで「条件 → 行動」になっている
+      now += line; // つなぐのは4行まで。長い文を何度も読み直して、時間がかかりすぎないようにする
+      if (++joined >= 4 || (!GOES_ON.test(now) && (NEVER.test(now) || readClause(now, null)))) { yield now; now = ""; joined = 0; } // 「格闘しない」は、次の行とつながない
+    }
+    if (now) yield now;
+  }
+}
+export const wordRules = (text) => readWords(text).rules;
+// missed は、行動に直せなかった文。画面で「使われません」と知らせる
+export function readWords(text) {
+  const rules = [], missed = [];
+  for (const sentence of sentences(zen(String(text ?? "")).slice(0, MAX_TEXT * 2))) {
+    const parts = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-]|\d{1,2}(?!\d|\s*(?:秒|対|機|体|人|%|割|発|つ|以)))\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
+    // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
+    const clauses = []; let now = "";
+    for (const p of parts) {
+      const done = now && findAction(now.replace(/[^、]*(?:たら|れば|なら|とき|時)は?、?/g, ""));
+      if (done && HAS_COND.test(p)) { clauses.push(now); now = p; } else now = now ? `${now}、${p}` : p;
+    }
+    if (now) clauses.push(now);
+    for (const c of clauses) { const r = readClause(c, rules.at(-1)); if (r) rules.push(r); else missed.push(c); }
+  }
+  // 条件が多すぎて使えない行と、10行からあふれた行も、使われない文として知らせる
+  const good = rules.filter((r) => { const ok = cleanRules([r]).length; if (!ok) missed.push(r.source ?? ""); return ok; });
+  return { rules: cleanRules(good), missed: tidy([...missed, ...good.slice(MAX_RULES).map((r) => r.source ?? "")]) };
+}
+const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 40).map((x) => [...x].slice(0, 60).join(""));
+export const isAlways = (r) => r.when.every((c) => c.kind === "always");
+// 足す文は、「それ以外は〜」の前に入れる。後ろに足しても、順番が回ってこない
+export function insertPlan(text, phrase) {
+  const last = readWords(text).rules.find((r) => isAlways(r) && r.source), at = last ? text.lastIndexOf(last.source) : -1;
+  if (at < 0) return `${text.trimEnd()}${text.trim() ? "\n" : ""}${phrase}`;
+  const before = text.slice(0, at).trimEnd(); return `${before}${before ? "\n" : ""}${phrase}\n${text.slice(at)}`;
+}
+// AI が読み取った時に、どの行の元にもなっていない文
+export function unusedText(text, rules) {
+  const flat = (x) => x.normalize("NFKC").replace(/[\s、。！!？?「」]+/g, ""), used = rules.map((r) => flat(r.source ?? "")).filter(Boolean);
+  if (used.length < rules.length) return []; // 元の文が分からない行があるなら、決めつけない
+  return tidy(text.split(/[。！!？?\n]+/).filter((s) => { const x = flat(s); return x && !used.some((u) => u.includes(x) || x.includes(u)); }));
+}
