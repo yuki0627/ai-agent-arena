@@ -10,8 +10,7 @@ import { qrSvg } from "./qr.js";
 import { hitText, split } from "./vote.js";
 import { HELLO, LIMITS, STAGE_MIN, STAGE_MS, talkMs } from "./presets.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
-import { createVoice } from "/voice.js";
-import { createSfx } from "/sfx.js";
+import { createSound } from "/sound.js";
 
 const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
 // ダウトの後に見せる順番: 0 ダウト！、1 サイコロを開ける、2 数える、3 判定と勝者、4 優勝。実況がその文を読み始めた時か、STAGE_MS の時刻に進む
@@ -32,8 +31,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 骨組み ---------- */
   const status = h("p", { class: "status", role: "status" }, "接続しています…"), corner = { blue: h("section", { class: "corner blue" }), red: h("section", { class: "corner red" }) };
   const center = h("section", { class: "center" }), panel = h("section", { class: "panel" }), log = h("section", { class: "log" });
-  const voice = createVoice({ audience: watching, hello: HELLO, onoff: () => { if (reading) said(); }, onidle: () => said(), get: (line, signal) => sound(line.id, signal) });
-  const sfx = createSfx({ base: `${BASE}/sfx/`, audience: watching });
+  const audio = createSound({ audience: watching, sfx: { base: `${BASE}/sfx/` }, voice: { hello: HELLO, onoff: () => { if (reading) said(); }, onidle: () => said(), get: (line, signal) => sound(line.id, signal) } }), { voice, sfx, bgm } = audio;
   // 読み終わったことを部屋に知らせる（待つ設定の時だけ、部屋が使う）
   function said() { if (reading) tell({ type: "read", rev: reading }); reading = 0; }
   const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => { chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
@@ -41,7 +39,7 @@ export function enterRoom(root, roomId, role, token) {
   label();
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
-  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, voice.el, sfx.el, peek || [], copyButton("URLをコピー", location.href, "btn small plain"))), ring);
+  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, audio.el, peek || [], copyButton("URLをコピー", location.href, "btn small plain"))), ring);
   // フォーカスのある欄に届いた変更だけは、その欄から離れた時に反映する（移った先が決まってから調べる）
   panel.addEventListener("focusout", () => setTimeout(() => lobby?.update(), 0));
 
@@ -90,7 +88,7 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game; if (!prev || !g || prev.rev === v.rev) return;
     if (doubted) {
       const { by } = g.history.at(-1).challenge;
-      sfx.stop(); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
+      sfx.stop(); bgm.hush(3); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
     }
     if (v.phase !== "bidding") return;
     if (prev.matchNo !== v.matchNo || prev.game?.round !== g.round) {

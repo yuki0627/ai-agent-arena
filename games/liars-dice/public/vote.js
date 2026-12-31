@@ -5,7 +5,7 @@ import { beast, die, logo } from "./art.js";
 import { live } from "./live.js";
 import { STAGE_MS } from "./presets.js";
 import { askSound, buzz, howto } from "./effects.js";
-import { createSfx } from "/sfx.js";
+import { createSound } from "/sound.js";
 
 const SIDES = ["blue", "red"];
 export const share = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : "0%");
@@ -29,11 +29,11 @@ function memory(roomId) {
 }
 
 export function enterVote(root, roomId) {
-  const mine = memory(roomId), status = h("p", { class: "status", role: "status" }, "接続しています…"), main = h("main", { class: "poll" }), sfx = createSfx({ base: `${BASE}/sfx/` }), ask = askSound(sfx), rules = howto();
+  const mine = memory(roomId), status = h("p", { class: "status", role: "status" }, "接続しています…"), main = h("main", { class: "poll" }), audio = createSound({ sfx: { base: `${BASE}/sfx/` } }), { sfx } = audio, ask = askSound(sfx), rules = howto();
   let v = null, choice = null, stage = 2, timers = []; // stage: 0 ダウト！、1 判定、2 優勝まで。会場の画面より先に答えを出さない
   const sending = new Set(); // 返事を待っている試合の番号
   root.className = "room audience";
-  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status, sfx.el), main);
+  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status, audio.el), main);
   const net = live({ root, roomId, role: "audience", apply, onlost() { status.textContent = "接続が切れました。つなぎ直しています…"; } });
   const match = () => v.matchNo + (v.phase === "lobby" ? 1 : 0), nameOf = (s) => v.players[s].name;
 

@@ -47,7 +47,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // onoff: 読み上げが切られた時に呼ぶ（なくてもよい）
 // onidle: 頼まれた文を全部読み終えた時に呼ぶ（なくてもよい）
 // 読んでいる間かどうかは、window の "arena-voice" イベント（detail.speaking）でも知らせる。効果音（/sfx.js）が、声の間だけ音量を下げる
-// 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める
+// 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める、on() = 入れてあるか、open() = 音が出る状態か
 export function createVoice({ get, audience = false, hello = null, onoff = null, onidle = null }) {
   const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
@@ -149,5 +149,5 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
   function hush() { drop([...queue, current]); queue = []; stop?.(); }
 
   draw();
-  return { el, play, hush };
+  return { el, play, hush, on: () => on, open };
 }

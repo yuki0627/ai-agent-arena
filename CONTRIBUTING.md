@@ -125,38 +125,57 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 
 ライアーズダイスの `src/lines.js`（文の組み立て）・`src/room.js` の `voice`・`public/room.js` の `speak` が見本です。
 
-### 効果音を付ける
+### 音を付ける（「音」のパネル・効果音・BGM）
 
-名前を書いて鳴らすだけの、共通の部品があります。声が流れている間は自動で音量が下がり、mp3 がまだない音はブラウザの合成音で鳴ります。
+声・効果音・BGM は、`/sound.js` の `createSound` がまとめて作ります。`el` を画面に置くと「音」のボタンになり、押すと、3つの入切と音量、BGM の曲を選べます。選んだ内容は次に開いた時も残り、最初から鳴るのは観戦画面だけです。
 
-1. **鳴らす音を `games/<id>/sfx.json` に書く。** 名前は英小文字・数字・ハイフン
+```js
+import { createSound } from "/sound.js";
+const { el, voice, sfx, bgm } = createSound({
+  audience: role === "spectator",                    // 会場で映す画面だけ true。1人で遊ぶ部屋の手元も true でよい
+  voice: { get: (line, signal) => fetchVoice(line.id, signal) }, // 「声を付ける」の createVoice と同じ設定。省くと声なし
+  sfx: { base: `${BASE}/sfx/` },
+  bgm: { track: "rock" },                            // このゲームの最初の曲（なくてもよい）
+});
+sfx.play("doubt");
+sfx.play("count", { rate: 1.2, delay: 0.3, pan: -0.5, volume: 0.6 }); // 高さ・0.3秒後・左寄り・小さめ
+sfx.stop();     // 鳴っている効果音を全部止める
+bgm.hush(2);    // 2秒だけ BGM を消す（見せ場の前の静けさ）
+bgm.level(0.6); // 場面に合わせて BGM を小さくする（0〜1）
+if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
+```
 
-   ```json
-   { "doubt": { "prompt": "Dramatic accusation stinger, deep impact, short", "seconds": 1.4, "scene": "ダウトを言った時", "synth": "hit", "volume": 0.9 } }
-   ```
+画面が一度押されるまでは鳴りません（ブラウザの決まり）。その間、ボタンには「画面を押すと音が出ます」と出ます。声が流れている間は、効果音と BGM の音量が自動で下がります。
 
-   | 項目 | 意味 |
-   |---|---|
-   | `prompt` | ElevenLabs に渡す英語の文。動作・場所・雰囲気を書く |
-   | `seconds` | 長さ。0.5〜5秒。作る時に1秒40クレジットかかる。1つのゲームの合計は20秒くらいまで |
-   | `scene` | 鳴る場面 |
-   | `synth` | mp3 がない時の合成音。`tick`・`click`・`shake`・`whoosh`・`hit`・`open`・`win`・`lose`・`rise`・`fanfare`・`alert` |
-   | `volume` | 音量。1 が標準（なくてもよい） |
-2. **画面で鳴らす。** `sfx.el`（入切のボタンと音量）を画面に置く
+**効果音を足す。** `games/<id>/sfx.json` に書きます。mp3（`games/<id>/public/sfx/<名前>.mp3`、1つのゲームで合計1MBまで）がない音は、ブラウザの合成音で鳴ります。
 
-   ```js
-   import { createSfx } from "/sfx.js";
-   const sfx = createSfx({ base: `${BASE}/sfx/`, audience: role === "spectator" }); // 最初から鳴るのは観戦画面だけ
-   sfx.play("doubt");
-   sfx.play("count", { rate: 1.2, delay: 0.3 }); // 高さを変える・0.3秒後に鳴らす
-   sfx.stop(); // 鳴っている音を全部止める
-   if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
-   ```
+```json
+{ "slam": { "scene": "カップを伏せる", "synth": "hit", "volume": 0.9, "seconds": 0.6,
+    "mix": [{ "file": "impact-sounds/impactWood_heavy_000" }, { "file": "casino-audio/dice-throw-2", "at": 0.03, "volume": 0.35 }] } }
+```
 
-   画面が一度押されるまでは鳴らない（ブラウザの決まり）。同じ名前を0.09秒以内に続けて呼ぶと、2回目は鳴らない
-3. **mp3 を作る（管理者向け）。** `node scripts/make-sfx.js` で、作る音と使うクレジットが出る。`--go` を付けると、ない音と、文か秒数を変えた音だけを作る。キーには Sound Effects の権限が要る
+| 項目 | 意味 |
+|---|---|
+| `scene` | 鳴る場面（必ず書く） |
+| `synth` | mp3 がない時の合成音。`tick`・`click`・`shake`・`whoosh`・`hit`・`open`・`win`・`lose`・`rise`・`fanfare`・`alert`。ゲーム専用の合成音は `sfx: { synth: { 名前: (audio, out, at, rate) => {} } }` で渡せる |
+| `volume` | 音量。1 が標準 |
+| `every` | 同じ音を続けて鳴らさない長さ（ミリ秒。標準は90） |
+| `max` | 同じ音が同時に鳴る数 |
+| `mix`・`seconds` | 重ねる音源と、できあがりの長さ。音源ごとに `at`（始まりの秒）・`rate`（高さ）・`volume`・`low`（この高さより上を削る）を付けられる |
+| `source` | `mix` を使わずに自分で mp3 を作った時の、出どころとライセンス |
 
-効果音にも、伏せている情報を出さない。相手に見えていない手や出目で、鳴らす音を変えない。出どころのはっきりしない音源をリポジトリに入れない。
+`node scripts/make-sound.js --from <音源のフォルダ>` が、`mix` のとおりに重ね、大きさをそろえて mp3 にします（ffmpeg が要ります）。
+
+**BGM の曲を足す。** mp3 を `site/bgm/` に置き、`site/bgm/tracks.json` に1行足すと、全部のゲームのパネルに出ます。
+
+```json
+{ "id": "night", "name": "夜の街", "file": "night.mp3", "author": "作者", "page": "https://配布ページ", "license": "CC0 1.0" }
+```
+
+- 大きさは -23 LUFS くらいにそろえる。曲は全部で8MBまで
+- 繰り返す範囲は `loop: [始まり, 終わり]`（秒）。省くと全体を繰り返す。mp3 は頭と終わりに短い無音が付くので、途切れさせたくない時は、曲の前後に続きの音を0.25秒ずつ足し、その内側を `loop` にする。元の曲と長さが分かれば、`source`・`length` を書いて `make-sound.js` で作れる
+
+**音源の決まり。** 使えるのは、CC0 か、自分で作った音だけです。出どころを必ず書き、[SOUNDS.md](SOUNDS.md) にも足してください。有料サービスで作った音は、単体のファイルとして配ることを禁じている場合があるので入れません。効果音にも、伏せている情報を出さない（相手に見えていない手や出目で、鳴らす音を変えない）でください。
 
 ## 書き方の目安
 
