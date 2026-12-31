@@ -10,8 +10,9 @@ export function progress(store = shelf()) {
   const v = read(store);
   return { at: isRival(v?.at) ? v.at : 0, best: Number.isInteger(v?.best) ? Math.max(0, Math.min(RIVALS.length, v.best)) : 0 };
 }
-// 勝った時に1回だけ進める。前に勝った部屋の結果を開き直しても、戻らない
+// いまの相手に勝った時に、1回だけ進める。前に勝った部屋の結果を開き直しても、戻らない
 export function beat(rival, roomId, matchNo, store = shelf()) {
+  if (rival !== progress(store).at) return;
   const seen = count(read(store)?.seen, roomId, matchNo); if (!seen) return;
   try { store.setItem(KEY, JSON.stringify({ at: (rival + 1) % RIVALS.length, best: Math.max(progress(store).best, rival + 1), seen })); } catch { /* 残せなくても遊べる */ }
 }

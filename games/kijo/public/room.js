@@ -29,7 +29,9 @@ export function enterRoom(root, roomId, role, token) {
   const stop = (title, text) => { over = true; audio.end(); root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me, sounds); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
   const steps = new Set(); // 絵に合わせて、出すのを待っている物
+  const drop = () => { for (const s of steps) if (!s.keep) { clearTimeout(s.id); steps.delete(s); } }; // 決着の文（keep）のほかは、出すのをやめる
   const hush = () => { clearTimeout(ending); for (const s of steps) clearTimeout(s.id); steps.clear(); voice.hush(); };
+  const cutOff = () => { drop(); if (view?.phase !== "over" && ![...steps].some((s) => s.keep)) voice.hush(); }; // 通信が切れた時。もう届いた決着の音と声は、最後まで出す
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: (why) => H.say(why ?? "敵を押すと狙い撃ち、自分の兵士を引っぱると移動", why ? "warn" : "") });
   root.className = `room ${role}`;
@@ -51,7 +53,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 接続 ---------- */
   function connect() {
     // 鍵は URL に載せず、WebSocket のサブプロトコルで渡す
-    clearTimeout(waiting); hush();
+    clearTimeout(waiting); cutOff();
     const s = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`, ["kijo", `t.${token}`]));
     s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; } };
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else arrive(JSON.parse(e.data)); };
@@ -68,12 +70,15 @@ export function enterRoom(root, roomId, role, token) {
   }
   // 電波が悪い時は、切れたと分かるまで時間がかかる。試合の場面が届かなくなったら、先に知らせる
   // 相手の通信が切れた時も、急に動かなくなった理由が分かるように出す
+  let goneAt = 0; // 相手の通信が切れたと知った時刻
   setInterval(() => {
     if (over || ws?.readyState !== 1) return void (link.textContent = LOST);
     const mine = view?.phase === "playing" && heard && performance.now() - heard > 1500, foe = view?.phase === "playing" && me && view.sides[other(me)], gone = foe && foe.kind === "human" && !foe.here;
-    link.textContent = !mine && gone ? "相手の通信が切れました。試合は続いています" : LOST; link.hidden = !mine && !gone;
+    if (!gone) goneAt = 0; else goneAt ||= performance.now();
+    const tell = gone && performance.now() - goneAt < 5000; // 試合は続くので、戦場をずっとは隠さない
+    link.textContent = !mine && tell ? "相手の通信が切れました。試合は続いています" : LOST; link.hidden = !mine && !tell;
   }, 500);
-  function lost() { hush(); gap = true; for (const id of late) clearTimeout(id); late.clear(); stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
+  function lost() { cutOff(); gap = true; for (const id of late) clearTimeout(id); late.clear(); stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
     const s = ws, from = Date.now();
@@ -96,6 +101,7 @@ export function enterRoom(root, roomId, role, token) {
   function inStep(work, { keep = false, drawn } = {}) {
     if (document.hidden) { if (keep) work(); return; }
     const due = stage.last?.t ?? 0, until = performance.now() + 3000, wait = { id: 0, keep }, run = () => { steps.delete(wait); work(); };
+    if (!keep && !drawn && due <= stage.skipped) return; // 飛ばした場面の出来事
     drawn ??= () => stage.at >= due;
     const look = () => {
       if (drawn() || stage.finale?.step > 0) wait.id = setTimeout(run, 60);
@@ -104,7 +110,7 @@ export function enterRoom(root, roomId, role, token) {
     };
     steps.add(wait); look();
   }
-  stage.onskip = () => { for (const s of steps) if (!s.keep) { clearTimeout(s.id); steps.delete(s); } };
+  stage.onskip = drop;
 
   // 実況。字幕と声、流れの変わり目の大きな文字
   function told(m) {

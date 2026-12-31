@@ -49,8 +49,9 @@ test("進み具合: 勝つと次の相手へ進み、同じ結果を開き直し
   const s = store(); assert.deepEqual(progress(s), { at: 0, best: 0 });
   beat(0, "a", 1, s); beat(0, "a", 1, s); assert.deepEqual(progress(s), { at: 1, best: 1 }); assert.match(invite(progress(s)), /^2人目 /);
   beat(1, "b", 1, s); beat(2, "b", 2, s); beat(0, "a", 1, s); assert.deepEqual(progress(s), { at: 3, best: 3 }, "前に勝った部屋の結果を開き直しても、戻らない");
-  beat(5, "b", 5, s); assert.deepEqual(progress(s), { at: 0, best: 6 }); assert.match(invite(progress(s)), /全部勝った/);
-  beat(0, "b", 6, s); assert.deepEqual(progress(s), { at: 1, best: 6 }); assert.match(invite(progress(s)), /^2人目 /);
+  beat(5, "x", 1, s); beat(0, "old", 1, s); assert.equal(progress(s).at, 3, "いまの相手のほかに勝っても、進まない");
+  beat(3, "b", 3, s); beat(4, "b", 4, s); beat(5, "b", 5, s); assert.deepEqual(progress(s), { at: 0, best: 6 }); assert.match(invite(progress(s)), /全部勝った/);
+  beat(0, "a", 1, s); assert.equal(progress(s).at, 0, "1周した後に、前の周の結果を開いても進まない"); beat(0, "b", 6, s); assert.deepEqual(progress(s), { at: 1, best: 6 }); assert.match(invite(progress(s)), /^2人目 /);
 });
 
 test("進み具合: 保存した物が壊れていても、保存できなくても、1人目から遊べる", () => {

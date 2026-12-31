@@ -34,7 +34,7 @@ export class Stage {
     this.guide = null; // 操作の下見（control.js が置く）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
-    this.at = -1; this.prize = null; // prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
+    this.at = this.skipped = -1; this.prize = null; // skipped: 最後に飛ばした場面の時刻、prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
     this.setupScene();
@@ -166,7 +166,7 @@ export class Stage {
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.gone(g);
-    this.director.reel.clear(); this.blast = null; this.slowly = 0; this.at = -1; this.prize = null; this.struck = this.fine = false; // at: 描き終えた場面の時刻
+    this.director.reel.clear(); this.blast = null; this.slowly = 0; this.at = this.skipped = -1; this.prize = null; this.struck = this.fine = false; // at: 描き終えた場面の時刻
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.walls = null; this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
@@ -175,7 +175,7 @@ export class Stage {
     if (this.last && frame.t < this.last.t) this.reset(); // 次の試合が始まった
     // 隠れたタブでは描画が止まる。通信が切れていた時も同じで、たまった演出は流さず、最新の場面から描き直す
     const skipped = document.hidden || this.frames.length > 40 || (this.last && frame.t - this.last.t > 1);
-    if (skipped) { this.frames = []; this.history = []; this.first = false; frame = { ...frame, events: [] }; this.director.reel.forget(frame.t); this.onskip(); }
+    if (skipped) { this.frames = []; this.history = []; this.first = false; frame = { ...frame, events: [] }; this.director.reel.forget(frame.t); this.skipped = frame.t; this.onskip(); }
     this.history.push(frame); if (this.history.length > 40) this.history.shift(); // 決着の後に、もう一度見せる分
     this.frames.push(frame); this.last = frame; this.lastAt = performance.now();
     if (this.now === null || Math.abs(frame.t - DELAY - this.now) > (this.me ? 0.5 : 1)) this.now = frame.t - DELAY;

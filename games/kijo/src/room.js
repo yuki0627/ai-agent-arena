@@ -430,7 +430,7 @@ export class KijoRoom extends DurableObject {
     if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
-    const t = this.battle.time, out = this.battle.order(role, cmd); // t: 受けた時刻。結果が写るのは、これより後の場面
+    const t = Math.round(this.battle.time * 1000) / 1000, out = this.battle.order(role, cmd); // t: 受けた時刻（場面の時刻と同じ丸め方）。結果が写るのは、これより後の場面
     try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, t, ...out })); } catch { /* 切れた */ }
   }
 

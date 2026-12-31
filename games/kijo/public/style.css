@@ -289,5 +289,5 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
   .room[data-phase="over"] .paper { margin-bottom: 0; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }
-@media (max-width: 380px) { .ladder li { width: 28px; height: 28px; border-width: 2px; } .ladder li + li { margin-left: 10px; } .ladder li + li::before { right: calc(100% + 2px); width: 10px; } }
+@media (max-width: 380px) { .result footer .btn { padding: 8px 2px; font-size: .95rem; } .ladder li { width: 28px; height: 28px; border-width: 2px; } .ladder li + li { margin-left: 10px; } .ladder li + li::before { right: calc(100% + 2px); width: 10px; } }
 @media (prefers-reduced-motion: reduce) { *,*::before, *::after { transition: none !important; animation: none !important; } }
