@@ -39,6 +39,9 @@ export function newToken() {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
+// API の鍵は URL に載せない（URL は記録に残る）。Authorization: Bearer <トークン> から読む
+export const bearer = (request) => request.headers.get("authorization")?.match(/^Bearer ([\w-]{22})$/i)?.[1] ?? null;
+
 // 形（22文字）は秘密ではないので先に調べる。中身は、どこで違っても同じ時間がかかる方法で比べる
 const TOKEN = /^[\w-]{22}$/;
 export function sameToken(given, expected) {

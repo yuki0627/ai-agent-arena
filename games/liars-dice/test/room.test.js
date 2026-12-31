@@ -4,6 +4,8 @@ import a from "node:assert/strict";
 import { BASE, ai, human, makeRoom, makeServer, program } from "./helpers.js";
 import { sameToken, newToken } from "../src/http.js";
 
+const { KEEP_MS, MAX_AUDIENCE, MAX_WAITING } = await import("../src/room.js"); // helpers.js の差し替えの後に読む
+
 const KEY = "test-key-not-real";
 const other = (s) => (s === "blue" ? "red" : "blue");
 const realFetch = globalThis.fetch;
@@ -24,25 +26,48 @@ function mockClaude(ms = 1200) {
 }
 async function finish(room, max = 200) { for (let i = 0; i < max; i++) { const v = await room.state("spectator"); if (v.phase === "match_over") return v; await room.ring(); } throw new Error("終わらない"); }
 
-t("部屋の作成: 128bit の番号とトークン、役割ごとの3つのURL", async () => {
+// 次の1手がない時の alarm は、保存期限の時刻だけに予約してある
+const idle = (r, why) => { a.equal(r.obj.room.nextAt, null, why); a.equal(r.ctx.alarmAt, r.obj.room.usedAt + KEEP_MS, why); };
+
+t("部屋の作成: 128bit の番号とトークン、役割ごとの3つのURLと、鍵のない観客用のURL", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "dice", blue: human("たろう"), red: program("ロボ") });
   const all = [r.roomId, ...Object.values(r.tokens)]; a.equal(new Set(all).size, 4); for (const x of all) a.match(x, /^[\w-]{22}$/);
   for (const role of ["spectator", "blue", "red"]) a.equal(r.made.urls[role], `https://dice.test${BASE}/r/${r.roomId}/${role}#${r.tokens[role]}`);
+  a.equal(r.made.urls.vote, `https://dice.test${BASE}/r/${r.roomId}/vote`); idle(r);
   const v = await r.state("blue"); a.equal(v.phase, "lobby"); a.equal(v.mode, "dice"); a.equal(v.players.blue.name, "たろう"); a.equal(v.players.red.kind, "program");
 });
 t("トークン: 違う・空・別の役割・別の部屋のものは、どの入口でも断る", async () => {
   const s = makeServer(), r = await makeRoom(s), r2 = await makeRoom(s);
   for (const [role, token] of [["blue", "x"], ["blue", ""], ["blue", r.tokens.red], ["blue", r.tokens.spectator], ["spectator", r.tokens.blue], ["blue", r2.tokens.blue], ["host", r.tokens.blue], ["__proto__", ""], ["constructor", "x"]]) {
-    a.equal((await r.raw("GET", "state", role, token)).status, 401); a.equal((await r.raw("POST", "start", role, token, {})).status, 401); a.equal((await r.socket(role, token)).status, 401);
+    a.equal((await r.send("GET", "state", role, token)).status, 401); a.equal((await r.send("POST", "start", role, token, {})).status, 401);
+    const ws = await r.socket(role, token); a.deepEqual([ws.code, ws.received], [4401, []]);
   }
-  a.equal((await s.call("GET", `/api/rooms/${newToken()}/state?role=blue&token=${r.tokens.blue}`)).status, 404);
+  for (const headers of [{}, { authorization: r.tokens.blue }, { authorization: `Basic ${r.tokens.blue}` }]) a.equal((await s.call("GET", `/api/rooms/${r.roomId}/state?role=blue`, undefined, headers)).status, 401);
+  a.equal((await s.call("GET", `/api/rooms/${newToken()}/state?role=blue`, undefined, { authorization: `Bearer ${r.tokens.blue}` })).status, 404);
   const t1 = newToken(); a.ok(sameToken(t1, t1)); for (const x of [t1 + "a", t1.slice(1), "", null, undefined]) a.ok(!sameToken(x, t1)); a.ok(!sameToken("", ""));
 });
 t("入口: 知らない道・違う方法・壊れた本文・長すぎる本文・WebSocket でない接続を断る", async () => {
   const s = makeServer(), r = await makeRoom(s);
   a.equal((await s.call("GET", "/api/rooms")).status, 405); a.equal((await s.call("GET", "/api/nothing")).status, 404); a.equal((await s.call("POST", `/api/rooms/${r.roomId}/create`, {})).status, 404);
-  a.equal((await r.raw("GET", "start", "blue")).status, 405); a.equal((await s.call("POST", "/api/rooms", "{")).status, 400); a.equal((await s.call("POST", "/api/rooms", { blue: { strategy: "あ".repeat(30000) } })).status, 413);
-  a.equal((await s.call("GET", `/ws/rooms/${r.roomId}?role=blue&token=${r.tokens.blue}`)).status, 426); a.equal((await s.call("GET", "/r/x/blue")).text, `page ${BASE}/`);
+  a.equal((await r.send("GET", "start", "blue")).status, 405); a.equal((await s.call("POST", "/api/rooms", "{")).status, 400); a.equal((await s.call("POST", "/api/rooms", { blue: { strategy: "あ".repeat(30000) } })).status, 413);
+  a.equal((await s.call("GET", `/ws/rooms/${r.roomId}`)).status, 426); a.equal((await s.call("GET", "/r/x/blue")).text, `page ${BASE}/`);
+});
+t("鍵の渡し方: URL に鍵を載せる古い画面は、鍵が正しくても受け付けず、開き直すよう伝える", async () => {
+  const s = makeServer(), r = await makeRoom(s), old = `?role=blue&token=${r.tokens.blue}`;
+  for (const [method, action] of [["GET", "state"], ["POST", "start"]]) { const x = await s.call(method, `/api/rooms/${r.roomId}/${action}${old}`, method === "POST" ? {} : undefined); a.deepEqual([x.status, x.body.error.code], [401, "old_client"]); a.match(x.body.error.message, /再読み込み/); }
+  // WebSocket は、つなげても名乗らない限り何も届かず、人数にも数えない
+  const ws = (await s.call("GET", `/ws/rooms/${r.roomId}${old}`, undefined, { upgrade: "websocket" })).webSocket; await r.post("spectator", "config", { mode: "dice" });
+  a.deepEqual(ws.received, []); a.equal((await r.state("red")).players.blue.connected, false); await r.obj.webSocketMessage(ws.peer, "sync"); a.equal(ws.code, 4401);
+});
+t("WebSocket の名乗り: 読めないもの・長すぎるもの・形の違うものは、何も渡さずに切る。名乗った役割は休止しても残る", async () => {
+  const r = await makeRoom(makeServer()), hello = { type: "hello", role: "blue", token: r.tokens.blue };
+  for (const text of ["", "{", "null", "[]", new ArrayBuffer(8), JSON.stringify({ ...hello, type: "hi" }), JSON.stringify({ ...hello, role: "constructor" }), JSON.stringify({ ...hello, token: undefined }), JSON.stringify({ ...hello, pad: "x".repeat(200) })]) { const ws = await r.knock(); await r.obj.webSocketMessage(ws.peer, text); a.deepEqual([ws.code, ws.received], [4401, []], String(text)); }
+  const ws = await r.socket("blue"); r.restart(); await r.obj.webSocketMessage(ws.peer, "sync"); a.deepEqual([ws.received.length, ws.received.at(-1).view.role, ws.received.at(-1).view.players.blue.connected], [2, "blue", true]);
+});
+t("名乗らない接続: 50本までで、古いものから切る。15秒を過ぎたものも、次の接続の時に切る。使っている画面は切らない", async () => {
+  const r = await makeRoom(makeServer()), used = await r.socket("blue"), first = await r.knock(); mock.timers.tick(1);
+  for (let i = 1; i < MAX_WAITING; i++) await r.knock(); a.equal(first.code, null); await r.knock(); a.equal(first.code, 4408); a.equal(used.code, null);
+  mock.timers.tick(15001); const late = await r.knock(); a.equal(r.ctx.getWebSockets().length, 2); a.deepEqual([used.code, late.code], [null, null]);
 });
 t("設定: 自分の分だけ変えられ、字数を超えると断る。ホストは両方とルールを変えられる", async () => {
   const r = await makeRoom(makeServer());
@@ -64,7 +89,7 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
   await r.post("spectator", "start"); let rounds = 0;
   for (;;) {
     let v = await r.state("spectator"); if (v.phase === "match_over") break;
-    const first = v.game.turn, foe = other(first); a.equal(r.ctx.alarmAt, null);
+    const first = v.game.turn, foe = other(first); idle(r);
     a.equal((await r.move(foe, { action: "bid", count: 1, face: 1 })).body.error.code, "not_your_turn"); a.equal((await r.move(first, { action: "doubt" })).status, 400); a.equal((await r.move("spectator", { action: "bid", count: 1, face: 1 })).status, 403);
     const mine = (await r.move(first, { action: "bid", count: 6, face: 6, say: "全部6だ", think: "人の本音は受け取らない" })).body; a.equal(mine.game.dice[foe], null); a.equal(mine.game.bids[0].think, "");
     const seen = await r.state(foe); a.equal(seen.game.dice[first], null); a.ok(!("truth" in seen.game.bids[0])); a.equal(seen.options.low, null); a.equal(seen.options.canDoubt, true);
@@ -72,13 +97,13 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
     v = (await r.move(foe, { action: "doubt" })).body; rounds++;
     a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 2500); await r.ring(); }
   }
-  const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 2500); a.equal(v.stats.aiStats.calls, 0); a.equal(r.ctx.alarmAt, null);
+  const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 2500); a.equal(v.stats.aiStats.calls, 0); idle(r);
 });
 t("練習プログラム同士: alarm だけで決着まで進む。間隔は700ms。途中で休止しても続く", async () => {
   for (const mode of ["rounds", "dice"]) for (let i = 0; i < 20; i++) {
     const r = await makeRoom(makeServer(), { mode, blue: program("A"), red: program("B") }); await r.post("spectator", "start"); await r.ring();
     let v = await r.state("spectator"); a.equal(v.game.bids.length, 1); a.equal(r.ctx.alarmAt - Date.now(), 700);
-    r.restart(); v = await finish(r); a.equal(v.stats.totalRounds, v.game.history.length); a.ok(v.game.winner); a.equal(v.stats.aiStats.fallbacks, 0); a.equal(r.ctx.alarmAt, null);
+    r.restart(); v = await finish(r); a.equal(v.stats.totalRounds, v.game.history.length); a.ok(v.game.winner); a.equal(v.stats.aiStats.fallbacks, 0); idle(r);
   }
 });
 t("alarm が早く来ても、予約がないのに来ても、手は進まない。予約が消えたら入れ直す", async () => {
@@ -87,7 +112,7 @@ t("alarm が早く来ても、予約がないのに来ても、手は進まな�
 });
 t("WebSocket: 接続直後に役割ごとの状態が届き、手のたびに更新され、プレイヤーには秘密が混ざらない", async () => {
   const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), ws = {};
-  for (const role of ["spectator", "blue", "red"]) { const res = await r.socket(role); a.equal(res.status, 101); ws[role] = res.webSocket; a.equal(ws[role].received[0].view.role, role); }
+  for (const role of ["spectator", "blue", "red"]) { ws[role] = await r.socket(role); a.equal(ws[role].received[0].view.role, role); }
   a.deepEqual(ws.spectator.received.at(-1).view.players.red.connected, true); await r.post("spectator", "start"); await finish(r);
   for (const side of ["blue", "red"]) for (const { view: v } of ws[side].received) {
     a.equal(v.role, side); for (const x of v.game ? [...v.game.bids, ...v.game.history.flatMap((h) => [...h.bids, h.challenge])] : []) a.equal("think" in x, x.by === side);
@@ -160,20 +185,20 @@ t("人の手の余分な項目: think などに何が入っていても 500 に�
 });
 t("試合前の切断: 待っていた相手が出ていけば始まる。準備がまだの人間や、残っている画面があれば待つ", async () => {
   for (const how of ["webSocketClose", "webSocketError"]) {
-    const r = await makeRoom(makeServer(), { blue: human("A"), red: ai("B") }), tabs = [(await r.socket("red")).webSocket, (await r.socket("red")).webSocket], seat = (await r.socket("blue")).webSocket;
+    const r = await makeRoom(makeServer(), { blue: human("A"), red: ai("B") }), tabs = [await r.socket("red"), await r.socket("red")], seat = await r.socket("blue");
     a.equal((await r.post("blue", "start")).body.phase, "lobby"); await r.obj[how](tabs[0].peer); a.equal((await r.state("blue")).phase, "lobby");
     await r.obj[how](tabs[1].peer); a.equal((await r.state("blue")).phase, "bidding"); a.equal(seat.received.at(-1).view.phase, "bidding");
   }
-  let r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }), ws = (await r.socket("red")).webSocket; await r.post("blue", "start"); await r.obj.webSocketClose(ws.peer); a.equal((await r.state("blue")).phase, "lobby");
-  r = await makeRoom(makeServer(), { blue: ai("A"), red: ai("B") }); ws = (await r.socket("red")).webSocket; await r.obj.webSocketClose(ws.peer); a.equal((await r.state("blue")).phase, "lobby"); // だれも準備完了を押していない
+  let r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }), ws = await r.socket("red"); await r.post("blue", "start"); await r.obj.webSocketClose(ws.peer); a.equal((await r.state("blue")).phase, "lobby");
+  r = await makeRoom(makeServer(), { blue: ai("A"), red: ai("B") }); ws = await r.socket("red"); await r.obj.webSocketClose(ws.peer); a.equal((await r.state("blue")).phase, "lobby"); // だれも準備完了を押していない
 });
 t("進行の復旧: 予約が消えた時も、時刻を過ぎて動かない時も、sync や state の問い合わせで入れ直して最後まで進む", async () => {
-  const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), ws = (await r.socket("blue")).webSocket; await r.post("spectator", "start"); const at = r.ctx.alarmAt;
+  const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), ws = await r.socket("blue"); await r.post("spectator", "start"); const at = r.ctx.alarmAt;
   const ask = { sync: () => r.obj.webSocketMessage(ws.peer, "sync"), state: () => r.state("blue") };
   for (const how of ["sync", "state"]) { r.ctx.alarmAt = null; await ask[how](); a.equal(r.ctx.alarmAt, at, how); }
   mock.timers.tick(at - Date.now() + 2000); await ask.sync(); a.equal(r.ctx.alarmAt, at); // 少しの遅れでは触らない
   mock.timers.tick(2000); for (const how of ["sync", "state"]) { r.ctx.alarmAt = Date.now() + 60000; await ask[how](); a.equal(r.ctx.alarmAt, Date.now(), how); }
-  a.equal((await finish(r)).phase, "match_over"); await ask.sync(); a.equal(r.ctx.alarmAt, null);
+  a.equal((await finish(r)).phase, "match_over"); await ask.sync(); idle(r);
 });
 t("AI を呼んでいる途中で落ちても、部屋の合計と試合の記録がずれない", async () => {
   const r = await makeRoom(makeServer({ ANTHROPIC_API_KEY: KEY }), { blue: ai("A"), red: ai("B") }); await r.post("spectator", "start");
@@ -190,7 +215,7 @@ t("全体の上限: 1日の呼び出しを全部の部屋で合計し、届い�
   a.equal(calls.length, 3);
   mock.timers.setTime(Date.now() + 86_400_000); await r2.post("spectator", "rematch"); await finish(r2); a.equal(calls.length, 6);
   a.deepEqual(s.open("__global_quota__").ctx.db.prepare("SELECT used FROM quota").all().map((x) => x.used), [3]); // 前の日の分は残さない
-  a.equal((await s.call("GET", "/api/rooms/__global_quota__/state?role=spectator&token=")).status, 404);
+  a.equal((await s.call("GET", "/api/rooms/__global_quota__/state?role=spectator")).status, 404);
 });
 t("全体の回数を確認できない時は、AI を呼ばずに代打ちで続ける", async () => {
   const calls = mockClaude(10), s = makeServer({ ANTHROPIC_API_KEY: KEY }), real = s.env.LIARS_DICE_ROOM; s.env.LIARS_DICE_ROOM = { getByName: (name) => (name === "__global_quota__" ? { takeDailyCall: async () => { throw new Error("down"); } } : real.getByName(name)) };
@@ -205,5 +230,70 @@ t("設定: 観戦者と本人が別の項目を同時に変えても、両方が
 t("再戦: 試合が終わるまでは断る。同じURLのまま、すぐ次の試合か、作戦を直す画面へ", async () => {
   const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }); a.equal((await r.post("blue", "rematch")).status, 409); await r.post("spectator", "start"); a.equal((await r.post("blue", "rematch")).status, 409); await finish(r);
   let v = (await r.post("red", "rematch")).body; a.deepEqual([v.phase, v.matchNo, v.game.round, v.game.history.length, v.stats.totalMoves], ["bidding", 2, 1, 0, 0]); await finish(r);
-  v = (await r.post("blue", "rematch", { edit: true })).body; a.deepEqual([v.phase, v.game, v.stats], ["lobby", null, null]); a.equal((await r.post("blue", "config", { strategy: "練り直した" })).body.players.blue.strategy, "練り直した"); a.equal(r.ctx.alarmAt, null);
+  v = (await r.post("blue", "rematch", { edit: true })).body; a.deepEqual([v.phase, v.game, v.stats], ["lobby", null, null]); a.equal((await r.post("blue", "config", { strategy: "練り直した" })).body.players.blue.strategy, "練り直した"); idle(r);
+});
+
+/* ---------- 保存期限 ---------- */
+const DAY = 24 * 60 * 60 * 1000;
+t("保存期限: 最後に使ってから14日で、名前・作戦・トークンごと消える。開いたままの画面は閉じ、その後は 404", async () => {
+  a.equal(KEEP_MS, 14 * DAY);
+  for (const play of [false, true]) {
+    const s = makeServer(), r = await makeRoom(s, { blue: program("A"), red: program("B") }), ws = [await r.socket("blue"), await r.socket("audience", null)]; if (play) { await r.post("spectator", "start"); await finish(r); }
+    const at = r.ctx.alarmAt; await r.ring(); a.equal(Date.now(), at); a.deepEqual(r.ctx.tables(), []); a.equal(r.ctx.alarmAt, null); a.deepEqual(ws.map((x) => x.code), [4404, 4404]);
+    for (const restart of [false, true]) { if (restart) r.restart(); a.equal((await r.send("GET", "state", "blue")).status, 404); a.equal((await r.post("audience", "vote", { voter: newToken(), side: "blue" })).status, 404); await a.rejects(r.knock(), /404/); await r.obj.alarm(); a.deepEqual(r.ctx.tables(), []); }
+  }
+});
+t("保存期限: 開く・操作する・画面を開き続けるたびに延びる。細かい時刻は書き直さない", async () => {
+  const r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }), born = Date.now(); mock.timers.tick(30 * 60 * 1000); await r.state("blue"); a.equal(r.obj.room.usedAt, born); // 1時間以内は書かない
+  const ws = await r.socket("blue"), uses = [() => r.state("blue"), () => r.post("blue", "config", { name: "C" }), () => r.obj.webSocketMessage(ws.peer, "sync"), () => r.send("GET", "state", "audience", null), () => r.socket("red")];
+  for (const use of uses) { mock.timers.tick(13 * DAY); await use(); a.equal(r.obj.room.usedAt, Date.now()); r.restart(); a.equal(r.obj.room.usedAt, Date.now()); if (r.ctx.alarmAt <= Date.now() + DAY) { await r.ring(); a.ok(r.obj.room); idle(r); } }
+  a.equal((await r.post("spectator", "start")).status, 200); await r.ring(); a.equal(r.obj.room, null); // 人の番のまま放っておいても消える
+});
+t("保存期限: 鍵が違う問い合わせでは延びない", async () => {
+  const r = await makeRoom(makeServer()), at = r.obj.room.usedAt; mock.timers.tick(DAY); await r.send("GET", "state", "blue", newToken()); await r.socket("blue", newToken()); await r.knock(); a.equal(r.obj.room.usedAt, at);
+});
+t("保存期限: 消すのに失敗したら、部屋を残したまま失敗を伝え、次の alarm で消す", async () => {
+  const r = await makeRoom(makeServer()), real = r.ctx.storage.deleteAll; r.ctx.storage.deleteAll = async () => { throw new Error("storage"); }; await a.rejects(r.ring(), /storage/); a.ok(r.obj.room);
+  r.ctx.storage.deleteAll = real; await r.obj.alarm(); a.equal(r.obj.room, null);
+});
+t("前からある部屋: 投票の表も、最後に使った時刻も、キャッチコピーもない保存から、そのまま続けられ、期限も付く", async () => {
+  const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), { db } = r.ctx, { config, progress } = db.prepare("SELECT config, progress FROM room").get();
+  const old = JSON.parse(config), before = JSON.parse(progress); for (const s of ["blue", "red"]) delete old.sides[s].intro; delete before.usedAt; delete before.covers;
+  db.prepare("UPDATE room SET config = ?, progress = ?").run(JSON.stringify(old), JSON.stringify(before)); db.exec("DROP TABLE vote"); r.ctx.alarmAt = null; r.restart();
+  const v = await r.state("spectator"); a.equal(v.players.blue.intro, ""); a.ok(v.players.blue.catch); idle(r); a.equal(r.obj.room.usedAt, Date.now());
+  a.equal((await r.post("audience", "vote", { voter: newToken(), side: "red" })).status, 200); await r.post("spectator", "start"); a.equal((await finish(r)).votes.total, 1);
+});
+
+/* ---------- 勝者予想 ---------- */
+t("予想: 始まるまでは選び直せて1つの端末で1票。始まると締め切り、終わると当たった人数が出る", async () => {
+  const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), me = newToken(), vote = (voter, side) => r.post("audience", "vote", { voter, side }), host = await r.socket("spectator"), fan = await r.socket("audience", null);
+  a.equal((await vote(me, "blue")).status, 200); await vote(me, "blue"); const x = (await vote(me, "red")).body; a.deepEqual([x.role, x.votes], ["audience", { open: true, blue: 0, red: 1, total: 1, right: null }]);
+  for (let i = 0; i < 3; i++) await vote(newToken(), "blue"); for (const ws of [host, fan]) a.deepEqual(ws.received.at(-1).view.votes, { open: true, blue: 3, red: 1, total: 4, right: null });
+  r.restart(); await r.post("spectator", "start"); const late = await vote(newToken(), "blue"); a.deepEqual([late.status, late.body.error.code], [409, "vote_closed"]);
+  const v = await finish(r); a.deepEqual(v.votes, { open: false, blue: 3, red: 1, total: 4, right: { blue: 3, red: 1 }[v.game.winner] }); a.deepEqual(fan.received.at(-1).view.votes, v.votes);
+});
+t("予想: 再戦では必ず0に戻る。すぐの再戦は予想なし、作戦を直す再戦ではまた受け付ける", async () => {
+  const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }), me = newToken(), vote = () => r.post("audience", "vote", { voter: me, side: "blue" });
+  for (const edit of [false, true]) { if ((await r.state("spectator")).phase === "lobby") { await vote(); await r.post("spectator", "start"); } await finish(r); const v = (await r.post("spectator", "rematch", { edit })).body; a.equal(v.votes.total, 0); a.equal(v.votes.open, edit); r.restart(); a.equal((await r.state("spectator")).votes.total, 0); }
+  a.equal((await vote()).body.votes.total, 1);
+});
+t("予想: 形の違うものは断り、観客のURLではほかの操作ができず、ほかの役割は予想できない", async () => {
+  const r = await makeRoom(makeServer()), good = { voter: newToken(), side: "blue" };
+  for (const bad of [{}, { ...good, side: "green" }, { ...good, side: "__proto__" }, { ...good, voter: "x" }, { ...good, voter: 5 }, { ...good, voter: [good.voter] }]) a.equal((await r.post("audience", "vote", bad)).status, 400);
+  for (const action of ["config", "start", "move", "rematch"]) a.equal((await r.post("audience", action, {})).status, 403, action);
+  for (const role of ["spectator", "blue", "red"]) a.equal((await r.post(role, "vote", good)).status, 403, role); a.equal((await r.state("spectator")).phase, "lobby");
+});
+t("予想: 票も観客の画面も、上限を超えたら断る。すでに入れた人は選び直せる", async () => {
+  const r = await makeRoom(makeServer()), me = newToken(), vote = (voter, side) => r.post("audience", "vote", { voter, side }); await vote(me, "blue"); for (let i = 1; i < MAX_AUDIENCE; i++) await vote(newToken(), "blue");
+  const x = await vote(newToken(), "blue"); a.deepEqual([x.status, x.body.error.code], [409, "vote_full"]); a.equal((await vote(me, "red")).body.votes.red, 1);
+  for (let i = 0; i < MAX_AUDIENCE; i++) a.equal((await r.socket("audience", null)).code, null); a.equal((await r.socket("audience", null)).code, 4429); a.equal((await r.socket("blue")).code, null);
+});
+
+/* ---------- 作り話用の手 ---------- */
+t("作り話用の手: ラウンドごとに振り、その間は変わらない。AI への指示文にだけ入り、画面には出ない。合わない出目の話は伏せる", async () => {
+  const prompts = []; globalThis.fetch = async (_u, init) => { const p = JSON.parse(init.body).messages[0].content; prompts.push(p); const low = p.split("# いま言える宣言")[1].match(/^(\d)の目: (\d)個=/m); return reply(low ? { think: "本音", action: "bid", face: +low[1], count: +low[2], say: "全部1だ。全部2だ。さあ" } : { action: "doubt", say: "ふふ" }); };
+  const r = await makeRoom(makeServer({ ANTHROPIC_API_KEY: KEY }), { blue: ai("A"), red: ai("B") }), ws = await Promise.all(["spectator", "blue", "red"].map((x) => r.socket(x))); await r.post("spectator", "start"); await r.ring(); const first = r.obj.room.covers; r.restart(); await r.ring(); await r.ring(); a.deepEqual(r.obj.room.covers, first);
+  const v = await finish(r); a.equal(first.at, "1-1"); a.equal(r.obj.room.covers.at, `1-${v.game.history.length}`); for (const p of prompts) a.match(p, /\[[1-6](,[1-6]){2}\] を持っているふり/);
+  for (const b of v.game.history[0].bids) { const c = first[b.by], all = (n) => c.every((d) => d === n); a.equal(b.say, all(1) ? "全部1だ。…さあ" : all(2) ? "…全部2だ。さあ" : "…さあ"); }
+  for (const x of ws) a.ok(!JSON.stringify(x.received).includes("covers"));
 });
