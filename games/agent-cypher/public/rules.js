@@ -98,26 +98,26 @@ const FOE = "(?:敵|相手)", NOT_FOE_HP = /(?:敵|相手)の?(?:HP|体力|残�
 const COND_WORDS = [
   [/(?:安全な|安全)?(?:円|エリア|サークル|安全地帯)の?外/, () => ({ kind: "outside_zone" })],
   [/(?:円|エリア)の(?:端|はし|ふち|縁)/, () => ({ kind: "near_edge" })],
-  [/(?:敵|相手)の?(?:HP|体力)[^、。]*?(\d+)[^、。]*?(?:以下|未満|より低|を切)/i, (m) => ({ kind: "enemy_hp_below", value: +m[1] })],
+  [/(?:敵|相手)の?(?:HP|体力)[^、。]*?(\d{1,3})[^、。]*?(?:以下|未満|より低|を切)/i, (m) => ({ kind: "enemy_hp_below", value: +m[1] })],
   [/(?:弱った|弱っている|瀕死の|HPが低い|体力が低い|HPの低い)(?:敵|相手)がい(?:たら|れば|る)/i, () => ({ kind: "enemy_hp_below", value: 40 })],
-  [/(?:HP|体力)[^、。]*?(\d+)[^、。\d]*?(?:以下|未満|より低|を切|を下回)/i, (m) => ({ kind: "hp_below", value: +m[1] })],
-  [/(?:HP|体力)[^、。]*?(\d+)[^、。\d]*?(?:以上|より高|あれば|ある)/i, (m) => ({ kind: "hp_above", value: +m[1] })],
+  [/(?:HP|体力)[^、。]*?(\d{1,3})[^、。\d]*?(?:以下|未満|より低|を切|を下回)/i, (m) => ({ kind: "hp_below", value: +m[1] })],
+  [/(?:HP|体力)[^、。]*?(\d{1,3})[^、。\d]*?(?:以上|より高|あれば|ある)/i, (m) => ({ kind: "hp_above", value: +m[1] })],
   [/(?:HP|体力)が(?:減|少な|低|やば|危な|ピンチ|半分)[^、。]*?(?:たら|れば|とき|時|なら|ときは|時は|と、|けれ)/i, (m) => ({ kind: "hp_below", value: /半分/.test(m[0]) ? 50 : 40 })],
   [/(?:HP|体力)が(?:高|多|十分|満タン)[^、。]*/i, () => ({ kind: "hp_above", value: 60 })],
   [/ピンチ(?:なら|になったら|の時|のとき)?/, () => ({ kind: "hp_below", value: 35 })],
   [/回復(?:アイテム)?が?(?:あれば|出たら|出ていれば|出てい?る|出現したら|ある)/, () => ({ kind: "item_ready" })],
-  [/(?:電力|エネルギー)[^、。]*?(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
-  [/(?:電力|エネルギー)[^、。]*?(\d+)[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
+  [/(?:電力|エネルギー)[^、。]*?(\d{1,3})[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
+  [/(?:電力|エネルギー)[^、。]*?(\d{1,3})[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
   [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "dash_short" })],
   [/(?:電力|エネルギー)が?(?:あれば|ある|足り|残って|十分)[^、。]*/, () => ({ kind: "energy_above", value: 40 })],
   [/(?:オーバーヒート|熱で(?:攻撃でき|撃て|止ま))[^、。]*/, () => ({ kind: "overheated" })],
-  [/熱(?:量)?[^、。]*?(\d+)[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
-  [/熱(?:量)?[^、。]*?(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "heat_below", value: +m[1] })],
+  [/熱(?:量)?[^、。]*?(\d{1,3})[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
+  [/熱(?:量)?[^、。]*?(\d{1,3})[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "heat_below", value: +m[1] })],
   [/熱(?:量)?が(?:高|たま|溜ま|上が)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "heat_above", value: 70 })],
   [/ミサイルが(?:あれば|残って|ある|撃てる)[^、。]*?(?:ば|たら|とき|時|なら|うち|間)?/, () => ({ kind: "missile_left" })],
-  [/(?:残り時間)[^、。]*?(\d+)秒/, (m) => ({ kind: "time_after", value: 90 - m[1] })],
-  [/(?:開始)?(\d+)秒(?:より後|以降|経ったら|たったら|後|を過ぎ|過ぎ)[^、。]*?(?:は|たら|ら|に)?/, (m) => ({ kind: "time_after", value: +m[1] })],
-  [/(?:開始|最初の|最初は)?(?:から)?(\d+)秒(?:まで|以内|間)?は?/, (m) => ({ kind: "time_before", value: +m[1] })],
+  [/(?:残り時間)[^、。]*?(\d{1,3})秒/, (m) => ({ kind: "time_after", value: 90 - m[1] })],
+  [/(?:開始)?(\d{1,3})秒(?:より後|以降|経ったら|たったら|後|を過ぎ|過ぎ)[^、。]*?(?:は|たら|ら|に)?/, (m) => ({ kind: "time_after", value: +m[1] })],
+  [/(?:開始|最初の|最初は)?(?:から)?(\d{1,3})秒(?:まで|以内|間)?は?/, (m) => ({ kind: "time_before", value: +m[1] })],
   [/(?:最初|序盤|開始直後)は/, () => ({ kind: "time_before", value: 20 })],
   [/(?:終盤|最後)は/, () => ({ kind: "time_after", value: 60 })],
   [/(?:敵が|相手が)?(?:残り|のこり)(\d)(?:機|体|人)/, (m) => ({ kind: "alive_at_most", value: +m[1] })],
@@ -182,14 +182,17 @@ const HAS_COND = /(?:たら|れば|なら|とき|時|以外|まで|以降)/;
 const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
 function* sentences(text) {
   for (const s of text.split(/[。;！!]+/)) {
-    let now = "";
-    for (const line of s.split("\n")) { now += line.trim(); if (now && !GOES_ON.test(now) && readClause(now, null)) { yield now; now = ""; } }
+    let now = "", joined = 0;
+    for (const line of s.split("\n").map((x) => x.trim()).filter(Boolean)) {
+      now += line; // つなぐのは4行まで。長い文を何度も読み直して、時間がかかりすぎないようにする
+      if (++joined >= 4 || (!GOES_ON.test(now) && readClause(now, null))) { yield now; now = ""; joined = 0; }
+    }
     if (now) yield now;
   }
 }
 export function wordRules(text) {
   const rules = [];
-  for (const sentence of sentences(zen(String(text ?? "")))) {
+  for (const sentence of sentences(zen(String(text ?? "")).slice(0, MAX_TEXT * 2))) {
     const parts = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-]|\d{1,2}(?!\d|\s*(?:秒|対|機|体|人|%|割|発|つ|以)))\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
     // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
     const clauses = []; let now = "";

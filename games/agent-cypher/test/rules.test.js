@@ -43,3 +43,8 @@ t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () 
   const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
   a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
 });
+t("言葉の一致: 300字の意地悪な文でも、すぐ終わる", () => {
+  const start = performance.now();
+  for (const head of ["", "敵の体力", "熱量", "HP"]) for (const unit of ["1", "1\n", "体力1", "HP1\n", "ﷺ", "ﷺ\n", "\n", "敵が近"]) wordRules([...(head + unit.repeat(300))].slice(0, MAX_TEXT).join(""));
+  a.ok(performance.now() - start < 1000);
+});
