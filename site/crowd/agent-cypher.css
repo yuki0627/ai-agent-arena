@@ -11,7 +11,7 @@ body.crowd-page { --ink: #15161b; --deep: #0c0c10; --bone: #f2f0ea; --dim: #b9b5
 /* 名前を入れる。受付の画面と同じく、左にそろえて上から並べる */
 .crowd-page .crowd-phone .entry { align-content: start; text-align: left; } .crowd-page .crowd-phone .entry .hint { text-align: left; }
 .crowd-page .crowd-phone h1 { text-shadow: none; } .crowd-page .crowd-phone .entry h1, .crowd-page .crowd-phone .ask:is(.right, .wrong) h1 { font: 400 1.65rem/1.35 "Reggae One", "Zen Kaku Gothic New", sans-serif; } .crowd-page .crowd-phone .ask.right h1 { font-size: 2.4rem; }
-.crowd-page .crowd-phone .entry input { border: 2px solid var(--line); border-radius: 0; background: var(--deep); color: var(--bone); font-weight: 700; font-size: 1.25rem; text-align: left; } .crowd-page .crowd-phone .entry input::placeholder { color: var(--dim); }
+.crowd-page .crowd-phone .entry input { border: 2px solid #7f808a; border-radius: 0; background: var(--deep); color: var(--bone); font-weight: 700; font-size: 1.25rem; text-align: left; } .crowd-page .crowd-phone .entry input::placeholder { color: var(--dim); }
 .crowd-page .crowd-phone .go { border: 3px solid var(--deep); border-radius: 0; background: var(--go); color: var(--deep); box-shadow: 4px 4px 0 var(--deep); }
 .crowd-page .crowd-phone :is(.hint, .rename) { color: var(--dim); } .crowd-page .crowd-phone .hint { text-wrap: balance; }
 
