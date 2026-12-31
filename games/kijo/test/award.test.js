@@ -76,6 +76,26 @@ test("点は付いたのに返事だけが消えた時は、もう一度頼ん�
   }
 });
 
+const bets = (p) => p.got.filter((m) => m.type === "tell" && /予想/.test(m.text)).map((m) => m.text);
+
+test("勝つ方の予想が当たったかは、結果を読む間に2回知らせる（知らせは4秒で消え、届かないこともある）。すぐ次の試合を始めた時は、1回だけ", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const how of ["そのまま", "1回目が届かない", "すぐ再戦"]) {
+    const { seat, room, yuki, haru } = await decided(); let n = how === "1回目が届かない" ? 2 : 0; seat.fault = (m, x) => (m === "tell" && /予想/.test(x) && n-- > 0 ? "lost" : null);
+    const wait = left(room); if (how === "すぐ再戦") { await room.post("spectator", "rematch"); calm(room); }
+    await pass(wait + READ + 5000); const times = how === "そのまま" ? 2 : 1; assert.equal(yuki.view.stay.id, "fan-2");
+    assert.deepEqual(bets(yuki), Array(times).fill("予想が当たり！ 勝ったのは青軍（+1点）"), how); assert.deepEqual(bets(haru), Array(times).fill("予想ははずれ… 勝ったのは青軍"), how);
+  }
+  // 結果を読んでいる途中で次の試合を始めたら、2回目は出さない
+  const { room, yuki } = await decided(); await pass(left(room) + 3000); assert.equal(bets(yuki).length, 1); await room.post("spectator", "rematch"); calm(room); await pass(8000); assert.equal(bets(yuki).length, 1);
+});
+
+test("引き分けの時は、勝つ方の予想を選んだ人に、点が付かないことを知らせる", async (t) => {
+  clock(t);
+  const { room, yuki, haru, scores } = await decided(); room.obj.room.due.winner = null; await pass(left(room) + 500);
+  for (const p of [yuki, haru]) assert.deepEqual(bets(p), ["引き分けでした。勝つ方の予想に、点は付きません"]); assert.deepEqual(scores(), [1, 0]);
+});
+
 test("聞いた物がもう無くて点を付けられない時は、つながっているのに6回付かなければあきらめ、次の推しを聞く。サーバーが入れ替わっても、数え直さない", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   for (const swap of [false, true]) {

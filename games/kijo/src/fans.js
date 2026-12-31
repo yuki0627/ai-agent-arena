@@ -34,6 +34,7 @@ export class Fans {
     this.onfree = () => {}; // 途中の投票や予想を片付けた時に呼ぶ
     this.nopoint = 0; // 推しを聞けず、声援だけを送る試合の番号
     this.guessed = 0; //勝つ方の予想を、最後に聞いた試合の番号
+    this.telling = null; // 予想の当たり・はずれを知らせている印。次の推しか声援を出したら、2回目は出さない
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
     this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
     this.fell = 0; // この試合で、最初の1人が倒れた時刻
@@ -51,7 +52,7 @@ export class Fans {
     return !this.left.size;
   }
   async ask(no) {
-    this.likes.clear(); this.bet = null; this.padded = 0; await this.crowd.cheer(null);
+    this.likes.clear(); this.bet = this.telling = null; this.padded = 0; await this.crowd.cheer(null);
     return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "いちばん多く倒せば1点。倒れたら別の兵士を応援できます（点は最初の推しで決まる）", options: SOLDIERS, stay: true, secret: false, points: true });
   }
   // 推しを締め切る。まだ差が付いていない今のうちに、勝つ方の予想を聞き（bet() が true の時だけ）、その後ろに声援のボタンを用意しておく。
@@ -80,7 +81,7 @@ export class Fans {
   // start: この試合で選んだ推しから始める。前の試合の相手は残らない。だれも立っていなければ（相打ち）、ボタンを片付ける
   // points: false は、推しを聞けなかった試合（一番の働きの1点は付かない）。倒れて出し直す時も、同じ文にする
   async pad(no, points = this.nopoint !== no) {
-    if (!points) this.nopoint = no;
+    this.telling = null; if (!points) this.nopoint = no;
     const options = SIDES.flatMap((s) => this.up.filter((x) => x.id.startsWith(s)));
     this.padded = no; return this.crowd.cheer(!options.length ? null : { id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（${points ? "1点は最初の推しで決まる" : "この試合は、点は付きません"}）`, options, words: ["がんばれ！", "いけー！", "よけて！"], start: `fan-${no}` });
   }
@@ -153,7 +154,9 @@ export class Fans {
     if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number))) return false;
     await this.crowd.cheer(null); if (!bet) return true;
     const id = `win-${no}`; if (!await this.crowd.show(id, winner)) return false;
-    for (const s of winner ? SIDES : []) await this.crowd.tell(s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s });
+    // 予想の当たり・はずれは、結果の画面には残せない（観客席が残して見せるのは、推しの方）。知らせは4秒で消え、その時につながっていないスマホには届かないので、結果を読む間に、もう一度だけ出す
+    const now = (this.telling = {}), tell = async () => { for (const s of SIDES) await this.crowd.tell(!winner ? "引き分けでした。勝つ方の予想に、点は付きません" : s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s }); };
+    await tell(); this.later(READ / 2, () => this.run(() => this.telling === now && tell()));
     return true;
   }
   // 次へ進む時に、残っている知らせと予約をやめる。続きの予約は、部屋（openSeats）が取り直す
