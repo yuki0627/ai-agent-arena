@@ -19,7 +19,6 @@ import { Tweezers } from "./tweezers.js";
 import { Battlefield, cellIndex, dist, rowsOf } from "./shared/battlefield.js";
 import { DESKS } from "./shared/desks.js";
 import { DROP, FRAG, RULES, SIDES, SNIPE, SOLDIER } from "./shared/rules.js";
-import { SPAN } from "./shared/answer.js";
 
 const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07; // DELAY は、少し過去を描くと、通信が揺れてもなめらかに見える
 const TILT = new T.Quaternion(), AXIS = new T.Vector3();
@@ -183,15 +182,23 @@ export class Stage {
     this.reset(); this.history = history;
     this.frames = frames.map((f, i) => (i ? f : { ...f, events: [] })); this.now = frames[0].t; this.last = frames.at(-1); this.replaying = rate; this.rate = rate;
   }
-  // 答え合わせ。試合の途中の場面を、命令が動いた少し前から流す。返り値は、流す秒数
-  taped(at) { return this.tape.some((f) => f.t <= at) && this.tape.some((f) => f.t >= at + 1); }
-  clip(at, side, downs) {
-    const from = at - 0.6, foe = SIDES.findIndex((s) => s !== side), fell = this.tape.filter((f) => f.t >= from && f.t <= at + SPAN + 0.6 && f.events.some((e) => e[0] === "die" && f.units.find((u) => u[0] === e[1])?.[1] === foe));
-    const to = downs && fell.length ? fell[Math.min(downs, fell.length) - 1].t + 1.2 : at + 3, frames = this.tape.filter((f) => f.t >= from && f.t <= to);
+  // 答え合わせの1場面。命令が動いた（at）少し前から、最後に倒した時（fell。倒していなければ null）の少し後まで
+  span(at, fell) {
+    const from = at - 0.6, to = fell === null ? at + 3 : fell + 1.2;
+    return { length: to - from, frames: this.tape.filter((f) => f.t >= from && f.t <= to) };
+  }
+  // その場面を流せるか。通信が切れて、途中や倒した所が抜けた場面は流さない（1秒は、push が「抜けた」とみなす間と同じ）
+  taped(at, fell) {
+    const { frames } = this.span(at, fell);
+    return frames[0]?.t <= at && frames.at(-1).t >= (fell ?? at + 1) - 0.1 && frames.every((f, i) => !i || f.t - frames[i - 1].t <= 1);
+  }
+  // 試合の途中の場面を流す。返り値は、流す秒数。場面が無ければ、何もせずに 0
+  clip(at, fell) {
+    const { length, frames } = this.span(at, fell); if (!frames.length) return 0;
     this.finale?.dispose(); this.finale = null; this.marks = true; this.alone = {};
-    this.replay(frames, to - from, 1); this.cutTo(); this.director.set("wide"); this.director.focus = null;
+    this.replay(frames, length, 1); this.cutTo(); this.director.set("wide"); this.director.focus = null;
     for (const f of frames) this.foresee(f);
-    return to - from + 0.6;
+    return length + 0.6;
   }
   // 最後の場面に戻す。この後に show("end") で、結果の紙の後ろの場面にする
   endClip() {

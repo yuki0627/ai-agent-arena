@@ -3,6 +3,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
+test("答え合わせ: 観戦の通信が切れて抜けた場面は選ばない。流せる場面が無くても、止まらずに次へ進む", async (t) => {
+  globalThis.matchMedia ??= () => ({ matches: false });
+  const { Stage } = await import("../public/stage.js"), { scenesOf, fellAt } = await import("../public/shared/answer.js"), frame = (n) => ({ t: n / 10, units: [], events: [] });
+  const tape = Array.from({ length: 401 }, (_, n) => frame(n)).filter((f) => f.t <= 15 || f.t >= 28), ran = [], s = Object.assign(Object.create(Stage.prototype), { tape, finale: null, director: { set() {}, focus: null }, reset() {}, cutTo() {}, foresee() {}, replay: (frames) => ran.push(frames.length) });
+  assert.equal(s.taped(5, null), true); assert.equal(s.taped(20, null), false, "丸ごと抜けた"); assert.equal(s.taped(14.5, 29), false, "途中が抜けた"); assert.equal(s.taped(27.5, null), false, "始まりが抜けた"); assert.equal(s.taped(38, 40), true, "試合の終わり");
+  assert.equal(s.clip(20, null), 0); assert.deepEqual(ran, []); assert.ok(s.clip(5, 7) > 3); assert.equal(ran.length, 1);
+  const by = { side: "blue", number: 1 }, falls = [{ t: 22, side: "orange", by, cause: "shot" }], order = (when, at, downs) => ({ when, do: "x", at: [at], downs: [downs] }), sides = { blue: { orders: [order("a", 20, 1), order("b", 5, 0)] }, orange: {} };
+  assert.deepEqual(scenesOf(sides, { winner: "blue", falls, ok: (at, c) => s.taped(at, fellAt(c, falls)) }).map((c) => c.at), [5]);
+
+  const dom = new JSDOM("<!doctype html>"), old = globalThis.document; globalThis.document = dom.window.document; t.after(() => { globalThis.document = old; });
+  const { answerShow } = await import("../public/answer.js"), view = { sides: { blue: { name: "A" }, orange: { name: "B" } }, answer: { need: ["blue"], texts: { blue: "守る" } }, last: { sides: { blue: { orders: [order("a", 7, 0)] }, orange: { orders: [] } } } };
+  let done = 0; const show = answerShow({ view, stage: { taped: () => true, clip: () => 0, endClip() {} }, done: () => done++ }); show.el.querySelector(".btn.go").click(); assert.equal(done, 1); show.end();
+});
+
+test("答え合わせ: 敵が自分たちの手榴弾で倒れた分は、勝った側が倒した人数に入れない。場面は、本当に倒した所まで流す", async () => {
+  const { fellAt, scenesOf } = await import("../public/shared/answer.js"), by = { side: "blue", number: 2 };
+  const falls = [{ t: 29, side: "orange", by: { side: "orange", number: 1 }, own: true, cause: "frag" }, { t: 30, side: "orange", by, cause: "shot" }], [last] = scenesOf({ blue: {}, orange: {} }, { winner: "blue", falls });
+  assert.equal(last.downs, 1); assert.equal(fellAt(last, falls), 30);
+});
+
 test("答え合わせ: 文だけの画面は、長い作戦でも5秒までで次へ進む。画面のどこを押しても進み、「結果へ」は1回で終わる", async (t) => {
   const dom = new JSDOM("<!doctype html>"), old = globalThis.document; globalThis.document = dom.window.document; t.after(() => { globalThis.document = old; });
   t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -1,7 +1,7 @@
 // 作戦の答え合わせ。結果の紙の中の「見せる」の欄と、観戦の画面で流す場面。
 // 作戦の文は、作戦を書いた人が全員「見せる」を押した後にだけ、サーバーから届く（view.answer.texts）。
 import { SIDE_NAME, fill, h } from "./util.js";
-import { after, bestOrder, scenesOf } from "./shared/answer.js";
+import { after, bestOrder, fellAt, scenesOf } from "./shared/answer.js";
 
 const paperOf = (view, s) => h("section", { class: `side ${s}` }, h("h3", {}, view.sides[s].name, h("small", {}, "が書いた作戦")), h("p", { class: "words" }, view.answer.texts[s] || "（何も書かずに、AIに任せた）"));
 
@@ -23,7 +23,7 @@ export function answerBox({ press, watch }) {
 
 // 観戦の画面で、作戦の文 → 命令が動いた場面 → いちばん多く倒した命令、の順に見せる。最後まで行くか「結果へ」を押すと done
 export function answerShow({ view, stage, done }) {
-  const { winner, falls } = view.last, scenes = scenesOf(view.last.sides, { limit: 3, winner, falls, ok: (at) => stage.taped(at) }), best = bestOrder(view.last.sides), el = h("div", { class: "reveal" });
+  const { winner, falls } = view.last, scenes = scenesOf(view.last.sides, { limit: 3, winner, falls, ok: (at, s) => stage.taped(at, fellAt(s, falls)) }), best = bestOrder(view.last.sides), el = h("div", { class: "reveal" });
   let step = -1, timer = 0, over = false;
   const next = h("button", { type: "button", class: "btn go", onclick: () => go() }, "次へ"), skip = h("button", { type: "button", class: "btn", onclick: () => end() }, "結果へ");
   const end = () => { if (over) return; over = true; clearTimeout(timer); el.remove(); stage.endClip(); done(); };
@@ -37,7 +37,8 @@ export function answerShow({ view, stage, done }) {
     }
     const s = scenes[step - 1];
     if (s) {
-      const seconds = stage.clip(s.at, s.side, s.downs), told = h("em", {}, " ");
+      const seconds = stage.clip(s.at, fellAt(s, falls)), told = h("em", {}, " ");
+      if (!seconds) return go(); // 流せる場面が無い
       setTimeout(() => { told.textContent = after(s.downs); }, Math.max(1, seconds - 1.6) * 1000);
       el.classList.add("scene");
       return put(seconds, h("div", { class: `order ${s.side}` }, h("small", {}, `${Math.round(s.at)}秒　${view.sides[s.side].name}${s.when ? "の作戦" : "が、最後に倒した所"}`), h("b", {}, s.when ? `${s.when} → ${s.do}` : s.do), told));
