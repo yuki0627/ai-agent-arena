@@ -183,7 +183,10 @@ export function enterRoom(root, roomId, role, token) {
     view = next; root.dataset.phase = view.phase;
     H.state(view); stage.near = view.tricks.camera;
     // 観客席の鍵（seat）が届くのは、推しか「物を落とす」がオンの部屋の、観戦の画面だけ
-    const turned = !me && !!view.seat !== !!crowd; if (turned) { if (view.seat) crowd = seats({ room: roomId, key: view.seat, stage, onview: (v) => screen?.asked?.(v) }); else { crowd.close(); crowd.el.remove(); crowd.list.remove(); crowd = null; } }
+    // 観客席は1日使わないと消え、作り直すと鍵が替わる。その時は、新しい鍵でつなぎ直す
+    const turned = !me && (view.seat ?? null) !== (before?.seat ?? null);
+    if (turned && crowd) { crowd.close(); crowd.el.remove(); crowd.list.remove(); crowd = null; }
+    if (turned && view.seat) crowd = seats({ room: roomId, key: view.seat, stage, onview: (v) => screen?.asked?.(v) });
     if (view.phase === "playing" && crowd) corner.append(crowd.el);
     stage.setDesk(view.desk.now); stage.onlay(); if (view.phase === "over") stage.fetchDesk(view.desk.next);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {

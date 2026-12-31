@@ -15,6 +15,7 @@ import { deskFor } from "../public/shared/desks.js";
 import { RIVALS, isRival } from "../public/shared/rivals.js";
 import { TRICKS } from "../public/tricks.js";
 import { mergeTricks } from "../../../site/tricks.js";
+import { KEEP_MS } from "../../../worker/crowd/room.js";
 import { takeRoom } from "../../../worker/rooms/index.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
@@ -22,6 +23,7 @@ const ROLES = ["spectator", ...SIDES];
 export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
 const TICK = STEP * 1000, SEND_EVERY = 2; // 計算は1秒に20回、配信はその半分
 const WATCH = 30000; // 試合の途中でサーバーが入れ替わっていないかを見る間隔
+const ROUNDS = 20; // 観客席の続きが済まない時に、見回る回数（10分）
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
 const ASK_LIMIT = 5000; // 設定を重くする時に、共通の受付の返事を待つ長さ
 const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、観戦の画面へ知らせる行動
@@ -66,8 +68,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh }));
+    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh, rounds } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh, rounds }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -262,7 +264,7 @@ export class KijoRoom extends DurableObject {
         const wait = due.at - Date.now(); if (wait > 0) return soon(wait);
         if (due.bet !== undefined && !await this.crew.award(due)) {
           // 観客席の返事は、届かなかった時と、聞いた物がもう無い時が、同じ null。つながっているのに TRIES 回付かなければ、もう無いとみなして先へ進む
-          if (!await this.crew.open()) return retry();
+          if (!await this.reach() || r.due !== due) return retry();
           due.tries = (due.tries ?? 0) + 1; this.save(); if (due.tries < TRIES) return retry();
           console.warn("kijo_award_lost");
         }
@@ -272,7 +274,7 @@ export class KijoRoom extends DurableObject {
       if (r.phase === "over" && this.reading > Date.now()) return soon(this.reading - Date.now()); // 当たり・はずれを読む間は、待つ
       if (r.messy || this.crew.left.size) {
         if (this.crew.voted) return; // この試合の投票の途中。一緒に消さないよう、投票が片付いてから（onfree）続きをする。先に推しを聞くと、その推しまで片付けてしまう
-        if (!await this.crew.tidy(r.messy)) return retry();
+        if (!await this.crew.tidy(r.messy)) { await this.reach(); return retry(); }
         if (r.messy) { r.messy = false; this.save(); }
       }
       if (!this.tricks.fan && r.asked) { r.asked = 0; this.save(); this.crew.off(); }
@@ -280,10 +282,17 @@ export class KijoRoom extends DurableObject {
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
       if (!this.tricks.fan || this.starting || (this.battle && !this.picking)) return; // 締め切った後の試合中は、待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;
-      if (r.asked === no) return;
-      if (!await this.crew.ask(no)) return retry(); // 返事だけが消えて、もう開いているかもしれない。聞き直すと前の答えが消えるが、開いているかを確かめる口が無いので、答えがたまる前に聞き直す
+      if (r.asked === no && !(Date.now() - r.askedAt >= KEEP_MS)) return; // 聞いてから1日たっていたら、観客席ごと消えているかもしれないので、聞き直す
+      // 返事だけが消えて、もう開いているかもしれない。聞き直すと前の答えが消えるが、開いているかを確かめる口が無いので、答えがたまる前に聞き直す
+      if (!await this.crew.ask(no)) { await this.reach(); return retry(); }
       r.asked = no; r.askedAt = Date.now(); this.save();
     });
+  }
+  // 頼みごとが通らなかった時に、観客席につながるかを見る。観客席は、使わないまま1日たつと、点ごと消える。消えていたら作り直し、新しい鍵を会場の画面に渡して、前の試合の続きは捨てる
+  async reach() {
+    const r = this.room, seat = await this.crew.open();
+    if (seat && seat !== r.seat) { Object.assign(r, { seat, due: null, messy: false, asked: 0 }); this.crew.left.clear(); this.commit(); }
+    return !!seat;
   }
 
   // 推しの締め切りと、勝つ方の予想。試合が始まったら、だれも倒れないうちに推しを締め切り、続けて予想を聞く。その後は、最後まで声援を送れる。
@@ -469,7 +478,7 @@ export class KijoRoom extends DurableObject {
     // 決着の場面（最後の一発 2.4秒・もう一度 4.6秒・勝ち名乗り 3.8秒）が終わる頃に、一番の働きを発表する。観戦の画面は、試合より2秒遅い
     const { matchNo: no } = r, { winner } = result, best = b.best(), at = Date.now() + (result.reason !== "wipeout" ? 6500 : this.tricks.again ? 13500 : 9000), fans = this.tricks.fan && r.seat;
     // 付ける前にサーバーが入れ替わっても続けられるよう、due は保存しておく。この試合の推しを聞いていなければ、点は付けず（bet が無い）、次の推しを聞く時刻だけを決める。前の試合の点が残っていれば（観客席が止まっていた時）、それを先に付ける
-    this.stop({ phase: "over", ...(fans && { due: { ...(r.due ?? (r.asked === no ? { no, best, winner, bet: this.crew.guessed === no } : { no })), at } }), last: { ...result, falls: b.falls, best, ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
+    this.stop({ phase: "over", rounds: 0, ...(fans && { due: { ...(r.due ?? (r.asked === no ? { no, best, winner, bet: this.crew.guessed === no } : { no })), at } }), last: { ...result, falls: b.falls, best, ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
     if (fans) { this.crew.shut(); this.ctx.waitUntil(this.openSeats()); }
   }
 
@@ -504,7 +513,9 @@ export class KijoRoom extends DurableObject {
     if (this.battle) return this.ctx.storage.setAlarm(Date.now() + WATCH);
     if (!this.room) return;
     this.broadcast(); this.ctx.waitUntil(this.openSeats());
-    if (this.unsettled()) await this.ctx.storage.setAlarm(Date.now() + WATCH);
+    // 観客席が止まったままなら、ROUNDS 回でやめる。回数は保存する（起きるたびに、新しいサーバーかもしれない）。次に決着した時と、観戦の画面が開いた時に、数え直す
+    const r = this.room; if (!this.unsettled() || (r.rounds ?? 0) >= ROUNDS) return;
+    r.rounds = (r.rounds ?? 0) + 1; this.save(); await this.ctx.storage.setAlarm(Date.now() + WATCH);
   }
   // 観客席に、前の試合の点か片付けが残っているか、結果の画面で次の推しをまだ聞いていない（観戦の画面が閉じていれば、開いた時に聞くので、見回らない）
   unsettled() {
@@ -519,6 +530,7 @@ export class KijoRoom extends DurableObject {
     this.ctx.acceptWebSocket(server, wait > 0 ? [role, `late-${r.fresh.no}`] : [role]);
     if (wait > 0) setTimeout(() => this.broadcast(), wait + 20);
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
+    if (role === "spectator" && r.rounds) { r.rounds = 0; this.save(); if (!this.battle && this.unsettled()) this.ctx.storage.setAlarm(Date.now() + WATCH).catch(() => {}); } // やめていた見回りを、また始める
     if (role === "spectator") { this.warm(); this.ctx.waitUntil(this.openSeats()); } // 待たない。できていない声は、ブラウザの声で読む
     if (this.battle) { this.sent = {}; this.sendFrame(false); }
     // 準備完了の後に切れた人が戻ってきて、これで全員そろうことがある。接続の返事は待たせない
