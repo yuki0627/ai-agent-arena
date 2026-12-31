@@ -15,7 +15,7 @@ export const FIRST = 25; // だれも倒れなくても、試合が始まって�
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
 export const SEEN = 3600;
-const TRIES = 6; export const AGAIN = 2000; // 締め切りと声援のボタンが観客席に届かなかった時に、やり直す回数と間
+export const TRIES = 6, AGAIN = 2000; // 締め切り・声援のボタン・点が観客席に届かなかった時に、やり直す回数と間
 const BET = 5000; // 勝つ方を予想できる長さ。この間は声援を送れないので、短くする
 export const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
@@ -138,17 +138,15 @@ export class Fans {
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
   }
-  // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。届いたら true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
+  // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。両方の返事があった時だけ true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
   async award({ no, best, winner, bet }) {
     this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
-    if (!await this.shown(`fan-${no}`, best && fanId(best.side, best.number))) return false;
+    if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number))) return false;
     await this.crowd.cheer(null); if (!bet) return true;
-    const id = `win-${no}`; if (!await this.shown(id, winner)) return false;
+    const id = `win-${no}`; if (!await this.crowd.show(id, winner)) return false;
     for (const s of winner ? SIDES : []) await this.crowd.tell(s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s });
     return true;
   }
-  // 観客席は、届かなかった時も、聞いた物がもう無い時も null を返す。つながっているのに2回続けて null なら、もう無いとみなして先へ進む
-  async shown(id, answer) { return !!(await this.crowd.show(id, answer) || (await this.crowd.status() && (await this.crowd.show(id, answer), true))); }
   // 次へ進む時に、残っている知らせと予約をやめる。続きの予約は、部屋（openSeats）が取り直す
   settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.likes.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); }
   off() { this.settle(); this.bet = null; return this.run(() => this.crowd.clear()); }

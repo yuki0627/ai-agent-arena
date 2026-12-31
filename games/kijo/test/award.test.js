@@ -44,6 +44,33 @@ test("結果の発表中にサーバーが入れ替わり、だれも何もし�
   const quiet = await decided(); await sleep(quiet.room, 60000); assert.deepEqual(quiet.scores(), [2, 0]); assert.equal(quiet.yuki.view.stay.id, "fan-2", "入れ替わらなければ、今までどおり"); assert.equal(quiet.room.ctx.alarmAt, null);
 });
 
+const cheered = (p) => p.got.filter((m) => m.type === "tell" && /予想が当たり/.test(m.text)).length;
+
+test("点を付ける頼みごとだけが失敗した時（ほかは届く）は、付いていないことを覚えておき、付くまでやり直す。付く前に「当たり」と知らせず、次の推しも聞かない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const id of ["fan-1", "win-1"]) {
+    const { seat, room, yuki, scores } = await decided(); let n = 3; seat.fault = (m, x) => (m === "show" && x === id && n-- > 0 ? "lost" : null);
+    await pass(left(room) + 3500); assert.ok(n < 2 && n > 0, `${id}: ${n}`); assert.ok(room.obj.room.due, `${id}: 付いていないのに、済んだことにしている`); assert.equal(cheered(yuki), 0, id); assert.equal(yuki.view.stay.id, "fan-1");
+    await pass(4000); assert.deepEqual(scores(), [2, 0], id); assert.equal(cheered(yuki), 1); assert.equal(room.obj.room.due, null); await pass(READ); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+test("点は付いたのに返事だけが消えた時は、もう一度頼んでも、点は1回だけ", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const id of ["fan-1", "win-1"]) {
+    const { seat, room, yuki, scores } = await decided(); let n = 2; seat.fault = (m, x) => (m === "show" && x === id && n-- > 0 ? "mute" : null);
+    await pass(left(room) + 5000); assert.ok(n < 0, id); assert.deepEqual(scores(), [2, 0], id); assert.equal(cheered(yuki), 1); await pass(READ); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+test("聞いた物がもう無くて点を付けられない時は、つながっているのに6回付かなければあきらめ、次の推しを聞く。サーバーが入れ替わっても、数え直さない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const swap of [false, true]) {
+    const { seat, room, yuki } = await decided(), tries = () => seat.of("show").length; seat.crowd.polls.delete("fan-1"); await pass(left(room) + 3000); assert.equal(tries(), 2);
+    if (swap) { crash(room); await room.join("spectator"); } await pass(30000); assert.equal(tries(), 6); assert.equal(room.obj.room.due, null); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
 test("観客席が止まっている間は、点を付けるのを待つ。届いてから、次の推しを聞く", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   const { seat, yuki, room, scores } = await decided(); seat.fault = () => "lost"; await sleep(room, 25000); assert.deepEqual(scores(), [0, 0]); seat.fault = () => null; await sleep(room, 60000);

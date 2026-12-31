@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
-import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ, SEEN } from "./fans.js";
+import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ, SEEN, TRIES } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -263,7 +263,12 @@ export class KijoRoom extends DurableObject {
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
       if (due) {
         const wait = due.at - Date.now(); if (wait > 0) return soon(wait);
-        if (due.bet !== undefined && !await this.crew.award(due)) return retry();
+        if (due.bet !== undefined && !await this.crew.award(due)) {
+          // 観客席の返事は、届かなかった時と、聞いた物がもう無い時が、同じ null。つながっているのに TRIES 回付かなければ、もう無いとみなして先へ進む
+          if (!await this.crew.open()) return retry();
+          due.tries = (due.tries ?? 0) + 1; this.save(); if (due.tries < TRIES) return retry();
+          console.warn("kijo_award_lost");
+        }
         if (r.due !== due) return soon(0); // 付けている間に、次の試合が決着した
         r.due = null; this.save(); if (due.bet !== undefined) this.reading = Date.now() + READ;
       }
