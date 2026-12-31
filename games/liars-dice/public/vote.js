@@ -27,17 +27,18 @@ function memory(roomId) {
 
 export function enterVote(root, roomId) {
   const mine = memory(roomId), status = h("p", { class: "status", role: "status" }, "接続しています…"), main = h("main", { class: "poll" });
-  let v = null, sending = false;
+  let v = null, choice = null; const sending = new Set(); // 返事を待っている試合の番号
   root.className = "room audience";
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status), main);
   const net = live({ root, roomId, role: "audience", apply, onlost() { status.textContent = "接続が切れました。つなぎ直しています…"; } });
   const match = () => v.matchNo + (v.phase === "lobby" ? 1 : 0), nameOf = (s) => v.players[s].name;
 
   async function choose(side) {
-    if (sending) return;
-    sending = true; draw();
-    try { await net.post("vote", { voter: mine.voter, side }); mine.keep(match(), side); } catch (e) { toast(e.message); if (e.status === 409) await net.refresh().catch(() => {}); }
-    sending = false; draw();
+    const at = match(); // 返事を待つ間に次の試合へ進んでも、押した時の試合への予想として扱う
+    if (sending.has(at)) return;
+    sending.add(at); draw();
+    try { await net.post("vote", { voter: mine.voter, side, match: at }); mine.keep(at, side); } catch (e) { toast(e.message); if (e.status === 409) await net.refresh().catch(() => {}); }
+    sending.delete(at); draw();
   }
 
   function apply(next) {
@@ -49,18 +50,31 @@ export function enterVote(root, roomId) {
     if (!v) return;
     const picked = mine.pick(match()), { votes, result } = v, over = v.phase === "match_over", open = votes.open;
     status.textContent = open ? "受付中" : over ? "試合終了" : `第${v.matchNo}試合 第${result.round}ラウンド`;
-    const card = (s) => {
-      const p = v.players[s], won = over && result.winner === s;
-      const inside = [beast(s), h("strong", {}, p.name), h("span", { class: "catch" }, `「${p.catch}」`), picked === s && h("em", {}, "あなたの予想"), won && h("em", { class: "gold" }, "勝者")];
-      const cls = `pick ${s} ${picked === s ? "mine" : ""} ${won ? "won" : ""}`;
-      return open ? h("button", { type: "button", class: cls, "aria-pressed": String(picked === s), disabled: sending, onclick: () => choose(s) }, inside) : h("div", { class: cls }, inside);
-    };
+    const inside = (s) => { const p = v.players[s]; return [beast(s), h("strong", {}, p.name), h("span", { class: "catch" }, `「${p.catch}」`), picked === s && h("em", {}, "あなたの予想"), over && result.winner === s && h("em", { class: "gold" }, "勝者")]; };
+    const look = (s) => `pick ${s} ${picked === s ? "mine" : ""} ${over && result.winner === s ? "won" : ""}`;
+    if (open) return drawOpen(picked, inside, look);
+    choice = null;
     const score = result && (v.mode === "dice" ? `残りサイコロ ${result.count.blue} 対 ${result.count.red}` : `${result.score.blue} 対 ${result.score.red}`);
-    const head = open ? "どちらが勝つ？" : !over ? "予想は締め切りました" : !picked ? `${nameOf(result.winner)}の優勝！` : picked === result.winner ? "当たり！" : "はずれ…";
-    const text = open ? (picked ? `「${nameOf(picked)}」で受け付けました。始まるまでは変えられます。` : "名前を押すと予想できます。始まると締め切ります。")
-      : over ? hitText(votes) : picked ? `あなたの予想は「${nameOf(picked)}」。会場の画面で見届けよう。` : "次の試合が始まる前に、また予想できます。";
-    fill(main, h("h1", { class: over && picked ? (picked === result.winner ? "hit" : "miss") : "" }, head), h("p", {}, text), score && h("p", { class: "tally" }, score),
-      h("div", { class: "picks" }, SIDES.map(card)), votes.total > 0 && split(votes, nameOf), open && h("p", { class: "note" }, `いま${votes.total}人が予想しています`));
+    const head = !over ? "予想は締め切りました" : !picked ? `${nameOf(result.winner)}の優勝！` : picked === result.winner ? "当たり！" : "はずれ…";
+    const text = over ? hitText(votes) : picked ? `あなたの予想は「${nameOf(picked)}」。会場の画面で見届けよう。` : "次の試合が始まる前に、また予想できます。";
+    fill(main, h("h1", { class: over && picked ? (picked === result.winner ? "hit" : "miss") : "" }, head), h("p", {}, text), h("p", { class: "tally" }, score),
+      h("div", { class: "picks" }, SIDES.map((s) => h("div", { class: look(s) }, inside(s)))), votes.total > 0 && split(votes, nameOf));
+  }
+
+  // 受付中は、だれかが予想するたびに届く。押している途中のボタンが入れ替わらないよう、ボタンは作り直さず、変わった所だけを直す
+  function drawOpen(picked, inside, look) {
+    if (!choice) {
+      choice = { text: h("p", {}), tally: h("div", { class: "now" }), shown: {}, buttons: Object.fromEntries(SIDES.map((s) => [s, h("button", { type: "button", onclick: () => choose(s) })])) };
+      fill(main, h("h1", {}, "どちらが勝つ？"), choice.text, h("div", { class: "picks" }, Object.values(choice.buttons)), choice.tally);
+    }
+    choice.text.textContent = picked ? `「${nameOf(picked)}」で受け付けました。始まるまでは変えられます。` : "名前を押すと予想できます。始まると締め切ります。";
+    for (const s of SIDES) {
+      const b = choice.buttons[s], now = JSON.stringify([v.players[s], picked === s]);
+      b.setAttribute("aria-disabled", String(sending.has(match()))); // disabled にすると、選んでいるボタンからフォーカスが外れる
+      if (choice.shown[s] === now) continue;
+      choice.shown[s] = now; b.className = look(s); b.setAttribute("aria-pressed", String(picked === s)); fill(b, inside(s));
+    }
+    fill(choice.tally, v.votes.total > 0 && split(v.votes, nameOf), h("p", { class: "note" }, `いま${v.votes.total}人が予想しています`));
   }
 
   net.connect();
