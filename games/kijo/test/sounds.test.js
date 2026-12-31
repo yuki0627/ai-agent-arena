@@ -119,5 +119,11 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
     const V = make(null, "human"), by = { id: 7, side: "orange", number: 2 }; V.event("die", { unit: { side: "blue", number: 3 }, args: [0, 7] }, { ...stage, units: new Map([[7, by]]), onscreen: (u) => u === by && on });
     assert.equal(V.shout.querySelector("b").textContent, title); assert.match(V.top.textContent + V.bottom.textContent + V.shout.textContent, /橙2/, "だれが倒したかは、倒れた記録の欄で分かる");
   }
+  // 「逆転！」は、並ぶか抜き返されたら、すぐ消す。もう並んでいたら、出さない
+  const F = make(null, "human"), up = () => F.shout.classList.contains("show"); rung.length = 0;
+  F.frame(frame(4, [3, 2]), stage); F.turn("1-flip-blue-1"); assert.equal(up(), true); F.frame(frame(4.2, [3, 2]), stage); assert.equal(up(), true); F.frame(frame(4.4, [2, 2]), stage); assert.equal(up(), false, "2対2に戻っても、逆転と出たまま");
+  F.turn("1-flip-blue-2"); assert.equal(up(), false); F.frame(frame(5, [3, 2]), stage); F.turn("1-flip-blue-3"); F.big("ほかの題字", { weight: 9 }); F.frame(frame(5.2, [2, 2]), stage); assert.equal(up(), true, "ほかの題字は消さない");
+  // 字幕の呼び名は、画面のほかの所とそろえる。声の文は変えない
+  const line = { text: "オレンジチーム、どのうの陰！ 青チームと両チーム" }; F.caption(line); assert.equal(F.bottom.querySelector(".caption").textContent, "橙軍、土のうの陰！ 青軍と両軍"); assert.match(line.text, /どのう/);
   const S = make(null, "human"); S.frame(frame(5, [3, 1]), stage); assert.deepEqual(rung, ["heart"], "観戦では、どちらの側でも");
 });
