@@ -70,7 +70,7 @@ export function createReplay({ rec, roster, me, blow }) {
   const elapsed = () => { const t = from + ((performance.now() - start) * TICK) / 1000; return msAt(rec, Math.min(to, t < slow ? t : slow + (t - slow) * 0.4)); };
   const { root } = createArena({ rec, me, elapsed, roster: roster.map(({ name, type }) => ({ name, type })), focus: [blow.who, blow.by].filter((i) => i !== null) });
   const again = h("button", { type: "button", class: "mini", onclick: () => { start = performance.now(); } }, "↻ もう一度見る");
-  return h("figure", { class: "replay" }, root, h("figcaption", {}, blow.who === me ? "倒された場面" : "決め手の場面", again));
+  return h("figure", { class: "replay" }, root, h("figcaption", {}, rec.ranking[0].who === me ? "決着の場面" : "倒された場面", again));
 }
 // roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
 // focus: 見せ直しの時に、カメラで追う機体の番号。音・時計・紹介は出さず、画面から外れたら自分で止まる

@@ -118,7 +118,7 @@ t("大会: 反則は合計点に効き、取り消せる。再試合は同じ位
   let v = await r.view(host); a.equal(v.match.rows, undefined); a.deepEqual(v.cup.qual[0], []); r.restart(); await r.ring(); v = await r.view(host); const top = v.match.rows[0].id, slots = v.match.slots;
   await r.run("dq", host, { id: top, dq: true }); await r.run("dq", host, { id: top, dq: true }); a.equal((await r.run("dq", host, { id: top })).status, 400); v = await r.view(host); a.equal(v.match.rows.at(-1).id, top); a.equal(v.cup.qual[0].find((x) => x.id === top).points, 0);
   await r.run("dq", host, { id: top, dq: false }); a.equal((await r.view(host)).match.rows[0].id, top);
-  await r.run("redo", host); v = await r.view(host); a.equal(v.phase, "battle"); a.deepEqual(v.match.slots, slots); a.equal(v.match.no, 2);
+  await r.run("redo", host); v = await r.view(host); a.equal(v.phase, "ready"); a.deepEqual(v.cup.qual[0], []); await r.run("start", host); v = await r.view(host); a.equal(v.phase, "battle"); a.deepEqual(v.match.slots, slots); a.equal(v.match.no, 2);
 });
 t("人気賞: 1人1票、選び直せる。自分には入れられない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; await r.run("start", host);

@@ -7,7 +7,7 @@ import { h } from "./util.js";
 
 // 名前: [続けて鳴らす最短の間隔（ミリ秒）, 同時に鳴る数, 長さ（ミリ秒）]。書いていない音は OTHER。撃ち合いで音が埋まらないようにする
 const EACH = { gun: [90, 2, 180], "gun-heavy": [90, 2, 220], hit: [100, 2, 150], wall: [140, 1, 150], dash: [120, 2, 300], whiff: [150, 1, 300], burn: [250, 1, 400] }, OTHER = [130, 2, 1200];
-const SCENE = { draw: "reveal", table: "reveal", result: "result", edit: "bell", vote: "bell", champion: "champion" }; // 場面が変わった時の音
+const SCENE = { draw: "reveal", table: "reveal", result: "result", edit: "bell", vote: "bell", champion: "bell" }; // 場面が変わった時の音。優勝の音は、発表の時に鳴らす（parts.js）
 const MUSIC = { battle: "battle", champion: null }; // 書いていない場面は lobby
 
 let sfx = null, music = null;

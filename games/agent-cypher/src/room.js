@@ -6,8 +6,8 @@ import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/pres
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
 import { showMs } from "../public/timeline.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
-import { CUP_SIZE, EDIT_MS, advance, guessMatch, newCup, scored, shuffle } from "./cup.js";
-import { battleCues, championCue, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
+import { CUP_SIZE, EDIT_MS, advance, favorites, guessMatch, seers, newCup, scored, shuffle } from "./cup.js";
+import { awardCues, battleCues, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
 import { audioOf, createPreparer, prepareFixed, remember, voiceReady } from "./say.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
 import { buildView } from "./view.js";
@@ -168,7 +168,7 @@ export class AgentCypherRoom extends DurableObject {
       console.warn("compile_fallback", e instanceof AiError ? e.code : "unexpected");
       const { rules, missed } = readWords(text); draft = { text, rules, by: "words", reason, missed };
     } finally { this.asking.delete(p.id); }
-    if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、条件と行動を書いてください");
+    if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、いつ・何をするかを日本語で書いてください。「〜しない」だけの文は使えません");
     if (!this.room.players.includes(p)) throw no(409, "gone", "参加が取り消されました");
     if (!this.canEdit(p) || step !== this.room.step) throw no(409, "late", "読み取りが終わる前に、場面が変わりました。出場するのは、前に保存した作戦です"); // 待つ間に場面が変わった
     p.draft = draft; this.save();
@@ -206,7 +206,8 @@ export class AgentCypherRoom extends DurableObject {
   /* ---------- 進行 ---------- */
   // cues は、この場面で読む実況（commentary.js）。from からの時刻が来るまで、部屋の中にだけ持つ
   go(phase, nextAt = null, cues = [], from = Date.now()) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; r.say = { from, next: 0, cues: cues.filter(Boolean) }; if (phase !== "edit") r.editing = []; }
-  fillBots(total) { const r = this.room; for (let i = 0; r.players.length < total; i++) { const b = practiceBot(this.botFrom + i); this.addPlayer({ name: b.name, bot: true, loadout: { type: b.type, stats: b.stats, text: b.text, rules: b.rules, by: "preset" } }); } }
+  // 大会の練習機は、見た目の型だけを変え、中身は標準機にする。作戦を書いた人より、練習機が勝ち上がらないように
+  fillBots(total) { const r = this.room; for (let i = 0; r.players.length < total; i++) { const b = { ...practiceBot(this.botFrom + i), ...(r.mode === "cup" && { stats: STANDARD_LOADOUT.stats, text: STANDARD_LOADOUT.text, rules: STANDARD_LOADOUT.rules }) }; this.addPlayer({ name: b.name, bot: true, loadout: { type: b.type, stats: b.stats, text: b.text, rules: b.rules, by: "preset" } }); } }
   get botFrom() { return this.room.mode === "cup" ? 0 : this.room.battles * 3; }
 
   // 司会者の「開始」。大会は最初に組み分け、2回目からは次の1戦
@@ -263,18 +264,25 @@ export class AgentCypherRoom extends DurableObject {
       r.match = r.cup.matches[r.cup.at];
       this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null, [to.phase === "ready" ? this.intro() : to.phase === "table" ? tableCue(r.cup.table.kind) : to.phase === "vote" ? voteCue() : null]);
       if (to.phase === "edit") { r.editing = to.who; this.ahead([this.intro(r.cup.matches[r.cup.at + 1])]); }
-      if (to.phase === "vote") this.ahead([this.champion()]);
-    } else if (r.phase === "vote") this.go("champion", null, [this.champion()]);
+      if (to.phase === "vote") this.ahead([this.awards().at(-1)]);
+    } else if (r.phase === "vote") {
+      const cues = this.awards(), from = Date.now(); this.go("champion", null, cues, from); this.ahead(cues);
+      r.award = Object.fromEntries(cues.filter((c) => c.show).map((c) => [c.show, from + c.at])); // どの画面も、同じ時刻に発表する
+    }
     else throw no(409, "wrong_phase", "いまは進めません。ページを読み込み直して、いまの場面を確かめてください");
     await this.commit();
   }
   async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.showResult(true); await this.commit(); }
   showResult(cut) { const m = this.room.match; this.go("result", null, [resultCue(m.no, scored(m), cut, this.voices(m))]); }
   voices(m) { const { players } = this.room; return m.players.map((id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }); } // 出場順の、声に出す名前
-  champion() { const p = this.room.players.find((x) => x.id === this.room.cup.champion); return championCue(p.name, p.loadout?.type); }
+  awards() { const { players, cup } = this.room, call = (id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }; return awardCues({ champion: call(cup.champion), favorites: favorites(cup.votes).winners.map(call), seers: (seers(cup)?.ids ?? []).map(call) }); }
   intro(match = this.room.match) { const { players } = this.room; return introCue(match, match.players.map((id) => { const p = players.find((x) => x.id === id); return { name: p.name, type: p.loadout?.type ?? "standard" }; })); }
   // 記録が見られなかった時など。同じ位置・同じ作戦で、もう一度
-  async redo() { if (this.room.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます"); return this.fight(); }
+  async redo() {
+    const r = this.room; if (r.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます");
+    if (!r.cup) return this.fight();
+    r.match.ranking = null; r.match.dq = []; this.go("ready", null, [this.intro()]); await this.commit(); // 大会では、紹介からやり直して、司会者の合図で始める
+  }
   // 反則にする・取り消すを、はっきり指定して受け取る。二重に届いても結果は変わらない
   async dq(body) {
     const r = this.room, i = r.match?.players.indexOf(body.id) ?? -1;

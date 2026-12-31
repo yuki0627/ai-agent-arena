@@ -76,9 +76,10 @@ log.textContent += "\\nできました"; document.title = "done"; fetch("/done",
 
 const server = http.createServer(async (req, res) => {
   // ほかのページから書き込まれないよう、この道具のページからの依頼だけを受ける
-  const mine = `127.0.0.1:${PORT}`, writes = /^\/(save\/|done)/.test(req.url);
+  let url; try { url = decodeURIComponent(req.url); } catch { res.writeHead(400); return res.end(); }
+  const mine = `127.0.0.1:${PORT}`, writes = /^\/(save\/|done)/.test(url);
   if (req.headers.host !== mine || (writes && (req.method !== "POST" || req.headers.origin !== `http://${mine}`))) { res.writeHead(403); return res.end(); }
-  const url = decodeURIComponent(req.url), send =(type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
+  const send = (type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
   const seconds = JSON.parse(fs.readFileSync(path.join(HERE, "../sfx.json"), "utf8"));
   if (url === "/") return send("text/html", page);
   if (url === "/synth.js") return send("text/javascript", fs.readFileSync(path.join(HERE, "synth.js")));

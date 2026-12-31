@@ -59,8 +59,9 @@ t("大会の実況: 戦いの前に4機を名前で紹介し、進出と優勝�
       if (v.phase === "ready") { const { lines } = watch.received.filter((m) => m.type === "say").at(-1); a.equal(lines.length, 5); v.match.players.forEach((id, i) => a.ok(lines[i + 1].text.includes(v.entrants.find((e) => e.id === id).name))); intros++; }
       await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host);
     }
+    while (Date.now() < v.cup.award.champion) await r.tick();
     const all = watch.received.filter((m) => m.type === "say").flatMap((m) => m.lines.map((l) => l.text)); a.equal(intros, 15);
-    for (const w of ["予選、エー組！", "予選、イー組！", "準決勝、ビー組！", "いよいよ、決勝です！", "準決勝へ進む機体が、出そろいました！", "決勝へ進む機体が、決まりました！", `優勝は、${v.entrants.find((e) => e.id === v.cup.champion).name}！ おめでとうございます！`]) a.ok(all.includes(w), w);
+    for (const w of ["予選、エー組！", "予選、イー組！", "準決勝、ビー組！", "いよいよ、決勝です！", "準決勝へ進む機体が、出そろいました！", "決勝へ進む機体が、決まりました！", "そして、優勝は……", `${v.entrants.find((e) => e.id === v.cup.champion).name}！ おめでとうございます！`]) a.ok(all.includes(w), w);
   } finally { mock.timers.reset(); }
 });
 t("聞く画面がない時は、実況のために起きない。途中でつないだら、次の実況から始まる", async () => {

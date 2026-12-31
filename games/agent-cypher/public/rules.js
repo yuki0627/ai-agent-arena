@@ -114,7 +114,7 @@ const COND_WORDS = [
   [/(?:オーバーヒート|熱で(?:攻撃でき|撃て|止ま))[^、。]*/, () => ({ kind: "overheated" })],
   [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
   [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "heat_below", value: +m[1] })],
-  [/熱(?:量)?が(?:高|たま|溜ま|上が)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "heat_above", value: 70 })],
+  [/熱(?:くな|(?:量)?が(?:高|たま|溜ま|上が))[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "heat_above", value: 70 })],
   [/ミサイルが(?:あれば|残って|ある|撃てる)[^、。]*?(?:ば|たら|とき|時|なら|うち|間)?/, () => ({ kind: "missile_left" })],
   [/(?:残り時間)[^、。]*?(?<!\d)(\d+)秒/, (m) => ({ kind: "time_after", value: 90 - m[1] })],
   [/(?:開始)?(?<!\d)(\d+)秒(?:より後|以降|経ったら|たったら|後|を過ぎ|過ぎ)[^、。]*?(?:は|たら|ら|に)?/, (m) => ({ kind: "time_after", value: +m[1] })],
@@ -126,6 +126,8 @@ const COND_WORDS = [
   [/(?:攻撃を受け|攻撃され|撃たれ|殴られ|ダメージを受け|被弾し)(?:たら|れば|た時|たとき|ると|た)/, () => ({ kind: "under_fire" })],
   [/(?:弾|ミサイル|攻撃)が(?:飛んで|来|き|迫)[^、。]*?(?:たら|れば|とき|時|なら|と)/, () => ({ kind: "incoming" })],
   [new RegExp(`${FOE}が(?:見えな|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" })],
+  [new RegExp(`${FOE}が(?:近く)(?:に?い)?な[^、。]*?(?:ければ|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_far" })],
+  [new RegExp(`${FOE}が(?:遠く)(?:に?い)?な[^、。]*?(?:ければ|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_close" })],
   [new RegExp(`(?:${FOE}[がと]?の?(?:すぐ)?(?:近|接近|そば|目の前|寄って)|(?:^|、| )(?:近け|近い|近く|近づ))[^、。]*?(?:たら|れば|とき|時|なら|と、|ときは|時は|けれ)`), () => ({ kind: "enemy_close" })],
   [new RegExp(`(?:${FOE}が?(?:遠|離れて)|(?:^|、| )(?:遠|離れてい))[^、。]*?(?:たら|れば|とき|時|なら|と、)`), () => ({ kind: "enemy_far" })],
   [/射程(?:内|に入)[^、。]*?(?:なら|たら|れば|時|とき|の)/, () => ({ kind: "in_range" })],
@@ -146,10 +148,11 @@ const ACT_WORDS = [
   [/敵を?探|索敵|探す|さがす|見つけに|巡回|うろ/, "search"],
   [/中央|真ん中|中心/, "go_center"],
   [/近づ|追い|追う|接近する|詰め|寄る/, "approach"],
-  [/待|止ま|動かな|じっと/, "wait"],
+  [/待|休|止ま|動かな|じっと/, "wait"],
 ];
 const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 
+const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|ないで)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて)(?:よ|ね)?$/;
 const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
 function readClause(clause, prev) {
   let rest = clause; const when = [];
@@ -161,6 +164,9 @@ function readClause(clause, prev) {
     if (!when.some((x) => x.kind === c.kind)) when.push(c);
     rest = `${rest.slice(0, m.index)}、${rest.slice(m.index + m[0].length)}`;
   }
+  if (/、(?:で|じゃ)な(?:ければ|い)/.test(rest)) return null; // 「50以下でなければ」は、逆の条件になるので読まない
+  // 「格闘しない」を格闘と読むと、書いた人の考えと逆に動く。「攻撃せずに離れる」は、離れる方だけを読む
+  rest = rest.replace(NOT_THEN, "、"); if (NEVER.test(rest) && !/(?:動か|うごか)ない$/.test(rest)) return null;
   const action = findAction(rest);
   if (!action) return null;  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
   if (prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause) && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
@@ -179,7 +185,7 @@ function readClause(clause, prev) {
 }
 
 // 「勝てそうな時だけ」のように、条件らしいのに読み取れなかった所。「始まったら」「できれば」は、条件がないのと同じに扱う
-const UNKNOWN_COND = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)|(?<!でき|なけ)れば|なら(?!ば?ない)|そうな(?:時|とき)|(?:い|る|た|な|の)(?:時|とき)(?:は|に|だけ|、|$)/;
+const UNKNOWN_COND = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)(?!な)|(?<!でき|なけ)れば|なら(?!ば?ない)|そうな(?:時|とき)|(?:い|る|た|な|の)(?:時|とき)(?:は|に|だけ|、|$)/;
 const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降)/;
 // 改行は文の終わりとして扱う。ただし「円の外なら（改行）戻る」「止まって（改行）撃つ」のように、続きがある所では次の行へつなぐ
 const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
@@ -214,6 +220,13 @@ export function readWords(text) {
   return { rules: cleanRules(good), missed: tidy([...missed, ...good.slice(MAX_RULES).map((r) => r.source ?? "")]) };
 }
 const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 40).map((x) => [...x].slice(0, 60).join(""));
+export const isAlways = (r) => r.when.every((c) => c.kind === "always");
+// 足す文は、「それ以外は〜」の前に入れる。後ろに足しても、順番が回ってこない
+export function insertPlan(text, phrase) {
+  const last = readWords(text).rules.find((r) => isAlways(r) && r.source), at = last ? text.lastIndexOf(last.source) : -1;
+  if (at < 0) return `${text.trimEnd()}${text.trim() ? "\n" : ""}${phrase}`;
+  const before = text.slice(0, at).trimEnd(); return `${before}${before ? "\n" : ""}${phrase}\n${text.slice(at)}`;
+}
 // AI が読み取った時に、どの行の元にもなっていない文
 export function unusedText(text, rules) {
   const flat = (x) => x.normalize("NFKC").replace(/[\s、。！!？?「」]+/g, ""), used = rules.map((r) => flat(r.source ?? "")).filter(Boolean);
