@@ -14,7 +14,7 @@ export const TYPES = {
   gorilla: { name: "ゴリラ", plan: "近づいて一撃を狙う", stats: s(30, 18, 26, 12, 14),
     text: "円の外なら中へ戻る。HPが50以下で回復があれば取りに行く。敵が近ければ格闘する。最初の14秒は壁に隠れる。敵が見えたらダッシュで近づく。敵が見えたら近づきながら撃つ。それ以外は敵を探す。",
     rules: [zone("円の外なら中へ戻る"), { when: [w("hp_below", 50), w("item_ready")], do: "get_item", source: "HPが50以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("time_before", 14)], do: "hide", source: "最初の14秒は壁に隠れる" }, { when: [w("enemy_visible")], do: "dash_in", source: "敵が見えたらダッシュで近づく" }, { when: [w("enemy_visible")], do: "shoot", move: "close", source: "敵が見えたら近づきながら撃つ" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
-  cheetah: { name: "チーター", plan: "撃ったらすぐ離れる", stats: s(22, 30, 14, 14, 20),
+  cheetah: { name: "チーター", plan: "撃ったらすぐ離れる", stats: s(24, 30, 16, 14, 16),
     text: "円の外なら最優先で中へ戻る。HPが40以下で回復があれば取りに行く。敵が近ければダッシュで離れる。敵が見えたら離れながら撃つ。それ以外は敵を探す。",
     rules: [zone("円の外なら最優先で中へ戻る"), { when: [w("hp_below", 40), w("item_ready")], do: "get_item", source: "HPが40以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "dash_away", source: "敵が近ければダッシュで離れる" }, { when: [w("enemy_visible")], do: "shoot", move: "away", source: "敵が見えたら離れながら撃つ" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
   turtle: { name: "タートル", plan: "中央で攻撃に耐える", stats: s(11, 13, 26, 25, 25),
