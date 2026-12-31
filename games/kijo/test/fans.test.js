@@ -243,7 +243,7 @@ test("本物の観客席を通して: 試合の途中や結果の発表中にサ
     await pass(COUNTDOWN + 1000); if (when === "声援") await pass(8000); if (when === "落とす物") for (let i = 0; i < 400 && !/^drop/.test(now()); i++) await pass(100);
     if (when === "結果") { b.hurt = hurt; for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(2000); assert.equal(room.obj.room.phase, "over"); }
     assert.match(now(), { 予想: /^win-1$/, 声援: /^cheer-1$/, 落とす物: /^drop-1-1$/, 結果: /^(win|cheer)-1$/ }[when], `${when}: ${now()} ${room.obj.battle?.time}秒`);
-    crash(room); await room.obj.alarm(); await settle(); await pass(when === "結果" ? 9000 + READ : 300); // 結果の時は、点を付けて、読み終わるのを待ってから片付ける
+    crash(room); await sleep(room, 31000 + (when === "結果" ? READ : 0)); // 見回りは30秒ごと。結果の時は、点を付けて、読み終わるのを待ってから片付ける
     assert.equal(yuki.view.poll, null, `${when}: 前の試合の投票が残っている`); assert.equal(yuki.view.cheer, null, `${when}: 前の試合の声援が残っている`); assert.equal(yuki.view.stay.id, "fan-2", when); assert.equal(yuki.view.stay.state, "open");
     await yuki.say({ type: "pick", poll: "fan-2", option: "blue-3" }); crash(room); await room.join("spectator"); await pass(300); assert.equal(yuki.view.stay.pick, "blue-3", `${when}: 準備中にもう一度入れ替わっても、選んだ推しは消さない`);
   }
@@ -270,6 +270,20 @@ test("本物の観客席を通して: 決着してから点を付けるまでの
   }
 });
 
+// 予約された見回り（アラーム）だけで進める。だれも操作せず、開き直しもしない。返り値は、起きた回数
+async function sleep(room, ms) {
+  let woke = 0;
+  for (let i = 0; i < ms / 100; i++) { await pass(100); if (room.ctx.alarmAt !== null && room.ctx.alarmAt <= Date.now()) { room.ctx.alarmAt = null; woke++; await room.obj.alarm(); await settle(); } }
+  return woke;
+}
+
+test("本物の観客席を通して: 結果の発表中にサーバーが入れ替わり、だれも何もしなくても、予約された見回りが起こし、点を付けて次の推しを聞く。済んだら見回りをやめる", async (t) => {
+  clock(t);
+  const { room, yuki, scores } = await decided(); await sleep(room, 1000); assert.notEqual(room.ctx.alarmAt, null, "見回りの予約が消えている"); crash(room);
+  await sleep(room, 60000); assert.deepEqual(scores(), [2, 0]); assert.equal(yuki.view.stay.id, "fan-2"); assert.equal(yuki.view.cheer, null); assert.equal(room.ctx.alarmAt, null); assert.equal(await sleep(room, 60000), 0, "済んだ後も、起き続けている");
+  const quiet = await decided(); await sleep(quiet.room, 60000); assert.deepEqual(quiet.scores(), [2, 0]); assert.equal(quiet.yuki.view.stay.id, "fan-2", "入れ替わらなければ、今までどおり"); assert.equal(quiet.room.ctx.alarmAt, null);
+});
+
 test("本物の観客席を通して: 点を付ける知らせが観客席に届かなかった時は、届いてから、次の推しを聞く", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   const state = { down: false }, env = (seat) => ({ CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { if (state.down) throw new Error("down"); return seat.crowd[m](...a); } }) } });
@@ -281,7 +295,7 @@ test("サーバーが入れ替わった後の片付けが失敗しても、部�
   clock(t); t.mock.method(console, "warn", () => {});
   const crowd = seats({ picks: ["blue-1"] }), seat = crowd.env.CROWD_ROOM.getByName, state = { down: false }, env = { CROWD_ROOM: { getByName: (n) => new Proxy({}, { get: (_, m) => async (...a) => { const out = await seat(n)[m](...a); if (state.down && m === "clear" && a[0] === undefined) throw new Error("down"); return out; } }) } };
   const room = await makeRoom(makeServer(env), sides); await room.join("spectator"); await pass(CHOOSE); await room.post("spectator", "start"); await pass(COUNTDOWN + 1000);
-  state.down = true; crash(room); await room.obj.alarm(); await pass(1000); const fans = () => crowd.of("ask").filter(([, x]) => x.id === "fan-2").length, sweeps = () => crowd.of("clear").filter((x) => x[1] === null || x.length === 2).length;
+  state.down = true; crash(room); await sleep(room, 31000); const fans = () => crowd.of("ask").filter(([, x]) => x.id === "fan-2").length, sweeps = () => crowd.of("clear").filter((x) => x[1] === null || x.length === 2).length;
   assert.equal(sweeps() > 0, true); assert.equal(fans(), 0); crash(room); // やり直す前に、もう一度入れ替わる
   assert.equal((await room.post("spectator", "start")).status, 200); await pass(COUNTDOWN + 1000); assert.equal(room.obj.room.phase, "playing"); assert.ok(room.obj.battle); assert.equal(fans(), 0);
   state.down = false; const n = sweeps(); await pass(4000); assert.equal(sweeps(), n + 1, "やり直していない"); assert.equal(fans(), 1); await pass(10000); assert.equal(sweeps(), n + 1, "届いた後は、くり返さない");

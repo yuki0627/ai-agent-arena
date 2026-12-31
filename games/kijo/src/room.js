@@ -483,7 +483,9 @@ export class KijoRoom extends DurableObject {
     clearInterval(this.timer);
     this.timer = null; this.battle = null; this.commanders = [];
     Object.assign(this.room, change);
-    this.ctx.storage.deleteAlarm().catch(() => {}); // 消せなくても、試合のない部屋が1回起きるだけ
+    // 観客席がある部屋では、結果の発表と片付けが済むまで、見回りを残す（発表の途中でサーバーが入れ替わると、続きを始めるきっかけが無くなるため）
+    const { storage } = this.ctx, r = this.room;
+    (r.phase === "over" && r.seat ? storage.setAlarm(Math.max(Date.now(), r.due?.at ?? 0) + 3000) : storage.deleteAlarm()).catch(() => {}); // 消せなくても、試合のない部屋が1回起きるだけ
     // 保存できなくても、画面には止まったことを配る（保存は次の変更でやり直される）
     try { this.save(); } catch (e) { console.error("kijo_save_error", e?.name); }
     this.broadcast();
@@ -492,7 +494,14 @@ export class KijoRoom extends DurableObject {
   // 試合の途中でサーバーが入れ替わると、alarm が新しい側を起こす。load() が中断にした状態を、画面へ配る
   async alarm() {
     if (this.battle) return this.ctx.storage.setAlarm(Date.now() + WATCH);
-    if (this.room) { this.broadcast(); this.ctx.waitUntil(this.openSeats()); }
+    if (!this.room) return;
+    this.broadcast(); this.ctx.waitUntil(this.openSeats());
+    if (this.unsettled()) await this.ctx.storage.setAlarm(Date.now() + WATCH);
+  }
+  // 観客席に、前の試合の点か片付けが残っているか、結果の画面で次の推しをまだ聞いていない。観戦の画面が閉じていれば、開いた時に続きをするので、見回らない
+  unsettled() {
+    const r = this.room;
+    return !!r.seat && hasSeats(r.config) && this.sockets("spectator").length > 0 && !!(r.due || r.messy || (r.phase === "over" && this.tricks.fan && r.asked !== r.matchNo + 1));
   }
 
   /* ---------- 配信（WebSocket Hibernation API） ---------- */
