@@ -133,7 +133,7 @@ export class Director {
   hero(man, view, aspect) {
     const by = man.by?.id === undefined || man.by.id === man.id ? null : this.men.find((u) => u.id === man.by.id), g = this.stand(view.a, view.b, view, aspect);
     if (!by || this.calm || (this.framed(g, by, aspect) && this.sees(g.eye, by) && this.tall(g, by) > FACE * Math.min(1, aspect * 1.6))) return null;
-    const line = Math.atan2(man.z - by.z, man.x - by.x), way = Math.sin(view.side - line) < 0 ? -1 : 1, v = this.compose([{ x: by.x, z: by.z, y: by.y, line, way }], [], aspect, line + way * 1.1, man.by); // 走りながら撃つ兵士もいるので、撃つ所でも見える向きにする
+    const line = Math.atan2(man.z - by.z, man.x - by.x), way = Math.sin(view.side - line) < 0 ? -1 : 1, v = this.compose([{ x: by.x, z: by.z, y: by.y, line, way, last: true }], [], aspect, line + way * 1.1, man.by); // 走りながら撃つ兵士もいるので、撃つ所でも見える向きにする
     return v && { id: by.id, side: v.side, tilt: v.tilt, back: v.back, t: 0 };
   }
   // 決着の一発が近づいたら、撃った兵士を先に見せるかを、1回だけ決める。兵士が倒れる時刻は変わらない
