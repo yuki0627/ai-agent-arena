@@ -3,9 +3,9 @@ import a from "node:assert/strict";
 import { mock } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
 import { brawls, finishName, finisher } from "../public/director.js";
-import { simulate } from "../public/engine.js";
+import { GIFTS as ruled, ruleOf, simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
-import { showDefaults } from "../public/shows.js";
+import { GIFTS, showDefaults } from "../public/shows.js";
 import { INTRO_MS, REPLAY_MS, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
 import { battleCues, speakMs } from "../src/commentary.js";
 import { wordCues } from "../src/words.js";
@@ -77,3 +77,39 @@ t("優勝を伏せる: 3戦目の点は、4位・3位・優勝の発表の時刻
   for (const [key, want] of [["race", []], ["place4", [4]], ["place3", [3, 4]], ["drum", [3, 4]], ["champion", [1, 2, 3, 4]]]) { mock.timers.tick(Math.max(0, award[key] - Date.now())); for (const who of [host, p, r.tokens.watch]) a.deepEqual(await open(who), want, key); }
   const { race, champion } = (await r.view(host)).cup; a.equal(race.open[champion].place, 1); for (const x of race.rows) a.equal(x.each.length, 2); for (const x of race.rows) a.equal(race.open[x.id].points, x.each[0] + x.each[1] + race.open[x.id].last);
 }));
+
+/* ---------- 観客席（声援と差し入れ） ---------- */
+const settled = async (r) => { for (let n = -1; n !== r.entry.ctx.waits.length;) { n = r.entry.ctx.waits.length; await Promise.all(r.entry.ctx.waits); } };
+// 5人の大会（予選2組）。出番でない人が必ずいる
+async function party(body, { gift = true, seats = true } = {}) {
+  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
+  try {
+    const s = makeServer({ crowd: seats }), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, people = [], sit = []; for (let i = 0; i < 5; i++) people.push(await enter(r, `人${i}`, false));
+    await r.run("show", host, { id: "gift", on: gift }); for (const p of people) sit.push(await r.socket(`auth ${p}`)); await r.run("start", host); await settled(r); await r.run("next", host);
+    const ids = []; for (const p of people) ids.push((await r.view(p)).me.id); const desk = () => s.seat(`agent-cypher:${r.roomId}`), idle = () => people.filter((_, i) => !r.entry.obj.room.match.players.includes(ids[i])), busy = () => people.filter((_, i) => r.entry.obj.room.match.players.includes(ids[i]));
+    await body({ s, r, host, people, ids, desk, idle, busy, pick: (token, option) => { const { polls, people: all } = desk().obj, p = [...all.values()].find((x) => x.who === ids[people.indexOf(token)]); desk().obj.pick({ send() {}, deserializeAttachment: () => ({ role: "phone", person: p.id }) }, p, { poll: [...polls.keys()].at(-1), option }); } });
+  } finally { mock.timers.reset(); }
+}
+t("差し入れ: 出番でない人だけに鍵が届き、10秒後に一番多い物で戦いが始まる。再試合でも、同じ条件で戦う", () => party(async ({ r, host, idle, busy, pick, people, ids }) => {
+  await r.run("start", host); await settled(r); let v = await r.view(host); a.equal(v.phase, "gift"); a.equal(v.gift.until - Date.now(), 10000); a.equal(v.gift.picked, null); a.match(v.crowd.key, /^[\w-]{22}$/);
+  const keys = new Set(); for (const p of idle()) { const { crowd } = await r.view(p); a.ok(crowd.key && crowd.key !== v.crowd.key); keys.add(crowd.key); } a.equal(keys.size, idle().length); for (const p of busy()) a.equal((await r.view(p)).crowd, undefined, "出場する人は選べない");
+  a.equal((await r.view(r.tokens.watch)).crowd.key, v.crowd.key); for (const p of idle()) pick(p, "zone"); for (const p of busy()) pick(p, "heal"); while (r.entry.obj.room.match.gift === undefined) await r.tick(); v = await r.view(host); a.equal(v.phase, "gift"); a.equal(v.gift.picked, "zone");
+  await r.ring(); v = await r.view(host); a.equal(v.phase, "battle"); a.equal(v.match.gift, "zone"); const first = (await r.record(v.match.no, host)).body; a.equal(first.gift, "zone");
+  await r.run("skip", host); await r.run("redo", host); await r.run("start", host); v = await r.view(host); a.equal(v.phase, "battle", "投票は、1つの戦いに1回だけ"); a.equal((await r.record(v.match.no, host)).body.gift, "zone"); a.ok(people.length && ids.length);
+}));
+t("差し入れ: だれも選ばない時・切ってある時・観客席につながらない時は、待たずに、いつもの条件で始まる", async () => {
+  await party(async ({ r, host }) => { await r.run("start", host); await settled(r); a.equal((await r.view(host)).phase, "gift"); await r.ring(); const v = await r.view(host); a.equal(v.phase, "battle"); a.equal((await r.record(v.match.no, host)).body.gift, undefined); });
+  await party(async ({ r, host }) => { await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); }, { gift: false });
+  await party(async ({ r, host, idle }) => { await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); a.equal((await r.view(idle()[0])).crowd, undefined); }, { seats: false });
+  await party(async ({ r, host }) => { await r.run("start", host); await settled(r); await r.run("skip", host); a.equal((await r.view(host)).phase, "battle", "司会者は早く締め切れる"); });
+});
+t("声援: 出番でない人は始まりから、出場した人は脱落した後から送れる。戦いが終わると片付く", () => party(async ({ r, host, idle, busy, desk, people, ids }) => {
+  await r.run("start", host); await settled(r); const { room } = r.entry.obj, { match } = room, pad = desk().obj.meta.cheer; a.deepEqual(pad.options.map((x) => x.id), match.players); a.ok(pad.options.every((x) => x.color));
+  for (const p of idle()) a.ok((await r.view(p)).crowd.key); const outs = busy().map((p) => [p, match.outs[ids[people.indexOf(p)]]]).sort((x, y) => (x[1] ?? 1e15) - (y[1] ?? 1e15)); a.ok(outs.some((x) => x[1]));
+  a.ok(!JSON.stringify(await r.view(host)).includes("outs")); for (const [p, at] of outs) { a.equal((await r.view(p)).crowd, undefined); if (at && at < room.nextAt) { mock.timers.tick(at - Date.now()); a.ok((await r.view(p)).crowd.key); } }
+  await r.run("skip", host); await settled(r); a.equal(desk().obj.meta.cheer, null); for (const p of people) a.equal((await r.view(p)).crowd, undefined);
+}, { gift: false }));
+t("差し入れの数字は、画面の説明と同じ。戦いは最後まで計算できる", () => {
+  a.deepEqual(GIFTS.map((g) => g.id), Object.keys(ruled)); a.match(GIFTS[0].note, new RegExp(`${ruleOf().ITEM_HEAL}から${ruleOf("heal").ITEM_HEAL}に`)); a.match(GIFTS[1].note, new RegExp(`${ruleOf().ZONE_START}秒ではなく${ruleOf("zone").ZONE_START}秒`)); a.equal(ruleOf("items").ITEM_AT.every((x, i) => x === (i + 1) * 10), true); a.equal(ruleOf("zzz"), ruleOf());
+  for (const g of Object.keys(ruled)) { const r = simulate(crewOf(3), 77, g); a.equal(r.gift, g); a.ok(r.ranking.length === 4); a.deepEqual(r, simulate(crewOf(3), 77, g)); } a.equal(simulate(crewOf(3), 77).gift, undefined);
+});

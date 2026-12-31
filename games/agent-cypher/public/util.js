@@ -24,10 +24,10 @@ export function toast(text) {
 }
 
 export class ApiError extends Error { constructor(code, message) { super(message); this.code = code; } }
-export async function call(method, path, token, body) {
+export async function call(method, path, token, body, more = {}) {
   let res, data;
   try {
-    res = await fetch(BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) });
+    res = await fetch(BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }), ...more }, body: body && JSON.stringify(body) });
     data = await res.json();
   } catch { throw new ApiError("network", "通信できませんでした。電波を確かめて、もう一度押してください"); }
   if (!res.ok) throw new ApiError(data.error?.code, data.error?.message ?? "うまくいきませんでした。ページを読み込み直して、もう一度押してください");

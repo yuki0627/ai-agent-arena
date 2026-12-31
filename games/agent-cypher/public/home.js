@@ -1,4 +1,5 @@
 // 入口。すぐ遊ぶ・作戦を書いて遊ぶ・大会を開く。
+import { passHeader } from "/pass.js";
 import { robot } from "./arena.js";
 import { howto } from "./parts.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
@@ -13,7 +14,7 @@ export function home(root) {
   let type = store.get("type"); if (!Object.hasOwn(TYPES, type ?? "")) type = "gorilla";
   const name = nameBox(), cards = {}, note = h("p", { class: "pick" });
   const pick = (id) => { type = id; store.set("type", id); for (const k of TYPE_IDS) cards[k].setAttribute("aria-pressed", String(k === id)); note.replaceChildren(h("b", {}, TYPES[id].name), h("span", {}, TYPES[id].plan)); };
-  const open = async (body) => { const d = await call("POST", "/api/rooms", null, body); return d; };
+  const open = async (body) => { const d = await call("POST", "/api/rooms", null, body, passHeader()); return d; };
   const quick = button("すぐ遊ぶ", "go big", async () => { const d = await open({ mode: "battle", name: read(name), type }); await call("POST", `/api/rooms/${d.roomId}/start`, d.tokens.player, { step: 1 }); location.href = pageUrl("play", d.roomId, d.tokens.player); });
   const write = button("作戦を書いてから遊ぶ", "", async () => { const d = await open({ mode: "battle", name: read(name) }); location.href = pageUrl("play", d.roomId, d.tokens.player); });
   const cup = button("大会を開く", "", async () => { const d = await open({ mode: "cup" }); location.href = pageUrl("host", d.roomId, d.tokens.host); });

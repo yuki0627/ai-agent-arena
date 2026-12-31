@@ -1,12 +1,13 @@
 // 対戦の画面。サーバーが作った記録を、開始時刻からの経過に合わせて描く。
 // どの瞬間も「記録と時刻」だけから描くので、途中から開いても、ゆっくり再生しても、同じ絵になる。
 import { brawls, closeUp, finishName, finisher, fits } from "./director.js";
-import { ACT, RULE, TICK, TUNE, WALLS, zoneRadius } from "./engine.js";
+import { ACT, RULE, TICK, TUNE, WALLS, ruleOf, zoneRadius } from "./engine.js";
 import { spreadBodies, stackLabels } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
+import { giftOf } from "./shows.js";
 import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, fallenMs, fightMs, msAt, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
@@ -76,6 +77,7 @@ export function createReplay({ rec, roster, me, blow }) {
 // roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
 // focus: 見せ直しの時に、カメラで追う機体の番号。音・時計・紹介は出さず、画面から外れたら自分で止まる
 export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd, focus = null, over = () => false }) {
+  const rule = ruleOf(rec.gift), gift = giftOf(rec.gift);
   const read = reader(rec), quiet = calm(), ev = rec.events, shots = ev.filter((e) => e.type === "shot").map((e) => ({ t: e.t, ...e.shot }));
   const hits = ev.filter((e) => e.type === "hit"), swings = ev.filter((e) => e.type === "swing"), outs = ev.filter((e) => e.type === "out"), dashes = ev.filter((e) => e.type === "dash"), heals = ev.filter((e) => e.type === "heal"), jams = ev.filter((e) => e.type === "overheat");
   const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit })), lit = brightHits(rec);
@@ -99,7 +101,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const clock = h("div", { class: "clock" }), zoneNote = h("div", { class: "zonenote" }), feed = h("ol", { class: "feed" }), cut = h("div", { class: "cut", "aria-live": "polite" });
   const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
   const phrase = h("div", { class: "phrase", "aria-live": "polite" }), again = h("div", { class: "again" }, h("span", { class: "tag" }, "決まり手をもう一度"), h("div", { class: "move" }, h("small", {}, "決まり手"), h("strong", {}, finishName(rec) ?? ""), h("q", {})));
-  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote), feed, cut, phrase, again, intro, finish),
+  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "どの行にも当てはまらない時の、標準の動き"));
   const fell = h("p", { class: "fell" }, ""); if (me >= 0) root.firstChild.after(fell); // 中身は、脱落した時に初めて書く
@@ -117,7 +119,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     const base = wide(t), shot = replaying ? { who: pair, k: 1 } : closeUp(scenes, t); close = 0; if (!shot) return base;
     const n = 6, at = shot.who.flatMap((i) => Array.from({ length: n }, (_, j) => read.bot(i, clamp(t - 9 + j * 4, 0, rec.ticks)))); if (!fits(at)) return base;
     const xs = at.map((p) => p.x), ys = at.map((p) => p.y), mid = (list) => list.reduce((a, b) => a + b, 0) / list.length, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const room = stage && W > 900 ? W * 0.6 : W, k = Math.max(base.k, Math.min(room / Math.max(20, x1 - x0 + 13), H / ((Math.max(20, y1 - y0 + 19)) * TILT))); if (!replaying) close = shot.k;
+    const tight = replaying ? [20, 13, 19] : [30, 20, 28]; // 殴り合いの間は、これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。見せ直しは遅いので、もっと寄る
+    const room = stage && W > 900 ? W * 0.6 : W, k = Math.max(base.k, Math.min(room / Math.max(tight[0], x1 - x0 + tight[1]), H / ((Math.max(tight[0], y1 - y0 + tight[2])) * TILT))); if (!replaying) close = shot.k;
     return { x: lerp(base.x, mid(xs), shot.k), y: lerp(base.y, mid(ys) + (replaying ? 5 : -1), shot.k), k: lerp(base.k, k, shot.k) };
   }
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
@@ -188,7 +191,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
     const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
     // 円の外。赤い斜線で塗る
-    const zr = zoneRadius(now), moving = now >= RULE.ZONE_START && now < RULE.ZONE_STOP;
+    const zr = zoneRadius(now, rule), moving = now >= rule.ZONE_START && now < rule.ZONE_STOP;
     x.save(); x.beginPath(); x.rect(0, 0, W, H); x.moveTo(X(zr), Y(0)); x.ellipse(X(0), Y(0), zr * K, zr * K * TILT, 0, 0, Math.PI * 2); x.closePath(); x.clip("evenodd");
     x.fillStyle = "rgba(150,16,10,.42)"; x.fillRect(0, 0, W, H); x.strokeStyle = "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); x.beginPath();
     const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
@@ -210,7 +213,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     // 格闘が当たった瞬間は、当てた側も受けた側も0.1秒だけ止め、すぐ追いつかせる。手応えを出すための見せ方で、記録は変えない
     //   腕を伸ばしきった形（1.5刻み目）まで一気に進め、そこで2刻み止め、5刻み目で元の時刻に戻る。HPや撃破の時刻は変えない
     const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => q.kind === "melee" && (q.by === i || q.to === i) && t >= q.t && t < q.t + 5); if (!e) return t; const d = t - e.t; return e.t + (d < 0.5 ? d * 3 : d < 2.5 ? 1.5 : 1.5 + (d - 2.5) * 1.4); };
-    const S = 8.4 * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
+    // 押し合う機体の細かい揺れは、寄ると点滅のように見える。寄っている分だけ、前後0.3秒の平均の位置へ近づける
+    const steady = (i, u) => { const p = read.bot(i, u); if (!close) return p; const near7 = [-6, -4, -2, 0, 2, 4, 6].map((d) => read.bot(i, clamp(u + d, 0, rec.ticks))), mean = (k) => near7.reduce((q, v) => q + v[k], 0) / 7; return { x: lerp(p.x, mean("x"), close), y: lerp(p.y, mean("y"), close) }; };
+    const S = 8.4 * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = steady(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
     // 殴る時と殴られた時は、必ず相手の方を向く。上下に並んだ2機が、背中合わせで打ち合って見えないように
     const facing = state.map((b, i) => { const s = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), e = s ? s.to : hits.findLast((q) => q.to === i && q.kind === "melee" && t >= q.t && t < q.t + 6)?.by, d = e === undefined ? 0 : state[e].x - b.x; return Math.abs(d) > 0.05 ? Math.sign(d) : 0; });
     state.forEach((b, i) => { if (facing[i]) b.dir = facing[i]; });
@@ -264,6 +269,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
       const tag = px - x.measureText(label(i)).width / 2 - fs * 0.62; x.fillStyle = INK; x.fillRect(tag - 2, py - fs * 1.2 - 2, fs * 0.36 + 4, fs * 0.9 + 4); x.fillStyle = COLORS[i]; x.fillRect(tag, py - fs * 1.2, fs * 0.36, fs * 0.9);
       x.fillStyle = INK; x.fillRect(px - w / 2 - 2, py - 2, w + 4, Math.max(6, K * 0.5) + 4); x.fillStyle = "#4a4a50"; x.fillRect(px - w / 2, py, w, Math.max(6, K * 0.5)); x.fillStyle = b.hp > 30 ? COLORS[i] : Math.floor(t / 4) % 2 ? "#fff" : "#ff3b1f"; x.fillRect(px - w / 2, py, (w * b.hp) / 100, Math.max(6, K * 0.5));
     });
+    for (const { i, b } of alive4(t)) { const f = (performance.now() - cheers[i].at) / 1000; if (f >= 0 && f < 1 && !replaying) { x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (3.4 + (quiet ? 0 : f * 2.2)), COLORS[i]); x.globalAlpha = 1; } }
     // 残りHPが少なくなった瞬間に、名前を大きく出す。会場の画面だけ
     if (scenes.length && !replaying) {
       const i = pinch.reduce((a, at, k) => (at !== null && t >= at && t <= at + 34 && !state[k].dead && (a < 0 || at > pinch[a]) ? k : a), -1); // 続けて2機が減った時は、新しい方だけ
@@ -277,7 +283,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const pinch = roster.map((_, i) => { const k = rec.frames.findIndex((f) => f[i] && f[i][4] > 0 && f[i][4] <= 25); return k < 0 ? null : k * 2; });
   // 寄っている間に、離れた機体を見失わないための、全体の小さな地図
   function atlas(t, alpha) {
-    const r = Math.min(W * 0.055, H * 0.13), cx = (W > 900 ? W * 0.205 : 8) + r + 6, cy = H - r * TILT - 14, z = zoneRadius(t / TICK) / 48; x.save(); x.globalAlpha = alpha * 0.92;
+    const r = Math.min(W * 0.055, H * 0.13), cx = (W > 900 ? W * 0.205 : 8) + r + 6, cy = H - r * TILT - 14, z = zoneRadius(t / TICK, rule) / 48; x.save(); x.globalAlpha = alpha * 0.92;
     x.fillStyle = INK; x.beginPath(); x.ellipse(cx, cy, r + 5, r * TILT + 5, 0, 0, 7); x.fill(); x.fillStyle = "#3a1512"; x.beginPath(); x.ellipse(cx, cy, r, r * TILT, 0, 0, 7); x.fill(); x.fillStyle = "#33333b"; x.beginPath(); x.ellipse(cx, cy, Math.min(1, z) * r, Math.min(1, z) * r * TILT, 0, 0, 7); x.fill();
     alive4(t).forEach(({ i, b }) => { x.beginPath(); x.arc(cx + (b.x / 48) * r, cy + (b.y / 48) * r * TILT, Math.max(4, r * 0.11), 0, 7); x.fillStyle = COLORS[i]; x.lineWidth = 2; x.strokeStyle = "#fff"; x.fill(); x.stroke(); }); x.restore();
   }
@@ -292,8 +298,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   function hud(t, state) {
     const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
     put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
-    put("zone", now < 6 ? 0 : now < 25 ? 4 : now < RULE.ZONE_START ? 1 : now < RULE.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", ""][v]; zoneNote.classList.toggle("warn", v === 1 || v === 2); });
-    if (!focus) put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= RULE.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
+    put("zone", now < 4 ? 0 : now < rule.ZONE_START - 5 ? 4 : now < rule.ZONE_START ? 1 : now < rule.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", ""][v]; zoneNote.classList.toggle("warn", v === 1 || v === 2); });
+    if (!focus) put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= rule.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
     state.forEach((b, i) => {
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
       put(`hp${i}`, b.hp, (v) => { c.hp.style.width = c.lag.style.width = `${v}%`; c.num.textContent = v; c.root.classList.toggle("low", v > 0 && v <= 30); });
@@ -343,5 +349,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (final) return void again.querySelector("q").replaceChildren(text);
     phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800);
   };
-  return { root, wake, speak, stop() { alive = false; watch.disconnect(); } };
+  // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
+  const cheers = roster.map(() => ({ n: 0, at: -9999 })), cheer = (i, n = 1) => { const c = cheers[i]; if (!c) return; c.n += n; c.at = performance.now(); const el = cards[i].root.querySelector(".voices") ?? cards[i].root.querySelector("header").appendChild(h("span", { class: "voices" })); el.textContent = `声援 ${c.n}`; el.classList.remove("on"); void el.offsetWidth; el.classList.add("on"); };
+  return { root, wake, speak, cheer, stop() { alive = false; watch.disconnect(); } };
 }

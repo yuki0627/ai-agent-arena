@@ -2,7 +2,7 @@
 //   1戦ぶんは、戦闘を計算した時に全部決まる。結果が先に伝わらないよう、画面へ配るのは鳴らす時刻になってから（room.js）。
 //   返すのは合図の一覧: { at: 始まりからのミリ秒, cut: いまの文を止めて読むか, lines: [{ id, voice, text, tone }] }
 //   tone は演技の札。声を張る文にだけ付ける。名前の入らない文は、何試合しても同じ音声を使い回せる。
-import { RULE, TICK } from "../public/engine.js";
+import { RULE, TICK, ruleOf } from "../public/engine.js";
 import { typeName } from "../public/presets.js";
 import { FINISH_NAME, finishName } from "../public/director.js";
 import { CLOSE_HP, HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "../public/timeline.js";
@@ -48,6 +48,7 @@ export function introCue(match, players) {
 
 // 1戦ぶん。大事な文から場所を取り、重なる時は少し遅らせるか、読まない。names は、出場順の声に出す名前
 export function battleCues(rec, no, names) {
+  const rule = ruleOf(rec.gift);
   const down = fallenMs(rec) - 500, again = replayMs(rec), end = winMs(rec) - 500, taken = [], cues = []; // down から先は、倒れる姿と決まり手の見せ直し
   const add = (at, id, says, { late = 0, cut = false } = {}) => {
     const need = says.reduce((n, [text]) => n + speakMs(text), 0); let from = at;
@@ -71,7 +72,7 @@ export function battleCues(rec, no, names) {
     if (left === 2 && add(ms(t), `out${t}`, [ko, pick("duel", no)], how)) continue;
     if (!add(ms(t), `out${t}`, [ko], how) && now.length === 1) add(ms(t), `out${t}`, [hot(`${names[e.who]}、脱落！`)], how);
   }
-  if (during(RULE.ZONE_START)) add(ms(RULE.ZONE_START * TICK), "zone", [pick("zone", no)], { late: 2500 });
+  if (during(rule.ZONE_START)) add(ms(rule.ZONE_START * TICK), "zone", [pick("zone", no)], { late: 2500 });
   if (hits.length) add(ms(hits[0].t), "first", [pick("first", no)], { late: 800 });
   if (during(RULE.SECONDS - 12)) add(ms((RULE.SECONDS - 12) * TICK), "hurry", [pick("hurry", no)], { late: 2500 });
   for (const e of of("heal")) add(ms(e.t), `heal${e.t}`, [[`${names[e.who]}、ここで回復！`]], { late: 1000 });
@@ -83,13 +84,16 @@ export function battleCues(rec, no, names) {
   });
   let n = 0, last = -Infinity;
   for (const e of hits) if (e.kind !== "gun" && e.dmg >= BIG_HIT && e.t < rec.ticks && ms(e.t) - last > 5000 && add(ms(e.t), `big${e.t}`, [pick(e.kind, no, n)], { late: 300 })) { n++; last = ms(e.t); }
-  if (during(RULE.ZONE_START - 5)) add(ms((RULE.ZONE_START - 5) * TICK), "soon", [pick("soon", no)], { late: 1500 });
+  if (during(rule.ZONE_START - 5)) add(ms((rule.ZONE_START - 5) * TICK), "soon", [pick("soon", no)], { late: 1500 });
   return cues.sort((a, b) => a.at - b.at);
 }
 
 // 結果の画面。1位と2位を名前で読む。rows は cup.js の scored（反則は最後に並ぶ）、names は出場順の声に出す名前
 export const resultCue = (no, rows, cut, names) => ({ at: 0, cut, lines: [line(`${no}-rank${rows.map((r) => r.who + (r.dq ? "x" : "")).join("")}`, [rows.map((r, i) => (r.dq ? `${names[r.who]}は、反則。` : i < 2 ? `${i + 1}位、${names[r.who]}。` : "")).join("")])] });
 export const tableCue = (kind) => (TABLE[kind] ? { at: 0, cut: true, lines: [line(`cup-${kind}`, TABLE[kind])] } : null);
+const GIFT_ASK = hot("観客の差し入れタイム！ スマホで選んでください！"), GIFT = { heal: hot("差し入れは、大きな回復！"), zone: hot("差し入れは、早く縮む円！"), items: hot("差し入れは、何度も出る回復！") };
+export const giftAskCue = () => ({ at: 0, cut: true, lines: [line("gift-ask", GIFT_ASK)] });
+export const giftCue = (id) => ({ at: 0, cut: true, lines: [line(`gift-${id}`, GIFT[id])] });
 export const voteCue = () => ({ at: 0, cut: true, lines: [line("cup-vote", VOTE)] });
 const CEREMONY = ["お待たせしました。表彰です！"], DRUM = ["そして、優勝は……"], RACE = ["では、伏せていた決勝3戦目の点を、下の順位から開きます！"];
 const some = (names) => `${names.slice(0, 2).join("と、")}${names.length > 2 ? "、ほか" : ""}`;
@@ -109,6 +113,6 @@ export function awardCues({ champion, favorites = [], seers = [], losers = null 
 // 名前の入らない、どの試合でも使い回す文の全部。先に音声を作っておくため（say.js）
 export function fixedLines() {
   // 続けて読む文は battleCues と同じく別々の文。勝者の名前が続く「決着」は、ここには入らない
-  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, AGAIN, ...[...Object.values(FINISH_NAME), "三連撃"].map(MOVE), RACE,...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE, CEREMONY, DRUM];
+  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, AGAIN, GIFT_ASK, ...Object.values(GIFT), ...[...Object.values(FINISH_NAME), "三連撃"].map(MOVE), RACE,...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE, CEREMONY, DRUM];
   return list.map((says, i) => line(`fixed-${i}`, says));
 }

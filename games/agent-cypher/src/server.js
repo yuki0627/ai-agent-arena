@@ -3,15 +3,20 @@
 import { TYPES, presetLoadout } from "../public/presets.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { readName } from "./room.js";
+import { takeRoom } from "../../../worker/rooms/index.js";
 
 const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|guess|start|next|skip|redo|dq|again|remove|show)$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
+
+// 1つの部屋が使う Durable Object の呼び出しの見積もり（README の「部屋の重さ」）
+const COST = { battle: 200, cup: 1500 };
 
 // { mode: "battle" | "cup", name?, type? }。battle は作った人が1人目の参加者になる
 async function createRoom(request, env) {
   const body = await readBody(request), mode = body.mode;
   if (mode !== "battle" && mode !== "cup") throw new HttpError(400, "bad_mode", "対戦か大会かを選んでください");
   if (body.type !== undefined && !Object.hasOwn(TYPES, body.type)) throw new HttpError(400, "bad_type", "機体の型を選んでください");
+  const full = await takeRoom(env, request, { cost: COST[mode] }); if (full) throw new HttpError(429, full.code, full.message);
   const roomId = newToken(), tokens = { host: newToken(), watch: newToken(), join: newToken() }, room = env.AGENT_CYPHER_ROOM.getByName(roomId);
   const player = mode === "battle" ? { name: readName(body.name), loadout: body.type ? { ...presetLoadout(body.type), by: "preset" } : null } : null;
   const made = await room.create({ id: roomId, mode, tokens, player });

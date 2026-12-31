@@ -36,8 +36,11 @@ export function random(seed) { // mulberry32
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-export function zoneRadius(seconds) {
-  const p = Math.min(1, Math.max(0, (seconds - RULE.ZONE_START) / (RULE.ZONE_STOP - RULE.ZONE_START)));
+// 観客の差し入れ。その1戦だけ、ルールの数字を変える。4機とも同じ条件で戦う
+export const GIFTS = { heal: { ITEM_HEAL: 60 }, zone: { ZONE_START: 12, ZONE_STOP: 57 }, items: { ITEM_AT: [10, 20, 30, 40, 50, 60, 70, 80] } };
+export const ruleOf = (gift) => (Object.hasOwn(GIFTS, gift ?? "") ? { ...RULE, ...GIFTS[gift] } : RULE);
+export function zoneRadius(seconds, rule = RULE) {
+  const p = Math.min(1, Math.max(0, (seconds - rule.ZONE_START) / (rule.ZONE_STOP - rule.ZONE_START)));
   return TUNE.zoneFrom + (TUNE.zoneTo - TUNE.zoneFrom) * p;
 }
 
@@ -119,7 +122,7 @@ function look(s, b) {
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
-    t, tick: s.tick, r, zone: zoneRadius(t), foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
+    t, tick: s.tick, r, zone: zoneRadius(t, s.rule), foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
     hp: Math.ceil(b.hp / 100), energy: (b.energy / b.d.energy) * 100, hurt: s.tick - b.hurtAt <= TICK,
   };
 }
@@ -239,8 +242,8 @@ function blowTo(b, e, zone) {
 
 /* ---------- 1戦 ---------- */
 // fighters: 4機ぶんの { stats, rules, slot }。slot は出発位置 0〜3（省くと並び順）
-export function simulate(fighters, seed) {
-  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, f.slot ?? i)), shots: [], item: false };
+export function simulate(fighters, seed, gift = null) {
+  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, f.slot ?? i)), shots: [], item: false, rule: ruleOf(gift) };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
   let nextId = 1;
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
@@ -253,7 +256,7 @@ export function simulate(fighters, seed) {
   while (s.tick < last) {
     s.tick++;
     const now = s.tick, hits = [];
-    if (RULE.ITEM_AT.includes(now / TICK) && !s.item) { s.item = true; add("item"); }
+    if (s.rule.ITEM_AT.includes(now / TICK) && !s.item) { s.item = true; add("item"); }
 
     // 1. 全機が同じ瞬間の様子を見て、行動を決める（0.1秒ごと）
     if (now % 2 === 1) {
@@ -290,7 +293,7 @@ export function simulate(fighters, seed) {
           const chain = ok ? (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + 1 : 0, blow = chain >= T.melee.chain;
           if (ok) {
             hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
-            pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK)) : unit(e.x - b.x, e.y - b.y), blow]); e.chain = blow ? 0 : chain; e.chainAt = now;
+            pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : unit(e.x - b.x, e.y - b.y), blow]); e.chain = blow ? 0 : chain; e.chainAt = now;
             if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
           }
           add("swing", { by: b.i, to: e.i, hit: ok, ...(blow && { blow }) });
@@ -347,13 +350,13 @@ export function simulate(fighters, seed) {
     // 5. 同じ瞬間の攻撃をすべて反映 → 円の外のダメージ → 生き残りの確認
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
-      if (len(b.x, b.y) > zoneRadius(now / TICK)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
+      if (len(b.x, b.y) > zoneRadius(now / TICK, s.rule)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
       if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row }); }
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
       const near = alive().filter((b) => len(b.x, b.y) <= T.itemReach), low = Math.min(...near.map((b) => b.hp)), ties = near.filter((b) => b.hp === low);
-      if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }
+      if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + s.rule.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }
     }
     const left = alive().length;
     if (now % 2 === 0 || left <= 1) snap();
@@ -361,7 +364,7 @@ export function simulate(fighters, seed) {
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];

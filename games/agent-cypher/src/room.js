@@ -4,11 +4,12 @@ import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
-import { showDefaults } from "../public/shows.js";
-import { showMs } from "../public/timeline.js";
+import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
+import { msAt, showMs } from "../public/timeline.js";
+import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, shuffle, stageMatches, totals } from "./cup.js";
-import { awardCues, battleCues, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
+import { awardCues, battleCues, giftAskCue, giftCue, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
 import { audioOf, createPreparer, prepareFixed, remember, voiceReady } from "./say.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
 import { buildView } from "./view.js";
@@ -17,6 +18,7 @@ import { wordCues } from "./words.js";
 // 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__agent_cypher_quota__";
 export const KEEP_MS = 7 * 86400000; // 使われなくなってから、部屋を消すまで
+export const GIFT_MS = 10000, GIFT_SHOW_MS = 3200; // 差し入れの投票と、決まった物を見せる長さ
 const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
 const secure = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const no = (status, code, message) => new HttpError(status, code, message);
@@ -219,7 +221,7 @@ export class AgentCypherRoom extends DurableObject {
       if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
       this.fillBots(cupSize(r.players.length));
       r.cup = newCup(r.players.filter((p) => !p.bot).map((p) => p.id), r.players.filter((p) => p.bot).map((p) => p.id), secure);
-      this.go("draw"); this.ahead([this.intro(r.cup.matches[0])]); return void (await this.commit());
+      this.openSeats(); this.go("draw"); this.ahead([this.intro(r.cup.matches[0])]); return void (await this.commit());
     }
     if (r.phase === "lobby") {
       if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
@@ -228,14 +230,53 @@ export class AgentCypherRoom extends DurableObject {
       return this.fight();
     }
     if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません。ページを読み込み直して、いまの場面を確かめてください");
-    return this.fight();
+    if (this.shows.gift && r.match.gift === undefined && await this.askGift()) return;
+    if (this.room.phase === "ready") return this.fight();
+  }
+
+  /* ---------- 観客席（worker/crowd/）。つながらない時は、だれもいないものとして進める ---------- */
+  get crowd() { return crowdOf(this.env, "agent-cypher", this.room.id); }
+  // 観客席への合図は、返事を待たずに、頼んだ順に送る
+  seat(run) { this.seating = (this.seating ?? Promise.resolve()).then(() => this.room && run(this.crowd)).catch((e) => console.warn("crowd_failed", e?.name)); this.ctx.waitUntil(this.seating); }
+  // 大会の参加者を、観客席にも入れておく。鍵は、出番でない間だけ、その人の画面に渡す（view.js）
+  openSeats() {
+    if (!this.shows.cheer && !this.shows.gift) return;
+    this.seat(async (crowd) => {
+      const opened = await crowd.setup({ title: "AGENT CYPHER" }); if (!opened) return;
+      const people = this.room.players.filter((p) => !p.bot), got = await Promise.all(people.map((p) => crowd.admit({ who: p.id, name: p.name }))); if (!this.room) return;
+      this.room.seats = { screen: opened.screen, keys: Object.fromEntries(people.flatMap((p, i) => (got[i] ? [[p.id, got[i].key]] : []))) }; await this.commit();
+    });
+  }
+  // 差し入れの投票。出番でない人が1人もいなければ false を返し、そのまま戦いを始める
+  async askGift() {
+    const { step, seats, match: m } = this.room; if (!seats) return false;
+    const idle = () => this.sockets((a) => a.id && !m.players.includes(a.id)).length; let here = idle();
+    if (!here) { here = (await this.crowd.status())?.here ?? 0; if (this.room?.step !== step) return true; } // 会場のQRコードから入った人だけの時
+    if (!here) return false;
+    this.go("gift", Date.now() + GIFT_MS, [giftAskCue()]); const id = `gift-${this.room.step}`; m.poll = id;
+    this.seat((crowd) => crowd.ask({ id, title: "観客の差し入れ。どれにする？", options: GIFTS.map(({ id: x, name, note, color }) => ({ id: x, label: name, note, color })), ms: GIFT_MS, except: m.players }));
+    await this.commit(); return true;
+  }
+  // 締め切り → 決まった物を3秒見せる → 戦い。だれも選ばなければ、すぐ戦いへ
+  async closeGift() {
+    const r = this.room, { step, match: m } = r; if (m.gift !== undefined) { this.seat((crowd) => crowd.clear(m.poll)); return this.fight(); }
+    r.nextAt = Date.now() + 5000; this.save(); // 待っている間に止まっても、5秒後にやり直す
+    const top = (await this.crowd.close(m.poll, { flip: true }))?.top ?? []; if (this.room !== r || r.step !== step || m.gift !== undefined) return;
+    m.gift = top.length ? top[Math.floor(secure() * top.length)] : null; if (!m.gift) return this.closeGift();
+    r.nextAt = Date.now() + GIFT_SHOW_MS; r.say = { from: Date.now(), next: 0, cues: [giftCue(m.gift)] }; await this.commit();
+  }
+  // 声援のボタンを出す・片付ける。脱落した時刻は、その人の画面に鍵を渡すために使う
+  openCheer(rec) {
+    const r = this.room, m = r.match; if (!r.cup || !this.shows.cheer || !r.seats) return;
+    m.outs = Object.fromEntries(rec.events.filter((e) => e.type === "out").map((e) => [m.players[e.who], r.startsAt + Math.ceil(msAt(rec, e.t))]));
+    const options = m.players.map((id, i) => ({ id, label: r.players.find((p) => p.id === id).name, color: TEAM[i] })); this.seat((crowd) => crowd.cheer({ id: `cheer-${m.no}`, title: "声援を送る", options, words: CHEERS }));
   }
   async fight() {
     const r = this.room, m = r.match, byId = new Map(r.players.map((p) => [p.id, p]));
     const crew = m.players.map((id) => byId.get(id).loadout ?? STANDARD_LOADOUT);
     m.no = ++r.battles; if (!r.cup) m.id = `b${m.no}`;
     m.seed = Math.floor(secure() * 2 ** 32); m.dq = [];
-    const { used, shade, bots, ranking, ...log } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed);
+    const { used, shade, bots, ranking, ...log } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed, m.gift ?? null);
     Object.assign(m, { ranking, stats: bots, used, shade, rules: crew.map((l) => l.rules) });
     m.players.forEach((id, i) => { const p = byId.get(id); if (!p.bot) p.last = { rules: m.rules[i], ticks: used[i] }; }); // 次に直す時の参考に、本人にだけ見せる
     const on = this.shows, rec = { ...log, bots, ranking, players: m.players, show: { focus: on.focus, replay: on.replay && ["semi", "final"].includes(m.stage) } };
@@ -244,7 +285,7 @@ export class AgentCypherRoom extends DurableObject {
     r.startsAt = Date.now() + LEAD_MS;
     const cues = battleCues(rec, m.no, this.voices(m)), next = r.cup?.matches[r.cup.at + 1];
     const words = on.words ? wordCues(rec, m.players.map((id, i) => ({ open: !byId.get(id).bot && byId.get(id).consent, rules: m.rules[i] }))) : [];
-    this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);
+    this.openCheer(rec); this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);
     this.ahead([cues.at(-1), ...cues.slice(0, -1), resultCue(m.no, scored(m), false, this.voices(m)), next && this.intro(next)]); // 名前の入る決着の文を、一番先に
     await this.commit();
   }
@@ -280,8 +321,8 @@ export class AgentCypherRoom extends DurableObject {
     else throw no(409, "wrong_phase", "いまは進めません。ページを読み込み直して、いまの場面を確かめてください");
     await this.commit();
   }
-  async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.showResult(true); await this.commit(); }
-  showResult(cut) { const m = this.room.match; this.go("result", null, [resultCue(m.no, scored(m), cut, this.voices(m))]); }
+  async skip() { if (this.room.phase === "gift") return this.closeGift(); if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.showResult(true); await this.commit(); }
+  showResult(cut) { const m = this.room.match; if (m.outs) this.seat((crowd) => crowd.cheer(null)); this.go("result", null, [resultCue(m.no, scored(m), cut, this.voices(m))]); }
   voices(m) { const { players } = this.room; return m.players.map((id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }); } // 出場順の、声に出す名前
   awards() { const { players, cup } = this.room, call = (id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }; return awardCues({ champion: call(cup.champion), favorites: favorites(cup.votes).winners.map(call), seers: (seers(cup)?.ids ?? []).map(call), losers: this.shows.secret ? totals(stageMatches(cup, "final"), cup.lots).slice(2).reverse().map((x) => call(x.id)) : null }); }
   isOpen(seat) { const { match, players } = this.room; return players.find((p) => p.id === match?.players[seat])?.consent === true; } // 戦いの途中で取り消した人の文は、もう出さない
@@ -363,6 +404,7 @@ export class AgentCypherRoom extends DurableObject {
     if (r.nextAt && Date.now() >= this.dueAt()) {
       if (r.phase === "battle") { this.showResult(false); return this.commit(); }
       if (r.phase === "edit") return this.next();
+      if (r.phase === "gift") return this.closeGift();
       r.nextAt = null;
     }
     if (Date.now() >= r.expiresAt) { for (const ws of this.ctx.getWebSockets()) ws.close(4004, "expired"); this.room = null; return this.ctx.storage.deleteAll(); }

@@ -58,6 +58,10 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
     if (r.phase === "result") { v.match.rows = rows(m); if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } } // 最後の戦いの点は、表彰まで伏せる
   }
+  if (r.phase === "gift") v.gift = { until: r.nextAt, picked: m.gift ?? null };
+  if (m && r.phase !== "ready") v.match.gift = m.gift ?? null;
+  // 観客席の鍵。会場の画面の鍵は観戦と司会者へ、手元の鍵は、出番でない人と、もう脱落した人にだけ渡す
+  if (r.seats && r.phase !== "lobby") { if (who.role !== "player") v.crowd = { room: r.id, key: r.seats.screen }; else if (m && ((r.phase === "gift" && !m.players.includes(who.player.id)) || (r.phase === "battle" && m.outs && (!m.players.includes(who.player.id) || now >= (m.outs[who.player.id] ?? Infinity))))) v.crowd = { room: r.id, key: r.seats.keys[who.player.id] ?? null }; }
   if (r.phase === "edit") v.edit = { until: r.nextAt, who: r.editing };
   if (r.cup) v.cup = cupView(r, now);
   if (who.player) {
