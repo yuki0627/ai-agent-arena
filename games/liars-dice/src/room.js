@@ -25,7 +25,8 @@ const VOTER = /^[\w-]{22}$/;
 // reveal は、サイコロを開けて判定を見せ終わるまでの長さ。ダウトのひとことの分（talkMs）を足して使う。画面の順番は public/presets.js の STAGE_MS
 export const PACE = { ai: 900, program: 700, reveal: 6600, versus: 4200, deal: 1300 };
 // VOICE_WAIT を入れた時だけ使う。観戦画面が読み終わるまで次の手を出さない。知らせが来なくても、これだけ待ったら進む
-export const READ_MS = { bidding: 8000, round_over: 12000 };
+// 宣言1つにつき7秒まで。公開中は、ダウトから勝者までの5つの文を続けて読むので長くする
+export const READ_MS = { bidding: 7000, round_over: 12000 };
 // 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
