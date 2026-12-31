@@ -341,14 +341,14 @@ export class Stage {
   // 届いたばかりの場面から、少し先に起きることを知る。撃つ兵士と倒れる兵士へ、起きる前にカメラを向けておく（観戦だけ。room.js が、場面をその分だけ遅らせて渡す）
   foresee(f) {
     const { reel, calm } = this.director, at = (id) => { const r = f.units.find((u) => u[0] === id); return r && { x: r[2], z: r[3], y: r[4], yaw: r[5] }; };
-    if (calm || !this.near) return;
+    if (!this.near || (calm && this.replaying)) return;
     const died = f.events.filter((e) => e[0] === "die"), sniped = f.events.find((e) => e[0] === "shot" && e[6] && e[5] === "body");
     const last = died.findLast(([, id]) => { const side = f.units.find((u) => u[0] === id)?.[1]; return f.units.every((u) => u[1] !== side || u[6] === "dead"); }); // 試合を決めた一発で倒れた兵士
-    for (const e of died) { // head: 倒れた時に、頭がある所
+    for (const e of calm ? died.filter((d) => d === last) : died) { // 動きを減らす設定では、試合を決めた一発だけに寄る。head: 倒れた時に、頭がある所
       const [, id, clip, by] = e, p = at(id), way = clip === "dieB" ? -0.1 : 0.1;
-      if (p) reel.book({ ...p, t: f.t, last: e === last, blown: blown(f, p), by: by ? at(by) : null, head: { x: p.x + Math.sin(p.yaw) * way, z: p.z + Math.cos(p.yaw) * way } });
+      if (p) reel.book({ ...p, t: f.t, last: e === last, blown: !calm && blown(f, p), by: by ? at(by) : null, head: { x: p.x + Math.sin(p.yaw) * way, z: p.z + Math.cos(p.yaw) * way } });
     }
-    if (sniped && !died.length) reel.book({ t: f.t, x: sniped[2], z: sniped[4], y: this.field.floor(sniped[2], sniped[4]), by: at(sniped[1]) }, true);
+    if (sniped && !died.length && !calm) reel.book({ t: f.t, x: sniped[2], z: sniped[4], y: this.field.floor(sniped[2], sniped[4]), by: at(sniped[1]) }, true);
   }
 
   advance(dt) {

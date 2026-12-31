@@ -58,7 +58,7 @@ export class Finale {
     // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
     // 同じ時に勝った側の兵士も倒れることがあるので、負けた側の兵士を選ぶ
     const decisive = (f) => f.events.findLast((e) => e[0] === "die" && (!winner || SIDES[f.units.find((u) => u[0] === e[1])?.[1]] !== winner)), frame = this.history.findLast(decisive), die = frame && decisive(frame), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
-    if (die) { this.fall = spot(die[1]); if (this.fall) this.fall.blown = blown(frame, this.fall); this.by = die[3] ? spot(die[3]) : null; }
+    if (die) { this.fall = spot(die[1]); if (this.fall) this.fall.blown = !this.calm && blown(frame, this.fall); this.by = die[3] ? spot(die[3]) : null; }
     this.body = () => { const u = die && stage.units.get(die[1]); return u?.dead ? u : null; }; // 倒れた後の体。手榴弾で宙を舞うと、倒れた所から離れていく
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     if (!wiped) return void this.cheer();

@@ -7,7 +7,7 @@ import { cellIndex } from "../public/shared/battlefield.js";
 
 const calm = { matches: false };
 globalThis.matchMedia = () => calm;
-const { Director } = await import("../public/director.js");
+const { Director } = await import("../public/director.js"), { Stage } = await import("../public/stage.js"), { Reel } = await import("../public/reel.js");
 
 const setup = (desk = "night", seed = 8) => {
   const b = new Battle({ seed, desk }), d = new Director(true, (x, z) => { const i = cellIndex(x, z); return i < 0 ? 0 : b.field.H[i]; });
@@ -71,6 +71,33 @@ test("カメラ: 追いつめられた兵士に寄ったら、物に隠れても
   while (!s.d.shot?.view && clock < 3) { run(s, clock, clock + 1 / 120, 16 / 9); clock += 1 / 60; }
   const { shot } = s.d; assert.ok(shot?.prey); s.d.sees = () => false; run(s, clock, clock + 1, 16 / 9); s.d.cue({ x: 0, z: -1 }, 3); assert.equal(s.d.shot, shot, "寄ってすぐに離れた");
   run(s, clock + 1, clock + 2, 16 / 9); assert.notEqual(s.d.shot, shot, "隠れたまま、映し続けている");
+});
+
+test("カメラ: 動きを減らす設定の決着は、倒れる前に1回だけ、寄った絵へ切り替える。その後は、場所も向きも寄り具合も変えない", () => {
+  calm.matches = true;
+  try {
+    for (const desk of ["night", "breakfast", "workshop"]) for (const live of [true, false]) for (const [aspect, least] of [[16 / 9, 0.25], [0.6, 0.2]]) for (const [v, b] of [[0, 7], [4, 9], [8, 2]]) {
+      const s = setup(desk), end = s.men[v], by = s.men[b], body = { ...end }, name = `${desk} ${live ? "観戦" : "対戦"} 縦横比${aspect.toFixed(1)} ${v + 1}番`, looks = [];
+      s.d.live = live; s.d.set(live ? "wide" : "home");
+      const watch = (from, to) => { for (let t = from; t < to; t += 1 / 60) { run(s, t, t + 1 / 120, aspect); const now = [...s.cam.position, ...s.cam.quaternion, s.cam.fov].map((x) => x.toFixed(6)).join(); if (looks.at(-1) !== now) looks.push(now); } };
+      watch(2, 4); assert.equal(looks.length, 1, `${name}: 試合の間に動いた`);
+      if (live) { s.d.reel.book({ ...end, t: 5, by, last: true }); watch(4, 5); } // 観戦では、先に知って切り替える
+      else { s.d.set("last", { point: () => end, by, body: () => body }); watch(4.9, 5); }
+      assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 倒れる瞬間に、画面の${(tall(s.cam, end) * 100).toFixed(0)}%`);
+      if (live) { watch(5, 6.5); s.d.set("last", { point: () => end, by, body: () => body }); } // 結果が遅れて届いても、全体へ戻らない
+      for (let t = 6.5; t < 8; t += 0.1) { body.x += 0.03; watch(t, t + 0.05); }
+      assert.equal(looks.length, 2, `${name}: 絵が変わった回数`);
+    }
+  } finally { calm.matches = false; }
+});
+
+test("カメラ: 動きを減らす設定では、試合を決めた一発だけを予約する。途中で倒れた兵士・狙い撃ち・答え合わせの映像では、寄らない", () => {
+  const unit = (id, side, st) => [id, side, id * 0.1, -1, 0, 0, st, "stand", st === "dead" ? 0 : 3], shot = ["shot", 1, 0.2, 0.05, -1, "body", true], die = ["die", 2, "dieA", 1], both = [unit(1, 0, "hold"), unit(3, 1, "hold")];
+  const booked = (still, events, units, replaying = 0) => { const reel = new Reel(); Stage.prototype.foresee.call({ near: true, replaying, field: { floor: () => 0 }, director: { reel, calm: still } }, { t: 5, events, units }); return reel.films.flatMap((f) => f.men.map((m) => m.last)); };
+  const middle = [...both, unit(2, 1, "dead")], end = [unit(1, 0, "hold"), unit(2, 1, "dead")];
+  assert.deepEqual([booked(false, [die], middle), booked(false, [shot], both), booked(false, [die], end, 1)], [[false], [undefined], [true]]);
+  assert.deepEqual([booked(true, [die], middle), booked(true, [shot], both), booked(true, [die], end, 1)], [[], [], []]);
+  assert.deepEqual(booked(true, [die], end), [true]);
 });
 
 test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、どの並びの全員も入る", () => {
