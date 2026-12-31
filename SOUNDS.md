@@ -10,7 +10,7 @@
 |---|---|---|---|
 | トランス | Trance Battle | MintoDog | <https://opengameart.org/content/trance-battle> |
 | ロック | Battle Theme | Theodore Kerr（Wolfgang_） | <https://opengameart.org/content/battle-theme-0> |
-| ファイト | Fast Fight / Battle Music (Looped) | Ville Nousiainen（繰り返し用の編集は別の人） | <https://opengameart.org/content/fast-fight-battle-music-looped> |
+| ファイト | Fast Fight / Battle Music (Looped) | Ville Nousiainen（繰り返し用の編集は XCVG） | <https://opengameart.org/content/fast-fight-battle-music-looped> |
 | 8ビット | 8-Bit Battle Loop | Theodore Kerr（Wolfgang_） | <https://opengameart.org/content/8-bit-battle-loop> |
 
 「ロック」は、終わりの余韻を頭に重ねて、繰り返せるようにしました。
@@ -24,7 +24,7 @@
 | Interface Sounds | Kenney | <https://kenney.nl/assets/interface-sounds> |
 | Sci-Fi Sounds | Kenney | <https://kenney.nl/assets/sci-fi-sounds> |
 
-どの音をどう重ねたかは、`games/<id>/sfx.json` の `mix` にあります。
+どの音をどう重ねたかは、`games/<id>/sfx.json` の `mix` か `source` にあります。机上作戦の音は、`games/kijo/tools/make-sounds.mjs` で、計算で作った合成音も重ねています。
 
 ## 作り直す
 

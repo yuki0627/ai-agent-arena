@@ -44,6 +44,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const g of GAMES) for (const [name, { mix, seconds }] of Object.entries(readSounds(path.join(ROOT, "games", g.id)) ?? {})) if (mix && want(name)) {
       const dir = path.join(ROOT, "games", g.id, "public", "sfx"), out = path.join(dir, `${name}.mp3`); fs.mkdirSync(dir, { recursive: true }); effect(values.from, mix, seconds, out, tmp); done(out);
     }
-    for (const x of readTracks(path.join(ROOT, "site", "bgm"))) if (x.source && want(x.id)) { const out = path.join(ROOT, "site", "bgm", x.file); tune(values.from, x, out, tmp); done(out); }
+    for (const x of readTracks(path.join(ROOT, "site", "bgm"), { made: false })) if (x.source && want(x.id)) { const out = path.join(ROOT, "site", "bgm", x.file); tune(values.from, x, out, tmp); done(out); }
   } finally { fs.rmSync(path.dirname(tmp), { recursive: true }); }
 }

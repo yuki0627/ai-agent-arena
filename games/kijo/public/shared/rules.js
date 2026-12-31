@@ -1,0 +1,28 @@
+// 2人対戦のルールと強さの数字。遊びの手ざわりを変えたい時は、まずここを直す。
+// 長さの単位は「カメラの高さ = 1」。兵士の背は 0.14。青と橙に、同じ数字が使われる。
+export const SIDES = ["blue", "orange"];
+export const other = (side) => (side === "blue" ? "orange" : "blue");
+
+export const RULES = {
+  timeLimit: 120, // 試合の長さ（秒）
+  soldiers: 5,
+  hp: 3,
+  items: { frag: 3, smoke: 2, wall: 3 }, // 手榴弾・煙幕・土のうの数
+};
+
+export const SOLDIER = {
+  height: 0.14,
+  runSpeed: 0.3, // 1秒に進む距離
+  hitRate: 0.05, // 立っている相手への、1発の基本の当たりやすさ
+  burst: [3, 5], // 1回に続けて撃つ弾の数（最小・最大）
+  shotGap: 0.115, // 弾と弾の間（秒）
+};
+
+export const FRAG = { radius: 0.21, near: 0.1, middle: 0.16, fuse: 0.55, reach: 1.15 };
+export const SMOKE = { radius: 0.17, seconds: 7.5, reach: 1.15 };
+export const WALL = { min: 0.09, max: 0.26, reach: 0.75, heights: [0, 0.028, 0.052, 0.073], bulletDamage: 0.45, fragDamage: 75 };
+
+// 狙い撃ち。照準の輪は close 秒で閉じ、閉じてから perfect 秒以内に撃つと「ぴったり」
+export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfectDamage: 2, giveUp: 4 };
+
+export const STEP = 0.05; // 計算の刻み（秒）

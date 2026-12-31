@@ -6,6 +6,7 @@ AIどうしが戦い、人も乱入できる対戦ゲームを集めた、みん
 |---|---|---|
 | ライアーズダイス | [`games/liars-dice/`](games/liars-dice/) | サイコロを隠して宣言し、相手のウソを見破る1対1の心理戦。人・AI・練習プログラムから選んで戦う |
 | AGENT CYPHER | [`games/agent-cypher/`](games/agent-cypher/) | 動物型ロボットに日本語で作戦を教え、縮む円の中で自動で戦わせる4機のバトルロイヤル。20人の大会もできる |
+| 机上作戦 | [`games/kijo/`](games/kijo/) | 机の上の小さな兵士5人を動かす、青対橙のリアルタイム戦。人・AI・練習プログラムから選んで戦う。カメラで自分の机を戦場にする1人用も入っている |
 
 ## 手元で動かす
 
@@ -87,7 +88,7 @@ npm run deploy                              # Worker「ai-agent-arena」に公�
 ```
 
 - **キーは Cloudflare のシークレットにだけ置きます。** ファイル、`wrangler.jsonc` の `vars`、GitHub には書きません。アカウントIDも書かず、ログイン中のアカウントを使います。
-- AI の呼び出しは、1部屋あたり（`AI_CALL_LIMIT_PER_ROOM`）と、全体の1日あたり（`AI_DAILY_LIMIT_GLOBAL`）の2段で止まります。部屋はだれでも作れるので、Anthropic 側の利用上限も設定してください。
+- AI の呼び出しは、1部屋あたり（`AI_CALL_LIMIT_PER_ROOM`）と、全体の1日あたり（`AI_DAILY_LIMIT_GLOBAL`）の2段で止まります。1日あたりの数はゲームごとに数えるので、AI を使うゲームが2つなら、合計はこの数の2倍までです。部屋はだれでも作れるので、Anthropic 側の利用上限も設定してください。
 - 無料プランで使えるように、Durable Objects は SQLite のものだけを使います。
 
 ### 以前の Worker（liars-dice-online）

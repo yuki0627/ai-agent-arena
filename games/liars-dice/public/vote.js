@@ -34,7 +34,7 @@ export function enterVote(root, roomId) {
   const sending = new Set(); // 返事を待っている試合の番号
   root.className = "room audience";
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status, audio.el), main);
-  const net = live({ root, roomId, role: "audience", apply, onlost() { status.textContent = "接続が切れました。つなぎ直しています…"; } });
+  const net = live({ root, roomId, role: "audience", apply, onended: () => audio.end(), onlost() { status.textContent = "接続が切れました。つなぎ直しています…"; } });
   const match = () => v.matchNo + (v.phase === "lobby" ? 1 : 0), nameOf = (s) => v.players[s].name;
 
   async function choose(side) {
