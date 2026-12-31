@@ -290,15 +290,17 @@ test("実況の音声: 番号から組み立てた文だけを、鍵のある人
   assert.deepEqual(warmed, [["host"]], "部屋を作った時に、声を準備しておく");
   assert.equal((await get("3-die-blue-2", "x".repeat(22))).status, 401); assert.equal((await get("3-die-both-2")).status, 404); assert.equal(asked.length, 1);
   await room.join("blue"); await new Promise(setImmediate); assert.equal(asked.length, 1, "対戦する画面だけなら作らない");
-  await room.join("spectator"); await room.join("spectator"); for (let i = 0; i < 200; i++) await new Promise(setImmediate);
+  // 文の一覧の目印（ハッシュ）は別のスレッドで計算されるので、回数ではなく、そろうまで待つ。多く作りすぎないことも見るため、その後も少し待つ
+  const spin = async (ms, done = () => false) => { for (const from = performance.now(); performance.now() - from < ms && !done();) await new Promise(setImmediate); };
+  const wait = async (n) => { await spin(5000, () => asked.length >= n); await spin(150); };
+  await room.join("spectator"); await room.join("spectator"); await wait(1 + allLines().length);
   const made = asked.slice(1).map((x) => x.text); assert.equal(made.length, allLines().length); assert.equal(new Set(made).size, made.length);
 
   // 全部そろったと分かっている間は、次の部屋では1つも確かめない。1日たつと、もう一度だけ確かめる
-  const wait = async () => { for (let i = 0; i < 400; i++) await new Promise(setImmediate); };
-  asked.length = 0; await (await makeRoom(server)).join("spectator"); await wait(); assert.equal(asked.length, 0);
-  mock.timers.setTime(Date.now() + 25 * 3_600_000); await (await makeRoom(server)).join("spectator"); await wait(); assert.equal(asked.length, allLines().length);
+  asked.length = 0; await (await makeRoom(server)).join("spectator"); await wait(0); assert.equal(asked.length, 0);
+  mock.timers.setTime(Date.now() + 25 * 3_600_000); await (await makeRoom(server)).join("spectator"); await wait(allLines().length); assert.equal(asked.length, allLines().length);
 
   asked.length = 0; const broken = await makeRoom(makeServer({ ELEVENLABS_API_KEY: "test", VOICE_DESK: desk(() => ({ error: "resting" })) }));
-  await broken.join("spectator"); for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  await broken.join("spectator"); await wait(1);
   assert.equal(asked.length, 1, "作れなければ、続けて頼まない");
 });
