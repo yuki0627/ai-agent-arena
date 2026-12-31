@@ -239,7 +239,7 @@ export function enterRoom(root, roomId, role, token) {
         }
         const missing = SIDES.filter((s) => view.sides[s].kind === "human" && !view.sides[s].here);
         start.disabled = missing.length > 0 || SIDES.some((s) => view.sides[s].preparing);
-        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。来ない時は、上の「だれが戦う？」を「AI」か「練習プログラム」に替えると、始められます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
+        why.textContent = missing.length ? `${missing.map((s) => SIDE_NAME[s]).join("と")}の人が画面を開くと、始められます。来ない時は、上で、AIか練習プログラムに替えます。` : SIDES.some((s) => view.sides[s].kind === "human" || view.sides[s].here) ? "いつでも始められます。画面を開いている全員が「準備完了」を押すと、自動で始まります。" : "";
       },
     };
   }
