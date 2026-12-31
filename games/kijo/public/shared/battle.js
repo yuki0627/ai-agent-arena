@@ -331,7 +331,7 @@ export class Battle {
     const lead = left.blue - left.orange || hp.blue - hp.orange;
     this.result = {
       winner: lead > 0 ? "blue" : lead < 0 ? "orange" : null, left, hp, time: this.time,
-      reason: wiped ? "wipeout" : left.blue !== left.orange ? "soldiers" : hp.blue !== hp.orange ? "hp" : "draw",
+      reason: !lead ? "draw" : wiped ? "wipeout" : left.blue !== left.orange ? "soldiers" : "hp",
     };
   }
 
@@ -421,12 +421,17 @@ export class Battle {
     const r = (v) => Math.round(v * 1000) / 1000;
     return {
       t: r(this.time),
-      units: this.units.map((u) => [u.id, u.side === "blue" ? 0 : 1, r(u.x), r(u.z), r(u.y), r(u.yaw), u.state, u.post, u.hp, u.state === "move" ? [r(u.home.x), r(u.home.z)] : 0]),
+      units: this.units.map((u) => [u.id, u.side === "blue" ? 0 : 1, r(u.x), r(u.z), r(u.y), r(u.yaw), u.state, u.post, u.hp]),
       nades: this.nades.map((g) => [g.id, g.kind, g.side === "blue" ? 0 : 1, r(g.x0), r(g.z0), r(g.x), r(g.z), r(g.t), r(g.flight), g.by.id]),
       walls: this.field.walls.map((w) => [w.id, w.side === "blue" ? 0 : 1, r(w.a.x), r(w.a.z), r(w.b.x), r(w.b.z), Math.round(w.hp), this.units.some((u) => u.job === w) ? 1 : 0]),
       smokes: this.smokes.map((s) => [r(s.x), r(s.z), r(s.t)]),
       items: Object.fromEntries(SIDES.map((s) => [s, { ...this.team[s].items }])),
     };
+  }
+  // 走っている兵士の行き先 [番号, x, z]。相手に読まれないよう、その側の本人にだけ送る
+  goalsOf(side) {
+    const r = (v) => Math.round(v * 1000) / 1000;
+    return this.alive(side).filter((u) => u.state === "move").map((u) => [u.id, r(u.home.x), r(u.home.z)]);
   }
   // 狙い撃ちの様子。狙っている本人にだけ送る
   aimOf(side) {

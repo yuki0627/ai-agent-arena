@@ -13,6 +13,7 @@ const ROLES = ["spectator", ...SIDES];
 export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
 const TICK = STEP * 1000, SEND_EVERY = 2; // 計算は1秒に20回、配信はその半分
 const WATCH = 30000; // 試合の途中でサーバーが入れ替わっていないかを見る間隔
+export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
 const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
@@ -96,7 +97,7 @@ export class KijoRoom extends DurableObject {
     // 作戦を変換している間は、その側の設定を動かさない。もう片方の人は待たなくてよい
     if (this.starting || this.preparing.has(role) || (role === "spectator" && this.preparing.size)) throw new HttpError(409, "preparing", "作戦を準備しています。少し待ってください");
     if (action === "config") return this.configure(role, body);
-    if (action === "ready") return this.setReady(role);
+    if (action === "ready") return this.setReady(role, body);
     if (action === "start") return this.hostStart(role);
     if (action === "rematch") return this.rematch(body);
     throw new HttpError(404, "not_found", "見つかりません");
@@ -121,9 +122,11 @@ export class KijoRoom extends DurableObject {
   }
 
   // プレイヤーの「準備完了」。AI に任せる側は、ここで作戦を変換して本人に見せる
-  async setReady(role) {
+  // {retry:true} は「もう一度AIに頼む」。一時的な失敗で言葉の一致になった作戦だけを、変換し直す
+  async setReady(role, { retry } = {}) {
     this.needLobby();
     if (role === "spectator") throw new HttpError(403, "forbidden", "準備完了を押せるのは、青と橙の人だけです");
+    if (retry === true && this.room.plans[role]?.retry) { this.room.plans[role] = null; this.room.ready[role] = false; }
     const again = !this.planIsFresh(role);
     await this.prepare([role]);
     // 変換した直後は、本人が読めるように一度止める。もう一度押すと準備完了になる
@@ -141,6 +144,7 @@ export class KijoRoom extends DurableObject {
   }
 
   needPlayers() {
+    if (!this.watched()) throw new HttpError(409, "waiting", "画面を開いている人がいません");
     const here = this.presence(), missing = SIDES.find((s) => this.room.config[s].kind === "human" && !here[s]);
     if (missing) throw new HttpError(409, "waiting", `${missing === "blue" ? "青" : "橙"}の人が、まだ画面を開いていません`);
   }
@@ -161,8 +165,7 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 作戦文の変換 ---------- */
   planIsFresh(side) {
-    const p = this.room.plans[side];
-    return !!p && p.strategy === this.room.config[side].strategy && !(p.source === "words" && p.retry);
+    return this.room.plans[side]?.strategy === this.room.config[side].strategy;
   }
 
   async prepare(sides) {
@@ -201,26 +204,28 @@ export class KijoRoom extends DurableObject {
   async begin() {
     const r = this.room;
     this.starting = true;
-    try { await this.prepare(SIDES); } finally { this.starting = false; }
+    // 待つ処理はここで全部済ませる。どれかが失敗しても試合前のままなので、もう一度押せばよい
+    try { await this.prepare(SIDES); await this.ctx.storage.setAlarm(Date.now() + WATCH); } finally { this.starting = false; }
     this.battle = new Battle({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
       if (kind === "human") return [];
       return [kind === "ai" ? new Commander(this.battle, side, r.plans[side].plan) : new Commander(this.battle, side, PROGRAM_PLAN, SKILL.program)];
     });
-    this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.sent = {};
+    this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
-    this.commit();
-    this.sendFrame();
-    await this.ctx.storage.setAlarm(Date.now() + WATCH);
     clearInterval(this.timer);
     this.timer = setInterval(() => this.tick(), TICK);
+    this.commit();
+    this.sendFrame();
   }
 
   tick() {
     const b = this.battle, now = Date.now();
     if (!b) return clearInterval(this.timer);
     try {
+      if (this.watched()) this.seenAt = now;
+      else if (now - this.seenAt > EMPTY) return this.stop({ phase: "lobby", notice: "画面を開いている人がいなくなったので、試合を中断しました" });
       // 遅れた分は取り戻すが、一度に進めるのは4回まで（長く止まった後に、一気に飛ばさない）
       for (let i = 0; i < 4 && now - this.clock >= TICK && !b.result; i++) {
         this.clock += TICK;
@@ -246,7 +251,7 @@ export class KijoRoom extends DurableObject {
     clearInterval(this.timer);
     this.timer = null; this.battle = null; this.commanders = [];
     Object.assign(this.room, change);
-    this.ctx.storage.deleteAlarm();
+    this.ctx.storage.deleteAlarm().catch(() => {}); // 消せなくても、試合のない部屋が1回起きるだけ
     this.commit();
   }
 
@@ -262,11 +267,14 @@ export class KijoRoom extends DurableObject {
     this.ctx.acceptWebSocket(server, [role]);
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
     if (this.battle) { this.sent = {}; this.sendFrame(false); }
+    // 準備完了の後に切れた人が戻ってきて、これで全員そろうことがある。接続の返事は待たせない
+    else if (this.allSet()) this.begin().catch((e) => console.error("kijo_begin_error", e?.name));
     return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": PROTOCOL } });
   }
 
   sockets(role) { return this.ctx.getWebSockets(role).filter((ws) => ws.readyState < 2); } // 2以上は閉じかけか、閉じた後
   presence() { return Object.fromEntries(SIDES.map((s) => [s, this.sockets(s).length > 0])); }
+  watched() { return ROLES.some((role) => this.sockets(role).length > 0); }
   send(role, data) {
     const text = typeof data === "string" ? data : JSON.stringify(data);
     for (const ws of this.sockets(role)) try { ws.send(text); } catch { /* 切れた相手には送れない。close の通知で片付く */ }
@@ -274,12 +282,12 @@ export class KijoRoom extends DurableObject {
   broadcast() { for (const role of ROLES) if (this.sockets(role).length) this.send(role, { type: "state", view: this.viewOf(role) }); }
   commit() { this.save(); this.broadcast(); }
 
-  // 場面は全員に同じ物を1回だけ組み立てて配る。狙い撃ちと作戦の進み具合は、本人にだけ送る
+  // 場面は全員に同じ物を1回だけ組み立てて配る。狙い撃ち・兵士の行き先・作戦の進み具合は、本人にだけ送る
   sendFrame(withEvents = true) {
     const b = this.battle, frame = JSON.stringify({ type: "frame", ...b.snapshot(), events: withEvents ? b.takeEvents() : [] });
     for (const role of ROLES) this.send(role, frame);
     for (const side of SIDES) {
-      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
+      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }
     }
   }
@@ -293,7 +301,7 @@ export class KijoRoom extends DurableObject {
       sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
     };
     if (role === "spectator") return view;
-    const p = r.plans[role], own = p && p.strategy === r.config[role].strategy ? { ...describe(p.plan), summary: p.plan.summary, source: p.source, reason: p.reason ?? null } : null;
+    const p = r.plans[role], own = p && p.strategy === r.config[role].strategy ? { ...describe(p.plan), summary: p.plan.summary, source: p.source, reason: p.reason ?? null, retry: !!p.retry && r.aiCalls < callLimit(this.env) } : null;
     return { ...view, mine: { strategy: r.config[role].strategy, plan: own, aiCallsLeft: Math.max(0, callLimit(this.env) - r.aiCalls) } };
   }
 

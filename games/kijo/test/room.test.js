@@ -1,7 +1,7 @@
 // 部屋: 鍵と役割、見せてよい物、準備から決着まで、AI の上限、中断からの復帰。
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { makeRoom, makeServer, readCommand } from "./helpers.js";
+import { EMPTY, makeRoom, makeServer, readCommand } from "./helpers.js";
 import { DEFAULT_PLAN } from "../public/shared/plan.js";
 import { RULES } from "../public/shared/rules.js";
 
@@ -110,6 +110,51 @@ test("試合の途中でサーバーが入れ替わったら、中断を知ら�
   room.restart(); await room.obj.alarm();
   assert.equal(blue.last("state").view.phase, "lobby"); assert.match(blue.last("state").view.notice, /中断/);
   await room.post("blue", "ready"); assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.notice, null);
+});
+
+test("準備完了の後に切れた人が戻ってきたら、そこで始まる", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: human, orange: human }), blue = await room.join("blue"); await room.join("orange");
+  await room.post("blue", "ready"); await blue.leave(); await room.post("orange", "ready"); assert.equal(room.obj.room.phase, "lobby");
+  await room.join("blue"); await new Promise(setImmediate); assert.equal(room.obj.room.phase, "playing");
+});
+
+test("AI が一時的に使えない時も、言葉の一致の作戦で始められる。頼み直すのは本人が押した時だけ", async (t) => {
+  clock(t);
+  let calls = 0, down = true;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return down ? new Response("busy", { status: 503 }) : Response.json({ content: [{ type: "text", text: JSON.stringify(DEFAULT_PLAN) }] }); });
+  const room = await makeRoom(makeServer({ ANTHROPIC_API_KEY: "test-key" }), { blue: ai(), orange: human }), blue = await room.join("blue"), plan = () => blue.last("state").view.mine.plan; await room.join("orange");
+  await room.post("blue", "ready"); assert.equal(plan().source, "words"); assert.equal(plan().retry, true);
+  await room.post("blue", "ready"); assert.equal(blue.last("state").view.sides.blue.ready, true); assert.equal(calls, 1);
+  down = false; await room.post("blue", "ready", { retry: true }); assert.equal(calls, 2); assert.equal(plan().source, "claude"); assert.equal(blue.last("state").view.sides.blue.ready, false);
+  await room.post("blue", "ready", { retry: true }); assert.equal(calls, 2, "成功した作戦は頼み直さない"); assert.equal(blue.last("state").view.sides.blue.ready, true);
+});
+
+test("兵士の行き先は、動かした本人にだけ届く", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: human, orange: human }), blue = await room.join("blue"), orange = await room.join("orange"), host = await room.join("spectator");
+  await room.post("blue", "ready"); await room.post("orange", "ready"); play(room, 4);
+  const [id, , x, z] = blue.last("frame").units[2]; await blue.say({ type: "move", id, x, z: z - 0.2 }); assert.equal(blue.last("reply").ok, true); play(room, 0.3);
+  const [goal] = blue.last("mine").goals; assert.equal(goal[0], id);
+  assert.deepEqual(orange.last("mine").goals, []); assert.equal(host.last("mine"), undefined);
+  for (const other of [orange, host]) assert.ok(!JSON.stringify(other.last("frame")).includes(`${goal[1]},${goal[2]}`));
+});
+
+test("始める手続きが途中で失敗しても、試合前のままで、もう一度始められる", async (t) => {
+  clock(t); t.mock.method(console, "error", () => {});
+  const room = await makeRoom(makeServer(), { blue: program, orange: program }), set = room.ctx.storage.setAlarm;
+  await room.join("spectator"); room.ctx.storage.setAlarm = async () => { throw new Error("storage"); };
+  assert.equal((await room.post("spectator", "start")).status, 500); assert.equal(room.obj.room.phase, "lobby"); assert.equal(room.obj.battle, null);
+  room.ctx.storage.setAlarm = set; assert.equal((await room.post("spectator", "start")).status, 200); assert.equal(room.obj.room.phase, "playing");
+});
+
+test("だれも見ていない試合は始めず、途中で全員いなくなったら少し待って中断する", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: program, orange: program });
+  assert.equal((await room.post("spectator", "start")).status, 409);
+  let host = await room.join("spectator"); await room.post("spectator", "start"); play(room, 5);
+  await host.leave(); play(room, EMPTY / 1000 - 5); assert.equal(room.obj.room.phase, "playing"); host = await room.join("spectator"); play(room, 1); assert.equal(room.obj.room.phase, "playing", "戻ってくれば続く");
+  await host.leave(); play(room, EMPTY / 1000 + 1); assert.equal(room.obj.timer, null); assert.equal(room.ctx.alarmAt, null); assert.equal(room.obj.room.phase, "lobby");
 });
 
 test("待っていた相手が画面を閉じたら、残りの準備だけで始まる", async (t) => {

@@ -25,7 +25,7 @@ export class Stage {
     this.field = new Battlefield();
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
-    this.aim = null; this.onevent = () => {}; this.ontick = () => {}; this.quiet = false;
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.ontick = () => {}; this.quiet = false;
     this.setupScene();
     new ResizeObserver(() => this.resize()).observe(box);
   }
@@ -107,30 +107,33 @@ export class Stage {
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.fx.gone(g);
-    this.units.clear(); this.nades.clear(); this.frames = []; this.now = null; this.last = null; this.first = false; this.aim = null; this.guide = null;
+    this.units.clear(); this.nades.clear(); this.frames = []; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
 
   push(frame) {
     if (this.last && frame.t < this.last.t) this.reset(); // 次の試合が始まった
+    // 隠れたタブでは描画が止まる。通信が切れていた時も同じで、たまった演出は流さず、最新の場面から描き直す
+    const skipped = document.hidden || this.frames.length > 40 || (this.last && frame.t - this.last.t > 1);
+    if (skipped) { this.frames = []; this.first = false; frame = { ...frame, events: [] }; }
     this.frames.push(frame); this.last = frame; this.lastAt = performance.now();
     if (this.now === null || Math.abs(frame.t - DELAY - this.now) > 0.5) this.now = frame.t - DELAY;
-    if (this.frames.length > 40) this.apply(this.frames.shift()); // 隠れたタブでは描画が止まるので、ためすぎない
   }
 
   // いまの、サーバーの試合の時刻（見込み）
   serverTime() { return this.last ? this.last.t + Math.min(0.3, (performance.now() - this.lastAt) / 1000) : 0; }
 
   apply(f) {
-    for (const [id, s, x, z, y, yaw, state, post, hp, goal] of f.units) {
+    const numbers = [0, 0]; // 兵士の番号は、倒れた兵士も含めた並び順
+    for (const [id, s, x, z, y, yaw, state, post, hp] of f.units) {
       let u = this.units.get(id);
+      numbers[s]++;
       if (!u) {
         const side = SIDES[s];
-        u = { id, side, team: TEAM[side], x, z, y, yaw, dead: 0, kick: 0, one: null, number: this.list(side).length + 1 };
+        u = { id, side, team: TEAM[side], x, z, y, yaw, dead: 0, kick: 0, one: null, number: numbers[s] };
         this.units.set(id, u); this.fx.spawn(u);
-        if (state === "dead") { u.dead = 1; u.skin.play("dieB", 0); }
       }
-      Object.assign(u, { st: state, post, hp, goal: goal || null, from: { x: u.x, z: u.z, y: u.y, yaw: u.yaw }, to: { x, z, y, yaw } });
+      Object.assign(u, { st: state, post, hp, from: { x: u.x, z: u.z, y: u.y, yaw: u.yaw }, to: { x, z, y, yaw } });
     }
     this.applyWalls(f.walls);
     const seen = new Set();
@@ -142,8 +145,10 @@ export class Stage {
       this.nades.set(id, { id, kind, side, team: danger ? "o" : "b", x0, z0, y0: SOLDIER.height, x, z, t, fl, by: this.units.get(by), m: null });
     }
     for (const [id, g] of this.nades) if (!seen.has(id)) { this.fx.gone(g); this.nades.delete(id); }
-    if (!this.first) { this.first = true; for (const [x, z] of f.smokes) this.fx.smoke({ x, z }); }
+    if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
     for (const e of f.events) this.play(e);
+    // 見ていない間に倒れた兵士は、演出なしで倒れた姿にする
+    for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { u.dead = 1; u.to = null; u.skin.play("dieB", 0); }
     this.at = f.t;
   }
 

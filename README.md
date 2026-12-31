@@ -54,7 +54,7 @@ npm run deploy                              # Worker「ai-agent-arena」に公�
 ```
 
 - **キーは Cloudflare のシークレットにだけ置きます。** ファイル、`wrangler.jsonc` の `vars`、GitHub には書きません。アカウントIDも書かず、ログイン中のアカウントを使います。
-- AI の呼び出しは、1部屋あたり（`AI_CALL_LIMIT_PER_ROOM`）と、全体の1日あたり（`AI_DAILY_LIMIT_GLOBAL`）の2段で止まります。部屋はだれでも作れるので、Anthropic 側の利用上限も設定してください。
+- AI の呼び出しは、1部屋あたり（`AI_CALL_LIMIT_PER_ROOM`）と、全体の1日あたり（`AI_DAILY_LIMIT_GLOBAL`）の2段で止まります。1日あたりの数はゲームごとに数えるので、AI を使うゲームが2つなら、合計はこの数の2倍までです。部屋はだれでも作れるので、Anthropic 側の利用上限も設定してください。
 - 無料プランで使えるように、Durable Objects は SQLite のものだけを使います。
 
 ### 以前の Worker（liars-dice-online）

@@ -13,10 +13,13 @@ export class Control {
   constructor(stage, { send, onarm, stock }) {
     Object.assign(this, { stage, send, onarm, stock, tool: null, unit: null, drag: null, enabled: false });
     const c = stage.over;
+    // 引っぱっている間は、始めた指だけを見る。2本目の指が触れても、行き先は決まらない
+    const same = (e) => !this.drag || this.drag.finger === e.pointerId;
     c.addEventListener("pointerdown", (e) => this.down(e));
-    c.addEventListener("pointermove", (e) => this.move(e));
-    c.addEventListener("pointerup", (e) => this.up(e));
-    c.addEventListener("pointercancel", () => this.clear());
+    c.addEventListener("pointermove", (e) => { if (same(e)) this.move(e); });
+    c.addEventListener("pointerup", (e) => { if (same(e)) this.up(e); });
+    c.addEventListener("pointercancel", (e) => { if (same(e)) this.clear(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.clear(); });
     c.addEventListener("contextmenu", (e) => { e.preventDefault(); this.cancel(); });
     // 指を止めている間も兵士は動くので、届くかどうか・安全かどうかの見込みを出し直す
     stage.ontick = () => { if (stage.guide && this.at && performance.now() - this.drawn > 150) this.preview(...this.at); };
@@ -59,17 +62,17 @@ export class Control {
   down(e) {
     if (!this.enabled || this.drag || e.button > 0) return;
     e.preventDefault();
-    const [x, y] = this.point(e), me = this.stage.me;
+    const [x, y] = this.point(e), me = this.stage.me, finger = e.pointerId;
     this.stage.over.setPointerCapture(e.pointerId);
-    if (this.tool) { this.drag = { tool: this.tool, x0: x, y0: y }; this.preview(x, y); return; }
+    if (this.tool) { this.drag = { finger, tool: this.tool, x0: x, y0: y }; this.preview(x, y); return; }
     const reach = Math.max(34, this.stage.W * 0.07), [mine, dm] = this.pick(me, x, y, reach), [foe, df] = this.pick(other(me), x, y, reach);
     if (this.stage.aim?.foe) { // 狙っている間は、別の敵を押した時だけ狙い直し、ほかはどこを押しても撃つ
       if (foe && foe.id !== this.stage.aim.foe && df < 20) this.send({ type: "aim", id: foe.id }); else this.fire();
       return;
     }
     if (foe && df < dm) { this.unit = null; this.stage.guide = null; this.send({ type: "aim", id: foe.id }); return; }
-    if (mine) { this.at = null; this.unit = mine; this.drag = { unit: mine, x0: x, y0: y, moved: false }; this.stage.guide = { kind: "select", unit: mine }; return; }
-    if (this.unit) { this.drag = { unit: this.unit, x0: x, y0: y, moved: true }; this.preview(x, y); }
+    if (mine) { this.at = null; this.unit = mine; this.drag = { finger, unit: mine, x0: x, y0: y, moved: false }; this.stage.guide = { kind: "select", unit: mine }; return; }
+    if (this.unit) { this.drag = { finger, unit: this.unit, x0: x, y0: y, moved: true }; this.preview(x, y); }
   }
 
   move(e) {
@@ -103,7 +106,7 @@ export class Control {
     const s = this.stage, mine = s.list(s.me);
     if (this.drag?.unit) {
       const unit = this.drag.unit, p = s.ground(x, y);
-      let to = p && s.field.spots.filter((q) => !mine.some((u) => u !== unit && dist(u.goal ? { x: u.goal[0], z: u.goal[1] } : u, q) < 0.045)).map((q) => [q, dist(q, p)]).filter((q) => q[1] < 0.085).sort((a, b) => a[1] - b[1])[0]?.[0];
+      let to = p && s.field.spots.filter((q) => !mine.some((u) => u !== unit && dist(s.goals.get(u.id) ?? u, q) < 0.045)).map((q) => [q, dist(q, p)]).filter((q) => q[1] < 0.085).sort((a, b) => a[1] - b[1])[0]?.[0];
       to ??= p && s.field.near(p.x, p.z, 0.16);
       return (s.guide = { kind: "move", unit, to, path: to && s.field.path(unit, to), x, y });
     }

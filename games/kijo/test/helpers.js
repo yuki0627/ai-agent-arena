@@ -38,7 +38,7 @@ class FakeContext {
 }
 
 const { default: worker, KijoRoom } = await import("../../../worker/index.js");
-export const { readCommand } = await import("../src/room.js");
+export const { readCommand, EMPTY } = await import("../src/room.js");
 export const BASE = "/games/kijo";
 
 export function makeServer(vars = {}) {
