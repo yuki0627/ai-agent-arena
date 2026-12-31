@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LAP, LONG } from "../public/air.js";
 
 const RATE = 44100, HERE = path.dirname(fileURLToPath(import.meta.url)), GAME = path.join(HERE, ".."), OUT = path.join(GAME, "public", "sfx"), LIST = path.join(GAME, "sfx.json");
 const [SOURCE, ONLY] = process.argv.slice(2); // ONLY: 1つだけ作り直す時の、音の名前。計算だけで作る音なら、音源のフォルダは - でよい
@@ -83,6 +84,19 @@ class Clip {
     for (const [at, volume] of taps) this.mix(at, dry, volume * amount);
     return this;
   }
+  // 環境音の下敷き。ざらざらした音を、最後まで同じ大きさで流す。wave で、大きさがゆっくり揺れる（start から time 秒だけ、出して消すこともできる）
+  bed(hz, volume, { type = "bandpass", q = 0.7, wave = () => 1, at = 0, time = this.x.length / RATE - at, edge = 0 } = {}) {
+    const n = frames(time), x = new Float32Array(n), c = biquad(type, hz, q); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < n; i++) {
+      const v = this.random() * 2 - 1, y = c[0] * v + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2, t = i / RATE;
+      x2 = x1; x1 = v; y2 = y1; y1 = y; x[i] = y * wave(t) * (edge ? Math.min(1, t / edge, (time - t) / edge) : 1);
+    }
+    return this.mix(at, x, volume);
+  }
+  // 細かい音を、ばらばらの時刻に散らす。add(時刻, 乱数) が1つぶん
+  scatter(count, add, until = this.x.length / RATE - 0.5) { for (let i = 0; i < count; i++) add(this.random() * until, () => this.random()); return this; }
+  // 始まりと終わりを LAP 秒かけて出し入れする。ずらして重ねた時に、2つを足した力がいつも同じになる形
+  lap() { const n = frames(LAP), end = this.x.length - 1; for (let i = 0; i < n; i++) { const k = Math.sin((i / n) * (Math.PI / 2)); this.x[i] *= k; this.x[end - i] *= k; } return this; }
   // 頂点を丸めて、割らずに厚みを出す
   drive(k) { const top = this.x.reduce((m, v) => Math.max(m, Math.abs(v)), 0); for (let i = 0; i < this.x.length; i++) this.x[i] = Math.tanh((this.x[i] / top) * k); return this; }
 }
@@ -164,6 +178,21 @@ const SOUNDS = {
   draw: [1.6, -15, (c) => { c.horn(0, 0.2, 392, 0.5).horn(0.25, 0.2, 392, 0.5); for (const hz of [220, 330, 440]) c.horn(0.5, 1, hz, 0.38); return c.drum(0.5, 0.8).snare(0.5, 0.4).drive(1.2); }],
   // 明るい鐘が3つ上がる。乱数の種は並び順で決まるので、後から足す音は、いちばん後ろに置く
   perfect: [1, -14, (c) => { [784, 1175, 1568].forEach((hz, i) => c.chime(i * 0.07, hz, 0.75, 0.5 + i * 0.12)); return c.tone(0.35, 120, 40, 0.9).drive(1.4); }],
+
+  // 机ごとの環境音。繰り返し方は public/air.js。目立つ音を入れると、繰り返しに気づかれるので、どれも遠くの小さな音にする。4つ目は mp3 の細かさ（kbps）
+  // 夜の机: 窓に当たる雨。さあっという雨の幕と、細かい粒と、窓枠に落ちる低い滴
+  "air-night": [LONG, -40, (c) => c.bed(620, 0.5, { q: 0.5, wave: (t) => 1 + 0.18 * Math.sin(t * 0.57) }).bed(3600, 0.55, { q: 0.5, wave: (t) => 1 + 0.22 * Math.sin(t * 0.86 + 1) })
+    .scatter(1500, (at, r) => { const hz = 1400 + r() * 3600; c.tone(0.012 + r() * 0.02, hz, hz * 0.8, 0.02 + 0.12 * r() ** 3, { at }); })
+    .scatter(46, (at, r) => { const hz = 420 + r() * 420; c.tone(0.09, hz * 1.3, hz, 0.05 + 0.1 * r(), { at, attack: 0.002 }); }).lap(), 48],
+  // 朝の食卓: 窓の外の小鳥（高さが細かく上下する短い声）と、台所で食器が触れる音
+  "air-breakfast": [LONG, -40, (c) => c.bed(420, 0.045, { q: 0.5 }).bed(2400, 0.012, { q: 0.4 })
+    .scatter(13, (at, r) => { const hz = 2900 + r() * 1700, far = 0.05 + r() * 0.1, n = 2 + Math.floor(r() * 4), up = r() < 0.5 ? 1.28 : 0.8; for (let i = 0; i < n; i++) c.tone(0.075, hz, hz * up, far, { at: at + i * (0.1 + r() * 0.03), attack: 0.014 }).tone(0.05, hz * up, hz * 1.06, far * 0.7, { at: at + i * 0.12 + 0.05, attack: 0.012 }); }, LONG - 1.5)
+    .scatter(7, (at, r) => { const hz = 1750 + r() * 900; for (const [k, v] of [[1, 1], [1.62, 0.55], [2.41, 0.3]]) c.tone(0.2 / k ** 0.5, hz * k, hz * k, v * (0.04 + 0.05 * r()), { at, attack: 0.002 }); }).lap(), 48],
+  // 工作台: 換気扇の低いうなりと、遠くで紙やすりを往復させる音と、木づちの音
+  "air-workshop": [LONG, -40, (c) => { c.bed(170, 0.3, { q: 1.2 }).bed(900, 0.05, { q: 0.5 });
+    for (const [at, time, beat] of [[2.6, 4.2, 2.3], [10.4, 3.4, 2.6], [17.2, 4.4, 2.2]]) c.bed(2300, 0.13, { q: 0.8, at, time, edge: 0.7, wave: (t) => Math.abs(Math.sin(Math.PI * beat * t)) ** 1.4 });
+    for (const [at, n] of [[7.6, 3], [14.7, 4]]) for (let i = 0; i < n; i++) c.tone(0.1, 330, 240, 0.14 + 0.03 * c.random(), { at: at + i * (0.43 + 0.03 * c.random()), attack: 0.003 }).noise(0.05, 900, 400, 0.12, { at: at + i * 0.44 });
+    return c.lap(); }, 48],
 };
 
 /* ---------- 仕上げ ---------- */
@@ -187,8 +216,8 @@ function measure(x) {
   for (let i = 0; i < x.length; i++) { const e = x[i] * x[i]; peak = Math.max(peak, Math.abs(x[i])); all += e; sum += e; if (i >= size) sum -= x[i - size] ** 2; loud = Math.max(loud, sum); }
   return { peak: db(peak), rms: db(Math.sqrt(all / x.length)), loud: db(Math.sqrt(loud / frames(0.1))) };
 }
-function encode(x, file) {
-  ffmpeg(["-y", "-f", "f32le", "-ar", String(RATE), "-ac", "1", "-i", "-", "-c:a", "libmp3lame", "-b:a", "96k", "-map_metadata", "-1", "-id3v2_version", "0", file], Buffer.from(x.buffer, x.byteOffset, x.byteLength));
+function encode(x, file, kbps = 96) {
+  ffmpeg(["-y", "-f", "f32le", "-ar", String(RATE), "-ac", "1", "-i", "-", "-c:a", "libmp3lame", "-b:a", `${kbps}k`, "-map_metadata", "-1", "-id3v2_version", "0", file], Buffer.from(x.buffer, x.byteOffset, x.byteLength));
   return decode(file);
 }
 
@@ -199,10 +228,10 @@ console.log("| 名前 | 長さ（秒） | 頂点 dBFS | RMS dBFS | 最大0.1秒�
 let bytes = 0;
 for (const [i, name] of names.entries()) {
   if (ONLY && name !== ONLY) continue;
-  const [seconds, target, make] = SOUNDS[name], clip = make(new Clip(seconds, 7919 * (i + 1))), x = tidy(clip.x), file = path.join(OUT, `${name}.mp3`);
-  let out = encode(x, file), m = measure(out);
+  const [seconds, target, make, kbps] = SOUNDS[name], clip = make(new Clip(seconds, 7919 * (i + 1))), x = tidy(clip.x), file = path.join(OUT, `${name}.mp3`);
+  let out = encode(x, file, kbps), m = measure(out);
   // mp3 にすると頂点が少し動く。超えた時は、収まるまで元の音を少しずつ下げて書き出し直す
-  for (let down = 1; m.peak > LIMIT && down > 0.5;) { down *= gainOf(LIMIT - 0.3 - m.peak); out = encode(x.map((v) => v * down), file); m = measure(out); }
+  for (let down = 1; m.peak > LIMIT && down > 0.5;) { down *= gainOf(LIMIT - 0.3 - m.peak); out = encode(x.map((v) => v * down), file, kbps); m = measure(out); }
   const volume = Math.round(gainOf(target - m.loud) * 1000) / 1000;
   if (m.peak > LIMIT || m.peak + db(volume) > LIMIT) throw new Error(`${name}: 頂点が ${LIMIT} dBFS を超えます（${m.peak.toFixed(2)}、volume ${volume}）`);
   const { scene, synth } = list[name]; list[name] = { scene, synth, volume, source: clip.source() }; bytes += readFileSync(file).length;

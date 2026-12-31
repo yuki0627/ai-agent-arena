@@ -7,11 +7,11 @@ import { cellIndex } from "../public/shared/battlefield.js";
 
 const calm = { matches: false };
 globalThis.matchMedia = () => calm;
-const { Director } = await import("../public/director.js");
+const { Director } = await import("../public/director.js"), { Stage } = await import("../public/stage.js"), { Reel } = await import("../public/reel.js");
 
 const setup = (desk = "night", seed = 8) => {
   const b = new Battle({ seed, desk }), d = new Director(true, (x, z) => { const i = cellIndex(x, z); return i < 0 ? 0 : b.field.H[i]; });
-  return { b, d, cam: new T.PerspectiveCamera(), men: b.units.map((u) => ({ x: u.x, z: u.z, y: u.y })) };
+  return { b, d, cam: new T.PerspectiveCamera(), men: b.units.map((u) => ({ side: u.side, x: u.x, z: u.z, y: u.y })) };
 };
 const run = ({ d, cam, men }, from, to, aspect) => { for (let t = from; t < to; t += 1 / 60) { d.clock = t; d.update(cam, 1 / 60, men, aspect, 0); } };
 const inside = (cam, p) => { const v = new T.Vector3(p.x, p.y + 0.07, p.z).project(cam); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1; };
@@ -31,6 +31,73 @@ test("カメラ: 決着では、映していた兵士が最後の1人の時だ�
   s.d.set("last", { point: () => z, by: null }); run(s, 5.5, 6, 16 / 9); assert.ok(inside(s.cam, z), "別の兵士を映し続けている");
   const k = setup(); k.d.reel.book({ ...z, t: 5, by: null }); run(k, 4, 5, 16 / 9); const { view } = k.d.film;
   k.d.set("last", { point: () => z, by: null }); run(k, 5, 5.1, 16 / 9); assert.equal(k.d.info.view, view);
+});
+
+// 倒れる瞬間に、その兵士の背の高さが、画面の高さのどれだけになるか
+const tall = (cam, p) => { const deep = -new T.Vector3(p.x, p.y + 0.07, p.z).applyMatrix4(cam.matrixWorldInverse).z; return 0.07 / (deep * Math.tan((cam.fov * Math.PI) / 360)); };
+
+test("カメラ: 決着の一発は、遠くから撃たれても、続けて何人倒れても、倒れる兵士が大きく写る。近い撃ち合いは、2人とも入れる", () => {
+  for (const desk of ["night", "breakfast", "workshop"]) for (const [aspect, least] of [[16 / 9, 0.25], [4 / 3, 0.25], [0.6, 0.2]]) for (const [v, b] of [[0, 7], [4, 9], [8, 2], [6, 3]]) {
+    const s = setup(desk), end = s.men[v], by = s.men[b], mate = s.men[v < 5 ? 5 : 1], name = `${desk} 縦横比${aspect.toFixed(1)} ${v + 1}番`;
+    s.d.reel.book({ ...mate, t: 4.8, by }); s.d.reel.book({ ...end, t: 5, by, last: true });
+    run(s, 3, 5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 倒れる瞬間に、画面の${(tall(s.cam, end) * 100).toFixed(0)}%`);
+    s.d.set("last", { point: () => end, by }); run(s, 5, 5.5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 決着の場面`);
+    s.d.set("replay", { point: () => end, by }); run(s, 5, 5.5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: もう一度`);
+  }
+  const s = setup(), [end, by] = [{ x: 0, z: -1.2, y: 0 }, { x: 0.05, z: -1, y: 0 }];
+  s.d.reel.book({ ...end, t: 5, by, last: true }); run(s, 3, 5, 16 / 9); assert.ok(inside(s.cam, end) && inside(s.cam, by), "近い撃ち合いで、撃った兵士が入っていない");
+});
+
+test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、カメラの場所を変えずに、目で追う", () => {
+  const s = setup(), end = { ...s.men[2], blown: true }, body = { ...end };
+  s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();
+  for (let i = 0; i < 90; i++) { body.x += 0.002; body.z -= 0.002; body.y = Math.sin((i / 90) * Math.PI) * 0.18; run(s, 1 + i / 60, 1 + i / 60 + 1 / 120, 16 / 9); assert.ok(inside(s.cam, body), `${i}コマ目で、画面の外`); }
+  assert.ok(s.d.eye.distanceTo(eye) < 0.01);
+});
+
+test("カメラ: 5対2の大差がついたら、追いつめられた兵士を、待たせずに大きく映す。互角の間は、全体を長めに見せる", () => {
+  const seen = (men) => { const s = setup(); s.men = men(s.men); let big = 0, first = 9, whip = 0; const dir = new T.Vector3(), old = new T.Vector3(); run(s, 0, 0.1, 16 / 9);
+    for (let i = 0; i < 600; i++) { const eye = s.d.eye.clone(); old.copy(s.d.at).sub(s.d.eye).normalize(); s.d.clock = 0.2 + i / 60; s.d.update(s.cam, 1 / 60, s.men, 16 / 9, 0); dir.copy(s.d.at).sub(s.d.eye).normalize();
+      if (eye.distanceTo(s.d.eye) < 0.12) whip = Math.max(whip, dir.angleTo(old) * 60); // 切り替えではない、動きの速さ
+      if (s.men.some((u) => u.side === "blue" && inside(s.cam, u) && tall(s.cam, u) > 0.2)) { big++; first = Math.min(first, i / 60); } }
+    return { big: big / 600, first, whip }; };
+  const lost = seen((m) => [m[0], m[3], ...m.slice(5)]), even = seen((m) => m);
+  assert.ok(lost.first < 2 && lost.big > 0.6, `大差: ${JSON.stringify(lost)}`); assert.ok(lost.whip < 2.6, `振り回しが速い: ${lost.whip}`);
+  assert.ok(even.first > 3.5, `互角: ${JSON.stringify(even)}`);
+});
+
+test("カメラ: 追いつめられた兵士に寄ったら、物に隠れても、ほかの見どころが来ても、1秒は離れない", () => {
+  const s = setup(); s.men = [s.men[0], s.men[3], ...s.men.slice(5)]; let clock = 0;
+  while (!s.d.shot?.view && clock < 3) { run(s, clock, clock + 1 / 120, 16 / 9); clock += 1 / 60; }
+  const { shot } = s.d; assert.ok(shot?.prey); s.d.sees = () => false; run(s, clock, clock + 1, 16 / 9); s.d.cue({ x: 0, z: -1 }, 3); assert.equal(s.d.shot, shot, "寄ってすぐに離れた");
+  run(s, clock + 1, clock + 2, 16 / 9); assert.notEqual(s.d.shot, shot, "隠れたまま、映し続けている");
+});
+
+test("カメラ: 動きを減らす設定の決着は、倒れる前に1回だけ、寄った絵へ切り替える。その後は、場所も向きも寄り具合も変えない", () => {
+  calm.matches = true;
+  try {
+    for (const desk of ["night", "breakfast", "workshop"]) for (const live of [true, false]) for (const [aspect, least] of [[16 / 9, 0.25], [0.6, 0.2]]) for (const [v, b] of [[0, 7], [4, 9], [8, 2]]) {
+      const s = setup(desk), end = s.men[v], by = s.men[b], body = { ...end }, name = `${desk} ${live ? "観戦" : "対戦"} 縦横比${aspect.toFixed(1)} ${v + 1}番`, looks = [];
+      s.d.live = live; s.d.set(live ? "wide" : "home");
+      const watch = (from, to) => { for (let t = from; t < to; t += 1 / 60) { run(s, t, t + 1 / 120, aspect); const now = [...s.cam.position, ...s.cam.quaternion, s.cam.fov].map((x) => x.toFixed(6)).join(); if (looks.at(-1) !== now) looks.push(now); } };
+      watch(2, 4); assert.equal(looks.length, 1, `${name}: 試合の間に動いた`);
+      if (live) { s.d.reel.book({ ...end, t: 5, by, last: true }); watch(4, 5); } // 観戦では、先に知って切り替える
+      else { s.d.set("last", { point: () => end, by, body: () => body }); watch(4.9, 5); }
+      assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 倒れる瞬間に、画面の${(tall(s.cam, end) * 100).toFixed(0)}%`);
+      if (live) { watch(5, 6.5); s.d.set("last", { point: () => end, by, body: () => body }); } // 結果が遅れて届いても、全体へ戻らない
+      for (let t = 6.5; t < 8; t += 0.1) { body.x += 0.03; watch(t, t + 0.05); }
+      assert.equal(looks.length, 2, `${name}: 絵が変わった回数`);
+    }
+  } finally { calm.matches = false; }
+});
+
+test("カメラ: 動きを減らす設定では、試合を決めた一発だけを予約する。途中で倒れた兵士・狙い撃ち・答え合わせの映像では、寄らない", () => {
+  const unit = (id, side, st) => [id, side, id * 0.1, -1, 0, 0, st, "stand", st === "dead" ? 0 : 3], shot = ["shot", 1, 0.2, 0.05, -1, "body", true], die = ["die", 2, "dieA", 1], both = [unit(1, 0, "hold"), unit(3, 1, "hold")];
+  const booked = (still, events, units, replaying = 0) => { const reel = new Reel(); Stage.prototype.foresee.call({ near: true, replaying, field: { floor: () => 0 }, director: { reel, calm: still } }, { t: 5, events, units }); return reel.films.flatMap((f) => f.men.map((m) => m.last)); };
+  const middle = [...both, unit(2, 1, "dead")], end = [unit(1, 0, "hold"), unit(2, 1, "dead")];
+  assert.deepEqual([booked(false, [die], middle), booked(false, [shot], both), booked(false, [die], end, 1)], [[false], [undefined], [true]]);
+  assert.deepEqual([booked(true, [die], middle), booked(true, [shot], both), booked(true, [die], end, 1)], [[], [], []]);
+  assert.deepEqual(booked(true, [die], end), [true]);
 });
 
 test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、どの並びの全員も入る", () => {

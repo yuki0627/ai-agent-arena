@@ -7,6 +7,8 @@ import { FOCAL } from "./shared/view.js";
 const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * Math.atan(0.5 / FOCAL) * DEG }; // 操作する画面の位置
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
 const MIDDLE = { x: 0, z: -1.05 }, TILTS = [0.42, 0.7, 1.05, 1.7, 2.8]; // TILTS = 見下ろす角度（高さ÷横の距離）の候補
+const BIG = 0.27; // 倒れる兵士の背の高さが、画面の高さのこれより小さくなるなら、撃った兵士は一緒に入れない
+const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
 // いちばん離れている2人。この2人が入れば、間の全員が入る
 function ends(list) {
   let best = [list[0], list[0]], far = 0.01;
@@ -19,11 +21,17 @@ function closest(units) {
   for (const a of units) if (a.side === "blue") for (const b of units) if (b.side === "orange") { const d = Math.hypot(a.x - b.x, a.z - b.z); if (d < near) { near = d; best = [a, b]; } }
   return best;
 }
+// 大差がついた後の、追いつめられた側（残り2人以下で、2人以上の差）の、いちばん敵に近い兵士と、その敵。まだ大差でなければ null
+function hunted(units) {
+  const [low, high] = ["blue", "orange"].map((s) => units.filter((u) => u.side === s)).sort((a, b) => a.length - b.length);
+  if (!low.length || low.length > 2 || high.length - low.length < 2) return null;
+  const [a, b] = closest(units); return a.side === low[0].side ? [a, b] : [b, a];
+}
 
 export class Director {
   // height(x, z) は、その場所に置いてある物の高さ
   // fog() は、いま出ている煙幕の場所の一覧
-  constructor(live, height, fog = () => []) { this.live = live; this.height = height; this.fog = fog; this.eye = new T.Vector3(...HOME.eye); this.at = new T.Vector3(...HOME.at); this.fov = HOME.fov; this.mode = live ? "wide" : "home"; this.t = 0; this.turn = 0; this.shot = this.film = null; this.reel = new Reel(); this.clock = 0; this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  constructor(live, height, fog = () => []) { this.live = live; this.height = height; this.fog = fog; this.eye = new T.Vector3(...HOME.eye); this.at = new T.Vector3(...HOME.at); this.fov = HOME.fov; this.mode = live ? "wide" : "home"; this.t = 0; this.turn = 0; this.shot = this.film = null; this.reel = new Reel(); this.men = []; this.clock = 0; this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
   // 決着の時に、最後の1人の倒れる所をもう映していたら、その向きのまま続ける
   set(mode, info = null) {
@@ -33,7 +41,8 @@ export class Director {
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
   // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
-  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !this.holding && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  get holding() { return !!this.shot?.prey && this.shot.t < HOLD; }
   // 2人を、同じ画面に入れて見せる
   duel(a, b, weight, seconds) { if (this.free(weight)) this.shot = { a, b, weight, seconds, t: 0, hidden: 0 }; }
 
@@ -63,6 +72,16 @@ export class Director {
     const deep = (dx * fx + dy * fy + dz * fz) / long, right = (dz * fx - dx * fz) / flat, up = (dy * flat - ((dx * fx + dz * fz) / flat) * fy) / long, tall = deep * Math.tan(fov / 2 / DEG);
     return deep > 0 && Math.abs(right) < tall * aspect * 0.76 && up < tall * 0.36 && up > -tall * 0.5;
   }
+  // p に立つ兵士の背の高さが、画面の高さのどれだけになるか（0〜1）
+  tall({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p) {
+    const fx = ax - ex, fy = ay - ey, fz = az - ez, deep = ((p.x - ex) * fx + ((p.y ?? 0) + 0.07 - ey) * fy + (p.z - ez) * fz) / (Math.hypot(fx, fy, fz) || 1);
+    return deep > 0 ? 0.07 / (deep * Math.tan(fov / 2 / DEG)) : 0;
+  }
+  // 目から p までの間に、生きている兵士が立っているか
+  crossed([ex, ey, ez], p) {
+    const dx = p.x - ex, dz = p.z - ez, long = dx * dx + dz * dz || 1;
+    return this.men.some((u) => { const k = ((u.x - ex) * dx + (u.z - ez) * dz) / long; return k > 0.05 && k < 1 && Math.hypot(u.x - p.x, u.z - p.z) > 0.03 && Math.hypot(ex + dx * k - u.x, ez + dz * k - u.z) < 0.05 && mix(ey, (p.y ?? 0) + 0.05, k) < (u.y ?? 0) + 0.14; });
+  }
   // 目から p までの間に、煙幕があるか
   hazy([ex, ey, ez], p) {
     const dx = p.x - ex, dz = p.z - ez, long = dx * dx + dz * dz || 1;
@@ -70,16 +89,20 @@ export class Director {
   }
 
   // must の全員が、物に隠れず、見やすい枠に入る向きと高さを選ぶ。無ければ null。
-  // want（撃った兵士など）は、一緒に入れられる時だけ入れる。near に近い向き（ふだんは右の横から。青が左、橙が右）を優先し、低い所から見えなければ、上から見下ろす
+  // want（撃った兵士など。先に書いた人ほど大事）は、入れても must の全員が大きく写って、足もとまで見える時だけ、一緒に入れる。near に近い向き（ふだんは右の横から。青が左、橙が右）を優先し、低い所から見えなければ、上から見下ろす
   compose(must, want, aspect, near = null) {
-    for (const list of want.length ? [[...must, ...want], must] : [must]) {
-      const [a, b] = ends(list), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = a === b;
+    const big = BIG * Math.min(1, aspect * 1.6); // 細長い画面では、1人だけを映しても小さくなる
+    for (let n = want.length; n >= 0; n--) {
+      const list = [...must, ...want.slice(0, n)], [a, b] = ends(list), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = a === b;
       let best = null, least = 1e9;
       for (let i = 0; i < 24; i++) for (const tilt of TILTS) {
         const side = (i / 24) * Math.PI * 2, view = this.stand(a, b, { side, tilt }, aspect), { eye, at } = view, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
         let cost = off * 0.9 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 1.1;
-        if (cost >= least || !list.every((p) => this.framed(view, p, aspect) && this.sees(eye, p, 0.09) && this.sees(eye, p, 0.05))) continue;
-        for (const p of must) cost += (this.sees(eye, p, 0.015) ? 0 : 2) + (!p.head || this.sees(eye, { ...p.head, y: p.y }, 0.02) ? 0 : 2) + (this.hazy(eye, p) ? 1.5 : 0);
+        if (cost >= least || (n && must.some((p) => this.tall(view, p) < big)) || !list.every((p) => this.framed(view, p, aspect) && this.sees(eye, p, 0.09) && this.sees(eye, p, 0.05))) continue;
+        const part = must.some((p) => !this.sees(eye, p, 0.015) || (p.head && !this.sees(eye, { ...p.head, y: p.y }, 0.02))); // 足もとか、倒れた後の頭が、物に隠れる
+        if (n && part) continue;
+        cost += part ? 4 : 0;
+        for (const p of must) cost += (this.crossed(eye, p) ? 3 : 0) + (this.hazy(eye, p) ? 1.5 : 0);
         if (cost < least) cost += this.cover(eye, at, aspect) * 9;
         if (cost < least) { least = cost; best = { a, b, side, tilt }; }
       }
@@ -87,7 +110,8 @@ export class Director {
     }
     return null;
   }
-  stand(a, b, { side, tilt, back = 1 }, aspect) {
+  // 手榴弾で倒れる1人は、宙を舞う分だけ引いておく（blown）
+  stand(a, b, { side, tilt, back = a === b && a.blown ? 1.35 : 1 }, aspect) {
     const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = Math.max(a.y ?? 0, b.y ?? 0), d = Math.hypot(a.x - b.x, a.z - b.z), turn = Math.abs(Math.sin(side - Math.atan2(b.z - a.z, b.x - a.x)));
     const far = Math.max(aspect < 1 ? 0.62 : d < 0.01 ? 0.5 : 0.36, ((d / 2) * turn + 0.12) / (0.3 * Math.min(aspect, 1.9)) + (d / 2) * (1 - turn)), r = far * back * Math.min(1, 1.45 / Math.hypot(1, tilt)); // 真上に近い時も、離れすぎない
     return { eye: [x + Math.cos(side) * r, y + 0.05 + r * tilt, z + Math.sin(side) * r], at: [x, y + 0.055 + 0.06 * far + (a.up ?? 0), z], fov: 36 }; // 少し上を見て、上の大きな文字に兵士が隠れないようにする
@@ -118,8 +142,10 @@ export class Director {
 
   goal(units, dt, aspect) {
     const t = this.calm ? 0 : this.t;
-    // 端末で「視差効果を減らす」を選んだ人には、カメラを動かさない。勝ち名乗りだけは、別の固定した位置から見せる
-    if (this.calm && this.mode !== "cheer") return aspect >= 1 && (this.live || this.mode === "orbit") ? this.still(aspect) : this.home(aspect); // 縦長の画面では、横からだと入りきらないので、操作する画面と同じ所から見せる
+    let film = this.live && this.mode === "wide" ? this.reel.now(this.clock) : null;
+    if (this.calm && this.mode === "wide") film ??= this.film; // 結果が届くのが遅れても、寄った絵のまま待つ
+    // 端末で「視差効果を減らす」を選んだ人には、カメラを動かさない。決着（stage.js が、試合を決める一発だけを予約する）と勝ち名乗りだけは、別の固定した位置へ、1回ずつ切り替えて見せる
+    if (this.calm && this.mode !== "cheer" && this.mode !== "last" && !film) return aspect >= 1 && (this.live || this.mode === "orbit") ? this.still(aspect) : this.home(aspect); // 縦長の画面では、横からだと入りきらないので、操作する画面と同じ所から見せる
     if (this.mode === "intro") { // 青 → 橙 → 全体
       const own = (s) => { const l = units.filter((u) => u.side === s), n = l.length || 1; return { x: l.reduce((v, u) => v + u.x, 0) / n, z: l.reduce((v, u) => v + u.z, 0) / n }; };
       const b = own("blue"), o = own("orange"), k = t / (this.info?.seconds ?? 4);
@@ -136,8 +162,12 @@ export class Director {
       const again = this.mode === "replay", p = this.info.point() ?? MIDDLE, by = this.info.by ? [this.info.by] : [];
       const v = (this.info.view ??= this.info.film?.view ?? this.compose([p], by, aspect, again ? (this.side ?? this.around(p)) + 2.4 : null) ?? this.above([p], aspect));
       if (!again) this.side = v.side;
-      const g = this.stand(v.a, v.b, v, aspect);
-      return { ...g, fov: g.fov - Math.min(t, 3) * 1.2, quick: 2.6, free: true, cut: first && (again || this.eye.distanceTo(V.set(...g.eye)) > (this.live ? 0.3 : 1.5)) };
+      const g = this.stand(v.a, v.b, v, aspect), body = !this.calm && this.info.body?.();
+      if (body && (p.blown || !this.framed(g, { ...body, y: body.y - 0.07 }, aspect))) { // 手榴弾で宙を舞う体と、倒れて画面の端にはみ出す体は、カメラの場所を変えずに、目で追う。手前へ飛んで来た時に大きく振り向かないよう、追う幅には限りがある
+        const to = [body.x - g.at[0], body.y + 0.04 - g.at[1], body.z - g.at[2]], k = Math.min(p.blown ? 0.9 : 0.5, (0.45 * Math.hypot(g.eye[0] - g.at[0], g.eye[1] - g.at[1], g.eye[2] - g.at[2])) / (Math.hypot(...to) || 1));
+        g.at = g.at.map((q, i) => q + to[i] * k);
+      }
+      return { ...g, fov: g.fov - Math.min(t, 3) * 1.2, quick: body ? 4 : 2.6, free: true, cut: first && (again || this.eye.distanceTo(V.set(...g.eye)) > 0.3) };
     }
     if (this.mode === "cheer") { // 結果の紙が出たら（aside）、紙に隠れない所へ兵士を寄せる
       const p = this.info.point, a = p.face + Math.sin(t * 0.13) * 0.22, wide = aspect > 1, d = (0.80 - Math.min(t, 6) * 0.02) * tall * (this.aside && !wide ? 1.3 : 1), right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.16 : 0.2;
@@ -145,13 +175,14 @@ export class Director {
     }
     if (this.mode === "orbit") { const a = 0.3 + (this.calm ? 0 : Math.sin(t * 0.06) * 0.5); return { eye: [Math.cos(a) * 1.35 * tall, 0.55 * tall, -1.1 + Math.sin(a) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40, cut: first }; }
     if (!this.live) return this.home(aspect);
-    const w = this.wide(units, dt, aspect); let film = this.reel.now(this.clock); const back = !film && !!this.film;
+    const w = this.wide(units, dt, aspect), back = !film && !!this.film;
     if (film) { // 倒れる瞬間。切り替えたら、倒れきるまで、向きを変えない
-      const frame = (f) => this.compose(f.men, f.men.map((p) => p.by).filter(Boolean), aspect);
+      // 試合を決める一発（last）は、その兵士を大きく見せる方を選ぶ。一緒に倒れる人も、撃った人も、入れられる時だけ
+      const frame = ({ men }) => { const last = men.find((p) => p.last), by = men.map((p) => p.by).filter(Boolean); return last ? this.compose([last], [...men.filter((p) => p !== last), ...by], aspect) : this.compose(men, by, aspect); };
       if (!film.view && !(film.view = frame(film))) { film = this.reel.split(); film.view = frame(film) ?? this.above(film.men, aspect); }
       const cut = film !== this.film; this.film = film; this.shot = null; this.rest = 1; this.calmFor = 0;
       const g = this.stand(film.view.a, film.view.b, film.view, aspect);
-      return { ...g, fov: g.fov - (this.clock - film.from) * 1.2, quick: 6, free: true, cut };
+      return { ...g, fov: g.fov - (this.calm ? 0 : this.clock - film.from) * 1.2, quick: 6, free: true, cut };
     }
     this.film = null;
     if (back) return { ...w, cut: true };
@@ -160,7 +191,8 @@ export class Director {
     const s = this.shot;
     if (!s) { // 何も起きていない間は、全体と、いちばん近い敵同士のいる所とを、交互に見せる
       this.calmFor = (this.calmFor ?? 0) + dt;
-      if (this.calmFor > 4) { const pair = closest(units); if (pair) this.duel(() => pair[0], () => pair[1], 1, 4.5); }
+      const prey = hunted(units); // 大差がついたら、全体は短くし、追いつめられた兵士を大きく見せる。先が見えた試合でも、「逃げ切れるか」を見られる
+      if (this.calmFor > (prey ? 1.4 : 4)) { const pair = prey ?? closest(units); if (pair) { this.duel(() => pair[0], () => pair[1], 1, 4.5); if (prey && this.shot) this.shot.prey = true; } }
       return w;
     }
     this.calmFor = 0; s.t += dt;
@@ -173,8 +205,9 @@ export class Director {
       return { ...seen(), quick: 7, free: true, cut: fresh };
     }
     if (s.view) { const now = seen(); s.hidden = men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) ? 0 : s.hidden + dt; }
-    if (fresh) s.view = this.compose(men, [], aspect);
-    if (!s.view || s.hidden > 0.4) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
+    if (fresh) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
+    if (fresh && s.prey && s.view?.a === s.view?.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
+    if (!s.view || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
     const g = seen(), [x, y, z] = g.eye; // 遠い時や、行く途中に物がある時は、通り抜けずに切り替える
     return { ...g, quick: 3.8, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };
   }
@@ -204,8 +237,10 @@ export class Director {
   }
 
   update(cam, dt, units, aspect, shake) {
-    this.t += dt; this.rest = Math.max(0, (this.rest ?? 0) - dt);
-    const g = this.goal(units, dt, aspect), k = g.cut || this.calm || this.mode === "home" ? 1 : 1 - Math.exp(-dt * (g.quick ?? 1.8));
+    this.men = units; this.t += dt; this.rest = Math.max(0, (this.rest ?? 0) - dt);
+    const g = this.goal(units, dt, aspect), shot = this.shot?.view ? this.shot : null;
+    if (shot !== this.held) { this.held = shot; g.cut ||= this.mode === "wide" && V.copy(this.at).sub(this.eye).angleTo(W.set(...g.at).sub(U.set(...g.eye))) > 0.6; } // 寄る時と離れる時に、向きが大きく変わるなら、振り回さずに切り替える
+    const k = g.cut || this.calm || this.mode === "home" ? 1 : 1 - Math.exp(-dt * (g.quick ?? 1.8));
     if (!this.calm && this.mode !== "home" && this.mode !== "cheer" && !g.free) g.eye[1] += this.lift(g.eye, g.at);
     this.eye.lerp(V.set(...g.eye), k); this.at.lerp(V.set(...g.at), k); this.fov = mix(this.fov, g.fov, k);
     cam.position.copy(this.eye);
@@ -215,4 +250,4 @@ export class Director {
     return this.eye.distanceTo(this.at);
   }
 }
-const V = new T.Vector3();
+const V = new T.Vector3(), W = new T.Vector3(), U = new T.Vector3();

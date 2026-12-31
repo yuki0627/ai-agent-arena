@@ -21,7 +21,7 @@ const sideForm = (side, title, start) => {
   };
   const el = h("section", { class: `side ${side}` }, h("h3", {}, title), choices("だれが戦う？", Object.entries(KIND), value.kind, (k) => { value.kind = k; show(); }), nameField(value.name, (v) => { value.name = v; }), brain, hint);
   show();
-  return { el, value };
+  return { el, value, pick: (kind) => el.querySelector(`input[value=${kind}]`).click() }; // pick: 入口のボタンから選ぶ。本人が選び直した時と同じ道を通す
 };
 
 export function home(root) {
@@ -65,7 +65,7 @@ export function home(root) {
       h("div", { class: "title" }, h("h1", {}, "机上作戦"), h("p", { class: "lead" }, "いつもの机が、戦場になる。")),
       h("div", { class: "ways" },
         quick("試合を見る", "AI同士・約1分", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
-        h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
+        h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); blue.pick("human"); orange.pick("human"); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
         quick("すぐ戦う", invite(ladder), "way go", "blue", versus(ladder.at)))),
     h("main", {}, rivals, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));
   if (rivals && location.hash === "#rivals") rivals.scrollIntoView(); // 結果の紙の「相手を選ぶ」から来た時
@@ -86,6 +86,7 @@ function made(form, { roomId, urls }, kinds) {
   form.replaceWith(h("section", { class: "paper make" }, title, h("p", { class: "note" }, "URLを知っている人だけが入れます。番号の順に進めてください。QRコードを読んだ人も入れるので、この画面は会場に映さないでください。"),
     h("ol", { class: "links" }, CARDS.map(([role, label, text], i) => h("li", { class: `link ${role}` }, h("h3", {}, h("i", {}, String(i + 1)), label), h("p", {}, text), role !== "spectator" && qrBox(urls[role]),
       h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label} URL`, onfocus: (e) => e.target.select() }),
-      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: `btn small ${role === "spectator" ? "go" : ""}`, href: urls[role], target: "_blank", rel: "noopener" }, role === "spectator" ? "観戦画面を開く" : "この端末で開く")))))));
+      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: `btn small ${role === "spectator" ? "go" : ""}`, href: urls[role], target: "_blank", rel: "noopener" }, role === "spectator" ? "観戦画面を開く" : "この端末で開く"))))),
+    SIDES.every((s) => kinds[s] === "human") && h("p", { class: "note" }, "相手が来ない時は、観戦画面の「だれが戦う？」で、その軍を「AI」か「練習プログラム」に替えると、1人でも始められます。")));
   title.scrollIntoView({ block: "center" }); title.focus({ preventScroll: true });
 }

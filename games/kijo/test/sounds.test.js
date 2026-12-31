@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { JSDOM } from "jsdom";
+import { AIR, LAP, LONG, createAir } from "../public/air.js";
 import { MIX, createSounds } from "../public/sounds.js";
 
 const file = (path) => new URL(`../${path}`, import.meta.url);
@@ -12,10 +13,25 @@ const recorder = (on = () => true) => { const heard = []; return { heard, play: 
 test("一覧・音声ファイル・鳴らし方の決まりが、1対1でそろう。合計は1MB以内", async () => {
   const list = JSON.parse(await readFile(file("sfx.json"), "utf8")), names = Object.keys(list).sort(), files = (await readdir(file("public/sfx/"))).sort();
   assert.deepEqual(files, names.map((n) => `${n}.mp3`).sort());
-  assert.deepEqual(Object.entries(MIX).flatMap(([n, [, , , kinds]]) => (kinds ? Array.from({ length: kinds }, (_, i) => `${n}-${i + 1}`) : [n])).sort(), names);
+  assert.deepEqual([...Object.values(AIR), ...Object.entries(MIX).flatMap(([n, [, , , kinds]]) => (kinds ? Array.from({ length: kinds }, (_, i) => `${n}-${i + 1}`) : [n]))].sort(), names);
   const sizes = await Promise.all(files.map(async (n) => (await stat(file(`public/sfx/${n}`))).size));
   assert.ok(sizes.every((n) => n > 500)); assert.ok(sizes.reduce((a, b) => a + b) <= 1_000_000);
   for (const [name, x] of Object.entries(list)) assert.ok(x.source && x.scene && x.synth, name);
+});
+
+test("環境音: 終わる前に、同じ音をちょうど重ねて流し続ける。切ったら止まり、入れたら、戦場が替わったら、はじめから鳴らす", async (t) => {
+  const { DESK_IDS } = await import("../public/shared/desks.js").then(({ DESKS }) => ({ DESK_IDS: Object.keys(DESKS) }));
+  assert.deepEqual(Object.keys(AIR).sort(), DESK_IDS.sort(), "どの戦場にも、環境音がある");
+  const c = clock(t), air = createAir(), state = { on: true, open: true, ready: true, shown: true, stops: 0 }, heard = [];
+  const sfx = { on: () => state.on, open: () => state.open, stop() { state.stops++; }, play(name, { delay = 0 }) { if (!state.shown) return false; if (state.ready) heard.push([name, c.now + delay * 1000]); else air.synth[name](); return true; } };
+  const pass = (seconds, desk) => { for (let i = 0; i < seconds * 4; i++) { air.tick(sfx, desk); c.now += 250; } };
+  state.ready = false; pass(3, "night"); assert.equal(heard.length, 0, "mp3 が読み込めるまで、別の音を鳴らさない");
+  state.ready = true; pass(LONG * 4, "night"); assert.ok(heard.length >= 4 && heard.every(([n]) => n === "air-night"));
+  for (let i = 1; i < heard.length; i++) assert.equal(Math.round(heard[i][1] - heard[i - 1][1]), (LONG - LAP) * 1000, "重なる長さが、いつも同じ");
+  heard.length = 0; state.on = false; pass(5, "night"); assert.equal(heard.length, 0); state.on = true; pass(1, "night"); assert.equal(heard.length, 1, "入れたら、すぐに鳴る");
+  pass(1, "workshop"); assert.deepEqual([state.stops, heard.at(-1)[0]], [1, "air-workshop"], "前の戦場の音を止めてから鳴らす");
+  heard.length = 0; air.again(); pass(1, "workshop"); assert.equal(heard.length, 1, "場面の変わり目で全部止めた後");
+  heard.length = 0; state.shown = false; pass(LONG * 2, "workshop"); assert.equal(heard.length, 0); state.shown = true; pass(1, "workshop"); assert.equal(heard.length, 1, "隠れたタブから戻った時");
 });
 
 test("撃ち合いが続くほど、銃声1発を小さくする", (t) => {

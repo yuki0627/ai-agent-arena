@@ -45,5 +45,8 @@
   "win": {"scene":"決着。勝ち、または観戦","synth":"fanfare","volume":0.787,"source":"計算で作った合成音"},
   "lose": {"scene":"決着。自分の負け","synth":"lose","volume":0.602,"source":"計算で作った合成音"},
   "draw": {"scene":"決着。引き分け","synth":"open","volume":0.659,"source":"計算で作った合成音"},
-  "perfect": {"scene":"自分の狙い撃ちが、ちょうど合って当たった","synth":"win","volume":0.601,"source":"計算で作った合成音"}
+  "perfect": {"scene":"自分の狙い撃ちが、ちょうど合って当たった","synth":"win","volume":0.601,"source":"計算で作った合成音"},
+  "air-night": {"scene":"夜の机の環境音。窓に当たる雨","synth":"tick","volume":0.051,"source":"計算で作った合成音"},
+  "air-breakfast": {"scene":"朝の食卓の環境音。窓の外の小鳥と、台所の食器","synth":"tick","volume":0.062,"source":"計算で作った合成音"},
+  "air-workshop": {"scene":"工作台の環境音。換気扇と、遠くの紙やすりと木づち","synth":"tick","volume":0.06,"source":"計算で作った合成音"}
 }

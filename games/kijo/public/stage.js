@@ -7,7 +7,7 @@ import { loadSoldier } from "./solo/kijo/soldier.js";
 import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Drops } from "./drops.js";
-import { Finale } from "./finale.js";
+import { Finale, REACH, blown } from "./finale.js";
 import { chooseCalls, liftTag } from "./labels.js";
 import { Lens } from "./lens.js";
 import { puffLook } from "./puff.js";
@@ -59,9 +59,16 @@ export class Stage {
     this.fx = new FX(scene, cam, this.sounds);
     this.haze = puffLook(this.fx.pm.material);
     this.small = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
-    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = DESKS[this.field.desk].big.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); }, () => this.fx.em ?? []);
+    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => this.height(x, z), () => this.fx.em ?? []);
     const bag = sandbag(); this.fx.bg = bag.shape; this.fx.bm = bag.look;
     this.tweezers = new Tweezers(this); this.drops = new Drops(this); // 仕掛け「ピンセットの救助」「観客が机に物を落とす」
+  }
+
+  // カメラがよける物の高さ。土のうは、積み終わる前から、積み終えた高さで数える
+  height(x, z) {
+    const i = cellIndex(x, z), wall = this.field.walls.some(({ a, b }) => { const dx = b.x - a.x, dz = b.z - a.z, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a.x + dx * k - x, a.z + dz * k - z) < 0.025; }) ? 0.075 : 0;
+    const far = DESKS[this.field.desk].big.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]);
+    return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0);
   }
 
   // 戦場を替える。地形も絵も明かりも、読み込めた時に一度に入れ替わる。それまでは waiting が true
@@ -318,7 +325,7 @@ export class Stage {
   fling(u) {
     u.fellAt = this.now;
     const b = this.blast, d = b && dist(u, b);
-    if (this.quietly || this.director.calm || !b || this.now - b.at > 0.15 || d > FRAG.radius + 0.05) return;
+    if (this.quietly || this.director.calm || !b || this.now - b.at > 0.15 || d > REACH) return;
     const k = 0.42 / Math.max(0.05, d), up = 0.95 + Math.random() * 0.35;
     u.fly = { vx: (u.x - b.x) * k + (Math.random() - 0.5) * 0.1, vz: (u.z - b.z) * k + (Math.random() - 0.5) * 0.1, vy: up, spin: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 4) };
   }
@@ -335,13 +342,14 @@ export class Stage {
   // 届いたばかりの場面から、少し先に起きることを知る。撃つ兵士と倒れる兵士へ、起きる前にカメラを向けておく（観戦だけ。room.js が、場面をその分だけ遅らせて渡す）
   foresee(f) {
     const { reel, calm } = this.director, at = (id) => { const r = f.units.find((u) => u[0] === id); return r && { x: r[2], z: r[3], y: r[4], yaw: r[5] }; };
-    if (calm || !this.near) return;
+    if (!this.near || (calm && this.replaying)) return;
     const died = f.events.filter((e) => e[0] === "die"), sniped = f.events.find((e) => e[0] === "shot" && e[6] && e[5] === "body");
-    for (const [, id, clip, by] of died) { // head: 倒れた時に、頭がある所
-      const p = at(id), way = clip === "dieB" ? -0.1 : 0.1;
-      if (p) reel.book({ ...p, t: f.t, by: by ? at(by) : null, head: { x: p.x + Math.sin(p.yaw) * way, z: p.z + Math.cos(p.yaw) * way } });
+    const last = died.findLast(([, id]) => { const side = f.units.find((u) => u[0] === id)?.[1]; return f.units.every((u) => u[1] !== side || u[6] === "dead"); }); // 試合を決めた一発で倒れた兵士
+    for (const e of calm ? died.filter((d) => d === last) : died) { // 動きを減らす設定では、試合を決めた一発だけに寄る。head: 倒れた時に、頭がある所
+      const [, id, clip, by] = e, p = at(id), way = clip === "dieB" ? -0.1 : 0.1;
+      if (p) reel.book({ ...p, t: f.t, last: e === last, blown: !calm && blown(f, p), by: by ? at(by) : null, head: { x: p.x + Math.sin(p.yaw) * way, z: p.z + Math.cos(p.yaw) * way } });
     }
-    if (sniped && !died.length) reel.book({ t: f.t, x: sniped[2], z: sniped[4], y: this.field.floor(sniped[2], sniped[4]), by: at(sniped[1]) }, true);
+    if (sniped && !died.length && !calm) reel.book({ t: f.t, x: sniped[2], z: sniped[4], y: this.field.floor(sniped[2], sniped[4]), by: at(sniped[1]) }, true);
   }
 
   advance(dt) {

@@ -3,11 +3,14 @@
 import * as T from "./vendor/three.module.min.js";
 
 import { DESKS } from "./shared/desks.js";
-import { SIDES } from "./shared/rules.js";
+import { FRAG, SIDES } from "./shared/rules.js";
 import { PAINT } from "./toy.js";
 
 const PLACES = [[-0.05, 0.05], [0.07, 0.05], [-0.13, 0.0], [0.15, -0.01], [0.0, -0.09]]; // 旗のまわりの立ち位置（カメラから見て、右・手前）
 const AGAIN = 1.5, SLOW = 0.55; // もう一度見せる長さ（倒れる瞬間までの、試合の中の秒数）と、流す速さ
+
+export const REACH = FRAG.radius + 0.05; // 爆発からこれより近くで倒れた兵士は、宙を舞う
+export const blown = (frame, p) => frame.events.some(([name, , x, z]) => name === "boom" && Math.hypot(x - p.x, z - p.z) < REACH);
 
 // at: 旗を立てる台（shared/desks.js の flag）
 const place = (at, [right, near]) => ({ x: at.x + Math.cos(at.face) * near + Math.sin(at.face) * right, z: at.z + Math.sin(at.face) * near - Math.cos(at.face) * right });
@@ -55,11 +58,12 @@ export class Finale {
     // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
     // 同じ時に勝った側の兵士も倒れることがあるので、負けた側の兵士を選ぶ
     const decisive = (f) => f.events.findLast((e) => e[0] === "die" && (!winner || SIDES[f.units.find((u) => u[0] === e[1])?.[1]] !== winner)), frame = this.history.findLast(decisive), die = frame && decisive(frame), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
-    if (die) { this.fall = spot(die[1]); this.by = die[3] ? spot(die[3]) : null; }
+    if (die) { this.fall = spot(die[1]); if (this.fall) this.fall.blown = !this.calm && blown(frame, this.fall); this.by = die[3] ? spot(die[3]) : null; }
+    this.body = () => { const u = die && stage.units.get(die[1]); return u?.dead ? u : null; }; // 倒れた後の体。手榴弾で宙を舞うと、倒れた所から離れていく
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     if (!wiped) return void this.cheer();
     stage.rate = this.calm ? 1 : 0.32;
-    stage.director.set("last", { point: this.point, by: this.by });
+    stage.director.set("last", { point: this.point, by: this.by, body: this.body });
     say("decided");
   }
 
@@ -82,7 +86,7 @@ export class Finale {
     const s = this.stage;
     this.fall ??= s.fell; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
     this.step = 1; this.t = 0;
-    s.replay(this.history, AGAIN, SLOW); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by });
+    s.replay(this.history, AGAIN, SLOW); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by, body: this.body });
     this.say("replay");
   }
 

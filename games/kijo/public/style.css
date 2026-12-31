@@ -123,6 +123,10 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room[data-phase="lobby"] :is(.top, .bottom) { visibility: hidden; }
 .panel .host { width: min(760px, calc(100% - 24px)); }
 .host .check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.host > :empty, .host .side > :empty { display: none; } /* 中身のない欄の分の、すき間を空けない */
+@media (max-height: 800px) and (min-width: 900px), (min-width: 1600px) and (max-height: 1100px) { /* 準備の紙を詰めて、戦場と仕掛けまで、送らずに見えるように */
+  .panel:has(.host) { padding-top: 22px; } .panel .host { padding: 18px 30px 16px; gap: 10px; } .host h1 { font-size: 1.7rem; } .host .side { grid-template-columns: auto 1fr; gap: 8px 14px; align-items: baseline; padding-top: 8px; } .host .side > div { grid-column: 1 / -1; } .host .launch { padding: 8px 0 4px; } .host .btn.big { min-height: 52px; }
+}
 @media (min-width: 1000px) { .spectator .panel:has(.host) { background: linear-gradient(90deg, #0b1014b3 40%, transparent 78%); } .panel .host { margin-left: clamp(24px, 5vw, 90px); } }
 
 .top { position: absolute; inset: 0 0 auto; z-index: 3; padding: calc(8px + env(safe-area-inset-top, 0px)) var(--edge) 22px; display: grid; gap: 6px; background: linear-gradient(#0b1014e6, #0b1014a6 55%, transparent); pointer-events: none; transition: opacity .3s; }
@@ -203,6 +207,9 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 /* 音のボタン。試合中は右下、準備と決着の後は、紙やボタンに隠れない上の端に置く */
 .sounds { position: absolute; right: var(--edge); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 11; font-size: .82rem; }
 .sounds :is(button, summary) { min-height: 40px; } .room:not([data-phase="playing"]) .sounds summary { background: #0b1014e6; color: #fff; } /* 明るい紙の上に重なっても読めるように */
+/* 「画面を押すと音が出ます」は、試合が始まって8秒たったら、🔈 だけに縮める。押せば、同じように音が出る */
+.room[data-phase="playing"] .shut:not([open]) > summary:not(:hover, :focus-visible) { justify-content: flex-start; overflow: hidden; animation: sound-ask 1.6s ease-in-out 5, sound-small .4s 8s forwards !important; } @keyframes sound-small { from { max-width: 300px; } to { max-width: 48px; } }
+@media (prefers-reduced-motion: reduce) { .room[data-phase="playing"] .shut:not([open]) > summary:not(:hover, :focus-visible) { animation: sound-small 0s 8s forwards !important; } }
 .room:is([data-phase="lobby"], [data-phase="over"]) .sounds { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 @media (min-width: 901px) { .room[data-phase="playing"] .sound-panel { top: auto; bottom: calc(100% + 8px); } .room[data-scene="card"] .sounds { right: auto; left: var(--edge); } .room[data-scene="card"] .sound-panel { right: auto; left: 0; } }
 @media (max-width: 900px) { .room .panel { padding-top: 58px; } }
