@@ -54,13 +54,13 @@ export function enterVote(root, roomId) {
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     const prev = v; v = next;
-    const at = (x) => `${x?.matchNo}-${x?.result?.round}-${!!x?.story?.doubt}`;
+    const at = (x) => `${x?.matchNo}-${x?.result?.round}-${!!x?.story?.doubt}-${!!x?.story?.doubt?.wait}`;
     if (at(prev) !== at(v)) {
       timers.forEach(clearTimeout); timers = []; stage = 2;
       if (v.story?.doubt) {
-        const rest = v.story.doubt.wait; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる
+        const { wait } = v.story.doubt, rest = wait ?? []; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる。観客が選んでいる間は null で、めくった後に届く
         stage = rest.filter((ms) => ms <= 0).length;
-        if (prev && !prev.story?.doubt && rest[0] > 0) { sfx.play("doubt"); buzz([90, 50, 220]); }
+        if (prev && !prev.story?.doubt && (!wait || rest[0] > 0)) { sfx.play("doubt"); buzz([90, 50, 220]); }
         timers = rest.map((ms, i) => ms > 0 && setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms)).filter(Boolean);
       }
     }

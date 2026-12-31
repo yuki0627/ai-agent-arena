@@ -99,7 +99,7 @@ function storyView(g, room, now) {
   const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null, hold = voting(room, now);
   return {
     turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
-    doubt: r && { by: r.challenge.by, actual: hold ? null : r.actual, truth: hold ? null : r.truth, winner: hold ? null : r.winner, wait: planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)) }, // wait は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間
+    doubt: r && { by: r.challenge.by, actual: hold ? null : r.actual, truth: hold ? null : r.truth, winner: hold ? null : r.winner, wait: hold ? null : planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)) }, // wait は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間。長さは出目で変わるので、選んでいる間は渡さない
   };
 }
 

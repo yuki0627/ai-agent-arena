@@ -120,6 +120,13 @@ t("見破る: ダウトで聞き、途中の割れ方は出さず、開ける直
   a.deepEqual([seats.poll(id).state, seats.poll(id).ms, seats.poll(id).except], ["open", VOTE_MS, ["blue", "red"]]);
   const lines = (await r.state("spectator")).lines; a.equal(lines.find((x) => x.id.endsWith("-open")).after, plan.at[0], "答えを、声が先に言わない");
   const hidden = await audience(r); a.deepEqual([hidden.story.doubt.truth, hidden.story.doubt.actual, hidden.story.doubt.winner, hidden.result.winner, hidden.result.score], [null, null, null, null, { blue: 0, red: 0 }]);
+  const real = r.obj.room.game, others = [[[1, 1, 1], [1, 1, 1]], [[6, 6, 6], [6, 6, 6]], [[1, 2, 3], [4, 5, 6]]];
+  for (const [blue, red] of others) for (const truth of [true, false]) {
+    const g = structuredClone(real), x = g.history.at(-1), won = truth ? x.bids.at(-1).by : x.challenge.by;
+    Object.assign(x, { dice: { blue, red }, truth, actual: truth ? 6 : 0, winner: won }); g.dice = x.dice; g.score = { blue: 0, red: 0, [won]: 1 };
+    r.obj.room.game = g; a.deepEqual(await audience(r), hidden, "選んでいる間は、待ち時間からも答えが分からない");
+  }
+  r.obj.room.game = real;
   await seats.pick(phone, id, h.truth ? "true" : "lie"); a.equal(seats.view(phone).poll.counts, null);
   r.restart(); seats.restart();
   a.equal(r.ctx.alarmAt, at + plan.vote.flip); await r.ring(); a.equal(seats.poll(id).state, "flipped");
