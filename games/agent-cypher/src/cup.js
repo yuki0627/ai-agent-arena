@@ -26,7 +26,9 @@ export const matchLabel = (m) => (m.stage === "final" ? `決勝 第${m.round + 1
 
 // 決勝の3戦。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
 //   位置は、機体の並び（色の順）とは別に引く。並びは作戦を直す前に画面へ出るので、そこから位置が分からないように
-const finals = (four, rnd) => { const lot = shuffle([0, 1, 2, 3], rnd); return [0, 1, 2].map((r) => make("final", 0, r, four, lot.map((s) => (s + r) % 4))); };
+//   戦場（engine.js の ARENAS）は、1戦ごとに変わる。同じ戦場で時計回りに移るだけだと、隣り合う相手が変わらず、同じ2機の殴り合いから始まりやすい
+export const FINAL_ARENAS = ["cross", "duel", "core"];
+const finals = (four, rnd) => { const lot = shuffle([0, 1, 2, 3], rnd); return [0, 1, 2].map((r) => ({ ...make("final", 0, r, four, lot.map((s) => (s + r) % 4)), arena: FINAL_ARENAS[r] })); };
 export function newCup(people, bots, rnd) {
   const groups = drawGroups(people, bots, rnd), lots = Object.fromEntries(shuffle([...people, ...bots], rnd).map((id, i) => [id, i]));
   if (groups.length === 1) return { groups, lots, matches: finals(groups[0], rnd), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };

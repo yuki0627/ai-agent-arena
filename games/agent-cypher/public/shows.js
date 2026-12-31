@@ -14,6 +14,12 @@ export const GIFTS = [
   { id: "zone", icon: "🔥", name: "円が早く縮む", note: "30秒ではなく12秒から縮む", color: "#c2341a" },
   { id: "items", icon: "📦", name: "回復が何度も出る", note: "2回だった回復が、10秒ごとに出る", color: "#3a55c4" },
 ];
+// 決勝だけで変わる戦場の呼び名。壁と出発位置は engine.js の ARENAS
+export const FIELDS = {
+  cross: { name: "いつもの戦場", note: "四方に分かれて始まる" },
+  duel: { name: "一騎打ちの戦場", note: "左右に分かれ、2機ずつ向かい合って始まる" },
+  core: { name: "大乱戦の戦場", note: "4機が、中央のすぐ近くから始まる" },
+};
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
 export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
