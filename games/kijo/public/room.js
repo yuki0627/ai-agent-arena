@@ -11,13 +11,14 @@ import { createSounds } from "./sounds.js";
 import { Stage } from "./stage.js";
 import { resultCard, titleOf } from "./result.js";
 import { KIND, KIND_HINT, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
+import { passHeader } from "/pass.js";
 import { createSound } from "/sound.js";
 import { SIDES, other } from "./shared/rules.js";
 
 const AHEAD = 2, LOST = "つなぎ直しています…";
 
 export function enterRoom(root, roomId, role, token) {
-  const me = role === "spectator" ? null : role, call = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}`, { body, token });
+  const me = role === "spectator" ? null : role, call = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}`, { body, token, extra: action === "config" ? passHeader() : {} }); // 重い設定へ変えると、増えた分を数えるので、会場用の合言葉を付ける
   const act = async (button, work) => { button.disabled = true; try { await work(); } catch (e) { toast(e.message); } button.disabled = false; };
   let view = null, screen = null, ws = null, retry = 0, waiting = 0, checking = 0, over = false, ending = 0, second = 99, heard = 0, gap = false, taught = false; // gap: 切れてから、まだ試合の場面が届いていない。 taught: 一度でも兵士を動かした（手本はもう出さない）
   let alone = false; try { alone = !!sessionStorage.getItem(aloneKey(roomId)); } catch { /* 覚えていなければ、音は押すまで出さない */ }

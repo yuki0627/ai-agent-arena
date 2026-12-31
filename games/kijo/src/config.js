@@ -16,6 +16,15 @@ export const defaultConfig = () => ({
   orange: { name: DEFAULT_NAME.orange, kind: "human", strategy: SAMPLES[1].text },
 });
 
+// 1つの部屋が使う Durable Object の呼び出しの見積もり。3つの画面で1試合を見て数えた（2026-12-31、手元）。
+// 1試合に約40回（実況13文の声が、部屋と受付で2回ずつ。それに接続と状態）。人が動かす側は、1人につき約60回を足す（上手な人の操作の数。強い相手だと、半分の試合で74回、1割の試合で96回を超える）
+// 並びは、人が動かす側の数（0・1・2人）。cost は3試合分、match は1試合の分。会場用の合言葉がある人の部屋は、match で数える
+const PLAIN = { cost: [150, 300, 480], match: [120, 120, 160] };
+export function priceOf(config) {
+  const people = SIDES.filter((s) => config[s].kind === "human").length;
+  return { cost: PLAIN.cost[people], match: PLAIN.match[people] };
+}
+
 export function patchSide(current, patch, side) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw bad("設定を読み取れません");
   const next = { ...current };
