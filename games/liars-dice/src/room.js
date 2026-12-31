@@ -93,12 +93,10 @@ export class LiarsDiceRoom extends DurableObject {
       const url = new URL(request.url), [, area, , , action] = url.pathname.split("/");
       const role = url.searchParams.get("role");
       if (!this.room) throw new HttpError(404, "no_room", "この部屋は見つかりません");
+      // URL に鍵を載せていた頃の画面。記録に残る送り方なので、鍵が正しくても受け付けない
+      if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
       if (area === "ws") return this.connect(); // だれなのかは、つながった後の最初のメッセージで確かめる（greet）
-      if (!this.admits(role, bearer(request))) {
-        // URL に鍵を載せていた頃の画面。記録に残る送り方なので、鍵が正しくても受け付けない
-        if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
-        throw new HttpError(401, "bad_token", "このURLでは入れません");
-      }
+      if (!this.admits(role, bearer(request))) throw new HttpError(401, "bad_token", "このURLでは入れません");
       await this.ensureAlarm();
       if (action !== "state") await this.act(action, role, await readBody(request));
       return json(this.viewOf(role));
@@ -322,6 +320,7 @@ export class LiarsDiceRoom extends DurableObject {
 
   // 最初のメッセージ {"type":"hello","role":…,"token":…}。URL にもヘッダーにも鍵を載せないためにこうしている
   async greet(ws, message) {
+    if (Date.now() - since(ws) > WAITING_MS) return hangUp(ws, CLOSED.late);
     let m = null;
     try { if (typeof message === "string" && message.length <= 200) m = JSON.parse(message); } catch { /* 読めないものは、鍵が違う時と同じ扱い */ }
     if (m?.type !== "hello" || !this.admits(m.role, m.token)) return hangUp(ws, CLOSED.auth);

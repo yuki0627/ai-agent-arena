@@ -55,8 +55,9 @@ t("入口: 知らない道・違う方法・壊れた本文・長すぎる本文
 t("鍵の渡し方: URL に鍵を載せる古い画面は、鍵が正しくても受け付けず、開き直すよう伝える", async () => {
   const s = makeServer(), r = await makeRoom(s), old = `?role=blue&token=${r.tokens.blue}`;
   for (const [method, action] of [["GET", "state"], ["POST", "start"]]) { const x = await s.call(method, `/api/rooms/${r.roomId}/${action}${old}`, method === "POST" ? {} : undefined); a.deepEqual([x.status, x.body.error.code], [401, "old_client"]); a.match(x.body.error.message, /再読み込み/); }
-  // WebSocket は、つなげても名乗らない限り何も届かず、人数にも数えない
-  const ws = (await s.call("GET", `/ws/rooms/${r.roomId}${old}`, undefined, { upgrade: "websocket" })).webSocket; await r.post("spectator", "config", { mode: "dice" });
+  a.equal((await s.call("GET", `/ws/rooms/${r.roomId}${old}`, undefined, { upgrade: "websocket" })).status, 401);
+  // 新しい画面でも、名乗らない限り何も届かず、人数にも数えない
+  const ws = await r.knock(); await r.post("spectator", "config", { mode: "dice" });
   a.deepEqual(ws.received, []); a.equal((await r.state("red")).players.blue.connected, false); await r.obj.webSocketMessage(ws.peer, "sync"); a.equal(ws.code, 4401);
 });
 t("WebSocket の名乗り: 読めないもの・長すぎるもの・形の違うものは、何も渡さずに切る。名乗った役割は休止しても残る", async () => {
@@ -67,7 +68,8 @@ t("WebSocket の名乗り: 読めないもの・長すぎるもの・形の違�
 t("名乗らない接続: 50本までで、古いものから切る。15秒を過ぎたものも、次の接続の時に切る。使っている画面は切らない", async () => {
   const r = await makeRoom(makeServer()), used = await r.socket("blue"), first = await r.knock(); mock.timers.tick(1);
   for (let i = 1; i < MAX_WAITING; i++) await r.knock(); a.equal(first.code, null); await r.knock(); a.equal(first.code, 4408); a.equal(used.code, null);
-  mock.timers.tick(15001); const late = await r.knock(); a.equal(r.ctx.getWebSockets().length, 2); a.deepEqual([used.code, late.code], [null, null]);
+  const slow = await r.knock(); mock.timers.tick(15001); await r.obj.webSocketMessage(slow.peer, JSON.stringify({ type: "hello", role: "blue", token: r.tokens.blue })); a.deepEqual([slow.code, slow.received], [4408, []]); // 遅すぎる名乗りは、鍵が正しくても切る
+  const late = await r.knock(); a.equal(r.ctx.getWebSockets().length, 2); a.deepEqual([used.code, late.code], [null, null]);
 });
 t("設定: 自分の分だけ変えられ、字数を超えると断る。ホストは両方とルールを変えられる", async () => {
   const r = await makeRoom(makeServer());
