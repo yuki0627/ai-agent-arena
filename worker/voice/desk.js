@@ -7,6 +7,7 @@ import { DEFAULT_MODEL, VoiceError, recipe, synthesize } from "./elevenlabs.js";
 const DAY_MS = 86_400_000;
 const KEEP_MS = 7 * DAY_MS; // 使われなくなった音声を消すまで
 const REST_MS = 60_000; // キーの間違いやクレジット切れの後、次に試すまで
+const FAILS = 3; // ほかの失敗も、これだけ続いたら休む。障害の間に、1日の文字数を使い切らないため
 const QUEUE_MS = 1500; // 同時に作れる数がいっぱいの時に、空きを待つ長さ
 export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 5000, VOICE_DAILY_LIMIT: 30000, VOICE_CONCURRENCY: 4 };
 
@@ -25,7 +26,7 @@ export class VoiceDesk extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.jobs = new Map(); // いま作っている音声。同じ文を頼まれたら、できあがりを分け合う
-    this.running = 0; this.waiting = []; this.restUntil = 0;
+    this.running = 0; this.waiting = []; this.restUntil = 0; this.fails = 0;
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS clips (key TEXT PRIMARY KEY, audio BLOB NOT NULL, used_at INTEGER NOT NULL)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, room TEXT NOT NULL, chars INTEGER NOT NULL, PRIMARY KEY (day, room))");
   }
@@ -56,15 +57,27 @@ export class VoiceDesk extends DurableObject {
       try {
         if (Date.now() < this.restUntil) throw new VoiceError("resting");
         this.spend(room, chars);
-        const audio = await synthesize(this.env.ELEVENLABS_API_KEY, order);
-        await this.keep(key, audio);
+        const audio = await this.call(order);
+        this.keep(key, audio);
         return { audio };
       } finally { this.leave(); }
     } catch (e) {
       const code = e instanceof VoiceError ? e.code : "internal";
-      if (e.rest) this.restUntil = Date.now() + REST_MS;
       console.warn("voice_fallback", code);
       return { error: code };
+    }
+  }
+
+  async call(order) {
+    try {
+      await this.tidyLater();
+      const audio = await synthesize(this.env.ELEVENLABS_API_KEY, order);
+      this.fails = 0;
+      return audio;
+    } catch (e) {
+      this.fails += 1;
+      if (e.rest || this.fails >= FAILS) { this.fails = 0; this.restUntil = Date.now() + REST_MS; }
+      throw e;
     }
   }
 
@@ -98,8 +111,8 @@ export class VoiceDesk extends DurableObject {
     sql.exec("UPDATE clips SET used_at = ? WHERE key = ?", Date.now(), key);
     return new Uint8Array(row.audio);
   }
-  async keep(key, audio) {
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO clips (key, audio, used_at) VALUES (?, ?, ?)", key, audio, Date.now());
+  keep(key, audio) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO clips (key, audio, used_at) VALUES (?, ?, ?)", key, audio, Date.now()); }
+  async tidyLater() {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
   }
   // 1日1回の片付け。残りがなくなれば、次の予約もしない
@@ -107,6 +120,6 @@ export class VoiceDesk extends DurableObject {
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM clips WHERE used_at < ?", Date.now() - KEEP_MS);
     sql.exec("DELETE FROM usage WHERE day < ?", today());
-    if (sql.exec("SELECT 1 AS any FROM clips LIMIT 1").toArray().length) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+    if (sql.exec("SELECT 1 AS any FROM clips UNION ALL SELECT 1 FROM usage LIMIT 1").toArray().length) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
   }
 }

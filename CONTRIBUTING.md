@@ -92,7 +92,7 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
    ```js
    import { voiceResponse } from "../../../worker/voice/index.js";
    // GET /api/rooms/<部屋>/voice/<id>
-   const line = linesOf(this.room).find((x) => x.id === id);
+   const line = linesOf(this.room).find((x) => x.id === id && !x.local);
    if (!line) return failure(404, "no_line", "この文はありません");
    return voiceResponse(this.env, { game: "my-game", room: this.room.id, line });
    ```
@@ -110,8 +110,9 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 守ってほしいこと:
 
 - **画面から届いた文を `voiceResponse` に渡さない。** だれでも好きな文を読み上げさせられる入口になり、料金がかかります。画面から受け取るのは `id` だけにします
+- **人が自由に書いた文は `local: true` を付けて分ける。** 画面がブラウザの声で読みます。サーバーの声で読むのは、決まった言い回し・AI の台詞・短い名前までにし、`local` の文の `id` が届いたら 404 を返します
 - 読む文は、その役割の人に見せてよいものだけにする。相手に隠している手や本音を入れない
-- 読む文は ElevenLabs に送られ、作った音声は使い回すために最長7日ほどサーバーに残る。個人情報を入れない
+- 読む文は ElevenLabs に送られ、作った音声は使い回すためにサーバーに残る（7日使われなければ、1日1回の片付けで消える）。個人情報を入れない
 - 画面のコードをテストで読み込む時は、`test/site-modules.js` を import した後に、`await import(...)` で読み込む
 
 ライアーズダイスの `src/lines.js`（文の組み立て）・`src/room.js` の `voice`・`public/room.js` の `speak` が見本です。

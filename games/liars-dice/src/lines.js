@@ -5,16 +5,22 @@ import { HELLO } from "../public/presets.js";
 const NUMBER = "〇一二三四五六七八九十"; // 「3個」のような数字は、読み間違えることがある
 const kanji = (n) => NUMBER[n] ?? String(n);
 
-function bidLine(b, id) { return { id, voice: b.by, text: `${kanji(b.face)}が、${kanji(b.count)}個！ ${b.say ?? ""}`.trim() }; }
+// 言ったことの文。人が書いたひとことは、有料の声で好きな文を読ませる入口になるので、分けて local を付ける。
+// local の文は、画面がブラウザの声で読み、サーバーは音声を作らない
+function spoken(id, call, x) {
+  if (!x.say) return [{ id, voice: x.by, text: call }];
+  if (x.typed) return [{ id, voice: x.by, text: call }, { id: `${id}-say`, voice: x.by, text: x.say, local: true }];
+  return [{ id, voice: x.by, text: `${call} ${x.say}` }];
+}
 
 // 場面ごとの文。1つの場面 = 宣言1つ、またはダウトと判定
 function scenes({ game: g, matchNo, config }) {
   if (!g) return [];
   const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids }] : [])];
   return rounds.flatMap((r, at) => {
-    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => [bidLine(b, `${id}-${i + 1}`)]);
+    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => spoken(`${id}-${i + 1}`, `${kanji(b.face)}が、${kanji(b.count)}個！`, b));
     if (r.challenge) out.push([
-      { id: `${id}-doubt`, voice: r.challenge.by, text: `ダウト！ ${r.challenge.say ?? ""}`.trim() },
+      ...spoken(`${id}-doubt`, "ダウト！", r.challenge),
       { id: `${id}-result`, voice: "host", text: `宣言は、${r.truth ? "本当" : "ウソ"}！ ${config.sides[r.winner].name}の${g.phase === "match_over" && at === rounds.length - 1 ? "優勝" : "勝ち"}！` },
     ]);
     return out;
@@ -24,5 +30,5 @@ function scenes({ game: g, matchNo, config }) {
 // いまの場面の文。新しいラウンドが始まって、まだだれも宣言していなければ空
 export const currentLines = (room) => (room.game && (room.game.phase !== "bidding" || room.game.bids.length) ? scenes(room).at(-1) : []);
 
-// 画面は id だけを送ってくる。いまの試合で部屋が出した文でなければ null
-export const findLine = (room, id) => (id === HELLO.id ? HELLO : scenes(room).flat().find((x) => x.id === id) ?? null);
+// 画面は id だけを送ってくる。いまの試合で部屋が出した、サーバーの声で読む文でなければ null
+export const findLine = (room, id) => (id === HELLO.id ? HELLO : scenes(room).flat().find((x) => x.id === id && !x.local) ?? null);

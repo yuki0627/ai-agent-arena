@@ -30,7 +30,8 @@ t("音声: 部屋が出した文だけを、鍵のある人に返す。観客・
   const asked = [], VOICE_DESK = { getByName: () => ({ speak: async (x) => { asked.push(x); return { audio: new Uint8Array([1, 2, 3]) }; } }) };
   const s = makeServer({ ELEVENLABS_API_KEY: "test-key-not-real", VOICE_DESK }), r = await makeRoom(s, { blue: human("あお"), red: human("あか") }); await r.post("spectator", "start");
   const { turn } = (await r.state("spectator")).game; await r.move(turn, { action: "bid", count: 2, face: 3, say: "どうだ" });
-  const v = await r.state("spectator"), [line] = v.lines; a.equal(line.text, "三が、二個！ どうだ"); a.deepEqual((await r.state("red")).lines, v.lines); a.ok(!("lines" in (await r.state("audience"))));
+  const v = await r.state("spectator"), [line, typed] = v.lines; a.equal(line.text, "三が、二個！");
+  a.deepEqual(typed, { id: `${line.id}-say`, voice: turn, text: "どうだ", local: true }, "人が書いた文は、ブラウザの声だけで読む"); a.equal((await r.send("GET", `voice/${typed.id}`, "spectator")).status, 404); a.equal(asked.length, 0); a.deepEqual((await r.state("red")).lines, v.lines); a.ok(!("lines" in (await r.state("audience"))));
   r.restart(); for (const role of ["spectator", "blue"]) a.equal((await r.send("GET", `voice/${line.id}`, role)).status, 200); a.deepEqual(asked[0], { room: `liars-dice:${r.roomId}`, voice: turn, text: line.text }); a.equal(asked.length, 2);
   a.equal((await r.send("GET", "voice/hello", "spectator")).status, 200);
   a.equal((await r.send("GET", "voice/1-1-9", "spectator")).status, 404); a.equal((await r.send("GET", `voice/${line.id}`, "spectator", "x")).status, 401); a.equal((await r.send("GET", `voice/${line.id}`, "audience", null)).status, 403);

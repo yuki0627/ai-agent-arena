@@ -21,8 +21,11 @@ APIキーがなくても遊べます。AI を選んだ側は、確率と乱数�
 
 試合の台詞は、ElevenLabs の声で読み上げられます。`ELEVENLABS_API_KEY` がなければ、ブラウザの声で読みます。仕組みは `worker/voice/`（サーバー）と `site/voice.js`（画面）にあり、全部のゲームで共通です。つなぎ方は [CONTRIBUTING.md](CONTRIBUTING.md#声を付ける) にあります。
 
-- 音声を作るのは、観戦画面などが読み上げを入れて開いている時だけ。同じ文は、部屋が違っても作り直さない
-- 上限は `wrangler.jsonc` の `vars` で変えられる。届いた後はブラウザの声になり、試合は続く。1日の区切りは日本時間の朝9時
+- 音声を作るのは、部屋の鍵を持つ画面が、読む順番の来た文を取りに来た時だけ。同じ声・同じ文なら、部屋が違っても作り直さない（7日使われなければ消える）
+- 人が自分で書いた「ひとこと」は、いつもブラウザの声で読む。部屋はだれでも作れるので、有料の声で好きな文を読ませる入口にしないため。名前（短い）と AI のひとことは、有料の声で読む
+- 上限は、新しく作る分にかかる。`wrangler.jsonc` の `vars` で変えられる。届いた後は、作ってある音声とブラウザの声で試合が続く。1日の区切りは日本時間の朝9時
+- ElevenLabs の障害が続く時は、1分ずつ休んで文字数を使い切らないようにする
+- 以前の Worker（`wrangler.legacy.jsonc`）は、いつもブラウザの声
 
 | 変数 | 意味 | 既定 |
 |---|---|---|
@@ -34,6 +37,8 @@ APIキーがなくても遊べます。AI を選んだ側は、確率と乱数�
 | `VOICE_CAST` | 声の名前と ElevenLabs の voice_id | 青・赤・司会 |
 
 モデルは、日本語に対応し、公称の遅れが約100ミリ秒と短く、文字単価が Multilingual v2 の半分の Flash v2.5 にしています（2026-12-31 に[公式の一覧](https://elevenlabs.io/docs/overview/models)で確認）。同じ速さの Eleven v4 Turbo は、WebSocket 専用の入口なので使っていません。
+
+声は、日本語話者の声を Voice Library から選んでいます（青 = Masataka、赤 = Ren、司会 = Minori）。**まだ使っていない声は、最初の1回だけ作るのに15秒ほどかかる**ことがあり、その間の文はブラウザの声になります。イベントの当日は、始める前に観戦画面で練習試合を1つ流してください。
 
 キーは、ElevenLabs の画面で **Text to Speech だけを許可し、クレジットの上限を付けて**作ることを勧めます。無料プランは商用に使えず、既定にしている Voice Library の声を API で呼べないため、有料プラン（Starter 以上）が必要です。
 
@@ -69,6 +74,7 @@ wrangler.jsonc       公開の設定
 ```bash
 npx wrangler login
 npx wrangler secret put ANTHROPIC_API_KEY   # 初回だけ。登録しない間は練習プログラムが代打ち
+npx wrangler secret put ELEVENLABS_API_KEY  # 初回だけ。登録しない間はブラウザの声
 npm run deploy                              # Worker「ai-agent-arena」に公開
 ```
 

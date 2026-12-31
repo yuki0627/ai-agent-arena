@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import "../games/liars-dice/test/helpers.js"; // cloudflare:workers の代用品を先に入れる
 
 const { VoiceDesk, clean } = await import("../worker/voice/desk.js");
+const { TIMEOUT_MS } = await import("../worker/voice/elevenlabs.js");
 const { voiceResponse } = await import("../worker/voice/index.js");
 const { default: arena } = await import("../worker/index.js");
 
@@ -68,17 +69,23 @@ t("同時に作る数: 上限を超えた分は順番を待ち、空かなけれ
   gates[0](); await settle(); a.equal(calls.length, 3); mock.timers.tick(1500); await settle(); a.equal((await jobs[3]).error, "busy");
   gates[1](); gates[2](); await settle(); for (const i of [0, 1, 2]) a.ok((await jobs[i]).audio); a.equal(b.desk.running, 0);
 });
-t("失敗: キーの間違いやクレジット切れの後は1分休み、一時的な失敗はすぐ次を試す", async () => {
+t("失敗: キーの間違い・クレジット切れ・混雑の後は1分休む", async () => {
+  for (const status of [401, 402, 403, 429]) {
+    quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const calls = eleven((n) => (n === 1 ? new Response("{}", { status }) : mp3())), b = makeDesk();
+    a.equal((await b.say("一")).error, `http_${status}`); a.equal((await b.say("二")).error, "resting"); a.equal(calls.length, 1); mock.timers.tick(60001); a.ok((await b.say("一")).audio); mock.timers.reset(); mock.restoreAll();
+  }
+});
+t("失敗: ほかの失敗は3回続いたら1分休み、障害の間に1日の文字数を使い切らない。成功すれば数え直す", async () => {
   quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
-  const status = [500, 429, 402], calls = eleven((n) => (status[n - 1] ? new Response("{}", { status: status[n - 1] }) : mp3())), b = makeDesk();
-  a.equal((await b.say("一")).error, "http_500"); a.equal((await b.say("一")).error, "http_429"); a.equal((await b.say("一")).error, "http_402"); a.equal((await b.say("一")).error, "resting"); a.equal(calls.length, 3);
-  mock.timers.tick(60001); a.ok((await b.say("一")).audio); a.equal(calls.length, 4);
+  const calls = eleven((n) => (n === 3 ? mp3() : new Response("{}", { status: 500 }))), b = makeDesk(), used = () => b.db.prepare("SELECT chars FROM usage WHERE room = ''").get().chars;
+  for (const [x, code] of [["一", "http_500"], ["一", "http_500"], ["一", undefined], ["二", "http_500"], ["二", "http_500"], ["二", "http_500"], ["二", "resting"], ["三", "resting"]]) a.equal((await b.say(x)).error, code);
+  a.equal(calls.length, 6); a.equal(used(), 6); a.ok(b.alarm, "1つも作れなくても、記録の片付けを予約する");
 });
 t("失敗: 時間切れ・通信の失敗・音声でない応答でも例外にせず、壊れたものを取っておかない", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout"] });
   const replies = [(init) => new Promise((_, ng) => init.signal.addEventListener("abort", () => ng(new Error("aborted")))), () => Promise.reject(new TypeError("net")), () => Response.json({}), () => mp3([]), () => mp3()];
-  eleven((n, init) => replies[n - 1](init)); const b = makeDesk(), slow = b.say("一"); for (let i = 0; i < 20; i++) await tick(); mock.timers.tick(6000);
-  a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
+  eleven((n, init) => replies[n - 1](init)); const b = makeDesk(), slow = b.say("一"); for (let i = 0; i < 20; i++) await tick(); mock.timers.tick(TIMEOUT_MS);
+  a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.fails = 0; a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
 });
 t("文: タグと制御文字を除く。空の文と、知らない声は断る", async () => {
   const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5");

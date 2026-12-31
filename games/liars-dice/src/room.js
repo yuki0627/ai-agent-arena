@@ -216,7 +216,9 @@ export class LiarsDiceRoom extends DurableObject {
   /* ---------- 進行 ---------- */
   apply(side, move, auto) {
     const r = this.room, st = r.stats, { state } = play(r.game, side, move);
-    if (auto) (move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge).auto = auto;
+    const said = move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge;
+    if (auto) said.auto = auto;
+    if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。有料の読み上げには渡さない（src/lines.js）
     st.moves += 1; st.rounds = state.history.length;
     if (state.phase === "match_over") st.endedAt = Date.now();
     r.game = state;
