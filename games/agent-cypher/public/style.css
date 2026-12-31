@@ -121,8 +121,8 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .champion { display: grid; justify-items: center; text-align: center; gap: .3rem; padding: 1rem; } .champion .robot { width: min(420px, 70vw); } .champion p { font: 400 2rem/1.2 var(--shout); color: var(--go); } .champion h1 { font: 900 clamp(2.4rem, 7vw, 6rem)/1.1 "Zen Kaku Gothic New", sans-serif; } .champion q { max-width: 46em; } .champion .fav { font: 700 1.2rem/1.5 "Zen Kaku Gothic New", sans-serif; color: var(--bone); margin-top: 1rem; }
 
 /* 出場機の並び */
-.lineup { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; width: 100%; } .entry { display: grid; justify-items: center; text-align: center; padding-bottom: .6rem; background: linear-gradient(transparent 38%, var(--c) 38%); color: var(--deep); line-height: 1.25; min-width: 0; } .entry b { font-weight: 900; padding: 0 .3rem; } .entry small { color: var(--deep); font-weight: 700; } .entry .robot { filter: drop-shadow(0 0 0 #000); }
-.entry { background: linear-gradient(160deg, var(--panel) 48%, var(--c) 48.5%); } .entry:nth-child(2) { color: #fff; } .entry:nth-child(2) small { color: #fff; }
+.lineup { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; width: 100%; } .entry { display: grid; justify-items: center; text-align: center; padding-bottom: .6rem; background: linear-gradient(transparent 38%, var(--c) 38%); color: var(--deep); line-height: 1.25; min-width: 0; } .entry b { font-weight: 900; padding: 0 .3rem; } .lineup .entry small { color: inherit; font-weight: 700; } .entry .robot { filter: drop-shadow(0 0 0 #000); }
+.entry { background: linear-gradient(160deg, var(--panel) 48%, var(--c) 48.5%); } .entry:nth-child(2) { color: #fff; }
 .still .mine { outline: 3px solid var(--go); }
 
 /* 対戦の画面 */
