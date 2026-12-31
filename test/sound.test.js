@@ -79,6 +79,11 @@ t("BGM: 曲を選べて、なしにもでき、選んだ内容が残る。スマ
   await s.fire(s.made.el.children[0]); a.equal(select.value, "one", "入れ直すと、前の曲に戻る"); const again = await music({ saved: '{"on":true,"volume":0.8,"track":"two"}' }); await again.touch(); a.equal(again.asked.at(-1), "/bgm/two.mp3"); a.equal(again.gains[0].value, 0.8);
   const phone = await music({ audience: false }); await phone.touch(); a.equal(phone.sources.length, 0); for (const x of [{ web: false }, { missing: true }]) { const b = await music(x); await b.touch(); b.made.hush(1); b.made.level(1); a.equal(b.sources.length, 0); }
 });
+t("BGM: suggest で場面の曲に替え、null で最初の曲に戻す。遊ぶ人が選んだ後と、切ってある時は替えない", async () => {
+  const s = await music(), suggest = async (id) => { s.made.suggest(id); await flush(); }, last = () => s.asked.at(-1), [, select] = s.made.el.children; await suggest("two"); a.equal(s.sources.length, 0, "押される前は鳴らさない"); await s.touch(); a.deepEqual([last(), select.value], ["/bgm/two.mp3", "two"]);
+  await suggest("two"); a.equal(s.sources.length, 1); await suggest(null); a.deepEqual([last(), s.sources[0].stopped], ["/bgm/one.mp3", true]); a.equal(s.stored(), null, "選んだ内容としては残さない"); await suggest("nope"); a.equal(s.sources.length, 2, "知らない曲なら、最初の曲のまま");
+  select.value = "one"; await s.fire(select, "change"); await suggest("two"); a.deepEqual([s.sources.length, select.value], [2, "one"]); const off = await music({ saved: '{"on":false}' }); await off.touch(); off.made.suggest("two"); await flush(); a.equal(off.sources.length, 0);
+});
 t("BGM: 裏に回ったら止め、戻ったら続ける。読み込み中に元の曲へ戻したら、後から届いた曲を鳴らさない。部屋が終わったら止まり、設定は残る", async () => {
   const s = await music(), hide = async (hidden) => { Object.defineProperty(s.window.document, "hidden", { configurable: true, value: hidden }); await s.fire(s.window.document, "visibilitychange"); }; await s.touch();
   await hide(true); a.equal(s.made.open(), false); await hide(false); a.equal(s.made.open(), true); a.equal(s.sources.length, 1, "重ねて鳴らさない");

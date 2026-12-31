@@ -9,10 +9,10 @@ import { takeRoom } from "../../../worker/rooms/index.js";
 const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|standin|rematch|vote|voice\/[\w-]{1,24})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
-// 1つの部屋が使う Durable Object の呼び出しの見積もり。会場の画面1つと観客のスマホ4台で1試合を最後まで見て、約60回だった（2026-12-31 に手元で測った）。
-// room は3試合ほど遊ぶ分、watch は1試合と少しの分
-const COST = { room: 200, watch: 100 };
-async function countRoom(request, env, kind) { const full = await takeRoom(env, request, { cost: COST[kind] }); if (full) throw new HttpError(429, full.code, full.message); }
+// 1つの部屋が使う Durable Object の呼び出しの見積もり。1試合（平均4.1ラウンド、200試合で計算）は、読み上げが52文×2（部屋と受付）、進行が19、AI の回数の確認が約17、用意が約10で、約150。
+// それに、観客のスマホ1台につき3（状態・接続・予想）。MATCH は、観客20人の1試合で約210。room は少ない観客で3試合ほど、watch は1試合と少しの分
+const COST = { room: 500, watch: 200 }, MATCH = 220;
+async function countRoom(request, env, kind) { const full = await takeRoom(env, request, { cost: COST[kind], match: MATCH }); if (full) throw new HttpError(429, full.code, full.message); }
 
 // 「いま1試合見る」。練習プログラムどうしの部屋を作り、すぐ始める。渡すのは観戦の URL だけ。
 // 名前とキャッチコピーは決まったものだけなので、読み上げの声は一度作れば使い回される

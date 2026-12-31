@@ -91,7 +91,7 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 ```js
 // サーバー（src/server.js）。入力を検査した後、部屋を作る直前に1回
 import { takeRoom } from "../../../worker/rooms/index.js";
-const full = await takeRoom(env, request, { cost: 200 });              // 作ってよければ null
+const full = await takeRoom(env, request, { cost: 500, match: 220 }); // 作ってよければ null
 if (full) throw new HttpError(429, full.code, full.message);
 
 // 画面（public/）。部屋を作る通信にだけ付ける
@@ -99,15 +99,15 @@ import { passHeader } from "/pass.js";
 fetch(`${BASE}/api/rooms`, { method: "POST", headers: { ...passHeader(), "content-type": "application/json" }, body });
 ```
 
-`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。
+`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。`match` は1試合の分で、会場用の合言葉がある人の部屋は、こちらで数えます（書かなければ `cost` と同じ）。
 
 | 上限（`worker/rooms/desk.js` の `LIMITS`） | 1日分 | 使う人 |
 |---|---:|---|
-| `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64） |
-| `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍 |
-| `ROOM_HALL_LIMIT` | 30,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
+| `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64）。会場用の合言葉を登録している間は 2,500 |
+| `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍。会場用の合言葉を登録している間は 12,000 |
+| `ROOM_HALL_LIMIT` | 85,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
 
-変える時は `wrangler.jsonc` の `vars` に書きます。3つのうち `ROOM_PUBLIC_LIMIT` と `ROOM_HALL_LIMIT` の合計は、8万までにしてください（残りは、長く遊ぶ部屋と読み上げの分）。日本時間の朝9時に0へ戻ります。接続元のアドレスは数えるためだけに使い、日付が変わって次に数える時に消します。数える所が動かない時は、対戦を止めないよう、数えずに作ります。会場用の合言葉の登録のしかたは、[README](README.md) の「会場で使う」にあります。
+変える時は `wrangler.jsonc` の `vars` に書きます。ふつうの分は、会場用の分との合計が97,000（`TOTAL`）を超えないよう自動で絞ります。ただし、ふつうの分がもう使われた日の途中に合言葉を登録すると、会場用の分がそのまま足され、合計は最大135,000になって無料枠を超えることがあります。使う日の朝9時（日本時間）より前に登録してください。会場用の85,000は、1日に AGENT CYPHER の大会20回（2,500×20）、ライアーズダイス100試合（220×100）、机上作戦100試合（120×100）ができる数です。数えるのは部屋を作る時だけで、同じ部屋での再戦は数えません。`cost` には3試合ほどの分を入れてください。測る時は、読み上げのキーを入れ、会場と同じ人数のスマホをつなぎます（読み上げは1文につき2回使うので、キーなしで測ると半分以下になります）。日本時間の朝9時に0へ戻ります。接続元のアドレスは数えるためだけに使い、日付が変わって次に数える時に消します。数える所が動かない時は、対戦を止めないよう、数えずに作ります。会場用の合言葉の登録のしかたは、[README](README.md) の「会場で使う」にあります。
 
 ### 声を付ける
 
@@ -169,6 +169,7 @@ sfx.play("count", { rate: 1.2, delay: 0.3, pan: -0.5, volume: 0.6 }); // 高さ�
 sfx.stop();     // 鳴っている効果音を全部止める
 bgm.hush(2);    // 2秒だけ BGM を消す（見せ場の前の静けさ）
 bgm.level(0.6); // 場面に合わせて BGM を小さくする（0〜1）
+bgm.suggest("trance"); // 場面に合わせて曲を替える（決勝・表彰など）。null で最初の曲に戻す。遊ぶ人が自分で曲を選んだ後は、選んだ曲のまま
 sound.close();  // createSound の返り値の close。自分の番や見せ場で、開いたままの「音」のパネルを閉じる（12秒触らない時は、自動で閉じる）
 if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
 ```
@@ -264,12 +265,12 @@ await crowd.best(1);                                       // [{ name, score, be
 
 | 呼び方 | すること |
 |---|---|
-| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
-| `ask({ id, title, note, options, ms, points, secret, stay, except })` | 聞く。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人（`admit` の `who`） |
+| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる（途中で替えると、前からいた観客は出る）。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
+| `ask({ id, title, note, options, ms, points, secret, stay, except, only })` | 聞く。返り値は `{ here, total }`（`here` は、いま見ていて、答えられる人の数）。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人、`only` はその人たちだけが答えられる人（どちらも `admit` の `who` の配列。両方に書いた人は答えられない） |
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
-| `cheer({ id, title, options, words, of })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`cheer(null)` で片付ける |
+| `cheer({ id, title, options, words, of, except })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`except` は送れない人（`admit` の `who` の配列。その人にはボタンも出ない）。`cheer(null)` で片付ける |
 | `tell(text, { poll, pick, buzz })` | スマホに短い知らせを出す。`poll` と `pick` で、その答えを選んだ人だけに届く |
 | `admit({ who, name })` | 出場者を入れる。`{ id, key }` を返すので、`key` は**その人の画面だけ**に渡す |
 | `best(n)`・`reset()`・`status()` | 点の多い人／点と答えを消す（名前は残る）／`{ here, total }` |

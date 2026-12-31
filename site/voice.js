@@ -124,7 +124,11 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
     while (queue.length) {
       const job = current = queue.shift(), sound = fetchOnce(job); fetchOnce(queue[0]);
       const buffer = await sound;
-      if (!job.dead && job.from > Date.now()) await new Promise((done) => { const timer = setTimeout(done, job.from - Date.now()); stop = () => { clearTimeout(timer); done(); }; }).then(() => { stop = null; });
+      if (!job.dead && job.from > Date.now()) {
+        const long = job.from - Date.now() > 800; if (long) tell(false); // 長く待つ間は、BGM と効果音の大きさを戻しておく
+        await new Promise((done) => { const timer = setTimeout(done, job.from - Date.now()); stop = () => { clearTimeout(timer); done(); }; }).then(() => { stop = null; });
+        if (long) tell(true);
+      }
       if (job.dead) continue;
       job.started = true;
       const begin = () => { if (!job.dead) try { job.onstart?.(job.line); } catch (e) { console.error(e); } }; // 画面側の失敗で、声を止めない

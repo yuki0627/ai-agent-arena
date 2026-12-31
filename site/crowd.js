@@ -106,7 +106,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   const pickOf = (poll) => (poll.state === "open" && wanted?.id === poll.id ? wanted.pick : poll.pick);
   function asking(poll) {
     const pick = pickOf(poll), chosen = optionOf(poll.options, pick), open = poll.state === "open" && late !== poll.id;
-    if (!poll.can) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "出番の人は答えられません。結果は会場の画面に出ます。"));
+    if (!poll.can) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
     if (open) return h("div", { class: "ask" }, h("h1", {}, poll.title), poll.note && h("p", {}, poll.note),
       h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
       h("p", { class: "hint" }, pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
@@ -118,9 +118,9 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   }
 
   /* 応援する。1回目はすぐ、続きは2秒ぶんをまとめて送る */
-  let hits = {}, waiting = 0;
-  function flush() { waiting = 0; const list = Object.entries(hits); hits = {}; if (!list.length || !v?.cheer) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, option: to, hits: n }); waiting = setTimeout(flush, CHEER_MS); }
-  function shout(pad, to, word) { (hits[to.id] ??= {})[word] = (hits[to.id][word] ?? 0) + 1; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
+  let hits = {}, hitsFor = null, waiting = 0; // hitsFor は、ためている声援の宛先（cheer の id）
+  function flush() { waiting = 0; const list = Object.entries(hits); hits = {}; if (!list.length || v?.cheer?.id !== hitsFor) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, option: to, hits: n }); waiting = setTimeout(flush, CHEER_MS); }
+  function shout(pad, to, word) { if (hitsFor !== pad.id) { hits = {}; hitsFor = pad.id; } (hits[to.id] ??= {})[word] = (hits[to.id][word] ?? 0) + 1; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
   function cheering(pad) {
     const to = optionOf(pad.options, pad.of ? v.me.fan : option) ?? (pad.of || pad.options.length > 1 ? null : pad.options[0]);
     if (!to && pad.of) return h("div", { class: "ask" }, h("h1", {}, pad.title), h("p", {}, "今回は選んでいません。次の試合で選べます。"));
@@ -182,7 +182,7 @@ export function crowdBoard({ game, room, key, onview = () => {}, oncheer = () =>
   const net = link({ game, room, hello: () => ({ role: "screen", key }), on: {
     state: (m) => { v = m.view; draw(); onview(v); },
     // まとめて届いた声援を、2秒の中に散らして見せる
-    cheer: (m) => { for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, 6); for (let i = 0; i < n; i++) setTimeout(() => sets.seats.get(x.id)?.hop(word, to), (i * CHEER_MS * 0.9) / n); oncheer({ ...x, word }); } },
+    cheer: (m) => { if (m.id !== v?.cheer?.id) return; for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, 6); for (let i = 0; i < n; i++) setTimeout(() => sets.seats.get(x.id)?.hop(word, to), (i * CHEER_MS * 0.9) / n); oncheer({ ...x, word }); } },
   } });
   return { el, seats, join, view: () => v, close: () => net.close() };
 }

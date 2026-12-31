@@ -5,12 +5,12 @@ import { JSDOM } from "jsdom";
 import { makeServer } from "../games/liars-dice/test/helpers.js"; // cloudflare:workers の代用品も、ここで入る
 import { sourceOf, takeRoom } from "../worker/rooms/index.js";
 
-const { LIMITS } = await import("../worker/rooms/desk.js");
+const { HELD_SOURCE, LIMITS, TOTAL } = await import("../worker/rooms/desk.js");
 
 const PASS = "hall-pass-for-test", from = (ip, pass) => new Request("https://arena.test/", { headers: { ...(ip && { "cf-connecting-ip": ip }), ...(pass && { "x-arena-pass": pass }) } });
 beforeEach(() => mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2027-01-09T03:00:00Z") }));
 afterEach(() => mock.timers.reset());
-const server = (vars) => { const s = makeServer(vars); return { ...s, take: async (ip, cost = 100, pass) => (await takeRoom(s.env, from(ip, pass), { cost }))?.code ?? "ok" }; };
+const server = (vars) => { const s = makeServer(vars); return { ...s, take: async (ip, cost = 100, pass, match) => (await takeRoom(s.env, from(ip, pass), { cost, match }))?.code ?? "ok" }; };
 
 t("接続元: IPv6 は省略した形も広げて読み、同じ回線（/64）を1つと数える。IPv4 を IPv6 の形で書いた物は、IPv4 と同じ", () => {
   const of = (ip) => sourceOf(from(ip));
@@ -22,13 +22,31 @@ t("接続元: IPv6 は省略した形も広げて読み、同じ回線（/64）�
 t("上限: 1つの接続元はその分だけで止まり、ほかの接続元は使える。全体の分は、10か所以上が使い切らないと尽きない", async () => {
   const s = server(), full = LIMITS.ROOM_SOURCE_LIMIT; a.equal(await s.take("192.0.2.1", full), "ok"); a.equal(await s.take("192.0.2.1", 1), "source_limit"); a.equal(await s.take("192.0.2.2", 1), "ok");
   for (let i = 3; i < 12; i++) a.equal(await s.take(`192.0.2.${i}`, full - 1), "ok"); a.equal(await s.take("192.0.2.99", 100), "daily_limit");
-  a.ok(LIMITS.ROOM_PUBLIC_LIMIT >= full * 10); a.ok(LIMITS.ROOM_PUBLIC_LIMIT + LIMITS.ROOM_HALL_LIMIT <= 80_000, "無料枠は1日10万回。2万回は空けておく");
+  a.ok(LIMITS.ROOM_PUBLIC_LIMIT >= full * 10); a.ok(TOTAL < 100_000, "無料枠は1日10万回");
 });
 t("会場用: 全体の分を使い切られても、合言葉があれば作れる。ふつうの分は減らさない。会場用もなくなれば、ふつうの分から使う", async () => {
   const s = server({ ROOM_PUBLIC_LIMIT: "100", ROOM_HALL_LIMIT: "200", ARENA_PASS: PASS });
   a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.1"), "ok", "会場の人は、ふつうの分を減らしていない"); a.equal(await s.take("192.0.2.2"), "daily_limit");
   a.equal(await s.take("192.0.2.9", 100, "wrong-pass-for-test"), "daily_limit"); a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.9", 100, PASS), "daily_limit");
   const later = server({ ROOM_HALL_LIMIT: "0", ARENA_PASS: PASS }); a.equal(await later.take("192.0.2.9", 100, PASS), "ok");
+});
+t("会場の1日: 1つの接続元から、大会20回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
+  const s = server({ ARENA_PASS: PASS }), ip = "192.0.2.1", used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
+  for (let i = 0; i < 20; i++) a.equal(await s.take(ip, 2500, PASS), "ok"); // AGENT CYPHER の大会
+  for (let i = 0; i < 100; i++) { a.equal(await s.take(ip, 500, PASS, 220), "ok"); a.equal(await s.take(ip, 300, PASS, 120), "ok"); } // ライアーズダイスと机上作戦
+  a.equal(used("public"), 0, "ふつうの分は使わない"); a.ok(used("hall") <= LIMITS.ROOM_HALL_LIMIT);
+  a.equal(await s.take("192.0.2.2", HELD_SOURCE + 1), "source_limit");
+  let sources = 0; while ((await s.take(`192.0.2.${sources + 2}`, HELD_SOURCE)) === "ok") sources++;
+  a.ok(sources >= 4);
+  await s.take("192.0.2.98", TOTAL - LIMITS.ROOM_HALL_LIMIT - used("public")); a.equal(await s.take("192.0.2.99", 1), "daily_limit");
+  a.equal(used("public"), TOTAL - LIMITS.ROOM_HALL_LIMIT, "合言葉を登録している間は、ふつうの分を絞る"); a.ok(used("public") + used("hall") <= TOTAL);
+});
+t("合言葉を同じ日の途中で消しても、登録しても、ふつうの分は残りより多く使えない", async () => {
+  const s = server({ ARENA_PASS: PASS, ROOM_SOURCE_LIMIT: "100000" }), used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
+  a.equal(await s.take("192.0.2.1", 84_000, PASS), "ok"); delete s.env.ARENA_PASS;
+  while ((await s.take("192.0.2.2", 500)) === "ok"); a.equal(used("public") + used("hall"), TOTAL, "消した後も、会場で使った分は空かない");
+  const late = server({ ROOM_SOURCE_LIMIT: "100000" }); a.equal(await late.take("192.0.2.2", 50_000), "ok"); late.env.ARENA_PASS = PASS;
+  a.equal(await late.take("192.0.2.3", 1), "daily_limit", "登録した後は、ふつうの分を足さない"); a.equal(await late.take("192.0.2.1", 1, PASS), "ok");
 });
 t("合言葉: 登録していない時と、短すぎる時は、だれも会場用にならない", async () => {
   for (const [ARENA_PASS, given] of [[undefined, "undefined"], ["", ""], ["short", "short"]]) { const s = server({ ROOM_PUBLIC_LIMIT: "0", ARENA_PASS }); a.equal(await s.take("192.0.2.1", 100, given), "daily_limit"); }

@@ -9,15 +9,15 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 // audience: 会場で映す画面なら true。最初から鳴らすのはこの画面だけにする
 // track: このゲームの最初の曲（tracks.json の id）。遊ぶ人が選んだ後は、選んだ曲を全部のゲームで使う
-// 返り値: el = 入切・曲・音量、hush(秒) = その間だけ音を消す（ダウトの後の静けさなど）、level(0〜1) = 場面に合わせた大きさ、open() = 音が出る状態か
+// 返り値: el = 入切・曲・音量、hush(秒) = その間だけ音を消す（ダウトの後の静けさなど）、level(0〜1) = 場面に合わせた大きさ、suggest(曲の id) = 場面に合わせた曲、open() = 音が出る状態か
 export function createBgm({ audience = false, track = null } = {}) {
   const key = `arena-bgm-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.35, picked = typeof saved.track === "string" ? saved.track : null;
-  let audio = null, master = null, scene = null, duck = null, speaking = false, list = [], playing = null, turn = 0, mood = 1, quiet = 0;
+  let audio = null, master = null, scene = null, duck = null, speaking = false, list = [], playing = null, turn = 0, mood = 1, quiet = 0, hint = null;
 
   const Context = window.AudioContext ?? window.webkitAudioContext, isOpen = () => audio?.state === "running";
   const slide = (param, value, seconds) => param?.setTargetAtTime(value, audio.currentTime, seconds / 3);
-  const now = () => list.find((x) => x.id === picked) ?? list.find((x) => x.id === track) ?? list[0];
+  const now = () => list.find((x) => x.id === picked) ?? list.find((x) => x.id === hint) ?? list.find((x) => x.id === track) ?? list[0];
   // 一覧や曲を読み込めなくても、BGM が鳴らないだけで、ゲームは止めない
   const known = fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {});
 
@@ -72,7 +72,9 @@ export function createBgm({ audience = false, track = null } = {}) {
 
   function hush(seconds) { clearTimeout(quiet); slide(scene?.gain, 0, 0.15); quiet = setTimeout(() => slide(scene?.gain, mood, 0.6), seconds * 1000); }
   function level(x) { mood = Math.min(1, Math.max(0, x)); slide(scene?.gain, mood, 1); }
+  // 場面に合わせて曲を替える（決勝・表彰など）。null で、このゲームの最初の曲に戻す。遊ぶ人が自分で曲を選んだ後は、選んだ曲のまま
+  function suggest(id) { if (id === hint) return; hint = id; draw(); start(); }
   // 部屋に入れなくなり、パネルが画面から消える時に呼ぶ。設定は変えない
   function end() { on = false; draw(); halt(); }
-  return { el, hush, level, end, open: isOpen, on: () => on };
+  return { el, hush, level, suggest, end, open: isOpen, on: () => on };
 }

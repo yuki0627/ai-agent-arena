@@ -11,19 +11,22 @@ export function sourceOf(request) {
   return `${all.slice(0, 4).map((x) => x.toString(16)).join(":")}::/64`;
 }
 
-// 会場用の合言葉（シークレットの ARENA_PASS）。長さや一致した所で、かかる時間が変わらないように比べる
+// 登録されている会場用の合言葉（シークレットの ARENA_PASS）。なければ null
+export const passOf = (env) => (typeof env.ARENA_PASS === "string" && env.ARENA_PASS.length >= MIN_PASS ? env.ARENA_PASS : null);
+// 合言葉を持っている人か。長さや一致した所で、かかる時間が変わらないように比べる
 async function isHall(request, env) {
-  const given = request.headers.get("x-arena-pass"), pass = env.ARENA_PASS; if (!given || typeof pass !== "string" || pass.length < MIN_PASS) return false;
+  const given = request.headers.get("x-arena-pass"), pass = passOf(env); if (!given || !pass) return false;
   const [a, b] = await Promise.all([given, pass].map(async (x) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)))));
   return a.reduce((diff, x, i) => diff | (x ^ b[i]), 0) === 0;
 }
 
 // cost は、その部屋が使う Durable Object の呼び出しの見積もり。作ってよければ null、だめなら { code, message } を返す（429 で返す）。
+// match は、そのうち1試合の分。会場の人は信用できるので、1試合ごとに部屋を作り直しても足りるよう、こちらで数える（書かなければ cost と同じ）。
 // 数える所が動かない時は、対戦まで止めないよう、数えずに作る
-export async function takeRoom(env, request, { cost }) {
-  if (!Number.isInteger(cost) || cost <= 0) throw new TypeError("takeRoom: cost は1以上の整数です");
+export async function takeRoom(env, request, { cost, match = cost }) {
+  if (![cost, match].every((n) => Number.isInteger(n) && n > 0)) throw new TypeError("takeRoom: cost と match は1以上の整数です");
   if (!env.ROOM_DESK) return null;
   let full = null;
-  try { full = await env.ROOM_DESK.getByName("desk").take({ source: sourceOf(request), cost, hall: await isHall(request, env) }); } catch (e) { console.warn("room_desk_error", e?.name); }
+  try { full = await env.ROOM_DESK.getByName("desk").take({ source: sourceOf(request), cost, hall: (await isHall(request, env)) ? match : 0 }); } catch (e) { console.warn("room_desk_error", e?.name); }
   return full && { code: `${full}_limit`, message: `${full === "source" ? "この回線で今日作れる部屋の数が" : "今日作れる部屋の数が"}いっぱいになりました。会場にいる人は、司会の人に「会場用のURL」を聞いて、開いてからもう一度押してください` };
 }

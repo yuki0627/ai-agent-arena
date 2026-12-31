@@ -9,6 +9,7 @@ registerHooks({ resolve: (spec, ctx, next) => (spec === "cloudflare:workers" ? {
 
 class FakeSocket {
   readyState = 1; received = []; code = null; note = null;
+  accept() {}
   send(text) { if (this.readyState !== 1) throw new Error("closed"); this.peer.received.push(JSON.parse(text)); }
   close(code) { if (this.readyState === 3) return; this.readyState = this.peer.readyState = 3; this.code = this.peer.code = code; }
   // 休止しても残るのは、ここへ書いたものだけ。本物と同じく写しを持つ
