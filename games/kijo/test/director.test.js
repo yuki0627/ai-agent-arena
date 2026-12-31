@@ -160,6 +160,13 @@ test("カメラ: 操作する画面・寄らない設定・動きを減らす設
   run(s, 4, 5, 16 / 9); s.d.follow(p); s.d.tell(p, () => { at = s.d.clock; }); run(s, 5, 9.5, 16 / 9); assert.ok(at > 5 && at < 8, `題字 ${at}`);
 });
 
+test("カメラ: 寄っている間、物がふさいでいないかを見直すのは、1秒に5〜10回。大きな配列は使い回す", () => {
+  const s = setup(); let n = 0; const o = s.d.cover, tops = new Set(); s.d.cover = function (...a) { n++; return o.apply(this, a); };
+  const blank = s.d.blank; s.d.blank = function () { const a = blank.call(this); tops.add(a); return a; };
+  run(s, 0, 0.2, 16 / 9); const p = s.men[2]; s.d.duel(() => p, null, 4, 9); run(s, 0.2, 0.3, 16 / 9); assert.ok(s.d.shot?.view, "寄っている"); n = 0; run(s, 0.3, 2.3, 16 / 9);
+  assert.ok(s.d.shot && n >= 10 && n <= 20, `2秒に${n}回`); assert.equal(tops.size, 1);
+});
+
 test("戦場の絵とカメラ: 関数と同じ名前の値を置かない。置くと、関数が消えて、1コマも描けなくなる", () => {
   for (const [file, { prototype }] of [["stage", Stage], ["director", Director]]) {
     const code = readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8"), made = Object.getOwnPropertyNames(prototype).filter((k) => typeof Object.getOwnPropertyDescriptor(prototype, k).value === "function");

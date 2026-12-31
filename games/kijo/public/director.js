@@ -12,7 +12,8 @@ const MIDDLE = { x: 0, z: -1.05 }, TILTS = [0.42, 0.7, 1.05, 1.7, 2.8]; // TILTS
 const BIG = 0.27; // 倒れる兵士の背の高さが、画面の高さのこれより小さくなるなら、撃った兵士は一緒に入れない
 export const CHEER = 3.8; // 旗の場面の長さ（秒）
 const SHUT = 0.19, PULLS = [1, 1.3, 1.7], TALLEST = 0.8, NET = 150; // NET: 高さの控えの、縦横の升目の数（2cm おき） ／ 物が画面のこの割合より多くをふさぐ構図は、避ける（寄っていく分を見込んで、実際の映像で25%を超えない値） ／ ふさがる時に、どれだけ引いてみるか（決着の1人は、大きく見せたいので、2つ目まで） ／ 机の上の、いちばん高い物より上
-const AROUND = FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
+const LOOK = 0.12; // 寄っている間、物がふさいでいないかを見直す間（秒）
+const AROUND =FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
 const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
 // いちばん離れている2人。この2人が入れば、間の全員が入る
@@ -83,8 +84,9 @@ export class Director {
 
   // 画面の中ほど（上の表示と下の字幕を除いた所）のうち、list の人より手前か、すぐ横にある物がふさぐ割合（0〜1）。見せたい所は見えていても、カップが画面の3割を隠すことがある。
   // 画面を縦横に割った点ごとに、目から線を伸ばし、list の人の奥行きまでに物に当たるかを見る。足もとの低い物は数えない
-  // tops: 高さの控え。1回の構図選びの間に、同じ所を何度も調べない
-  cover({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, list, aspect, tops = new Float32Array(NET * NET).fill(-1)) {
+  // tops: 高さの控え。1回の構図選びの間に、同じ所を何度も調べない。配列は使い回す（毎回作ると、弱い端末で引っかかる）
+  blank() { return (this.tops ??= new Float32Array(NET * NET)).fill(-1); }
+  cover({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, list, aspect, tops = this.blank()) {
     const fx = ax - ex, fy = ay - ey, fz = az - ez, long = Math.hypot(fx, fy, fz) || 1, flat = Math.hypot(fx, fz) || 1, high = Math.tan(fov / 2 / DEG), low = Math.min(...list.map((p) => p.y ?? 0)) + 0.045;
     const far = 1.1 * Math.max(...list.map((p) => ((p.x - ex) * fx + ((p.y ?? 0) + 0.05 - ey) * fy + (p.z - ez) * fz) / long));
     const top = (x, z) => { const i = Math.round((x + 1.5) / 0.02), j = Math.round((z + 2.6) / 0.02); if (i < 0 || j < 0 || i >= NET || j >= NET) return this.height(x, z); const k = j * NET + i; return tops[k] < 0 ? (tops[k] = this.height(i * 0.02 - 1.5, j * 0.02 - 2.6)) : tops[k]; };
@@ -122,7 +124,7 @@ export class Director {
   // from（運ばれる兵士が倒れていた所）は、同じ向きから寄った時に、なるべく見えるようにする
   // 物が画面を大きくふさぐ向き（SHUT）は避け、want を減らしても、少し引いてもだめな時だけ、いちばんふさがない向きにする
   compose(must, want, aspect, near = null, from = null, large = BIG) {
-    const big = large * Math.min(1, aspect * 1.6), tops = new Float32Array(NET * NET).fill(-1); let spare = null; // 細長い画面では、1人だけを映しても小さくなる
+    const big = large * Math.min(1, aspect * 1.6), tops = this.blank(); let spare = null; // 細長い画面では、1人だけを映しても小さくなる
     for (let n = want.length; n >= 0; n--) {
       const list = [...must, ...want.slice(0, n)], [a, b] = ends(list), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = a === b;
       let best = null, least = 1e9;
@@ -240,10 +242,11 @@ export class Director {
     const men = [s.a(), s.b?.()].filter(Boolean), a = men[0], b = men[1] ?? a;
     const seen = () => this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect); // ゆっくり回る分も入れた、実際に映す位置
     // 兵士が走って、手前の物が画面をふさぐようになったら、見える向きへ切り替える。カメラが物の中に入りそうな時は、すぐに
-    const shut = s.view ? this.cover(seen(), men, aspect) : 0, most = Math.max(0.24, (s.view?.shut ?? 0) + 0.02); let turned = false;
+    if (s.view && !(s.t < s.look)) { s.shut = this.cover(seen(), men, aspect); s.look = s.t + LOOK; }
+    const shut = s.shut ?? 0, most = Math.max(0.24, (s.view?.shut ?? 0) + 0.02); let turned = false;
     if (shut > most && !this.reel.busy(this.clock, 1) && s.t - (s.since ?? 0) > (shut > 0.5 ? 0.2 : HOLD)) {
       const v = s.prey ? this.compose([a], men.slice(1), aspect) : this.compose(men, [], aspect); s.since = s.t;
-      if (v?.shut <= SHUT && !(s.b && v.a === v.b)) { s.view = { ...v, side: v.side - s.t * 0.03 }; turned = true; s.hidden = -0.8; } // 切り替えてすぐには、離れない
+      if (v?.shut <= SHUT && !(s.b && v.a === v.b)) { s.view = { ...v, side: v.side - s.t * 0.03 }; turned = true; s.hidden = -0.8; s.shut = v.shut; } // 切り替えてすぐには、離れない
     }
     // 動いて物の陰に入ったか、手前の物が画面をふさいだままか、見える向きが無い時は、無理に寄らず、全体に戻る
     if (s.view) { const now = seen(); s.hidden = turned || (men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) && shut <= most) ? Math.min(0, s.hidden + dt) : s.hidden + dt; }
