@@ -64,9 +64,16 @@ export function record({ last, sides, matchNo }, me, roomId, store = shelf()) {
   return ace && kills[ace] > mine[ace] ? `${ace}番の兵士は、これまでに合わせて${kills[ace]}人を倒している` : null;
 }
 
+// 紙の下に、まだ続きがある間だけ出すボタン。end は紙の下の端に置く、見えない印で、画面に入ったら、続きは無い
+function more(end) {
+  const el = h("button", { type: "button", class: "btn small more-below", onclick: () => el.closest(".panel").scrollBy({ top: innerHeight * 0.55, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }, "続きを見る ↓");
+  new IntersectionObserver((seen) => { el.hidden = seen.at(-1).isIntersecting; }).observe(end);
+  return el;
+}
+
 export function resultCard(view, me, { again, edit, stay, roomId, answer, fans, seats }) {
   const { last, wins, sides } = view, won = last.winner, lost = won ? other(won) : null, focus = me ?? lost ?? "blue", told = review(last, focus, sides[focus].kind);
-  const mark = record(view, me, roomId), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
+  const end = h("i", { class: "end" }), mark = record(view, me, roomId), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
     h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`), mark && h("p", { class: "mark-up" }, mark)),
@@ -79,5 +86,5 @@ export function resultCard(view, me, { again, edit, stay, roomId, answer, fans, 
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),
     seats, h("details", {}, h("summary", {}, "くわしい数字"), h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "blue" }, sides.blue.name), h("td", {}), h("th", { class: "orange" }, sides.orange.name))),
       h("tbody", {}, rows.map(([label, value]) => h("tr", {}, h("td", {}, value("blue")), h("th", { scope: "row" }, label), h("td", {}, value("orange"))))))),
-    h("footer", {}, !rivalOf(view, me) && h("p", { class: "note" }, `この部屋の勝ち数　青 ${wins.blue} ─ ${wins.orange} 橙`), h("div", { class: "row" }, edit, again)));
+    h("footer", {}, more(end), !rivalOf(view, me) && h("p", { class: "note" }, `この部屋の勝ち数　青 ${wins.blue} ─ ${wins.orange} 橙`), h("div", { class: "row" }, edit, again)), end);
 }
