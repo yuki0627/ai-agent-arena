@@ -78,7 +78,7 @@ t("応援先: 満席で席を空けても、始まりの相手が残っている
 t("応援先: start と同じ名前で聞き直しても、前の答えと混ざらない。片付けると、始まりの相手も消える", async () => {
   const c = await makeCrowd(), [p, q] = [await c.phone(1), await c.phone(2)], ask = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), to = () => [p, q].map((x) => c.view(x).me.to);
   for (const end of [() => c.crowd.cheer(null), () => c.crowd.clear(), () => c.crowd.reset()]) {
-    await ask(); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" }); await ask(); await c.pick(p, "fan", "b"); await c.pick(q, "fan", "c"); a.deepEqual(to(), ["a", null]); a.deepEqual(c.saved().began, { 1: "a" }); await end(); a.equal(c.saved().began, null);
+    await ask(); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" }); await ask(); await c.pick(p, "fan", "b"); await c.pick(q, "fan", "c"); a.deepEqual(to(), ["a", null]); await c.crowd.ask({ id: "fan", title: "?", options: MEN }); await c.pick(p, "fan", "b"); await c.crowd.close("fan"); await c.crowd.clear("fan"); a.deepEqual(to(), ["a", null], "伏せたまま片付けても、声援は続く"); a.deepEqual(c.saved().began, { 1: "a" }); await end(); a.equal(c.saved().began, null);
   }
 });
 t("応援先: 替え続けても、保存は最初の1回と、10秒に1回まで。最後の相手が残る。会場にも、最後の相手が最後に届く", async () => {
@@ -90,6 +90,7 @@ t("応援先: 替え続けても、保存は最初の1回と、10秒に1回ま�
 t("応援先: 片付けて同じ id で出し直した後に、前の回の声援が届いても数えない", async () => {
   const c = await makeCrowd(), p = await c.phone(1), pad = { ...CHEER, carry: false }; await c.crowd.cheer(pad); const { turn } = c.view(p).cheer; await c.crowd.cheer(null); await c.crowd.cheer(pad); a.equal(c.view(p).cheer.turn, turn + 1);
   const send = (n) => c.say(p, { type: "cheer", id: "go-1", option: "a", turn: n, hits: { 0: 1 } }); for (const old of [turn, undefined]) { await send(old); a.equal(c.view(await c.screen()).people[0].to, null); } await send(turn + 1); a.equal(c.view(await c.screen()).people[0].to, "a");
+  await c.crowd.cheer(null); await c.crowd.cheer(CHEER); await send(turn + 1); a.equal(c.view(await c.screen()).people[0].to, null, "次が指定なしでも混ざらない"); await send(undefined); a.equal(c.view(await c.screen()).people[0].to, "a");
 });
 
 /* ---------- 見た目 ---------- */

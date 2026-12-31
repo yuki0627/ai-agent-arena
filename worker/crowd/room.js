@@ -265,7 +265,7 @@ export class CrowdRoom extends DurableObject {
   // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
   // turn は、carry: false の声援だけに付く。片付けた後に同じ id で出し直した時、前の声援の分を混ぜない
   shout(p, { id, option, hits, turn }) {
-    const pad = this.meta.cheer; if (!pad || pad.id !== id || (pad.carry === false && turn !== this.turn) || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
+    const pad = this.meta.cheer; if (!pad || pad.id !== id || (turn === undefined ? pad.carry === false : turn !== this.turn) || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
     if (this.meta.mute?.includes(p.who)) return;
     if (!this.canCheer() || (pad.of && this.aimOf(p) !== option)) return;
     pad.words.forEach((_, word) => {
@@ -300,7 +300,8 @@ export class CrowdRoom extends DurableObject {
   isOpen(poll) { return !poll.secret || poll.state === "flipped" || poll.state === "shown"; }
   // 声援は、だれがどの相手に送ったかが会場に出る。of の答えがまだ伏せられている間は、そこから漏れないよう、ボタンを出さず、届いても捨てる
   // start も同じ。ただし、その質問がもう無い時は、相手を選ぶ所から始めればよいので、ボタンを出す
-  canCheer() { const { of, start } = this.meta.cheer, poll = this.polls.get(of ?? start); return poll ? this.isOpen(poll) : !of; }
+  // 始まりの相手をもう控えてあるなら（began）、同じ名前で聞き直した新しい質問は見ない
+  canCheer() { if (this.meta.began) return true; const { of, start } = this.meta.cheer, poll = this.polls.get(of ?? start); return poll ? this.isOpen(poll) : !of; }
   pollView(slot, me) {
     const poll = [...this.polls.values()].find((x) => x.slot === slot && x.on); if (!poll) return null;
     return {
