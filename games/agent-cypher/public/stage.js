@@ -48,7 +48,7 @@ export function enterStage(root, room, token) {
   };
   // 会場に映す画面はスクロールできない。中身が下の帯まで届く時は、全体を縮めて1画面に入れる
   const fit = () => {
-    const main = root.querySelector("main.hall:not(.battle)"), desk = root.querySelector(".desk"); if (!audience || !main || !desk || innerWidth < 900) return; const room = innerHeight - desk.offsetHeight; main.style.zoom = "";
+    const main = root.querySelector("main.hall:not(.battle)"), desk = root.querySelector(".desk"); if (!audience || !main || !desk) return; main.style.zoom = ""; if (innerWidth < 900) return; const room = innerHeight - desk.offsetHeight;
     for (let k = 0, z = 1; k < 4; k++) { const over = main.getBoundingClientRect().height / room; if (over <= 1.003 || z <= 0.55) break; z = Math.max(0.55, (z / over) * 0.99); main.style.zoom = z; }
   };
   let queued = 0; const soon = () => { queued ||= requestAnimationFrame(() => { queued = 0; fit(); snug.takeRecords?.(); }); }, snug = new ResizeObserver(soon), more = new MutationObserver(soon); addEventListener("resize", soon);

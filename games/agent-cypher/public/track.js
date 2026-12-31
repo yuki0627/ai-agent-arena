@@ -36,7 +36,8 @@ export function soundTrack(rec, crew) {
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
     else if (e.type === "heal" || e.type === "spoil") tick(e.t, "heal", { x: where(e.who, e.t) });
     else if (e.type === "item") tick(e.t, "item", { x: 0 });
-    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); if (--left === 2 && e.t < rec.ticks && !lastDuel(rec)) put(msAt(rec, e.t) + 700, "duel"); }
+    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); }
+    else if (e.type === "duo" && e.t < rec.ticks) tick(e.t, "duel");
   }
 
   // 決勝の最終対決。2機が左右から並ぶ所で重い音を2つ、文字が出る所で一騎打ちの合図、動き出す所で始めの合図

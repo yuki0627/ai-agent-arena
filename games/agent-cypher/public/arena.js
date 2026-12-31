@@ -75,7 +75,7 @@ function reader(rec) {
   const raw = (i, k) => rec.frames[Math.min(k, last[i])][i];
   return {
     bot(i, t) {
-      const k = Math.min(n - 1, Math.floor(t / 2)), a = raw(i, k), b = raw(i, Math.min(n - 1, k + 1)), span = at(k + 1) - at(k), f = span > 0 ? clamp((t - at(k)) / span, 0, 1) : 0;
+      const k = t >= rec.ticks ? n - 1 : Math.min(n - 1, Math.floor(t / 2)), a = raw(i, k), b = raw(i, Math.min(n - 1, k + 1)), span = at(k + 1) - at(k), f = span > 0 ? clamp((t - at(k)) / span, 0, 1) : 0;
       const out = rec.bots[i].outAt, dead = out !== null && t >= out;
       const x = lerp(a[0], b[0], f) / 50, y = lerp(a[1], b[1], f) / 50;
       let q = Math.min(k, last[i]), dir = 0; while (q >= 0 && !dir) { const fx = rec.frames[q][i][2]; if (Math.abs(fx) >= 2) dir = Math.sign(fx); q--; }
@@ -165,7 +165,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     for (let j = 0; j < n; j++) {
       const u = clamp(t - 36 + j * 5, 0, rec.ticks); let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
       roster.forEach((_, i) => { if (focus && !focus.includes(i)) return; const b = read.bot(i, u); if (!focus && b.dead && u - b.out > 16) return; x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); });
-      const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + (stage ? 19 : 17)); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 3; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? (duo && u >= duo.t ? 1.65 : 1.55) : 2.6)); // 残り2機になったら、大きく見せる。これ以上寄ると、強い点滅になる（README の「点滅」）
+      const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + (stage ? 19 : 17)); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 3; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? (duo && u >= duo.t ? 1.6 : 1.5) : 2.6)); // 残り2機になったら、大きく見せる。これ以上寄ると、強い点滅になる（README の「点滅」）
     }
     const c = { x: cx / n, y: cy / n, k: k / n };
     // 戦っている機体は、画面の中に必ず入れる

@@ -32,6 +32,9 @@ t("一人で遊ぶ時の勝ち抜き: 1位になった時だけ次の戦場へ�
     await r.run("again", me);
   }
   a.ok(ups > 4 && stays > 4, `${ups} ${stays}`);
+  // 受付に戻って友達が入ると、勝ち抜きは出なくなる。友達が抜けると、続きから
+  await r.run("skip", me); await r.run("again", me, { edit: true }); const left = (await r.view(me)).climb; a.ok(left); const friend = await r.join("イ"); a.equal((await r.view(me)).climb, undefined); a.equal((await r.view(friend)).climb, undefined);
+  await r.run("remove", me, { id: (await r.view(friend)).me.id }); a.deepEqual((await r.view(me)).climb, left); r.restart(); a.deepEqual((await r.view(me)).climb, left);
   const q = await makeRoom(s, { mode: "battle", name: "ア" }), mine = q.tokens.player; await q.join("イ"); await q.run("start", mine); const v = await q.view(mine); a.equal(v.climb, undefined); a.equal(v.match.arena, null);
 });
 t("入室の鍵: 無い・違う・別の部屋の鍵では入れない。URL に鍵を書いても効かない", async () => {
@@ -187,7 +190,7 @@ t("決勝の最後の戦いから投票が終わるまで、優勝者も合計�
     const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
     // 決勝だけ戦場が変わる。直前の修正の時間に知らせ、記録にも残す
     if (v.phase === "edit") a.equal(v.edit.arena, [null, null, null, null, null, null, null, null, null, null, null, "cross", "duel", "core"][cup.at] ?? null);
-    if (v.phase === "battle") { const want = ["cross", "duel", "core"][cup.at - 12]; a.equal(v.match.arena, want ?? null); a.equal((await r.record(v.match.no, host)).body.arena, want === "cross" ? undefined : want); }
+    if (v.phase === "battle") { const want = ["cross", "duel", "core"][cup.at - 12]; a.equal(v.match.arena, want ?? null); a.equal((await r.record(v.match.no, host)).body.arena, want); }
     if (cup.at === 9) a.deepEqual(v.cup.semi.map((x) => x.players), [[], []]); // 準決勝の組と位置は、紹介まで分からない
     if (cup.at === 10) { a.equal(v.cup.semi[0].players.length, 4); a.deepEqual(v.cup.semi[1].players, []); } // B組は、B組の紹介まで
     if (v.phase === "edit" && cup.at === 9) { const q = v.edit.who; a.deepEqual(q.slice(0, 5), v.cup.qual.map((g) => g[0].id)); }

@@ -69,13 +69,14 @@ export function battleCues(rec, no, names) {
   add(INTRO_MS, "go", [pick("go", no)], { cut: true });
   // 決勝の最終対決。時間が止まっている間に言い切る。撃破の文より先に場所を取る
   const duel = lastDuel(rec); if (duel && duel.t < rec.ticks) add(ms(duel.t) + 250, "last", [pick("showdown", no)], { cut: true });
+  // 予選などの一騎打ち。始まる瞬間に合わせる。撃破の文は、その前に言い切れない時は短くなる
+  const duo = of("duo")[0]; if (duo && duo.t < rec.ticks) add(ms(duo.t) + 100, "duel", [pick("duel", no)], { cut: true });
   // 撃破。同じ瞬間に2機落ちたら1つにまとめる。最後の撃破は、決着の声が受け持つ
   let left = 4;
   for (const t of new Set(outs.map((e) => e.t))) {
     const now = outs.filter((e) => e.t === t); left -= now.length; if (t >= rec.ticks) continue;
     const [e] = now, ko = now.length > 1 ? KO_BOTH : hot(e.by === null ? `${names[e.who]}、円の外で脱落！` : `${names[e.by]}が、${names[e.who]}を撃破！`), how = { late: 1500, cut: true };
     // 長くて入らない時は、短くしてでも撃破は伝える
-    if (left === 2 && !duel && add(ms(t), `out${t}`, [ko, pick("duel", no)], how)) continue;
     if (!add(ms(t), `out${t}`, [ko], how) && now.length === 1) add(ms(t), `out${t}`, [hot(`${names[e.who]}、脱落！`)], how);
   }
   if (during(rule.ZONE_START)) add(ms(rule.ZONE_START * TICK), "zone", [pick("zone", no)], { late: 2500 });

@@ -2,6 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, look, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
+import { readWords } from "../public/rules.js";
 import { LAST_NOTE } from "../public/shows.js";
 import { DUEL_MS, INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, lastDuel, msAt, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
@@ -50,10 +51,20 @@ t("一騎打ち: 円が縮み始めた後に残り2機になると1回だけ始�
     const start = starts[0], supers = [...of("shot").filter((e) => e.shot.kind === "super").map((e) => ({ t: e.t, by: e.shot.by })), ...of("swing").filter((e) => e.big)], blows = of("hit").filter((e) => e.kind === "super"); if (!start) { a.equal(supers.length + of("charge").length, 0); continue; } duos++;
     a.ok(start.t >= RULE.ZONE_START * TICK && of("out").filter((e) => e.t <= start.t).length === 2); for (const k of start.bots) a.ok(r.frames[Math.ceil(start.t / 2)][k][5] <= 20);
     a.ok([...supers, ...of("charge")].every((e) => e.t >= start.t)); used += supers.length; hit += blows.length; a.ok(blows.every((e) => e.blow));
+    // 用意ができてから0.8秒は、射撃でも格闘でも出せない
+    for (const e of supers) { const from = Math.max(start.t, ...of("charge").filter((c) => c.by === e.by && c.t < e.t).map((c) => c.t)); a.ok(e.t - from >= TUNE.super.ready * TICK, `種${400 + i}: ${from} → ${e.t}`); }
     // 出した数は、用意ができた数を超えない。敵を倒して残った機体だけが、1発持って始まる
     for (const k of start.bots) { const own = r.events.some((e) => e.type === "out" && e.by === k && e.t <= start.t) ? 1 : 0; head += own; a.ok(supers.filter((e) => e.by === k).length <= own + of("charge").filter((e) => e.by === k).length, `種${400 + i} ${k}`); }
   }
   a.ok(duos > 90 && used > duos && hit > used * 0.3 && head > 60, `${duos} ${used} ${hit} ${head}`);
+});
+t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だけ、「大技が使えるなら」は用意がある時だけ働く。始まる刻みに過熱は起きない", () => {
+  const plan = readWords("一騎打ちになったらミサイルを撃つ。大技が使えるなら近づく。敵が見えたら撃つ。敵が見えなければ中央へ向かう。").rules; a.deepEqual(plan.slice(0, 2).map((r) => r.when[0].kind), ["duel", "super_ready"]); let fired = 0;
+  for (let i = 0; i < 60; i++) {
+    const r = simulate([0, 1, 2, 3].map(() => ({ stats: STANDARD_LOADOUT.stats, rules: plan })), i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity, shots = r.events.filter((e) => e.type === "shot" && e.shot.kind === "missile"); fired += shots.length; a.ok(shots.every((e) => e.t > duo));
+  }
+  a.ok(fired > 30, `${fired}`);
+  for (let i = 0; i < 400; i++) { const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 3600 + i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; a.ok(r.events.every((e) => e.type !== "overheat" || e.t < duo), `種${3600 + i}`); }
 });
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
   for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }

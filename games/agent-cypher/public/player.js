@@ -39,10 +39,11 @@ export function enterPlayer(root, room, token) {
 
   const screens = {
     lobby(main, v) {
-      const people = h("ul", { class: "people" });
-      const editor = createEditor({ api, me: v.me, locked: false, room, start: v.me.owner ? () => api.run("start") : null, field: v.climb ? CLIMB[v.climb.at] : null }), cup = v.mode === "cup", total = h("summary", {});
-      main.append(h("h2", {}, "作戦を教える"), v.climb ? climbView(v.climb) : "", v.climb ? fieldCard(CLIMB[v.climb.at], null, "次の戦いは") : "", coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "", cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, ...(v.me.owner ? [share(v)] : []), editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
+      const people = h("ul", { class: "people" }), climb = h("div", { class: "climbing" }); // 勝ち抜きは、友達が入ると消え、一人に戻ると出る
+      const editor = createEditor({ api, me: v.me, locked: false, room, start: v.me.owner ? () => api.run("start") : null, field: () => CLIMB[api.view.climb?.at] ?? null }), cup = v.mode === "cup", total = h("summary", {});
+      main.append(h("h2", {}, "作戦を教える"), climb, coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "", cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, ...(v.me.owner ? [share(v)] : []), editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
       return (n) => {
+        climb.replaceChildren(...(n.climb ? [climbView(n.climb), fieldCard(CLIMB[n.climb.at], null, "次の戦いは")] : []));
         people.replaceChildren(...n.entrants.map((e) => h("li", { class: e.id === n.me.id ? "mine" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "作戦を準備中"))));
         total.textContent = `いまの参加者 ${n.count}人`;
       };

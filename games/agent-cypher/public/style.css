@@ -292,7 +292,7 @@ body[data-phase="battle"] .desk .audience .fly { display: none; } /* 言葉は�
 @media (min-width: 900px) { .hero { min-height: min(38dvh, 420px); } .start .types { grid-template-columns: repeat(6, 1fr); } .start .types b { font-size: .85rem; white-space: nowrap; } .start .stack { grid-template-columns: 1fr 1fr; } }
 .lineup .entry small, .hall .lineup .entry small, .stage .intro .entry small, .chip small, .hall .chip small { color: inherit; }
 /* 会場の札は、機体が下に集まっている時だけ上に出す */
-@media (min-width: 900px) { .stage .phrase.high { inset-block: 3.6em auto; /* 札の下に出る声援の言葉（.shoutout）に重ねない */ } .stage .cut.high { inset-block: .4em auto; } }
+@media (min-width: 900px) { .arena:has(.finish.on) .shoutout { display: none; } .stage .phrase.high { inset-block: 4.7em auto; /* 札の下に出る声援の言葉（.shoutout）に重ねない */ } .stage .cut.high { inset-block: .4em auto; } }
 /* 結果の画面: 勝者の名前を色の面から離し、効いた一行は2行まで見せる */
 @media (min-width: 900px) { .victor { background: linear-gradient(115deg, var(--c) 34%, rgba(12, 12, 16, .85) 34.4%); } .ranks .best q { -webkit-line-clamp: 2; } }
 .best q { text-wrap: balance; word-break: auto-phrase; }
@@ -353,7 +353,9 @@ body[data-phase="battle"] .desk .audience .fly { display: none; } /* 言葉は�
   .hall .champion.crowned:has(.race) .crown h1 { font-size: min(5.4em, 12vh, calc(37vw / var(--n))); } .hall .champion.crowned:has(.race):has(.crown):not(:has(.tie)) { grid-template-rows: 1fr auto auto 1fr; } .hall .champion.crowned:has(.race) .prizes { align-self: end; } .hall .champion.crowned .race { font-size: 1.45em; } .hall .champion.crowned:has(.race) > .legend { align-self: start; }
   .hall .champion.crowned:has(.race):has(.crown) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 5em; padding: 0 2.5em 0 1em; } .hall .champion.crowned:has(.race) .crown .robot { width: min(108%, 66dvh); margin: -4dvh -4% -9dvh; } .hall .champion.crowned .crown p { font-size: 5.6em; line-height: 1.05; margin: 0; } .hall .champion.crowned .crown q { font-size: 1.25em; line-height: 1.4; max-width: 30em; }
 }
+.hall.vote small { text-wrap: balance; word-break: auto-phrase; }
 /* 一人で遊ぶ時の勝ち抜き */
+.climbing { display: grid; gap: .8rem; } .climbing:empty { display: none; }
 .climb { display: grid; gap: .4rem; padding: .6rem .7rem .7rem; background: var(--panel); border-left: .4rem solid var(--dim); } .climb > b { font-size: .85rem; color: var(--dim); } .climb ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; } .climb li { padding: .35rem .2rem; background: var(--deep); color: var(--dim); font-size: .72rem; font-weight: 700; text-align: center; line-height: 1.25; display: grid; place-items: center; word-break: auto-phrase; } .climb li.done { background: color-mix(in srgb, var(--ok) 55%, #000); color: #fff; } .climb li.done::before { content: "勝利"; font-weight: 900; } .climb li.here { outline: 3px solid var(--go); outline-offset: -3px; color: var(--bone); } .climb p { font-weight: 900; } .climb.up { border-color: var(--go); } .climb.up p { color: var(--go); font-size: 1.25rem; }
 /* 予選などの一騎打ちの始まり。上の方に、横長の帯で2秒だけ出す */
 .rally { position: absolute; inset: 12% 0 auto; z-index: 4; display: none; justify-items: center; padding: .2em 1em .35em; background: var(--deep); border-block: .16em solid var(--go); pointer-events: none; } .rally.on { display: grid; animation: slash .3s cubic-bezier(.1, .9, .2, 1); } .rally strong { font: 400 1.9rem/1.15 var(--shout); color: var(--go); } .rally span { font-weight: 900; font-size: .85rem; text-align: center; } .arena:has(.cut.on) .rally { inset-block-start: 6%; } .arena:has(.rally.on) .lesson { display: none; } .replay .rally { display: none; }
