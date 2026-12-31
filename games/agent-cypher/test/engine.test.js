@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { RULE, SPAWNS, STATS, TICK, TUNE, derive, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
-import { INTRO_MS, fightMs, tickAt } from "../public/timeline.js";
+import { INTRO_MS, LIT_GAP, brightHits, fightMs, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
 
 const four = () => [0, 1, 2, 3].map(practiceBot);
@@ -86,6 +86,13 @@ t("見えていない敵の情報は、作戦の条件に使われない", () =>
 t("再生: 開始前は0、終わりは最後の刻み。時間は戻らない", () => {
   const r = simulate(four(), 5); a.equal(tickAt(r, 0), 0); a.equal(tickAt(r, INTRO_MS), 0); a.ok(Math.abs(tickAt(r, INTRO_MS + fightMs(r)) - r.ticks) < 1e-6); a.equal(tickAt(r, 1e9), r.ticks);
   let p = 0; for (let ms = 0; ms < 100000; ms += 97) { const n = tickAt(r, ms); a.ok(n >= p); p = n; }
+});
+t("光る当たり: 同じ機体は0.5秒に1回まで。撃破は必ず光る", () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const r = simulate([0, 1, 3, 5].map((i) => practiceBot(i + seed)), seed), lit = brightHits(r);
+    for (const p of lit) for (const q of lit) if (p !== q && p.who === q.who) a.ok(Math.abs(p.t - q.t) >= LIT_GAP);
+    for (const e of r.events.filter((x) => x.type === "out")) a.ok(lit.some((p) => p.who === e.who && p.t === e.t));
+  }
 });
 t("釣り合い: 見本の作戦でも、型と作戦を混ぜても、勝率が1つの型に偏りすぎない", () => {
   for (const plan of ["own", "mixed"]) { const m = measure(6, plan); for (const id of TYPE_IDS) { const w = m.stat[id].win / m.stat[id].n; a.ok(w > 0.08 && w < 0.5, `${plan} ${id} ${w}`); } }

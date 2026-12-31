@@ -205,7 +205,7 @@ export class AgentCypherRoom extends DurableObject {
 
   /* ---------- 進行 ---------- */
   // cues は、この場面で読む実況（commentary.js）。from からの時刻が来るまで、部屋の中にだけ持つ
-  go(phase, nextAt = null, cues = [], from = Date.now()) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; r.say = { from, next: 0, cues: cues.filter(Boolean) }; if (phase !== "edit") r.editing = []; }
+  go(phase, nextAt = null, cues = [], from = Date.now()) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; r.say = { from, next: 0, cues: this.named(cues) }; if (phase !== "edit") r.editing = []; }
   // 大会の練習機は、見た目の型だけを変え、中身は標準機にする。作戦を書いた人より、練習機が勝ち上がらないように
   fillBots(total) { const r = this.room; for (let i = 0; r.players.length < total; i++) { const b = { ...practiceBot(this.botFrom + i), ...(r.mode === "cup" && { stats: STANDARD_LOADOUT.stats, text: STANDARD_LOADOUT.text, rules: STANDARD_LOADOUT.rules }) }; this.addPlayer({ name: b.name, bot: true, loadout: { type: b.type, stats: b.stats, text: b.text, rules: b.rules, by: "preset" } }); } }
   get botFrom() { return this.room.mode === "cup" ? 0 : this.room.battles * 3; }
@@ -247,7 +247,12 @@ export class AgentCypherRoom extends DurableObject {
   }
   // これから読む文の音声を、サーバーの中だけで先に作っておく（say.js）。返事は待たず、画面にも知らせない
   get preparer() { return (this.preparing ??= createPreparer(this.env, this.room.id)); }
-  ahead(cues) { if (voiceReady(this.env)) this.ctx.waitUntil(this.preparer(cues.filter(Boolean).flatMap((c) => c.lines))); }
+  ahead(cues) { if (voiceReady(this.env)) this.ctx.waitUntil(this.preparer(this.named(cues).flatMap((c) => c.lines))); }
+  // 参加者が自由に付けた名前が入る文に印を付ける。読み上げの受付が、人の書いた文の上限（VOICE_TYPED_LIMIT）で数える
+  named(cues) {
+    const names = this.room.players.filter((p) => !p.bot).map((p) => spoken(p.name, p.loadout?.type));
+    return cues.filter(Boolean).map((c) => ({ ...c, lines: c.lines.map((l) => (names.some((n) => l.text.includes(n)) ? { ...l, typed: true } : l)) }));
+  }
   // 実況の音声。受け付けるのは、もう読む時刻が来て配った文だけ
   voice(who, id) {
     const line = who.role !== "join" && this.room.said?.find((x) => x.id === id && !x.local);
@@ -290,7 +295,7 @@ export class AgentCypherRoom extends DurableObject {
     if (typeof body.dq !== "boolean") throw no(400, "bad_dq", "反則にするか、取り消すかを選んでください");
     if (r.match.dq.includes(i) === body.dq) return;
     r.match.dq = r.match.dq.filter((x) => x !== i); if (body.dq) r.match.dq.push(i);
-    r.say = { from: Date.now(), next: 0, cues: [resultCue(r.match.no, scored(r.match), true, this.voices(r.match))] }; // 直した順位を読み直す
+    r.say = { from: Date.now(), next: 0, cues: this.named([resultCue(r.match.no, scored(r.match), true, this.voices(r.match))]) }; // 直した順位を読み直す
     await this.commit();
   }
   // 大会ではない部屋の再戦。{edit:true} なら作戦を直す画面へ戻す

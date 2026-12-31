@@ -19,9 +19,10 @@ export function createPreparer(env, room) {
   async function run() {
     let fails = 0;
     while (queue.length) {
-      const { voice, text, tone } = queue.shift(); let out;
-      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text, tone }); } catch { out = {}; } // tone まで同じでないと、作った音声を使い回せない
+      const { voice, text, tone, typed } = queue.shift(); let out;
+      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text, tone, typed: typed === true }); } catch { out = {}; } // tone まで同じでないと、作った音声を使い回せない
       if (out.audio) { fails = 0; continue; }
+      if (out.error === "typed_limit") { queue = queue.filter((q) => !q.typed); continue; } // 名前の入る文だけをやめて、決まった文は作り続ける
       if (STOP.includes(out.error) || ++fails >= GIVE_UP) { queue = []; return false; }
     }
     return true;
