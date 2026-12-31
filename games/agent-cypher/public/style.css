@@ -228,6 +228,8 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .arena:has(.intro.show) .top { visibility: hidden; } .pos { white-space: nowrap; }
 .victor p, .victor h1, .asksound b, .winner h2 { text-wrap: balance; word-break: auto-phrase; }
 .intro .count b { white-space: nowrap; }
+.hall.gift { grid-template-rows: auto; align-content: center; } .hall.gift .hugetimer:empty { display: none; } .hall.gift .offer { padding: 2em 1.2em; } .hall.gift .offer.lost { opacity: .4; }
+.hand .top { width: 100%; } .hand .top .gift { position: absolute; left: .3rem; top: .3rem; margin: 0; padding: 0 .4rem; font-size: .7rem; }
 /* 発表までの影 */
 .shades { display: flex; justify-content: center; gap: 1em; } .champion .shades .robot { width: min(19em, 21vw); filter: brightness(0) drop-shadow(0 0 2px var(--go)); }
 .hall .champion .crown .robot { width: min(42em, 58dvh); } .hall .champion:has(.race) .crown .robot { width: min(100%, 50dvh); }

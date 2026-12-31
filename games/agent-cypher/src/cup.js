@@ -25,10 +25,11 @@ const make = (stage, group, round, players, slots) => ({ id: `${stage}-${group}-
 export const matchLabel = (m) => (m.stage === "final" ? `決勝 第${m.round + 1}戦` : m.stage === "semi" ? `準決勝 ${LETTER[m.group]}組` : `予選 ${LETTER[m.group]}組 第${m.round + 1}戦`);
 
 // 決勝の3戦。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
-const finals = (four) => [0, 1, 2].map((r) => make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
+//   位置は、機体の並び（色の順）とは別に引く。並びは作戦を直す前に画面へ出るので、そこから位置が分からないように
+const finals = (four, rnd) => { const lot = shuffle([0, 1, 2, 3], rnd); return [0, 1, 2].map((r) => make("final", 0, r, four, lot.map((s) => (s + r) % 4))); };
 export function newCup(people, bots, rnd) {
   const groups = drawGroups(people, bots, rnd), lots = Object.fromEntries(shuffle([...people, ...bots], rnd).map((id, i) => [id, i]));
-  if (groups.length === 1) return { groups, lots, matches: finals(groups[0]), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };
+  if (groups.length === 1) return { groups, lots, matches: finals(groups[0], rnd), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };
   // 2戦目は、開始位置を反対側に入れ替える
   const matches = groups.flatMap((g, k) => [make("qual", k, 0, g, [0, 1, 2, 3]), make("qual", k, 1, g, [2, 3, 0, 1])]);
   return { groups, lots, matches, at: 0, table: null, semis: null, finalists: null, votes: {}, champion: null };
@@ -87,7 +88,7 @@ export function advance(cup, phase, rnd) {
       const { firsts, seconds } = cup.table; cup.table = null; return { phase: "edit", who: [...firsts, ...seconds] }; // 組と位置は紹介まで伏せるので、予選の順に並べて返す
     }
     if (kind === "finalists") {
-      cup.matches.push(...finals(cup.finalists));
+      cup.matches.push(...finals(cup.finalists, rnd));
       cup.table = null; return { phase: "edit", who: cup.finalists };
     }
   }

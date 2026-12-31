@@ -295,7 +295,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       const f = (performance.now() - cheers[i].at) / 1400; if (f < 0 || f >= 1) continue; const px = X(b.x), py = Y(b.y), side = px > W / 2 ? -1 : 1, word = cheers[i].word, size = Math.max(16, K * 1.7);
       x.globalAlpha = 1 - f; ring2(px, py, K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); if (!word || !stage) { x.globalAlpha = 1; continue; }
       x.globalAlpha = Math.min(1, (1 - f) * 3); x.font = `900 ${size}px "Zen Kaku Gothic New", sans-serif`; const wide2 = x.measureText(word).width + size, cx = px + side * (K * 3 + wide2 / 2), cy = py - K * 3.4 - (quiet ? 0 : f * K * 1.2);
-      x.fillStyle = INK; x.fillRect(cx - wide2 / 2 - 4, cy - size * 0.85 - 4, wide2 + 8, size * 1.7 + 8); x.fillStyle = BONE; x.fillRect(cx - wide2 / 2, cy - size * 0.85, wide2, size * 1.7);
+      x.fillStyle = COLORS[i]; x.fillRect(cx - wide2 / 2 - 7, cy - size * 0.85 - 7, wide2 + 14, size * 1.7 + 14); x.fillStyle = BONE; x.fillRect(cx - wide2 / 2, cy - size * 0.85, wide2, size * 1.7);
       x.beginPath(); x.moveTo(cx - side * wide2 / 2, cy - size * 0.3); x.lineTo(cx - side * (wide2 / 2 + size * 0.7), cy + size * 0.2); x.lineTo(cx - side * wide2 / 2, cy + size * 0.45); x.fill(); x.fillStyle = INK; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(word, cx, cy + 1); x.globalAlpha = 1;
     }
     // 強い一撃と撃破では、画面のふちから中心へ向かう墨の線（集中線）を出す。暗い色なので、点滅にはならない
