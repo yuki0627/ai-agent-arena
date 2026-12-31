@@ -21,7 +21,7 @@ export const FIELDS = {
   core: { name: "溶鉱炉", note: "4機が、中央のすぐ近くから始まる" },
 };
 // 決勝だけのルール。中身は engine.js の「最終対決」
-export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し、攻撃が1.5倍";
+export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、攻撃が1.5倍";
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
 export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物

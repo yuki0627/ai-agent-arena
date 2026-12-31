@@ -312,7 +312,9 @@ function run(fighters, seed, gift, arena) {
 
     // 1. 全機が同じ瞬間の様子を見て、行動を決める（0.1秒ごと）
     if (now % 2 === 1) {
-      const live = alive(), views = live.map((b) => look(s, b));
+      const live = alive();
+      if (arena && live.length === 2) live.forEach((b, k) => { const e = live[1 - k]; b.seen[e.i] = { x: e.x, y: e.y, at: now }; }); // 決勝で残り2機になったら、見えない相手の居場所も分かる。2機が探し合ったまま、何十秒も戦わないことがあった
+      const views = live.map((b) => look(s, b));
       live.forEach((b, k) => { if (!b.dash) plans[b.i] = decide(b, views[k], rnd); });
     }
 

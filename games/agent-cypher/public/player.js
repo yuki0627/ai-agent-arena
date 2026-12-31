@@ -21,7 +21,7 @@ export function enterPlayer(root, room, token) {
   let seat = null; // 観客席（投票と声援）。鍵は、出番でない間と、脱落した後にだけ届く
   const sit = (box, v) => { if (!v.crowd?.key || seat) return; const el = h("div", {}); box.append(el); seat = crowdPhone({ root: el, game: "agent-cypher", room, key: v.crowd.key, title: false }); }, stand = () => { seat?.close(); seat = null; };
   let early = null; // 戦いの記録を読み込んでいる間に届いた、作戦の文
-  let key = "", update = null, arena = null, voice = null, sounds = null;
+  let later = 0, key = "", update = null, arena = null, voice = null, sounds = null;
   const api = joinRoom(room, token, (v) => {
     // 会場の大会では、参加者のスマホは最初は鳴らさない。1人や友達と遊ぶ部屋では、部屋を作った人の画面だけ最初から鳴らす
     if (!voice) { const loud = v.mode === "battle" && v.me.owner; sounds = soundPanel({ room, token, loud }); voice = sounds.voice; }
@@ -29,10 +29,10 @@ export function enterPlayer(root, room, token) {
     const k = `${v.phase}|${v.step}`; document.body.classList.toggle("cupday", v.mode === "cup");
     if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush();
-    key = k; arena?.stop(); stand(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
+    key = k; clearTimeout(later); arena?.stop(); stand(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
     const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, sounds.el));
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; closePractice(); arena?.stop(); stand(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }), (w) => { if (arena) arena.speak(w, api.now() - w.at); else early = { key, w }; });
+  }, (why, hint) => { key = ""; clearTimeout(later); closePractice(); arena?.stop(); stand(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }), (w) => { if (arena) arena.speak(w, api.now() - w.at); else early = { key, w }; });
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t), sendGuess = (id) => api.post("guess", { id });
@@ -56,10 +56,10 @@ export function enterPlayer(root, room, token) {
     battle(main, v) {
       let gone = false, drawCall = () => {}; const call = h("div", { class: "callseat" }), cheer = h("div", { class: "seat" }), step = v.step; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
-      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; const out = rec.events.find((e) => e.type === "out" && e.who === me); if (out && v.cup) setTimeout(() => { if (api.view.step === step) api.refresh().catch(() => {}); }, Math.max(0, msAt(rec, out.t) - (api.now() - v.match.startsAt)) + 1500); arena = createArena({ rec, roster: crew, me, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); const last = v.cup && lastDuel(rec);
+      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; const out = rec.events.find((e) => e.type === "out" && e.who === me); if (out && v.cup) later = setTimeout(() => { if (api.view.step === step) api.refresh().catch(() => {}); }, Math.max(0, msAt(rec, out.t) - (api.now() - v.match.startsAt)) + 1500); arena = createArena({ rec, roster: crew, me, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); const last = v.cup && lastDuel(rec);
         if (last) { // 最終対決の間だけ、「どっちが勝つ？」を出す。戦っている本人には出さない
           const bots = last.bots.map((i) => v.match.players[i]), now = () => api.now() - v.match.startsAt, { from, until } = callTime(rec), mine = !bots.includes(v.me.id); let stage = 0; // 0: 始まる前、1: 選べる、2: 締め切った後
-          drawCall = () => { if (!stage) return; main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(callBox(api.view, bots, stage === 1, (id) => api.post("call", { id })) ?? ""); };
+          drawCall = () => { main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(!stage ? "" : callBox(api.view, bots, stage === 1, (id) => api.post("call", { id })) ?? ""); };
           // 時計は通信のたびに直るので、先に予約せず、その場の時刻を短い間隔で見る
           const look = () => { if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const was = stage, t = now(); stage = t < from ? 0 : t < until ? 1 : 2; if (stage !== was) { drawCall(); if (stage === 1 && mine) navigator.vibrate?.(80); } }, timer = setInterval(look, 200); look();
         }

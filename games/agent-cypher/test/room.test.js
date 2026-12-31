@@ -158,7 +158,7 @@ t("最終対決の予想: 決勝で残り2機になってから数秒だけ、�
         for (const id of bots) if (ps[id]) a.equal((await send(id, bots[0])).status, 400);
         a.equal((await send(out[0], m.players.find((id) => !bots.includes(id)))).status, 404); a.equal((await r.post("call", host, { id: bots[0] })).status, 403);
         await send(out[0], bots[1]); await send(out[0], bots[0]); await send(out[1], bots[1]); const w = await r.view(host);
-        a.deepEqual(w.match.duel.count, [1, 1]); for (const id of out.slice(0, 2)) a.ok(!JSON.stringify([w.match.duel, w.cup.guess]).includes(`"${id}"`)); // 誰が選んだかは出さない
+        a.deepEqual(w.match.duel.count, [1, 1]); for (const id of out.slice(0, 2)) a.ok(!JSON.stringify([w.match.duel, m.players.includes(id) ? "" : w.cup.guess]).includes(`"${id}"`)); // 誰が選んだかは出さない。戦っていて脱落した人の名前は、予想の相手として元から載っている
         a.equal((await r.view(ps[out[0]])).me.call, bots[0]); mock.timers.tick(until + 900 - Date.now()); a.equal((await send(out[2], bots[0])).status, 409);
         await r.run("skip", host); const { guess } = (await r.view(host)).cup, [top] = (await r.view(host)).match.rows; a.equal((await r.view(ps[out[bots[0] === top.id ? 0 : 1]])).me.hits, 0);
         a.equal(guess.calls, 2); a.deepEqual(guess.called, [out[bots[0] === top.id ? 0 : 1]]); continue;

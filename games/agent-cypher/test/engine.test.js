@@ -28,18 +28,29 @@ t("円: 30秒までは動かず、75秒で止まる", () => {
   a.equal(zoneRadius(0), zoneRadius(30)); a.ok(zoneRadius(31) < zoneRadius(30)); a.ok(zoneRadius(74) > zoneRadius(75)); a.equal(zoneRadius(75), zoneRadius(90)); a.equal(zoneRadius(90), TUNE.zoneTo);
 });
 t("最終対決: 戦場を渡した決勝だけで、残り2機になると1回起き、どちらも回復し、熱と電力が戻る。時間の止まる長さも合う", () => {
-  let seen = 0;
+  let seen = 0, exact = 0, capped = 0, stronger = 0;
   for (let i = 0; i < 60; i++) {
     const crew = [i, i + 1, i + 2, i + 3].map(practiceBot), arena = Object.keys(ARENAS)[i % 3], r = simulate(crew, i, null, arena), all = r.events.filter((e) => e.type === "last"); a.ok(all.length <= 1);
     a.ok(simulate(crew, i).events.every((e) => e.type !== "last")); const e = lastDuel(r); if (!e) continue; seen++;
     a.ok(e.t > RULE.ZONE_START * TICK); a.equal(e.bots.length, 2); a.ok(
       e.bots.every((k) => { const [now, was] = [r.frames[e.t / 2][k], r.frames[e.t / 2 - 1][k]]; return now[4] > Math.min(99, was[4]) - 15 && now[4] >= RULE.LAST_HEAL && now[5] === 0 && now[6] === 100 && !(now[9] & 2) && now[10] >= 1; }), "止めた瞬間の記録が、回復した後になっている"); a.equal(e.t % 2, 0); a.ok(r.events.filter((x) => x.type === "out" && x.t <= e.t).length === 2);
+    // 始まる刻みに、ほかに減ることも増えることも無ければ、ちょうど LAST_HEAL 増え、100で止まる
+    if (r.events.every((x) => x === e || x.type === "shot" || Math.abs(x.t - e.t) > 2)) for (const k of e.bots) { const was = r.frames[e.t / 2 - 1][k][4]; a.equal(r.frames[e.t / 2][k][4], Math.min(100, was + RULE.LAST_HEAL)); exact++; if (was > 100 - RULE.LAST_HEAL) capped++; }
+    // 同じ相手への同じ銃の一発が、始まる前の LAST_ATTACK 倍になる（始まる前に撃った弾は、前の威力のまま）
+    const guns = (after) => r.events.filter((x) => x.type === "hit" && x.kind === "gun" && x.by === e.bots[0] && x.to === e.bots[1] && (after ? x.t > e.t + 2 * TICK : x.t <= e.t)).map((x) => x.dmg), [was, now] = [guns(false), guns(true)];
+    if (was.length && now.length) { stronger++; a.ok(Math.abs(Math.max(...now) / Math.max(...was) - RULE.LAST_ATTACK) < 0.1); }
     const slack = msAt(r, e.t + 1) - msAt(r, e.t); if (e.t < r.ticks) a.ok(Math.abs(slack - DUEL_MS) < 1);
   }
-  a.ok(seen > 50); for (const x of [`${RULE.LAST_ATTACK}倍`, `HPが${RULE.LAST_HEAL}回復`]) a.ok(LAST_NOTE.includes(x));
+  a.ok(seen > 50 && exact > 10 && capped > 2 && stronger > 2); for (const x of [`${RULE.LAST_ATTACK}倍`, `HPが${RULE.LAST_HEAL}回復`]) a.ok(LAST_NOTE.includes(x));
 });
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
   for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }
+});
+t("決勝で残り2機になると、探す機体は、見えない相手の所へ向かう", () => {
+  const crew = [(s) => s * 7, (s) => s * 7 + 3 + (s >> 2), (s) => s * 7 + 6 + (s >> 2) * 2, (s) => s * 7 + 9 + (s >> 2) * 3];
+  for (const [s, arena] of [[176, "cross"], [356, "duel"]]) { // 直す前は、最終対決で37秒、だれにも当たらなかった
+    const r = simulate(crew.map((n) => practiceBot(n(s) % 24)), s * 7919 + 1, null, arena), hits = r.events.filter((e) => e.type === "hit").map((e) => e.t); a.ok(hits.every((h, i) => !i || h - hits[i - 1] < 12 * TICK));
+  }
 });
 t("円の外にいる機体は毎秒5ずつ減る。動かなければ全機が場外で脱落し、撃破は誰にも付かない", () => {
   const r = simulate([still(), still(), still(), still()], 3), out = r.events.filter((e) => e.type === "out");
