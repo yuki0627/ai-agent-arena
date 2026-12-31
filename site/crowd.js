@@ -90,8 +90,6 @@ function clock() {
 // title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
 export function crowdPhone({ root, game, room, key = null, title = true }) {
   style();
-  // ゲームのページを丸ごと観客席にした時（body に crowd-page）も、/crowd/… で開いた時と同じ見た目にする。/crowd/… のページは、はじめから読み込んである
-  if (LOOKS[game] && document.body?.classList.contains("crowd-page") && !location.pathname.startsWith("/crowd/")) sheet(LOOKS[game].css);
   const save = `arena-crowd-${game}-${room}`, saved = recall(save), mine = { key: key ?? saved?.key ?? newKey(), name: saved?.name ?? recall("arena-crowd-name") ?? "" };
   let v = null, net = null, sig = "", late = "", wanted = null, editing = !key && !saved?.name, option = null, told = 0;
   const heading = h("p", { class: "game" }), score = h("p", { class: "score" }), status = h("p", { class: "status", role: "status" }), news = h("p", { class: "news", role: "alert", hidden: true }), body = h("section"), time = clock(), badge = tag(mine.name);
@@ -161,6 +159,8 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
     if (v && !body.children.length) body.append(h("div", { class: "ask rest" }, h("h1", {}, "会場の画面を見てください"), h("p", {}, "出番が来ると、ここにボタンが出ます。画面はこのまま開いておいてください。")));
     if (inside) [...body.querySelectorAll("button")].find((b) => b.textContent === focus)?.focus();
   }
+  // ゲームのページを丸ごと観客席にした時（body に crowd-page）も、/crowd/… で開いた時と同じ見た目にする。/crowd/… のページは、はじめから読み込んである
+  if (LOOKS[game] && document.body?.classList.contains("crowd-page") && !location.pathname.startsWith("/crowd/")) sheet(LOOKS[game].css);
   if (!editing) start(); draw(true);
   return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); } };
 }
