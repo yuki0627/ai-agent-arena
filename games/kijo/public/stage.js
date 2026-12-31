@@ -392,7 +392,7 @@ export class Stage {
 
   // 届いたばかりの場面から、少し先に起きることを知る。撃つ兵士と倒れる兵士へ、起きる前にカメラを向けておく（観戦だけ。room.js が、場面をその分だけ遅らせて渡す）
   foresee(f) {
-    const { reel, calm } = this.director, at = (id) => { const r = f.units.find((u) => u[0] === id); return r && { x: r[2], z: r[3], y: r[4], yaw: r[5] }; };
+    const { reel, calm } = this.director, at = (id) => { const r = f.units.find((u) => u[0] === id); return r && { id, side: SIDES[r[1]], x: r[2], z: r[3], y: r[4], yaw: r[5] }; };
     if (!this.near || (calm && this.replaying)) return;
     const died = f.events.filter((e) => e[0] === "die"), sniped = f.events.find((e) => e[0] === "shot" && e[6] && e[5] === "body");
     const last = died.findLast(([, id]) => { const side = f.units.find((u) => u[0] === id)?.[1]; return f.units.every((u) => u[1] !== side || u[6] === "dead"); }); // 試合を決めた一発で倒れた兵士

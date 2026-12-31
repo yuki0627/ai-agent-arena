@@ -81,6 +81,30 @@ test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵
   assert.ok(fell > 20, `着地と離れて倒れた兵士は、これまでどおり映す（${fell}）`);
 });
 
+test("カメラ: 寄る時は、画面の下の端を、手前の箱やふたがふさぐ向きも、なるべく避ける", () => {
+  const mean = (off) => { // 下の端がふさがれる割合の平均。off は、下の端を気にしない時
+    let sum = 0, all = 0;
+    for (const desk of ["night", "breakfast", "workshop"]) {
+      const { b, d } = setup(desk), { spots } = b.field, real = d.cover, feet = [-0.74, -0.92]; d.men = [];
+      for (let i = 0; i < 60; i++) { const p = spots[(i * 37) % spots.length]; if (off) d.cover = function (...a) { return a[4] ? 0 : real.apply(this, a); }; const v = d.compose([p], [], 16 / 9); d.cover = real; if (v) { all++; sum += d.cover(d.stand(p, p, v, 16 / 9), [p], 16 / 9, undefined, feet); } }
+    }
+    assert.ok(all > 100); return sum / all;
+  };
+  const [now, was] = [mean(false), mean(true)]; assert.ok(now < was * 0.8, `下の端のふさがり ${was.toFixed(2)} → ${now.toFixed(2)}`);
+});
+
+test("カメラ: 寄る時は、青が左、橙が右に見える向きを優先する。1人だけを映す時も、もう一方の軍がいる向きで決める", () => {
+  const rate = (alone, off) => { // 青が右に写る割合。off は、左右を気にしない時
+    let swapped = 0, all = 0;
+    for (const desk of ["night", "breakfast", "workshop"]) {
+      const { b, d } = setup(desk), { spots } = b.field, real = d.swapped; if (off) d.swapped = () => false;
+      for (let i = 0; i < 100; i++) { const a = { ...spots[(i * 37) % spots.length], side: "blue" }, o = { ...spots[(i * 53 + 11) % spots.length], side: "orange" }, gap = Math.hypot(a.x - o.x, a.z - o.z); if (gap < 0.2 || gap > 0.6) continue; d.men = [a, o]; const v = d.compose(alone ? [a] : [a, o], [], 16 / 9); if (v && ++all && real.call(d, d.stand(v.a, v.b, v, 16 / 9), [a, o])) swapped++; }
+    }
+    assert.ok(all > 60); return swapped / all;
+  };
+  for (const [alone, less] of [[false, 0.9], [true, 0.7]]) assert.ok(rate(alone, false) < rate(alone, true) * less, `${alone ? 1 : 2}人: 青が右に写る絵が減っていない`);
+});
+
 test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、カメラの場所を変えずに、目で追う", () => {
   const s = setup(), end = { ...s.men[2], blown: true }, body = { ...end };
   s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();

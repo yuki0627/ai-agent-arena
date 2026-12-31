@@ -3,7 +3,7 @@
 import * as T from "./vendor/three.module.min.js";
 import { facing } from "./ending.js";
 import { Reel } from "./reel.js";
-import { FRAG } from "./shared/rules.js";
+import { FRAG, SIDES } from "./shared/rules.js";
 import { FOCAL } from "./shared/view.js";
 
 const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * Math.atan(0.5 / FOCAL) * DEG }; // 操作する画面の位置
@@ -15,6 +15,8 @@ const SHUT = 0.19, PULLS = [1, 1.3, 1.7], TALLEST = 0.8, NET = 150; // NET: 高�
 const LOOK = 0.12; // 寄っている間、物がふさいでいないかを見直す間（秒）
 const AROUND =FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
+const ROWS = [0.5, 0.35, 0.19, 0.04, -0.12, -0.27, -0.43, -0.58], FEET = [-0.74, -0.92]; // 物がふさいでいないかを見る高さ（画面の中央が 0、上の端が 1）。中ほど ／ 下の端。下の端の手前の物は、同じくらいの構図の中で避けるだけにする
+const SWAP = 3.5; //青が右、橙が左に写る構図を、どれだけ避けるか。物にふさがれる・足もとが隠れる・手前の兵士と重なる、を避ける方が先
 const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助・倒れる瞬間と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
 // いちばん離れている2人。この2人が入れば、間の全員が入る
 function ends(list) {
@@ -50,7 +52,7 @@ export class Director {
   // 手榴弾の落ちる所・爆発した所に寄る。まわりの兵士も、近い人から順に、入るだけ一緒に入れる
   burst(spot, seconds) {
     if (!this.free(2)) return;
-    const far = (u) => Math.hypot(u.x - spot.x, u.z - spot.z), near = this.men.filter((u) => far(u) < AROUND).sort((a, b) => far(a) - far(b)).map(({ x, z, y }) => ({ x, z, y }));
+    const far = (u) => Math.hypot(u.x - spot.x, u.z - spot.z), near = this.men.filter((u) => far(u) < AROUND).sort((a, b) => far(a) - far(b)).map(({ x, z, y, side }) => ({ x, z, y, side }));
     this.duel(() => spot, null, 2, seconds); this.shot.near = near;
   }
   // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
@@ -86,22 +88,22 @@ export class Director {
   // 画面を縦横に割った点ごとに、目から線を伸ばし、list の人の奥行きまでに物に当たるかを見る。足もとの低い物は数えない
   // tops: 高さの控え。1回の構図選びの間に、同じ所を何度も調べない。配列は使い回す（毎回作ると、弱い端末で引っかかる）
   blank() { return (this.tops ??= new Float32Array(NET * NET)).fill(-1); }
-  cover({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, list, aspect, tops = this.blank()) {
+  cover({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, list, aspect, tops = this.blank(), rows = ROWS) {
     const fx = ax - ex, fy = ay - ey, fz = az - ez, long = Math.hypot(fx, fy, fz) || 1, flat = Math.hypot(fx, fz) || 1, high = Math.tan(fov / 2 / DEG), low = Math.min(...list.map((p) => p.y ?? 0)) + 0.045;
     const far = 1.1 * Math.max(...list.map((p) => ((p.x - ex) * fx + ((p.y ?? 0) + 0.05 - ey) * fy + (p.z - ez) * fz) / long));
     const top = (x, z) => { const i = Math.round((x + 1.5) / 0.02), j = Math.round((z + 2.6) / 0.02); if (i < 0 || j < 0 || i >= NET || j >= NET) return this.height(x, z); const k = j * NET + i; return tops[k] < 0 ? (tops[k] = this.height(i * 0.02 - 1.5, j * 0.02 - 2.6)) : tops[k]; };
     let shut = 0;
-    for (const v of [0.5, 0.35, 0.19, 0.04, -0.12, -0.27, -0.43, -0.58]) for (let i = 0; i < 20; i++) {
+    for (const v of rows) for (let i = 0; i < 20; i++) {
       const u = ((i + 0.5) / 10 - 1) * aspect * high, w = v * high, dx = fx / long - (fz / flat) * u - ((fx * fy) / (flat * long)) * w, dy = fy / long + (flat / long) * w, dz = fz / long + (fx / flat) * u - ((fz * fy) / (flat * long)) * w;
       for (let k = Math.max(0.04, dy < 0 ? (ey - TALLEST) / -dy : 0); k < far; k += 0.02) { const y = ey + dy * k, h = y > 0 ? top(ex + dx * k, ez + dz * k) : 9; if (h > y) { if (y > 0 && h > low) shut++; break; } }
     }
-    return shut / 160;
+    return shut / (rows.length * 20);
   }
   // p の兵士が、上の表示と下の字幕を除いた、見やすい枠に入るか
-  framed({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p, aspect) {
+  framed({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p, aspect, edge = 0.76) {
     const fx = ax - ex, fy = ay - ey, fz = az - ez, long = Math.hypot(fx, fy, fz) || 1, flat = Math.hypot(fx, fz) || 1, dx = p.x - ex, dy = (p.y ?? 0) + 0.07 - ey, dz = p.z - ez;
     const deep = (dx * fx + dy * fy + dz * fz) / long, right = (dz * fx - dx * fz) / flat, up = (dy * flat - ((dx * fx + dz * fz) / flat) * fy) / long, tall = deep * Math.tan(fov / 2 / DEG);
-    return deep > 0 && Math.abs(right) < tall * aspect * 0.76 && up < tall * 0.36 && up > -tall * 0.5;
+    return deep > 0 && Math.abs(right) < tall * aspect * edge && up < tall * 0.36 && up > -tall * 0.5;
   }
   // p に立つ兵士の背の高さが、画面の高さのどれだけになるか（0〜1）
   tall({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p) {
@@ -117,6 +119,12 @@ export class Director {
   hazy([ex, ey, ez], p) {
     const dx = p.x - ex, dz = p.z - ez, long = dx * dx + dz * dz || 1;
     return this.fog().some((f) => { const k = Math.max(0, Math.min(1, ((f.x - ex) * dx + (f.z - ez) * dz) / long)); return Math.hypot(ex + dx * k - f.x, ez + dz * k - f.z) < 0.15 && mix(ey, 0.06, k) < 0.2; });
+  }
+
+  // 青が、橙より右に写るか。上の名札は青が左なので、逆だと、どちらの軍か迷う。list が片方の軍だけの時は、立っている全員の並びで見る
+  swapped({ eye: [ex, , ez], at: [ax, , az] }, list) {
+    const men = SIDES.every((s) => list.some((p) => p.side === s)) ? list : this.men, mean = (side) => { const own = men.filter((p) => p.side === side); return own.reduce((v, p) => v + p.z * (ax - ex) - p.x * (az - ez), 0) / own.length; };
+    return mean("blue") > mean("orange"); // どちらかの軍がいなければ、数にならず、false
   }
 
   // must の全員が、物に隠れず、見やすい枠に入る向きと高さを選ぶ。無ければ null。
@@ -136,7 +144,10 @@ export class Director {
         if (n && part) continue;
         cost += (part ? 4 : 0) + (from && !this.sees(this.stand(from, from, { side, tilt }, aspect).eye, from, 0.04) ? 4 : 0);
         for (const p of must) cost += (this.crossed(eye, p) ? 3 : 0) + (this.hazy(eye, p) ? 1.5 : 0);
+        if (n < want.length && !this.framed(view, want[n], aspect, 0.95)) cost += 2; // 大きくは入れられない兵士も、端に写る向きがあれば、そちらにする
+        if (this.swapped(view, list)) cost += SWAP;
         if (cost < least) { shut = this.cover(view, list, aspect, tops); cost += shut * 6 + (shut > SHUT ? 6 + shut * 20 : 0); }
+        if (cost < least) cost += this.cover(view, list, aspect, tops, FEET) * 4;
         if (cost < least) { least = cost; best = { a, b, side, tilt, back, shut }; }
       }
       if (best?.shut <= SHUT) return best;
