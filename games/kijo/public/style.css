@@ -329,6 +329,8 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
   .room:not(.spectator) .countdown { gap: 2px; padding-bottom: 66px; } .room .countdown b { font-size: 3.6rem; } .room .countdown p { font-size: 1.05rem; } .room .countdown .foe { padding: 3px 14px; } .room .countdown .foe b { font-size: 1.3rem; }
   .room[data-phase="over"] .paper { margin-bottom: 0; }
 }
+/* 横長の画面では、秒読みの数字を高さに合わせ、少し下げる。相手の紹介が付いても、上の字幕に重ならない */
+@media (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .countdown { padding-bottom: 24dvh; } .room:not(.spectator) .countdown > b { font-size: clamp(4rem, 16dvh, 11rem); } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }
 .more .btn { padding: 8px 10px; }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room .ladder:has(.marks) { grid-template-columns: auto 1fr; align-items: center; gap: 6px 14px; } .room .ladder:has(.more) p span { display: none; } }

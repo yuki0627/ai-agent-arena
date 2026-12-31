@@ -6,7 +6,7 @@ import { Battle } from "../public/shared/battle.js";
 import { dist } from "../public/shared/battlefield.js";
 import { Commander } from "../public/shared/commander.js";
 import { DEFAULT_PLAN } from "../public/shared/plan.js";
-import { SIDES, SNIPE, other } from "../public/shared/rules.js";
+import { SIDES, SMOKE, SNIPE, other } from "../public/shared/rules.js";
 import { targets } from "../public/shared/sight.js";
 
 test("いま押せば狙える敵の知らせは、サーバーが受け付ける敵と、1人も食い違わない", () => {
@@ -46,6 +46,17 @@ test("引っぱった先の見込みは、隠れている敵が顔を出した�
   for (const f of foes) f.post = "kneel"; const up = count(); for (const f of foes) f.post = "duck"; assert.deepEqual(count(), up);
   const spot = b.field.spots.find((s) => foes.some((f) => targets(b.field, [], s, foes).has(f.id) && dist(s, f) > 0.4)), foe = foes.find((f) => targets(b.field, [], spot, foes).has(f.id) && dist(spot, f) > 0.4);
   assert.ok(!targets(b.field, [{ x: (spot.x + foe.x) / 2, z: (spot.z + foe.z) / 2, t: 1 }], spot, foes).has(foe.id));
+});
+
+test("引っぱった先の見込みは、サーバーから届いた煙で数える。煙が晴れたら、画面の煙の粒が残っていても、その場で印が付く", async () => {
+  const { Control } = await import("../public/control.js"), b = new Battle({ seed: 5 }), [me] = b.alive("blue"), foes = b.alive("orange"); for (const f of foes) f.post = "kneel";
+  const spot = b.field.spots.find((s) => foes.some((f) => dist(s, f) > 0.4 && targets(b.field, [], s, foes).has(f.id))), foe = foes.find((f) => dist(spot, f) > 0.4 && targets(b.field, [], spot, foes).has(f.id));
+  const cloud = { x: (spot.x + foe.x) / 2, z: (spot.z + foe.z) / 2, t: 0 }; b.smokes = [cloud];
+  const stage = { me: "blue", field: b.field, goals: new Map(), ground: () => spot, list: (s) => (s === "blue" ? [me] : foes), fx: { em: [{ ...cloud }] } };
+  const drag = Object.assign(Object.create(Control.prototype), { stage, drag: { unit: me } }), marked = () => { stage.last = b.snapshot(); return drag.preview(0, 0).hits.has(foe.id); };
+  assert.equal(marked(), false, "煙の間は、付かない");
+  cloud.t = SMOKE.seconds - 0.2; assert.equal(marked(), false, "消える直前も、付かない");
+  cloud.t = SMOKE.seconds + 0.01; b.smokes = b.smokes.filter((s) => s.t < SMOKE.seconds); stage.fx.em[0].t = cloud.t; assert.equal(marked(), true, "サーバーでは晴れたのに、付かない");
 });
 
 test("敵の印は、狙える時・引っぱっている時・どちらでもない時で変わる。引っぱっている間は、行き先から撃てるかだけを見せる", () => {

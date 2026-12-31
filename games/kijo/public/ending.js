@@ -1,5 +1,6 @@
 // 決着の後の見せ方。勝ち方ごとに、旗の場面のカメラ・兵士の立ち方としぐさ・一言を替える。動かすのは finale.js と director.js。
 // 一言は、試合の記録（last）にある事実だけを使う。
+import { groupsOf } from "./shared/review.js";
 import { RULES, other } from "./shared/rules.js";
 
 const RING = [[-0.05, 0.05], [0.07, 0.05], [-0.13, 0.0], [0.15, -0.01], [0.0, -0.09]], FRONT = [[-0.05, 0.08], [0.1, -0.02], [-0.13, -0.03], [0.04, -0.08], [-0.05, -0.08]]; // FRONT は、決めた兵士を手前に出す
@@ -21,9 +22,9 @@ export const facing = (at, look, flip, k) => (look.back ? at.back : at.face) + f
 // 勝った側から見た、いちばん大きく負けていた時の人数の差と、最後まで残った兵士の番号
 function trace({ falls, winner, rescue }) {
   const left = { blue: RULES.soldiers, orange: RULES.soldiers }, up = new Set(Array.from({ length: RULES.soldiers }, (_, i) => i + 1)); let behind = 0;
-  for (const e of [...falls, ...(rescue ? [{ ...rescue, back: true }] : [])].sort((a, b) => a.t - b.t)) {
-    left[e.side] += e.back ? 1 : -1; behind = Math.max(behind, left[other(winner)] - left[winner]);
-    if (e.side === winner) up[e.back ? "add" : "delete"](e.number);
+  for (const group of [...groupsOf(falls), ...(rescue ? [[{ ...rescue, back: true }]] : [])].sort(([a], [b]) => a.t - b.t)) {
+    for (const e of group) { left[e.side] += e.back ? 1 : -1; if (e.side === winner) up[e.back ? "add" : "delete"](e.number); }
+    behind = Math.max(behind, left[other(winner)] - left[winner]); // 1つの手榴弾で倒れた分は、全員を数え終えてから比べる
   }
   return { behind, up: [...up] };
 }

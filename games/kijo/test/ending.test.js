@@ -33,6 +33,18 @@ test("決着の後: 助けられて戻った兵士を数えに入れる。最後
   assert.equal(endingOf({ winner: null, reason: "draw", falls: [] }, 1), null);
 });
 
+test("決着の後: 1つの手榴弾で両軍が倒れた時は、まとめてから人数の差を数える。記録の順だけで「差をひっくり返した」と言わない", () => {
+  const boom = (side, number, blast) => down(side, number, { t: 20, cause: "frag", ...(blast && { blast }), by: { side: "orange", number: 2 }, own: side === "orange" });
+  for (const blast of [undefined, 7]) {
+    const { look, line } = endingOf(won([boom("blue", 1, blast), boom("blue", 2, blast), boom("orange", 1, blast), boom("orange", 2, blast), ...[3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))]), 1);
+    assert.notEqual(look, "comeback", line); assert.doesNotMatch(line, /ひっくり返した/);
+  }
+  const two = endingOf(won([boom("blue", 1, 7), boom("blue", 2, 7), ...[1, 2, 3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))]), 1);
+  assert.equal(two.line, "2人差をひっくり返した", "本当に差が付いた時は、今までどおり言う");
+  const back = endingOf(won([boom("blue", 1, 7), boom("blue", 2, 7), ...[1, 2, 3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))], { left: { blue: 4, orange: 0 }, rescue: { side: "blue", number: 1, t: 24 } }), 1);
+  assert.equal(back.line, "2人差をひっくり返した", "倒れた後に1人戻っても、付いた差は変わらない");
+});
+
 test("決着の後: 同じ勝ち方が続いても、偶数と奇数の試合で、カメラの回る側が替わる", () => {
   const [a, b] = [1, 2].map((n) => endingOf(won(all()), n)); assert.equal(a.look, b.look); assert.equal(a.flip, -b.flip);
 });

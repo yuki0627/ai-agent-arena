@@ -102,6 +102,13 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
 
   const words = H.bottom.querySelector(".caption"); assert.equal(words.hidden, true);
   H.caption({ text: "決着！" }); assert.equal(words.textContent, "決着！"); assert.equal(words.hidden, false); t.mock.timers.tick(1000); assert.equal(words.hidden, false); t.mock.timers.tick(1000); assert.equal(words.hidden, true);
+  // 決着の一言は、次の試合まで残す。次の試合が始まるか、字幕を消したら、時間がたっても戻ってこない
+  const late = () => { t.mock.timers.tick(9000); return words.hidden; };
+  H.caption({ text: "勝負あり！" }, true); assert.equal(late(), false); H.begin(view("human")); assert.equal(late(), true);
+  H.caption({ text: "勝負あり！" }, true); H.begin(view("human")); assert.equal(words.hidden, true); assert.equal(late(), true, "前の試合の一言が、次の試合に戻ってきた");
+  H.caption({ text: "勝負あり！" }, true); H.caption(null); assert.equal(late(), true, "消した一言が、戻ってきた");
+  H.caption({ text: "リード！" }); t.mock.timers.tick(500); H.caption({ text: "勝負あり！" }, true); assert.equal(late(), false, "前の字幕を消す時刻に、決着の一言まで消えた");
+  H.caption({ text: "リード！" }); H.begin(view("human")); t.mock.timers.tick(1000); H.caption({ text: "始まりました！" }); t.mock.timers.tick(1100); assert.equal(words.hidden, false, "前の試合の字幕を消す時刻に、いまの字幕が消えた"); H.caption(null);
 
   const A = make("blue", "ai"), log = [{ rule: 0, at: 3 }];
   A.frame(frame(4), stage); A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, [], "開き直した直後の、まとめて届いた分では鳴らさない（場面が先に届く）");
