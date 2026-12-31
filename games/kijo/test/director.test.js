@@ -17,6 +17,26 @@ const setup = (desk = "night", seed = 8) => {
 const run = ({ d, cam, men }, from, to, aspect) => { for (let t = from; t < to; t += 1 / 60) { d.clock = t; d.update(cam, 1 / 60, men, aspect, 0); } };
 const inside = (cam, p) => { const v = new T.Vector3(p.x, p.y + 0.07, p.z).project(cam); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1; };
 
+// 画面の中ほどのうち、p の人の奥行きまでに物がある割合。描く時と同じカメラから、線を伸ばして数える
+const shut = ({ b, cam }, p) => {
+  const v = new T.Vector3(), front = cam.getWorldDirection(new T.Vector3()), eye = cam.position, far = 1.1 * new T.Vector3(p.x, p.y + 0.05, p.z).sub(eye).dot(front); let n = 0;
+  for (let i = 0; i < 20; i++) for (let j = 0; j < 12; j++) {
+    v.set((i + 0.5) / 10 - 1, 0.58 - (1.24 * (j + 0.5)) / 12, 0.5).unproject(cam).sub(eye).normalize(); const deep = v.dot(front);
+    for (let r = 0.03; r * deep < far; r += 0.008) { const y = eye.y + v.y * r, k = cellIndex(eye.x + v.x * r, eye.z + v.z * r), h = k < 0 ? 0 : b.field.H[k]; if (y < h) { if (h > p.y + 0.045) n++; break; } }
+  }
+  return n / 240;
+};
+
+test("カメラ: 手榴弾の場面は、落ちる所と、まわりの兵士を映す。カップなどの物が、画面の25%を超えてふさがない", () => {
+  for (const [desk, x, z] of [["night", 0.22, -0.72], ["night", 0.2, -0.86], ["night", 0.4, -0.7], ["breakfast", 0.28, -1.2], ["breakfast", -0.15, -1],["workshop", 0.33, -0.85]]) for (const aspect of [16 / 9, 390 / 844]) {
+    const s = setup(desk), spot = { x, z, y: 0 }, name = `${desk} ${x},${z} 縦横比${aspect.toFixed(1)}`, near = s.b.field.spots.filter((p) => Math.hypot(p.x - x, p.z - z) < 0.2 && Math.hypot(p.x - x, p.z - z) > 0.07)[0];
+    s.men = [{ side: "blue", x: near.x, z: near.z, y: 0 }, ...s.men.slice(5)]; run(s, 0, 0.1, aspect);
+    s.d.burst({ x, z }, 2.2); run(s, 0.1, 1.6, aspect);
+    assert.ok(s.d.shot?.view, `${name}: 寄っていない`); assert.ok(inside(s.cam, spot), `${name}: 落ちる所が画面の外`); assert.ok(inside(s.cam, s.men[0]), `${name}: まわりの兵士が画面の外`);
+    assert.ok(shut(s, spot) <= 0.25, `${name}: 物が画面の${(shut(s, spot) * 100).toFixed(0)}%をふさぐ`);
+  }
+});
+
 test("カメラ: 離れた3人が同時に倒れても、続けて倒れても、全員がその瞬間に枠の中にいる", () => {
   for (const desk of ["night", "breakfast", "workshop"]) for (const aspect of [16 / 9, 0.6]) for (const gaps of [[0, 0], [0.2, 0.2], [0.6, 0.6]]) {
     const s = setup(desk), picked = [s.men[0], s.men[4], s.men[7]], at = [5, 5 + gaps[0], 5 + gaps[0] + gaps[1]];

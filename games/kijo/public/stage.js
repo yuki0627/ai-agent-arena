@@ -266,7 +266,7 @@ export class Stage {
       if (g) { if (g.t < 0 || t > g.fl) g.t = t; continue; }
       const side = SIDES[s], danger = side !== (this.me ?? "blue"); // 赤い輪 = 自分に向けて投げられた物。観戦では橙の物
       this.nades.set(id, { id, kind, side, team: danger ? "o" : "b", x0, z0, y0: SOLDIER.height, x, z, t, fl, by: this.units.get(by), m: null });
-      if (kind === "frag") this.director.cue({ x, z }, 2, 2.2); // 落ちる所へ、先に寄る
+      if (kind === "frag") this.director.burst({ x, z }, 2.2); // 落ちる所へ、先に寄る
     }
     for (const [id, g] of this.nades) if (!seen.has(id)) { this.gone(g); this.nades.delete(id); }
     if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
@@ -326,7 +326,7 @@ export class Stage {
     }
     else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); u.skin.rate = 1.35; u.fade = 0.32; this.fell = { x: u.x, z: u.z }; this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
     else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
-    else if (name === "boom") { this.blast = { x: a[0], z: a[1], at: this.now }; for (const q of this.units.values()) if (q.dead && q.fellAt > this.now - 0.15) this.fling(q); fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.cue({ x: a[0], z: a[1] }, 2, 1.4); }
+    else if (name === "boom") { this.blast = { x: a[0], z: a[1], at: this.now }; for (const q of this.units.values()) if (q.dead && q.fellAt > this.now - 0.15) this.fling(q); fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.burst({ x: a[0], z: a[1] }, 1.4); }
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
     else if (name === "back" && u) { this.sounds.step(fx.pan(u)); for (let i = 0; i < 8; i++) { const r = (i / 8) * 6.28; fx.puff({ x: u.x, y: 0.01, z: u.z, vx: Math.cos(r) * 0.16, vy: 0.03, vz: Math.sin(r) * 0.16, s: 0.01, gs: 0.06, a: 0.4, life: 0.5, c: [0.78, 0.73, 0.66] }); } } // 置かれた所の、小さなほこり
     else if (name === "shadow") { const q = this.drops.items.get(id); if (q) { const to = { x: q.x, z: q.z }; this.director.follow((plan = { point: () => to, to, peak: q.at, until: q.at + 1.2, back: () => 1.25, sharp: true })); this.sounds.play("throw", { pan: fx.pan(q) }); } }
