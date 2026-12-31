@@ -81,8 +81,8 @@ export function hud({ me, sounds, onarm }) {
       bar.hidden = aim.hidden = !human; orders.hidden = !plan;
     },
 
-    // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える
-    caption(line) { if (!line) { words.hidden = true; return; } const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); after("words", 1200 + [...text].length * 160, () => { words.hidden = true; }); },
+    // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える。stay = 次の試合まで消さない（決着の一言）
+    caption(line, stay = false) { if (!line) { words.hidden = true; return; } const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); after("words", 1200 + [...text].length * 160, () => { words.hidden = !stay; }); },
 
     // 実況が見つけた流れの変わり目を、大きな文字でも出す。番号の形は「試合-場面-側-回数」
     turn(id) {

@@ -80,8 +80,9 @@ export class Stage {
   lay(id) {
     const { files, look } = DESKS[id], { lamp, hemi, back, front } = this.lights, base = `${BASE}/table/${files}`;
     const turn = (this.turn = (this.turn ?? 0) + 1), old = () => this.turn !== turn || this.closed; // old = 読み込んでいる間に、また替わった
+    const spare = this.spare?.id === id ? this.spare.job : null; if (!spare) this.toss(); this.spare = null; // 先に組み立ててあれば、すぐ入れ替わる
     this.onlay();
-    loadTable(base, look).then((table) => {
+    (spare ?? loadTable(base, look)).then((table) => {
       if (old()) return table.dispose();
       this.table?.dispose(); this.table = table; this.drops.clear(); this.field = new Battlefield(id); this.plan = null; this.tweezers.suit(id); if (this.walls) this.applyWalls(this.walls); if (this.lesson) this.lesson.unit = null; // 待つ間に積まれた土のうを移し、練習の行き先は選び直す
       this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
@@ -99,6 +100,15 @@ export class Stage {
     const job = (this.fetched = { id }); // 取っている途中か、取り終えた戦場
     Promise.all(["desk.bin", "desk.jpg", "props.jpg", "night.jpg"].map((f) => fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }))).catch(() => { if (this.fetched === job) this.fetched = null; });
   }
+
+  // 結果の紙を見ている間に、次の戦場を組み立てておく。決着の場面の途中でやると、動きが引っかかる。スマホでは絵の分のメモリーが足りなくなるので、GPU へは送らない
+  readyDesk(id) {
+    if (this.desk === id || this.spare?.id === id) return;
+    this.toss();
+    const spare = (this.spare = { id, job: loadTable(`${BASE}/table/${DESKS[id].files}`, DESKS[id].look) });
+    spare.job.then((table) => { if (this.spare === spare && !this.small) table.warm(this.gl); }).catch(() => { if (this.spare === spare) this.spare = null; }); // 使う時に、読み込み直す
+  }
+  toss() { this.spare?.job.then((table) => table.dispose(), () => {}); this.spare = null; } // 使わなくなった、組み立て済みの戦場を捨てる
 
   async load() {
     await Promise.all([loadSoldier(ASSETS), this.table || new Promise((go) => { this.laid = go; })]);
@@ -399,7 +409,7 @@ export class Stage {
     this.finale?.update(real);
     this.advance(dt); this.ontick();
     this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない
-    if (this.onopen && this.dark < 1) { this.onopen(); this.onopen = null; }
+    if (this.onopen && this.dark < 1 && !this.waiting) { this.onopen(); this.onopen = null; }
     this.director.clock = this.now ?? 0;
     const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
     this.grow(real);

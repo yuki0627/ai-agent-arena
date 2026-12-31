@@ -53,6 +53,7 @@ export async function loadTable(base, look) {
   let next = 0;
   return {
     root,
+    warm(gl) { for (const t of [desk, props, night]) gl.initTexture(t); }, // 絵を先に GPU へ送る。初めて描くコマで送ると、そこで引っかかる
     dispose() { root.removeFromParent(); root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); for (const t of [desk, props, night]) t.dispose(); },
     flash(p, power) { shared.flashes.value[next = (next + 1) % FLASHES].set(p.x, Math.max(0.03, p.y ?? 0.05), p.z, power); },
     update(cam, dt) { shared.eye.value.copy(cam.position); for (const f of shared.flashes.value) f.w = f.w < 0.01 ? 0 : f.w * Math.exp(-dt * 11); },

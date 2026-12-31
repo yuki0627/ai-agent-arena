@@ -234,7 +234,8 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .countdown { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
 .countdown b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .countdown p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .countdown .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
 .spectator:has(.countdown:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
-.laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; background: #0b0f12; color: #fff3d6; font: 900 clamp(1.1rem, 2.4vw, 1.8rem)/1.4 var(--text); } .laying[hidden] { display: none; }
+.countdown.raw .foe { visibility: hidden; }
+.laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: end center; padding-bottom: 7dvh; color: #fff3d6; font: 900 clamp(1rem, 1.8vw, 1.5rem)/1.4 var(--text); text-shadow: 0 2px 10px #000, 0 0 3px #000; } .laying[hidden] { display: none; } /* 秒読みの下 */
 .room:has(.laying:not([hidden])) .bottom { visibility: hidden; }
 .opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
 @media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
@@ -242,7 +243,6 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
 @keyframes near { to { transform: scale(1.35); } }
-.room:has(.opening:not(.gone)) .laying { place-content: end center; padding-bottom: 14dvh; background: none; text-shadow: 0 2px 10px #000; }
 .link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; text-align: center; border-radius: 6px; pointer-events: none; }
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
@@ -250,7 +250,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 @media (min-width: 900px) and (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .caption { top: 21dvh; } .room:not(.spectator) .shout:not(.huge) { top: 28%; } } /* 優勢の帯と重ねない */
 /* 決着の後は、最後の一言を、下の帯のすぐ上に出し続ける。結果の紙が出たら、紙の左の空いた所へ移す。空いた所の無い画面では、引っこめる */
 .room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .caption { position: fixed; left: 50%; top: auto; bottom: 8dvh; margin: 0; transform: translateX(-50%); width: max-content; max-width: min(calc(100% - 20px), 24em); }
-.room[data-scene="card"] .caption { left: 25%; max-width: 44vw; } @media (max-width: 999px) { .room[data-scene="card"] .caption { visibility: hidden; } .room[data-scene="winner"] .caption { bottom: 14dvh; } } /* 「結果へ」のボタンの上 */
+.room[data-scene="card"] .caption { left: 25%; max-width: 44vw; } @media (max-width: 999px) { .room[data-scene="card"] .caption { visibility: hidden; } } @media (max-aspect-ratio: 1/1) { .room[data-scene="winner"] .caption { bottom: 14dvh; } } /* 「結果へ」のボタンの上 */
 .room:not(.spectator) .kills { display: none; }
 .room:not(.spectator) .countdown { padding-bottom: 31dvh; }
 

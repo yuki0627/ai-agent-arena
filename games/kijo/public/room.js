@@ -9,6 +9,7 @@ import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
 import { hud, leftOf } from "./hud.js";
 import { againLabel, rivalOf, wanted } from "./ladder.js";
+import { LETTERS, inked } from "./letters.js";
 import { planCard } from "./plan-card.js";
 import { seats } from "./seats.js";
 import { createSounds } from "./sounds.js";
@@ -43,10 +44,15 @@ export function enterRoom(root, roomId, role, token) {
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: (why) => H.say(why ?? "敵を押すと狙い撃ち、自分の兵士を引っぱると移動", why ? "warn" : "") });
   root.className = `room ${role}`;
-  const opening = h("div", { class: "opening", "aria-hidden": "true" }); // 戦場が描けるまで見せておく、入口の絵。描けたら、机へ寄りながら消える
+  let opening = null, lifting = 0; // opening: 戦場が描けるまで見せておく、入口の絵。描けたら、机へ寄りながら消える
+  const cover = () => { // 部屋を開いた時と、試合が始まるたびに掛ける。黒い画面を見せない
+    if (opening && !opening.classList.contains("gone")) return; // まだ掛かっている
+    clearTimeout(lifting); opening?.remove(); box.after((opening = h("div", { class: "opening", "aria-hidden": "true" })));
+    stage.onopen = () => { opening.classList.add("gone"); lifting = setTimeout(() => opening.remove(), 1200); };
+  };
   const corner = h("div", { class: "corner" }); // 観戦の画面のすみ。試合が始まっても、推しを選べる間は、参加用のQRコードを出しておく
-  stage.onopen = () => { opening.classList.add("gone"); setTimeout(() => opening.remove(), 1200); };
-  fill(root, box, opening, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), corner, laying, link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
+  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), corner, laying, link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
+  cover(); inked(LETTERS); // 題字の字は、使う前に全部そろえる
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
   stage.onlay = () => { laying.hidden = !(stage.waiting && view?.phase === "playing"); }; // 戦場の絵が届くまでは、幕を下ろして操作も止める
@@ -130,7 +136,7 @@ export function enterRoom(root, roomId, role, token) {
 
   // 実況。字幕と声、流れの変わり目の大きな文字
   function told(m) {
-    const speak = () => { voice.play(m.lines, { cut: !!m.quick }); H.caption(m.lines[0]); };
+    const speak = () => { voice.play(m.lines, { cut: !!m.quick }); H.caption(m.lines[0], !!m.cut); };
     if (/-(last|duel|flip)-/.test(m.lines[0].id)) { sounds.play("alert"); bgm.level(1); } // 残りひとりなどの山場は、BGM も大きくする
     H.turn(m.lines[0].id);
     if (!m.cut) return speak();
@@ -195,8 +201,8 @@ export function enterRoom(root, roomId, role, token) {
   function startMatch() {
     heard = 0; crowd?.start(); stage.tape = [];
     const until = cameAt + view.countdown + (me ? 0 : AHEAD * 1000), human = me && view.sides[me].kind === "human", foe = rivalOf(view, me);
-    stage.show("intro", { seconds: Math.max(1, view.countdown / 1000) }); stage.reset(); stage.fell = null; H.begin(view);
-    let shown = 0, drawn = 0;
+    stage.show("intro", { seconds: Math.max(1, view.countdown / 1000) }); stage.reset(); stage.fell = null; H.begin(view); cover();
+    let shown = 0, drawn = 0; count.classList.add("raw"); inked(LETTERS + SIDES.map((s) => view.sides[s].name).join("")).then(() => count.classList.remove("raw")); // raw: 字がそろうまで、相手の名前を出さない
     const tick = () => {
       const left = Math.ceil((until - performance.now()) / 1000);
       if (left > 0 && left <= 3 && left !== shown) { shown = left; sounds.play("count"); }
@@ -322,7 +328,7 @@ export function enterRoom(root, roomId, role, token) {
       else if (scene === "winner") { bgm.level(1); H.quiet(); H.big(titleOf(view, me), { sub: ending?.line ?? "", tone: `huge ${tone}`, weight: 21, seconds: 5 }); sounds.rise(); sounds.play(!won ? "draw" : !me || won === me ? "win" : "lose", { delay: 1.2 }); }
     };
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
-    const done = () => { root.dataset.scene = "card"; bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
+    const done = () => { root.dataset.scene = "card"; stage.readyDesk(view.desk.next); bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
     return {
       el, short, say, done, ending, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
       leave() { reel?.end(); },
