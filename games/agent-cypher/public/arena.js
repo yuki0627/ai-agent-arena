@@ -271,7 +271,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     // 円の外。赤い斜線で塗る
     const zr = zoneRadius(now, rule), moving = now >= rule.ZONE_START && now < rule.ZONE_STOP;
     x.save(); x.beginPath(); x.rect(0, 0, W, H); x.moveTo(X(zr), Y(0)); x.ellipse(X(0), Y(0), zr * K, zr * K * TILT, 0, 0, Math.PI * 2); x.closePath(); x.clip("evenodd");
-    x.fillStyle = stage || ground ? look.out : "rgba(150,16,10,.42)"; if (!ground || now >= rule.ZONE_START) x.fillRect(0, 0, W, H); // 競技場の絵がある決勝では、縮み始めるまで、外の客席や海をそのまま見せる x.strokeStyle = stage ? "rgba(255,74,38,.16)" : "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); // 会場の画面では、円の外を暗く沈め、機体の方を目立たせる
+    x.fillStyle = stage || ground ? look.out : "rgba(150,16,10,.42)"; if (!ground || now >= rule.ZONE_START) x.fillRect(0, 0, W, H); // 競技場の絵がある決勝では、縮み始めるまで、外の客席や海をそのまま見せる
+    x.strokeStyle = stage ? "rgba(255,74,38,.16)" : "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); // 会場の画面では、円の外を暗く沈め、機体の方を目立たせる
     x.beginPath(); const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
     ring(zr, K * 0.5, INK); ring(zr, K * 0.26, moving && Math.floor(t / 5) % 2 ? (look.zone === "#ffd23c" ? "#ff5a2c" : "#ffcf24") : look.zone); ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
     // 回復
