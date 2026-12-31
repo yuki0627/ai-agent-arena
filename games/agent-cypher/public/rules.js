@@ -184,7 +184,7 @@ function* sentences(text) {
   for (const s of text.split(/[。;！!]+/)) {
     let now = "", joined = 0;
     for (const line of s.split("\n").map((x) => x.trim()).filter(Boolean)) {
-      if (now && HAS_COND.test(line) && readClause(now, null)) { yield now; now = ""; joined = 0; } // 次の行が新しい条件で始まる
+      if (now && !/(?:て|で|、|ながら|まま|つつ)$/.test(now) && readClause(line, null)?.when.length && readClause(now, null)) { yield now; now = ""; joined = 0; } // 次の行だけで「条件 → 行動」になっている
       now += line; // つなぐのは4行まで。長い文を何度も読み直して、時間がかかりすぎないようにする
       if (++joined >= 4 || (!GOES_ON.test(now) && readClause(now, null))) { yield now; now = ""; joined = 0; }
     }

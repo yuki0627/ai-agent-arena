@@ -353,6 +353,7 @@ export class AgentCypherRoom extends DurableObject {
       const who = message.startsWith("auth ") && this.whoIs(message.slice(5));
       if (!who) return ws.close(4003, "bad token");
       ws.serializeAttachment({ role: who.role, id: who.player?.id });
+      if (who.role !== "join" && this.listeners().length === 1) this.takeCues(); // 聞く画面がなかった間の実況は、読まずに捨てる
       if (who.player) this.broadcast(); else this.send(ws); // 参加者が開いたことは、司会者の画面にも出す
       return this.schedule(); // 聞く画面ができたので、次の実況を予約する
     }

@@ -16,7 +16,7 @@ export const POOL = {
   melee: ["強烈な一撃！", "重い一撃が入った！", "これは痛い！", "まともに食らった！"],
   missile: ["ミサイルが命中！", "ミサイルが直撃だ！"],
   zone: ["円が縮み始めた！", "安全な場所が狭くなる！", "さあ、中央へ追い込まれる！"],
-  duel: ["ここからは、一騎打ちだ！", "残るは、この二つの機体だけ！", "最後の勝負です！"],
+  duel: ["ここからは、一騎打ちだ！", "残るは、ふたつの機体だけ！", "最後の勝負です！"],
   finish: ["決着！", "勝負あり！", "決まったあ！"],
   timeup: ["時間切れ！ 判定です！"],
 };
@@ -24,12 +24,13 @@ const hash = (s) => { let n = 2166136261; for (const c of s) n = Math.imul(n ^ c
 // 同じ id なら、いつも同じ文になる。1戦の中で続けて同じ文は出さない
 const pick = (kind, no, i = 0) => POOL[kind][(hash(`${no}-${kind}`) + i) % POOL[kind].length];
 const line = (id, text) => ({ id, voice: "host", text });
+const named = (id, text) => ({ ...line(id, text), local: true }); // 参加者が書いた名前の入る文。声を差し替えた後も、ブラウザの声で読む
 export const speakMs = (text) => 500 + [...text].length * 130; // 読む長さの見込み
 
 // 機体の紹介。大会で、戦いの前の画面に出す
 export function introCue(match, players) {
-  const title = match.stage === "final" ? ["いよいよ、決勝です！", "決勝の、二戦目です！", "決勝も、最後の一戦です！"][match.round] : `${match.stage === "semi" ? "準決勝" : "予選"}、${GROUP[match.group]}組！`;
-  return { at: 0, cut: true, lines: [line(`${match.id}-title`, title), ...players.map((p, i) => line(`${match.id}-in${i}`, `${COLOR[i]}、${typeName(p.type)}、${p.name}！`))] };
+  const title = match.stage === "final" ? ["いよいよ、決勝です！", "決勝の、次の戦いです！", "決勝も、最後の戦いです！"][match.round] : `${match.stage === "semi" ? "準決勝" : "予選"}、${GROUP[match.group]}組！`;
+  return { at: 0, cut: true, lines: [line(`${match.id}-title`, title), ...players.map((p, i) => named(`${match.id}-in${i}`, `${COLOR[i]}、${typeName(p.type)}、${p.name}！`))] };
 }
 
 // 1戦ぶん。大事な文から場所を取り、重なる時は少し遅らせるか、読まない
@@ -43,7 +44,7 @@ export function battleCues(rec, no, names) {
   };
   const of = (type) => rec.events.filter((e) => e.type === type), ms = (t) => msAt(rec, t), outs = of("out"), hits = of("hit");
   const alone = rec.bots.filter((b) => b.alive).length === 1, win = rec.ranking[0].who;
-  taken.push([end, Infinity]); cues.push({ at: Math.round(end), cut: true, lines: [line(`${no}-finish`, `${pick(rec.ticks >= RULE.SECONDS * TICK && !alone ? "timeup" : "finish", no)} 勝者、${names[win]}！`)] }); // 1つの文にする。分けると、すぐ後の順位の合図で名前が捨てられることがある
+  taken.push([end, Infinity]); cues.push({ at: Math.round(end), cut: true, lines: [named(`${no}-finish`, `${pick(rec.ticks >= RULE.SECONDS * TICK && !alone ? "timeup" : "finish", no)} 勝者、${names[win]}！`)] }); // 1つの文にする。分けると、すぐ後の順位の合図で名前が捨てられることがある
   add(150, "open", [pick("open", no)], { cut: true });
   add(INTRO_MS, "go", [pick("go", no)], { cut: true });
   // 撃破。同じ瞬間に2機落ちたら1つにまとめる。最後の撃破は、決着の声が受け持つ
@@ -65,4 +66,4 @@ export function battleCues(rec, no, names) {
 // 結果の画面。順位は色で読む。rows は cup.js の scored（反則は最後に並ぶ）
 export const resultCue = (no, rows, cut) => ({ at: 0, cut, lines: [line(`${no}-rank${rows.map((r) => r.who + (r.dq ? "x" : "")).join("")}`, rows.map((r, i) => (r.dq ? `${COLOR[r.who]}は、反則。` : `${RANK[i]}、${COLOR[r.who]}。`)).join(""))] });
 export const tableCue = (kind) => ({ qualified: { at: 0, cut: true, lines: [line("cup-qualified", "準決勝へ進む機体が、出そろいました！")] }, finalists: { at: 0, cut: true, lines: [line("cup-finalists", "決勝へ進む機体が、決まりました！")] } })[kind] ?? null;
-export const championCue = (name) => ({ at: 0, cut: true, lines: [line("cup-champion", `優勝は、${name}！ おめでとうございます！`)] });
+export const championCue = (name) => ({ at: 0, cut: true, lines: [named("cup-champion", `優勝は、${name}！ おめでとうございます！`)] });
