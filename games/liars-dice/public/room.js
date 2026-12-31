@@ -117,7 +117,7 @@ export function enterRoom(root, roomId, role, token) {
     const url = `${location.origin}${BASE}/r/${roomId}/vote`, now = h("div", { class: "now" });
     let code = null; try { code = svg(qrSvg(url)); } catch { /* URL が長すぎて QR にできない時は、コピーのボタンだけにする */ }
     const el = h("section", { class: "gate" }, code, h("div", {}, h("h2", {}, "🙋 どちらが勝つ？ 予想受付中"),
-      h("p", { class: "note" }, "QRコードをスマホで読み取ると予想できます。試合を始めると締め切ります。"), now, copyButton("予想用URLをコピー", url, "btn small plain")));
+      h("p", { class: "note" }, `${code ? "QRコードをスマホで読み取ると" : "下のURLを配ると、スマホで"}予想できます。試合を始めると締め切ります。`), now, copyButton("予想用URLをコピー", url, "btn small plain")));
     return { el, update: () => fill(now, h("p", {}, `${v.votes.total}人が予想`), v.votes.total > 0 && split(v.votes, nameOf)) };
   }
 

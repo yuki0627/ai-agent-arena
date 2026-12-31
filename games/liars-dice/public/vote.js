@@ -27,18 +27,18 @@ function memory(roomId) {
 
 export function enterVote(root, roomId) {
   const mine = memory(roomId), status = h("p", { class: "status", role: "status" }, "接続しています…"), main = h("main", { class: "poll" });
-  let v = null, sending = false, choice = null;
+  let v = null, choice = null; const sending = new Set(); // 返事を待っている試合の番号
   root.className = "room audience";
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status), main);
   const net = live({ root, roomId, role: "audience", apply, onlost() { status.textContent = "接続が切れました。つなぎ直しています…"; } });
   const match = () => v.matchNo + (v.phase === "lobby" ? 1 : 0), nameOf = (s) => v.players[s].name;
 
   async function choose(side) {
-    if (sending) return;
-    sending = true;
     const at = match(); // 返事を待つ間に次の試合へ進んでも、押した時の試合への予想として扱う
+    if (sending.has(at)) return;
+    sending.add(at); draw();
     try { await net.post("vote", { voter: mine.voter, side, match: at }); mine.keep(at, side); } catch (e) { toast(e.message); if (e.status === 409) await net.refresh().catch(() => {}); }
-    sending = false; draw();
+    sending.delete(at); draw();
   }
 
   function apply(next) {
@@ -70,6 +70,7 @@ export function enterVote(root, roomId) {
     choice.text.textContent = picked ? `「${nameOf(picked)}」で受け付けました。始まるまでは変えられます。` : "名前を押すと予想できます。始まると締め切ります。";
     for (const s of SIDES) {
       const b = choice.buttons[s], now = JSON.stringify([v.players[s], picked === s]);
+      b.setAttribute("aria-disabled", String(sending.has(match()))); // disabled にすると、選んでいるボタンからフォーカスが外れる
       if (choice.shown[s] === now) continue;
       choice.shown[s] = now; b.className = look(s); b.setAttribute("aria-pressed", String(picked === s)); fill(b, inside(s));
     }

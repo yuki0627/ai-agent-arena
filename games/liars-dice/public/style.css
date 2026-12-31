@@ -198,6 +198,7 @@ input::placeholder, textarea::placeholder { color: #8492b5; }
 .picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .pick { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 16px 10px; border: 3px solid color-mix(in srgb, var(--side) 40%, transparent); border-radius: 18px; background: linear-gradient(color-mix(in srgb, var(--side) 24%, #0a1020), #0a1020 70%); color: var(--paper); font: inherit; }
 button.pick { cursor: pointer; }
+button.pick[aria-disabled="true"] { opacity: .6; cursor: progress; }
 button.pick:active:not(:disabled) { transform: translateY(3px); }
 .pick .beast { width: min(30vw, 150px); height: auto; }
 .pick strong { max-width: 100%; font: 400 1.15rem/1.35 var(--display); }

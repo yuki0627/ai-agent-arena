@@ -55,6 +55,9 @@ t("予想の画面: ほかの人の予想が届いても、ボタンを作り直
   let reply; const sent = [], p = await openVote("ROOM-C", { ...lobby, matchNo: 3 }, (b) => { sent.push(b); return reply; }), before = p.picks(), face = before[0].all()[1];
   before[0].focus(); p.push({ ...lobby, matchNo: 3, rev: 2, votes: { ...lobby.votes, red: 1, total: 1 } }); a.ok(p.picks().every((b, i) => b === before[i])); a.equal(before[0].all()[1], face); a.equal(document.activeElement, before[0]); a.ok(p.root.textContent.includes("いま1人が予想"));
   reply = [200, { ...lobby, matchNo: 3, rev: 3 }]; before[0].fire("click"); p.push({ ...lobby, matchNo: 4, rev: 9 }); await settle(); a.equal(sent[0].match, 4); a.ok(p.root.textContent.includes("名前を押すと予想できます"));
+  // 前の試合の返事を待っていても、次の試合には予想できる。同じ試合には二重に送らない
+  let back; reply = new Promise((done) => { back = done; }); const n = sent.length; p.picks()[1].fire("click"); p.picks()[0].fire("click"); a.equal(p.picks()[0].attrs["aria-disabled"], "true"); await settle(); a.equal(sent.length, n + 1);
+  p.push({ ...lobby, matchNo: 5, rev: 20 }); a.equal(p.picks()[0].attrs["aria-disabled"], "false"); p.picks()[0].fire("click"); await settle(); a.deepEqual(sent.slice(n).map((x) => x.match), [6 - 1, 6]); back([200, { ...lobby, matchNo: 5, rev: 21 }]); await settle();
 });
 t("予想の画面: 締め切った後に届いた予想は、断られた理由を出し、選んだことにしない", async () => {
   let view = lobby; const seen = net((_p, init) => (init.method === "POST" ? ((view = { ...live1, rev: 2, votes: { ...live1.votes, blue: 0, total: 0 } }), [409, { error: { code: "vote_closed", message: "締め切り" } }]) : [200, view])), root = element("div"); enterVote(root, "ROOM-B"); await settle();

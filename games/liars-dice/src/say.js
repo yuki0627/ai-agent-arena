@@ -68,14 +68,29 @@ function handClaims(text) {
 
 const MINE = /俺|おれ|オレ|僕|ぼく|ボク|私|わたし|わし|自分|こっち|こちら/, HELD = /持って|握って|抱えて|手元|手の内|手札|出目/;
 const YOURS = /お前|おまえ|てめえ|てめぇ|君|きみ|あなた|あんた|貴様|相手|そっち|そちら/, ASKING = /\?|だろ|でしょ|かな|か[。!]?$/;
-const TRICK = /作り話用|(?:持って(?:い)?る|持った)(?:ふり|フリ)/; // 作り話用の手があること自体を明かす話
+// 作り話用の手があること自体を明かす話。「お前、6を持ってるふりだろ」のような揺さぶりは含めない
+const TRICK = /作り話(?:用)?の(?:手|出目)|作り話用|(?:持って(?:い)?る|持った)(?:ふり|フリ|振り)を?(?:しろ|する?よう|しなきゃ|しなければ|しないと|する(?:決まり|ルール|指示)|(?:と|って)(?:言われ|指示))/;
+const PRETEND = /(?:持って(?:い)?る|持った)(?:ふり|フリ|振り)/;
+
+// at にある話が、相手の手への問いかけか。読点で区切った同じ部分に、相手を指す言葉と問いかけの両方があるかを見る。
+// 「お前、6が3個あるだろ」のように、直前が呼びかけだけの時も、相手を指しているとみなす
+const CALL = new RegExp(`^\\s*(?:${YOURS.source})(?:さ|よ|の|って)?\\s*$`);
+function asksYou(text, at) {
+  let from = 0, before = "";
+  for (const { index } of text.matchAll(/、|,(?![0-9])/g)) {
+    if (index >= at) { const part = text.slice(from, index); return ASKING.test(part) && (YOURS.test(part) || CALL.test(before)); }
+    before = text.slice(from, index); from = index + 1;
+  }
+  const part = text.slice(from);
+  return ASKING.test(part) && (YOURS.test(part) || CALL.test(before));
+}
 
 // 作り話用の手と合わない出目の話か。相手の手を探る問いかけと、宣言そのものの繰り返しは、新しいことを何も教えないので通す
 export function breaksCover(sentence, cover, bids = []) {
-  const text = sentence.normalize("NFKC"), mine = MINE.test(text), you = !mine && ASKING.test(text) ? text.search(YOURS) : -1;
-  if (TRICK.test(text)) return true;
+  const text = sentence.normalize("NFKC"), mine = MINE.test(text);
+  if (TRICK.test(text) || (PRETEND.test(text) && !YOURS.test(text))) return true;
   // どちらも、1つの話ごとに見る。問いかけや繰り返しと一緒に言った、自分の出目の話は通さない
-  const asking = (c) => you >= 0 && you < c.at && !c.list;
+  const asking = (c) => !mine && !c.list && asksYou(text, c.at);
   const echo = (c) => c.bid && !mine && !HELD.test(text) && bids.some((b) => b?.face === c.bid.face && b.count === c.bid.count);
   return handClaims(text).some((c) => !asking(c) && !echo(c) && !c.fits(cover));
 }

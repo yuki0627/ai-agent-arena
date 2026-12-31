@@ -97,8 +97,10 @@ export class LiarsDiceRoom extends DurableObject {
       if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
       if (area === "ws") return this.connect(); // だれなのかは、つながった後の最初のメッセージで確かめる（greet）
       if (!this.admits(role, bearer(request))) throw new HttpError(401, "bad_token", "このURLでは入れません");
-      await this.ensureAlarm();
-      if (action !== "state") await this.act(action, role, await readBody(request));
+      const body = action === "state" ? null : await readBody(request);
+      if (!(await this.gone())) await this.ensureAlarm();
+      if (await this.gone()) throw new HttpError(404, "no_room", "この部屋は見つかりません"); // 本文や予約を待つ間に、期限が過ぎたか、消えた
+      if (body) await this.act(action, role, body);
       this.touch(); // 断った操作では、ここまで来ないので期限は延びない
       return json(this.viewOf(role));
     } catch (e) {
@@ -213,11 +215,12 @@ export class LiarsDiceRoom extends DurableObject {
 
   // alarm は1つの部屋に1つだけ。次の1手があればその時刻に、なければ保存期限の時刻に予約する
   // 使った時刻は TOUCH_MS まで古いことがあるので、その分を足す。これで、最後に使ってから KEEP_MS より早くは消えない
-  dueAt() { return this.room.nextAt ?? (this.room.usedAt ?? Date.now()) + KEEP_MS + TOUCH_MS; }
+  expiresAt() { return (this.room.usedAt ?? Date.now()) + KEEP_MS + TOUCH_MS; }
+  dueAt() { return this.room.nextAt ?? this.expiresAt(); }
 
-  // 部屋がないか、期限を過ぎているか。alarm が遅れていても、期限を過ぎた部屋を開いて生き返らせない
+  // 部屋がないか、期限を過ぎているか。alarm が遅れていても、試合の途中で進行が止まっていても、期限を過ぎた部屋を開いて生き返らせない
   async gone() {
-    if (this.room && !this.room.nextAt && Date.now() >= this.dueAt()) await this.expire();
+    if (this.room && Date.now() >= this.expiresAt()) await this.expire();
     return !this.room;
   }
 
@@ -245,6 +248,7 @@ export class LiarsDiceRoom extends DurableObject {
   async ensureAlarm() {
     const { nextAt } = this.room;
     if (this.stepping) return;
+    if (!this.room.usedAt) { this.room.usedAt = Date.now(); this.save(); } // 期限ができる前の部屋。起点を1度だけ決める（決めないと、鳴るたびに先へ延びる）
     const at = await this.ctx.storage.getAlarm();
     if (this.stepping || !this.room || this.room.nextAt !== nextAt) return; // 調べている間に進んだ
     if (at === null || (nextAt && Date.now() > nextAt + ALARM_GRACE)) await this.ctx.storage.setAlarm(Math.max(this.dueAt(), Date.now()));
@@ -252,8 +256,8 @@ export class LiarsDiceRoom extends DurableObject {
 
   async alarm() {
     if (!this.room || this.stepping) return;
+    if (await this.gone()) return;
     if (Date.now() < this.dueAt()) return this.ctx.storage.setAlarm(this.dueAt());
-    if (!this.room.nextAt) return this.expire();
     this.stepping = true;
     try { await this.step(); } finally { this.stepping = false; }
   }
@@ -341,6 +345,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (m.role === "audience" && this.sockets("audience").length >= MAX_AUDIENCE) return hangUp(ws, CLOSED.full);
     ws.serializeAttachment({ role: m.role });
     await this.ensureAlarm();
+    if (await this.gone()) return hangUp(ws, CLOSED.gone);
     this.touch();
     // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く。観客の出入りは、ほかの人の画面に関係ない
     if (m.role === "audience") this.sendTo(ws, m.role); else this.broadcast();
@@ -370,6 +375,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (!role) return this.greet(ws, message);
     if (message !== "sync") return;
     await this.ensureAlarm();
+    if (await this.gone()) return hangUp(ws, CLOSED.gone);
     this.touch();
     this.sendTo(ws, role);
   }

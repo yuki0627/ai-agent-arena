@@ -259,6 +259,20 @@ t("保存期限: 最後に開いてから14日より早くは消えない。期�
   const r2 = await makeRoom(makeServer(), { blue: human("A"), red: ai("B") }), tab = await r2.socket("red"); await r2.post("blue", "start"); mock.timers.tick(15 * DAY); await r2.obj.webSocketMessage(tab.peer, "sync"); a.equal(tab.code, 4404); a.equal(r2.obj.room, null);
   const r3 = await makeRoom(makeServer(), { blue: human("A"), red: ai("B") }), gone = await r3.socket("red"); await r3.post("blue", "start"); mock.timers.tick(15 * DAY); await r3.obj.webSocketClose(gone.peer); a.equal(r3.obj.room, null); // 切れたことをきっかけに試合を始めない
 });
+t("保存期限: 自動の進行が止まったままでも、本文を待つ間に期限が来ても、期限を過ぎた部屋は消える", async () => {
+  for (const wake of [(r) => r.send("GET", "state", "blue"), (r) => r.ring()]) {
+    const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }); await r.post("spectator", "start"); a.ok(r.obj.room.nextAt); mock.timers.tick(15 * DAY); await wake(r); a.equal(r.obj.room, null); a.deepEqual(r.ctx.tables(), []);
+  }
+  for (const rings of [false, true]) {
+    const r = await makeRoom(makeServer()); mock.timers.tick(KEEP_MS + TOUCH_MS - 1); let open; const body = new ReadableStream({ start(c) { open = c; } });
+    const wait = r.obj.fetch(new Request(`https://x/api/rooms/${r.roomId}/config?role=blue`, { method: "POST", body, duplex: "half", headers: { authorization: `Bearer ${r.tokens.blue}`, "content-type": "application/json" } }));
+    await new Promise(setImmediate); mock.timers.tick(1); if (rings) await r.ring(); open.enqueue(new TextEncoder().encode('{"name":"Z"}')); open.close(); a.equal((await wait).status, 404); a.equal(r.obj.room, null);
+  }
+});
+t("保存期限: 期限ができる前の部屋は、最初の操作が断られても、そこから数えて消える", async () => {
+  const r = await makeRoom(makeServer()); delete r.obj.room.usedAt; r.obj.save(); r.ctx.alarmAt = null; r.restart();
+  a.equal((await r.post("audience", "start")).status, 403); r.restart(); a.equal(r.obj.room.usedAt, Date.now()); mock.timers.tick(KEEP_MS + TOUCH_MS); await r.ring(); a.equal(r.obj.room, null);
+});
 t("保存期限: 鍵が違う問い合わせや、断った操作では延びない", async () => {
   const r = await makeRoom(makeServer()), at = r.obj.room.usedAt; mock.timers.tick(DAY); a.equal((await r.post("audience", "start")).status, 403); a.equal((await r.post("blue", "move", {})).status, 409); a.equal((await r.post("blue", "config", { kind: "x" })).status, 400); await r.send("GET", "state", "blue", newToken()); await r.socket("blue", newToken()); await r.knock(); a.equal(r.obj.room.usedAt, at);
 });
