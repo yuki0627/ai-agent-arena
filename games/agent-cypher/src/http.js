@@ -8,7 +8,7 @@ export const failure = (status, code, message) => json({ error: { code, message 
 export const MAX_BODY = 8000; // 作戦300字と能力値に余裕を持たせた上限（バイト数）
 // 申告された長さは信用せず、届いた分を数えて、超えた所で受け取りをやめる
 export async function readBody(request) {
-  const tooLarge = () => new HttpError(413, "too_large", "送られた内容が長すぎます"), bad = () => new HttpError(400, "bad_json", "内容を読み取れません");
+  const tooLarge = () => new HttpError(413, "too_large", "送る内容が長すぎます。作戦を短くしてください"), bad = () => new HttpError(400, "bad_json", "送信に失敗しました。ページを読み込み直してください");
   if (Number(request.headers.get("content-length")) > MAX_BODY) throw tooLarge();
   if (!request.body) return {};
   const reader = request.body.getReader(), decoder = new TextDecoder();

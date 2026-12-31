@@ -16,11 +16,12 @@ export const CONDITIONS = {
   enemy_far: { label: () => "敵が遠い" },
   in_range: { label: () => "敵が射程内" },
   enemy_hp_below: { value: [1, 100, 40], label: (v) => `敵のHPが${v}以下` },
-  energy_below: { value: [1, 100, 30], label: (v) => `電力が${v}%以下` },
-  energy_above: { value: [1, 100, 50], label: (v) => `電力が${v}%以上` },
-  heat_above: { value: [1, 100, 70], label: (v) => `熱量が${v}以上` },
-  heat_below: { value: [1, 100, 50], label: (v) => `熱量が${v}以下` },
-  overheated: { label: () => "熱で攻撃できない" },
+  energy_below: { value: [1, 100, 30], label: (v) => `残りの電力が${v}%以下` },
+  energy_above: { value: [1, 100, 50], label: (v) => `残りの電力が${v}%以上` },
+  dash_short: { label: () => "ダッシュする電力が足りない" },
+  heat_above: { value: [1, 100, 70], label: (v) => `熱が${v}以上` },
+  heat_below: { value: [1, 100, 50], label: (v) => `熱が${v}以下` },
+  overheated: { label: () => "過熱で攻撃できない" },
   missile_left: { label: () => "ミサイルが残っている" },
   under_fire: { label: () => "攻撃を受けた直後" },
   incoming: { label: () => "弾が飛んできている" },
@@ -75,8 +76,9 @@ export function cleanRules(list) {
   return rules;
 }
 
-export const whenText = (rule) => rule.when.map((c) => CONDITIONS[c.kind].label(c.value)).join("・");
-export const doText = (rule) => `${rule.target ? `${TARGETS[rule.target]}に` : ""}${MOVES[rule.move ?? "auto"]}${ACTIONS[rule.do]}`;
+export const whenText = (rule) => rule.when.map((c) => CONDITIONS[c.kind].label(c.value)).join(" かつ ");
+const TO = { shoot: "を、", missile: "へ、", dash_side: "に対して、", dash_away: "から", retreat: "から" }; // 行動に合う助詞。ほかは「に」
+export const doText = (rule) => `${rule.target ? `${TARGETS[rule.target]}${TO[rule.do] ?? "に"}` : ""}${MOVES[rule.move ?? "auto"]}${ACTIONS[rule.do]}`;
 export const ruleText = (rule) => `${whenText(rule)} → ${doText(rule)}`;
 
 // 標準機の動き（ルールブック2ページ）。どの行にも当てはまらない時は、全機がこれに従う
@@ -88,7 +90,7 @@ export const STANDARD = cleanRules([
 ]);
 
 /* ---------- 言葉の一致での変換（AI が使えない時） ---------- */
-const zen = (t) => t.normalize("NFKC").replace(/\s+/g, " ");
+const zen = (t) => t.replace(/^\s*[①-⑳]\s*/gm, "").normalize("NFKC").replace(/[^\S\n]+/g, " ");
 const num = (t, re, d) => { const m = t.match(re); return m ? Number(m[1]) : d; };
 const FOE = "(?:敵|相手)", NOT_FOE_HP = /(?:敵|相手)の?(?:HP|体力|残り体力)/i;
 
@@ -106,7 +108,7 @@ const COND_WORDS = [
   [/回復(?:アイテム)?が?(?:あれば|出たら|出ていれば|出てい?る|出現したら|ある)/, () => ({ kind: "item_ready" })],
   [/(?:電力|エネルギー)[^、。]*?(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
   [/(?:電力|エネルギー)[^、。]*?(\d+)[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
-  [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "energy_below", value: 30 })],
+  [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "dash_short" })],
   [/(?:電力|エネルギー)が?(?:あれば|ある|足り|残って|十分)[^、。]*/, () => ({ kind: "energy_above", value: 40 })],
   [/(?:オーバーヒート|熱で(?:攻撃でき|撃て|止ま))[^、。]*/, () => ({ kind: "overheated" })],
   [/熱(?:量)?[^、。]*?(\d+)[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
@@ -147,6 +149,7 @@ const ACT_WORDS = [
 ];
 const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 
+const POWER = ["energy_below", "dash_short"]; // 電力が少ない時の条件。1つの行には1つだけ
 function readClause(clause, prev) {
   let rest = clause; const when = [];
   for (const [re, make] of COND_WORDS) {
@@ -160,8 +163,8 @@ function readClause(clause, prev) {
   const action = findAction(rest);
   if (!action) return null;
   // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
-  if (prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause) && when.every((c) => ["energy_below", "overheated"].includes(c.kind))) {
-    for (const c of prev.when) if (c.kind !== "always" && !when.some((x) => x.kind === c.kind)) when.push(c);
+  if (prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause) && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
+    for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
   }
   const rule = { when: when.length ? when : [{ kind: "always" }], do: action, source: clause };
   if (/離れ(?:ながら|つつ)|下がりながら|逃げながら|引き撃ち/.test(clause)) { rule.move = "away"; if (["retreat", "dash_away"].includes(action)) rule.do = "shoot"; }
@@ -175,10 +178,19 @@ function readClause(clause, prev) {
 }
 
 const HAS_COND = /(?:たら|れば|なら|とき|時|以外|まで|以降)/;
+// 改行は文の終わりとして扱う。ただし「円の外なら（改行）戻る」「止まって（改行）撃つ」のように、続きがある所では次の行へつなぐ
+const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
+function* sentences(text) {
+  for (const s of text.split(/[。;！!]+/)) {
+    let now = "";
+    for (const line of s.split("\n")) { now += line.trim(); if (now && !GOES_ON.test(now) && readClause(now, null)) { yield now; now = ""; } }
+    if (now) yield now;
+  }
+}
 export function wordRules(text) {
   const rules = [];
-  for (const sentence of zen(String(text ?? "")).split(/[。\n;！!]+/)) {
-    const parts = sentence.replace(/^\s*(?:\d+[.)、:]?|[①-⑩・\-])\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
+  for (const sentence of sentences(zen(String(text ?? "")))) {
+    const parts = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-]|\d{1,2}(?!\d|\s*(?:秒|対|機|体|人|%|割|発|つ|以)))\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
     // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
     const clauses = []; let now = "";
     for (const p of parts) {

@@ -66,7 +66,7 @@ t("AIが使えない時: 理由を付けて言葉の一致に切り替わり、�
   const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), d = (await r.post("compile", r.tokens.player, { text: "円の外なら戻る。敵が近ければ殴る。" })).body.draft;
   a.equal(d.by, "words"); a.ok(d.reason); a.equal(d.rules.length, 2); a.equal((await r.post("compile", r.tokens.player, { text: "こんにちは" })).status, 422);
   const k = makeServer({ ANTHROPIC_API_KEY: "sk-secret-value" }), q = await makeRoom(k, { mode: "battle", name: "ア" });
-  for (const [f, why] of [[async () => new Response("sk-secret-value", { status: 500 }), /500/], [async () => { throw new Error("sk-secret-value"); }, /通信/], [async () => Response.json({ content: [{ type: "text", text: "はい" }] }), /読み取れない/], [async () => Response.json({ stop_reason: "refusal", content: [] }), /控えた/]]) {
+  for (const [f, why] of [[async () => new Response("sk-secret-value", { status: 500 }), /500/], [async () => { throw new Error("sk-secret-value"); }, /通信/], [async () => Response.json({ content: [{ type: "text", text: "はい" }] }), /読み取れません/], [async () => Response.json({ stop_reason: "refusal", content: [] }), /控えました/]]) {
     globalThis.fetch = f; const got = await q.post("compile", q.tokens.player, { text: `敵が近ければ殴る。${why}` }); a.match(got.body.draft.reason, why); a.ok(!got.text.includes("sk-secret"));
   }
 });
@@ -76,14 +76,14 @@ t("AIの上限: 1人・部屋・1日のどれに達しても呼ばず、日が�
   const { s, seen } = await go({ AGENT_CYPHER_DAILY_LIMIT: "4" }, 3, 3); a.equal(seen.length, 4);
   mock.timers.tick(86400000); const r = await makeRoom(s, { mode: "battle", name: "ア" }); a.equal((await r.post("compile", r.tokens.player, { text: "敵を探す" })).body.draft.by, "ai");
 });
-t("作戦の秘密: 同意が無ければ、ほかの人・司会者・観戦・記録のどこにも文も条件も出ない。同意すれば対戦中から出る", async () => {
+t("作戦の秘密: 同意が無ければ、ほかの人・司会者・観戦・記録のどこにも文も条件も出ない。同意すれば、結果の画面に文だけが出る", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), other = await r.join("イ"), me = r.tokens.player;
   await r.post("compile", me, { text: SECRET }); await r.post("save", me, loadout("fox", { text: SECRET }));
   const eyes = [other, r.tokens.host, r.tokens.watch], ws = await r.socket(`auth ${other}`);
   const all = async () => { let out = JSON.stringify(ws.received); for (const k of eyes) { const v = await r.view(k); out += JSON.stringify(v); if (v.match && v.phase !== "lobby") out += (await r.record(v.match.no, k)).text; } return out; };
   a.ok(!(await all()).includes("紫のきつね")); await r.run("start", me); a.ok(!(await all()).includes("紫のきつね")); a.ok(!(await all()).includes("敵が近い → "));
   await r.run("skip", me); a.ok(!(await all()).includes("紫のきつね")); a.equal((await r.view(other)).me.used.rules.some((x) => x.source?.includes("紫")), false);
-  await r.post("consent", me, { consent: true }); a.ok((await all()).includes("紫のきつね"));
+  await r.post("consent", me, { consent: true }); const open = await all(); a.ok(open.includes("紫のきつね")); a.ok(!open.includes("敵が近い → "));
 });
 t("つなぐ: 鍵は最初のメッセージで渡す。違えば切り、鍵を送るまで何も届かない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), quiet = await r.socket(), bad = await r.socket(`auth ${"a".repeat(22)}`), ok = await r.socket(`auth ${r.tokens.watch}`);
@@ -116,8 +116,8 @@ t("大会: 締め切った後は型と能力を変えられず、直せるのは
 t("大会: 反則は合計点に効き、取り消せる。再試合は同じ位置で戦い、対戦中は結果が漏れない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host; await r.join("ア"); await r.run("start", host); await r.run("next", host); await r.run("start", host);
   let v = await r.view(host); a.equal(v.match.rows, undefined); a.deepEqual(v.cup.qual[0], []); r.restart(); await r.ring(); v = await r.view(host); const top = v.match.rows[0].id, slots = v.match.slots;
-  await r.run("dq", host, { id: top }); v = await r.view(host); a.equal(v.match.rows.at(-1).id, top); a.equal(v.cup.qual[0].find((x) => x.id === top).points, 0);
-  await r.run("dq", host, { id: top }); a.equal((await r.view(host)).match.rows[0].id, top);
+  await r.run("dq", host, { id: top, dq: true }); await r.run("dq", host, { id: top, dq: true }); a.equal((await r.run("dq", host, { id: top })).status, 400); v = await r.view(host); a.equal(v.match.rows.at(-1).id, top); a.equal(v.cup.qual[0].find((x) => x.id === top).points, 0);
+  await r.run("dq", host, { id: top, dq: false }); a.equal((await r.view(host)).match.rows[0].id, top);
   await r.run("redo", host); v = await r.view(host); a.equal(v.phase, "battle"); a.deepEqual(v.match.slots, slots); a.equal(v.match.no, 2);
 });
 t("人気賞: 1人1票、選び直せる。自分には入れられない", async () => {
@@ -134,4 +134,40 @@ t("入口: 部屋の画面だけに index.html を返し、部屋を持たない
   const s = makeServer(), id = "a".repeat(22); for (const p of ["host", "watch", "join", "play"]) a.match((await s.call("GET", `/${p}/${id}`)).text, /agent-cypher/);
   a.equal((await s.call("GET", `/admin/${id}`)).status, 404); a.equal((await s.call("GET", "/api/rooms")).status, 405); a.equal((await s.call("POST", "/api/rooms", null, { mode: "x" })).status, 400);
   const res = await worker.fetch(new Request(`https://arena.test${BASE}/api/rooms`, { method: "POST", body: "{}" }), { ASSETS: s.env.ASSETS }); a.equal(res.status, 503);
+});
+t("修正の締め切り: 保存の受付と次へ進む予約は、同じ時刻に終わる", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, p = await r.join("ア"); await r.run("start", host);
+  for (let v = await r.view(host); !(v.phase === "edit" && (await r.view(p)).me.canEdit); v = await r.view(host)) await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host);
+  const { until } = (await r.view(host)).edit, at = r.entry.ctx.alarmAt; a.ok(at > until && at - until < 1000);
+  mock.timers.tick(at - 1 - Date.now()); await r.entry.obj.alarm(); a.equal((await r.view(p)).me.canEdit, true); a.equal((await r.post("save", p, loadout("eagle"))).status, 200);
+  mock.timers.tick(1); a.equal((await r.view(p)).me.canEdit, false); a.equal((await r.post("save", p, loadout("eagle"))).status, 409); await r.entry.obj.alarm(); a.notEqual((await r.view(host)).phase, "edit");
+});
+t("AIの返事を待つ間に場面が変わったら、その下書きは残さない", async () => {
+  const s = makeServer({ ANTHROPIC_API_KEY: "k" }), r = await makeRoom(s, { mode: "battle", name: "ア" }), me = r.tokens.player; let answer;
+  globalThis.fetch = () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify({ rules: [{ when: [], do: "search" }] }) }] })); });
+  const wait = r.post("compile", me, { text: "敵を探す" }); while (!answer) await new Promise((ok) => setImmediate(ok));
+  await r.run("start", me); answer(); a.equal((await wait).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
+  await r.run("skip", me); await r.run("again", me, { edit: true }); answer = null; const late = r.post("compile", me, { text: "敵を探す2" }); while (!answer) await new Promise((ok) => setImmediate(ok)); // 待つ間に1戦して、また直せる場面に戻った
+  await r.run("start", me); await r.run("skip", me); await r.run("again", me, { edit: true }); answer(); a.equal((await late).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
+});
+t("1日の上限で Claude を呼ばなかった分は、1人と部屋の回数に数えない", async () => {
+  const s = makeServer({ ANTHROPIC_API_KEY: "k", AGENT_CYPHER_DAILY_LIMIT: "0" }), r = await makeRoom(s, { mode: "battle", name: "ア" }); claude([]);
+  for (let i = 0; i < 3; i++) a.match((await r.post("compile", r.tokens.player, { text: `敵を探す${i}` })).body.draft.reason, /1日/);
+  a.equal(r.entry.obj.room.aiCalls, 0); a.equal(r.entry.obj.room.players[0].aiCalls, 0);
+});
+t("参加を取り消された席の鍵は使えなくなり、参加用のURLから入り直せる", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), { id } = (await r.view(p)).me;
+  await r.run("remove", r.tokens.host, { id }); const gone = await s.call("GET", `/api/rooms/${r.roomId}/state`, p); a.equal(gone.status, 401); a.equal(gone.body.error.code, "bad_token"); a.equal((await r.view(await r.join("ア"))).me.name, "ア");
+});
+t("大会の作戦の公開: 同意した20人でも、出るのは結果の画面の4人の分だけ。対戦中・合計・修正・投票では出ない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host;
+  for (let i = 0; i < 20; i++) await r.post("save", await r.join(`参加${i}`), loadout("fox", { consent: true }));
+  await r.run("start", host); const seen = {};
+  for (let v = await r.view(host); ; v = await r.view(host)) {
+    const open = v.entrants.filter((e) => e.plan).map((e) => e.id).sort(); seen[v.phase] = open.length;
+    if (v.phase === "result") a.deepEqual(open, [...v.match.players].sort());
+    if (v.phase === "champion") { a.deepEqual(open, [v.cup.champion]); break; }
+    await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host);
+  }
+  a.deepEqual(seen, { draw: 0, ready: 0, battle: 0, result: 4, table: 0, edit: 0, vote: 0, champion: 1 });
 });

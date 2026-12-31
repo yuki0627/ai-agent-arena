@@ -85,10 +85,10 @@ export class AgentCypherRoom extends DurableObject {
   async fetch(request) {
     try {
       const { pathname } = new URL(request.url), [, area, , , action, arg] = pathname.split("/");
-      if (!this.room) throw no(404, "no_room", "この部屋は見つかりません。期限が切れたか、URLが途中で切れています");
+      if (!this.room) throw no(404, "no_room", "この部屋は見つかりません");
       if (area === "ws") return this.connect();
       const who = this.whoIs(bearer(request));
-      if (!who) throw no(401, "bad_token", "このURLでは入れません。もらったURLを最後まで開いているか確かめてください");
+      if (!who) throw no(401, "bad_token", "このURLでは入れません");
       await this.ensureAlarm();
       if (action === "record") return this.record(who, arg);
       if (action !== "state") { const extra = await this.act(action, who, await readBody(request)); return json({ ...extra, view: this.viewOf(this.fresh(who)) }); }
@@ -96,7 +96,7 @@ export class AgentCypherRoom extends DurableObject {
     } catch (e) {
       if (e instanceof HttpError) return failure(e.status, e.code, e.message);
       console.error("room_error", e?.name);
-      return failure(500, "internal", "サーバーで問題が起きました");
+      return failure(500, "internal", "サーバーで問題が起きました。ページを読み込み直して、もう一度押してください");
     }
   }
   fresh(who) { return who.player ? { role: "player", player: this.room.players.find((p) => p.id === who.player.id) } : who; }
@@ -108,8 +108,8 @@ export class AgentCypherRoom extends DurableObject {
       return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote }[action].call(this, who.player, body);
     }
     const run = { start: this.start, next: this.next, skip: this.skip, redo: this.redo, dq: this.dq, again: this.again, remove: this.remove }[action];
-    if (!run) throw no(404, "not_found", "見つかりません");
-    if (who.role !== "host" && !who.player?.owner) throw no(403, "forbidden", "司会者だけができる操作です");
+    if (!run) throw no(404, "not_found", "この操作はありません。ページを読み込み直してください");
+    if (who.role !== "host" && !who.player?.owner) throw no(403, "forbidden", "部屋を作った人（大会では司会者）だけができる操作です");
     // 古い画面からの操作や、二度押しで場面を飛ばさない
     if (body.step !== this.room.step) throw no(409, "stale", "画面が古くなっていました。いまの場面を見て、もう一度押してください");
     return run.call(this, body);
@@ -142,41 +142,45 @@ export class AgentCypherRoom extends DurableObject {
   }
 
   /* ---------- 作戦 ---------- */
+  // 場面が終わる時刻。修正だけは、締め切り際に送った分が届くまで少し待つ。保存の受付も、次へ進む予約も、この時刻を使う
+  dueAt() { const { phase, nextAt } = this.room; return nextAt && nextAt + (phase === "edit" ? GRACE_MS : 0); }
   canEdit(p) {
     const r = this.room;
     if (r.phase === "lobby") return true;
-    return r.phase === "edit" && r.editing.includes(p.id) && Date.now() <= r.nextAt + GRACE_MS;
+    return r.phase === "edit" && r.editing.includes(p.id) && Date.now() < this.dueAt();
   }
-  mustEdit(p) { if (!this.canEdit(p)) throw no(409, "locked", "いまは作戦を変えられません。直せるのは、司会者が合図した60秒の間だけです"); }
+  mustEdit(p) { if (!this.canEdit(p)) throw no(409, "locked", "いまは作戦を変えられません。次に作戦を直す画面が出るまで待ってください"); }
 
   async compile(p, body) {
     this.mustEdit(p);
-    const text = readText(body.text);
+    const text = readText(body.text), { step } = this.room;
     const known = [p.draft, p.loadout].find((d) => d?.text === text && d.by !== "words") ?? (presetOf(text) ? { rules: presetOf(text), by: "preset" } : null);
     if (known) { p.draft = { text, rules: known.rules, by: known.by ?? "preset", reason: null }; this.save(); return { draft: p.draft }; } // 同じ文なら、もう一度AIを呼ばない
     if (this.asking.has(p.id)) throw no(409, "busy", "いま読み取っています。少し待ってください");
     this.asking.add(p.id);
     let draft;
     try { draft = { text, rules: await this.askAi(p, text), by: "ai", reason: null }; } catch (e) {
-      const reason = e instanceof AiError ? e.reason : "内部エラー";
+      const reason = e instanceof AiError ? e.reason : "読み取りの途中で問題が起きました";
       console.warn("compile_fallback", e instanceof AiError ? e.code : "unexpected");
       draft = { text, rules: wordRules(text), by: "words", reason };
     } finally { this.asking.delete(p.id); }
     if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、条件と行動を書いてください");
     if (!this.room.players.includes(p)) throw no(409, "gone", "参加が取り消されました");
+    if (!this.canEdit(p) || step !== this.room.step) throw no(409, "late", "読み取りが終わる前に、場面が変わりました。出場するのは、前に保存した作戦です"); // 待つ間に場面が変わった
     p.draft = draft; this.save();
     return { draft };
   }
   async askAi(p, text) {
     const r = this.room;
-    if (!this.env.ANTHROPIC_API_KEY) throw new AiError("no_key", "AIにつながっていない");
-    if (p.aiCalls >= LIMITS.player) throw new AiError("player_limit", "1人あたりのAIの回数の上限");
-    if (r.aiCalls >= roomLimit(this.env, r.mode)) throw new AiError("room_limit", "この部屋のAIの回数の上限");
+    if (!this.env.ANTHROPIC_API_KEY) throw new AiError("no_key", "AIにつながっていません");
+    if (p.aiCalls >= LIMITS.player) throw new AiError("player_limit", "1人がAIを使える回数の上限に達しました");
+    if (r.aiCalls >= roomLimit(this.env, r.mode)) throw new AiError("room_limit", "この部屋でAIを使える回数の上限に達しました");
     p.aiCalls++; r.aiCalls++; this.save(); // 途中で落ちても数え漏れないよう、呼ぶ前に保存する
+    const back = (code, reason) => { p.aiCalls--; r.aiCalls--; this.save(); return new AiError(code, reason); }; // Claude を呼ばなかった分は、数えない
     let ok;
     // 数える部屋につながらない時は呼ばない（費用の安全弁なので、止める側に倒す）
-    try { ok = await this.env.AGENT_CYPHER_ROOM.getByName(QUOTA_ID).takeDailyCall(); } catch { throw new AiError("quota", "AIの回数を確かめられない"); }
-    if (!ok) throw new AiError("daily_limit", "全体の1日のAIの回数の上限");
+    try { ok = await this.env.AGENT_CYPHER_ROOM.getByName(QUOTA_ID).takeDailyCall(); } catch { throw back("quota", "AIの残り回数を確かめられませんでした"); }
+    if (!ok) throw back("daily_limit", "全員で1日にAIを使える回数の上限に達しました");
     return askClaude(this.env, text);
   }
   async saveLoadout(p, body) {
@@ -215,7 +219,7 @@ export class AgentCypherRoom extends DurableObject {
       r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [] };
       return this.fight();
     }
-    if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません");
+    if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません。ページを読み込み直して、いまの場面を確かめてください");
     return this.fight();
   }
   async fight() {
@@ -243,16 +247,18 @@ export class AgentCypherRoom extends DurableObject {
       this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null);
       if (to.phase === "edit") r.editing = to.who;
     } else if (r.phase === "vote") this.go("champion");
-    else throw no(409, "wrong_phase", "いまは進めません");
+    else throw no(409, "wrong_phase", "いまは進めません。ページを読み込み直して、いまの場面を確かめてください");
     await this.commit();
   }
   async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.go("result"); await this.commit(); }
   // 記録が見られなかった時など。同じ位置・同じ作戦で、もう一度
   async redo() { if (this.room.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます"); return this.fight(); }
+  // 反則にする・取り消すを、はっきり指定して受け取る。二重に届いても結果は変わらない
   async dq(body) {
     const r = this.room, i = r.match?.players.indexOf(body.id) ?? -1;
     if (r.phase !== "result" || !r.cup || i < 0) throw no(409, "wrong_phase", "大会の結果の画面でだけできます");
-    r.match.dq = r.match.dq.includes(i) ? r.match.dq.filter((x) => x !== i) : [...r.match.dq, i];
+    if (typeof body.dq !== "boolean") throw no(400, "bad_dq", "反則にするか、取り消すかを選んでください");
+    r.match.dq = r.match.dq.filter((x) => x !== i); if (body.dq) r.match.dq.push(i);
     await this.commit();
   }
   // 大会ではない部屋の再戦。{edit:true} なら作戦を直す画面へ戻す
@@ -277,15 +283,15 @@ export class AgentCypherRoom extends DurableObject {
     this.save(); const scheduled = this.schedule(); this.broadcast(); await scheduled;
   }
   async schedule() {
-    const at = Math.min(this.room.nextAt ?? Infinity, this.room.expiresAt);
+    const at = Math.min(this.dueAt() ?? Infinity, this.room.expiresAt);
     if (this.alarmAt !== at) { this.alarmAt = at; await this.ctx.storage.setAlarm(at); }
   }
   // 予約が失われていた時の備え。画面からの問い合わせのたびに調べる
-  async ensureAlarm() { const { nextAt } = this.room; if (nextAt && Date.now() > nextAt + 2000) await this.alarm(); }
+  async ensureAlarm() { const due = this.dueAt(); if (due && Date.now() > due + 2000) await this.alarm(); }
   async alarm() {
     const r = this.room; this.alarmAt = null;
     if (!r) return;
-    if (r.nextAt && Date.now() >= r.nextAt) {
+    if (r.nextAt && Date.now() >= this.dueAt()) {
       if (r.phase === "battle") { this.go("result"); return this.commit(); }
       if (r.phase === "edit") return this.next();
       r.nextAt = null;
@@ -313,7 +319,7 @@ export class AgentCypherRoom extends DurableObject {
   }
   sockets(test) { return this.ctx.getWebSockets().filter((ws) => { const a = ws.readyState < 2 && ws.deserializeAttachment(); return a?.role && test(a); }); }
   here() { return Object.fromEntries(this.sockets((a) => a.id).map((ws) => [ws.deserializeAttachment().id, true])); }
-  viewOf(who) { return buildView(this.room, who, { now: Date.now(), here: this.here(), aiReady: !!this.env.ANTHROPIC_API_KEY }); }
+  viewOf(who) { return buildView(this.room, who, { now: Date.now(), here: this.here(), canEdit: !!who.player && this.canEdit(who.player), aiReady: !!this.env.ANTHROPIC_API_KEY }); }
   send(ws, cache = new Map()) {
     const a = ws.deserializeAttachment(), key = a.id ?? a.role;
     if (!cache.has(key)) { const player = a.id && this.room.players.find((p) => p.id === a.id); cache.set(key, a.id && !player ? null : JSON.stringify({ type: "view", view: this.viewOf({ role: a.role, player }) })); }

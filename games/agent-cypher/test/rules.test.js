@@ -9,10 +9,16 @@ const same = (text, want) => a.deepEqual(brief(wordRules(text)), want, text);
 
 t("言葉の一致: よくある書き方", () => {
   same("円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。", ["outside_zone>return_zone", "enemy_close>melee", "enemy_far>shoot"]);
-  same("円の外なら最優先で戻る。敵が近いときは横にダッシュする。電力が足りなければ格闘する。それ以外は敵を探す。", ["outside_zone>return_zone", "enemy_close>dash_side", "energy_below30+enemy_close>melee", "always>search"]);
+  same("円の外なら最優先で戻る。敵が近いときは横にダッシュする。電力が足りなければ格闘する。それ以外は敵を探す。", ["outside_zone>return_zone", "enemy_close>dash_side", "dash_short+enemy_close>melee", "always>search"]);
   same("敵が近ければ殴る、遠ければミサイル、いなければ中央へ", ["enemy_close>melee", "enemy_far>missile", "always>go_center"]);
   same("HPが30以下で回復があれば取りに行く！\n敵のHPが50以下なら突撃", ["hp_below30+item_ready>get_item", "enemy_hp_below50>dash_in"]);
   same("とにかく逃げ回る", ["always>retreat"]);
+  same("30秒以降は中央に向かう。30秒までは隠れる。1対1なら殴る。", ["time_after30>go_center", "time_before30>hide", "alive_at_most2>melee"]); // 数字で始まる条件を、行の番号と間違えない
+  same("1. 円の外なら戻る\n2) 敵が近ければ殴る\n③遠ければ撃つ", ["outside_zone>return_zone", "enemy_close>melee", "enemy_far>shoot"]);
+  same("1近ければ殴る。2遠ければ撃つ。3 敵を探す", ["enemy_close>melee", "enemy_far>shoot", "always>search"]);
+  same("敵が射程内なら止まって\n撃つ\nダッシュで\n離れる", ["in_range>shoot/stop", "always>dash_away"]);
+  same("電力が足りなければ殴る。電力が50%以下なら逃げる。", ["dash_short>melee", "energy_below50>retreat"]);
+  same("円の外なら\n戻る\n敵が見えたら撃つ", ["outside_zone>return_zone", "enemy_visible>shoot"]); // 文の途中の改行
 });
 t("言葉の一致: 6つの型の見本は、人が決めた変換と同じになる", () => {
   for (const [id, x] of Object.entries(TYPES)) a.deepEqual(brief(wordRules(x.text)), brief(x.rules), id);
@@ -32,4 +38,8 @@ t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、
 t("戦闘の計算は、作戦に使える行動をすべて知っている。文にもできる", () => {
   a.deepEqual([...ACT].sort(), Object.keys(ACTIONS).sort());
   for (const kind of Object.keys(CONDITIONS)) a.match(ruleText(cleanRules([{ when: [{ kind }], do: "shoot" }])[0]), /^[^→]+ → 撃つ$/);
+});
+t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () => {
+  const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
+  a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
 });

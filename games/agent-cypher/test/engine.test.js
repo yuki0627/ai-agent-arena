@@ -90,3 +90,18 @@ t("再生: 開始前は0、終わりは最後の刻み。時間は戻らない",
 t("釣り合い: 見本の作戦でも、型と作戦を混ぜても、勝率が1つの型に偏りすぎない", () => {
   for (const plan of ["own", "mixed"]) { const m = measure(6, plan); for (const id of TYPE_IDS) { const w = m.stat[id].win / m.stat[id].n; a.ok(w > 0.08 && w < 0.5, `${plan} ${id} ${w}`); } }
 });
+t("ダッシュで動いた瞬間は、最後の一歩まで弾も格闘も当たらない", () => {
+  let dashes = 0;
+  for (let i = 0; i < 80; i++) {
+    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 5000 + i);
+    for (const d of r.events) if (d.type === "dash") { dashes++; const end = d.t + Math.round(TUNE.dash.seconds * TICK); a.ok(!r.events.some((e) => e.type === "hit" && e.to === d.by && e.t >= d.t && e.t < end), `種${5000 + i} ${d.t}`); }
+  }
+  a.ok(dashes > 200);
+});
+t("「円の外にいる」は、ダメージを受ける位置とぴったり同じ。電力の割合は画面の数字と同じ", () => {
+  const watch = (kind, value) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind, value }], do: "go_center" }, { when: [{ kind: "always" }], do: "wait" }] }), r = simulate([watch("outside_zone"), still(), still(), still()], 1);
+  const start = r.frames.findIndex((f) => f[0] && f[0][7] === 0), at = Math.hypot(SPAWNS[0].x, SPAWNS[0].y); let tick = 0; while (zoneRadius(tick / TICK) >= at) tick++;
+  a.ok(start * 2 >= tick && start * 2 <= tick + 3, `${start * 2} / ${tick}`);
+  const low = { stats: { attack: 30, speed: 30, armor: 20, sensor: 10, power: 10 }, rules: [{ when: [{ kind: "energy_below", value: 30 }], do: "go_center" }, { when: [{ kind: "dash_short" }], do: "wait" }, { when: [{ kind: "always" }], do: "dash_side" }] }, q = simulate([low, still(), still(), still()], 1);
+  for (const f of q.frames) if (f[0] && f[0][7] === 0) a.ok(f[0][6] <= 31); a.ok(q.frames.some((f) => f[0] && f[0][7] === 1 && f[0][6] > 30));
+});

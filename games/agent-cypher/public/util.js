@@ -30,7 +30,7 @@ export async function call(method, path, token, body) {
     res = await fetch(BASE + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) });
     data = await res.json();
   } catch { throw new ApiError("network", "通信できませんでした。電波を確かめて、もう一度押してください"); }
-  if (!res.ok) throw new ApiError(data.error?.code, data.error?.message ?? "うまくいきませんでした");
+  if (!res.ok) throw new ApiError(data.error?.code, data.error?.message ?? "うまくいきませんでした。ページを読み込み直して、もう一度押してください");
   return data;
 }
 export const pageUrl = (role, room, token) => `${BASE}/${role}/${room}#${token}`;
@@ -38,13 +38,14 @@ export const pageUrl = (role, room, token) => `${BASE}/${role}/${room}#${token}`
 // 使えない設定のブラウザでも、画面は止めない
 export const store = {
   get(key) { try { return JSON.parse(localStorage.getItem(`agent-cypher:${key}`)); } catch { return null; } },
+  del(key) { try { localStorage.removeItem(`agent-cypher:${key}`); } catch { /* もともと覚えていない */ } },
   set(key, value) { try { localStorage.setItem(`agent-cypher:${key}`, JSON.stringify(value)); } catch { /* 覚えないだけ */ } },
 };
 
 // ボタンを押している間は二度押しさせず、失敗は画面の下に出す
 export function button(label, cls, run) {
   const b = h("button", { type: "button", class: `btn ${cls}` }, label);
-  b.addEventListener("click", async () => { if (b.disabled) return; b.disabled = true; try { await run(b); } catch (e) { toast(e instanceof ApiError ? e.message : "うまくいきませんでした"); if (!(e instanceof ApiError)) console.error(e); } finally { b.disabled = false; } });
+  b.addEventListener("click", async () => { if (b.disabled) return; b.disabled = true; try { await run(b); } catch (e) { toast(e instanceof ApiError ? e.message : "うまくいきませんでした。ページを読み込み直して、もう一度押してください"); if (!(e instanceof ApiError)) console.error(e); } finally { b.disabled = false; } });
   return b;
 }
 
@@ -56,7 +57,9 @@ export function joinRoom(room, token, onView, onEnd) {
     if (delay <= best) { best = delay; skew = v.now + delay / 2 - Date.now(); }
     view = v; onView(v);
   };
-  const fail = (e) => { if (["no_room", "bad_token"].includes(e.code)) { ended = true; ws?.close(); onEnd(e.message); } else throw e; };
+  // 入れなくなった席は忘れる。残すと、QRコードを読み直しても古い席へ送られ、参加し直せない
+  const forget = () => { if (store.get(`seat:${room}`) === token) store.del(`seat:${room}`); };
+  const fail = (e) => { if (["no_room", "bad_token"].includes(e.code)) { ended = true; ws?.close(); forget(); onEnd(e.message); } else throw e; };
   const api = {
     now: () => Date.now() + skew,
     get view() { return view; },
@@ -71,8 +74,8 @@ export function joinRoom(room, token, onView, onEnd) {
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
     ws.onmessage = (e) => { if (e.data !== "pong") got(JSON.parse(e.data).view, 80); };
     ws.onclose = (e) => {
-      if (e.code === 4001) { ended = true; return onEnd("司会者が参加を取り消しました"); }
-      if (e.code === 4004) { ended = true; return onEnd("この部屋は期限が切れました"); }
+      if (e.code === 4001) { ended = true; forget(); return onEnd("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。"); }
+      if (e.code === 4004) { ended = true; forget(); return onEnd("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。"); }
       if (ended) return;
       document.body.classList.add("offline");
       setTimeout(() => { open(); api.refresh().catch(() => {}); }, Math.min(8000, 500 * 2 ** tries++));

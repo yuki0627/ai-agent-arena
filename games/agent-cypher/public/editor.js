@@ -10,27 +10,29 @@ const size = (t) => [...t].length;
 const BY = { ai: "AIが読み取った行動", preset: "見本の作戦の行動" };
 
 export function rulesView(d) {
-  return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "言葉の一致で読み取った行動" : BY[d.by] ?? BY.preset),
-    d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えない"}ため、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
+  return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "AIを使わず、決まった言葉から作った行動" : BY[d.by] ?? BY.preset),
+    d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
     h("ol", {}, d.rules.map((r) => { const [a, b] = ruleText(r).split(" → "); return h("li", {}, h("span", { class: "if" }, a), h("b", {}, b), r.source && h("small", {}, r.source)); })));
 }
 
-// 練習。通信せず、この端末の中だけで計算する
+// 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
+let closeNow = null;
+export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
 export function practice(loadout, name) {
   const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed), from = performance.now();
-  let arena; const close = () => { arena.stop(); box.remove(); document.body.classList.remove("locked"); };
+  let arena; const close = () => { arena.stop(); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"), soundButton()));
   arena = createArena({ rec, me: 0, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
     after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } });
-  box.append(arena.root, after, h("div", { class: "row quit" }, button("練習をやめる", "ghost", close))); document.body.append(box); document.body.classList.add("locked");
+  box.append(arena.root, after, h("div", { class: "row quit" }, button("練習をやめる", "ghost", close))); document.body.append(box); document.body.classList.add("locked"); closeNow = close;
 }
 // どの行がどれだけ働いたか。本人にだけ見せる
 export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) || 1) {
   const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, `${Math.round((n / total) * 100)}%`));
-  return h("div", { class: "used" }, h("h4", {}, "作戦の働いた割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("標", "標準の動き", used[0] ?? 0)));
+  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き（どの行にも当てはまらない時）", used[0] ?? 0)));
 }
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない
@@ -39,13 +41,16 @@ export function createEditor({ api, me, locked }) {
   const s = { type: locked ? me.loadout?.type ?? "standard" : base.type, stats: { ...(locked && me.loadout ? me.loadout.stats : base.stats) }, read: me.loadout ? { text: me.loadout.text, rules: me.loadout.rules, by: me.loadout.by } : null };
   const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
   text.value = locked ? me.draft?.text ?? me.loadout?.text ?? "" : base.text;
+  // 保存の時、サーバーは読み取ったばかりの下書きを先に使う。画面も同じものを見せる
+  const unsaved = me.draft?.text === text.value && JSON.stringify(me.draft.rules) !== JSON.stringify(me.loadout?.rules);
+  if (unsaved) { s.read = me.draft; status.textContent = "前に読み取った、まだ保存していない作戦です。使うなら保存してください。"; }
   const agree = h("input", { type: "checkbox", checked: me.consent });
   const face = h("div", { class: "bigface" }), sliders = {}, cards = {};
   const known = () => (s.read?.text === text.value ? s.read : Object.values(TYPES).find((t) => t.text === text.value) ? { text: text.value, rules: Object.values(TYPES).find((t) => t.text === text.value).rules, by: "preset" } : null);
 
   const readBtn = button("作戦を読み取る", "", async () => { status.textContent = "読み取っています…"; try { s.read = (await api.post("compile", { text: text.value })).draft; status.textContent = "下の順番で動きます。合っていたら保存してください。"; } catch (e) { status.textContent = ""; throw e; } paint(); out.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const tryBtn = button("練習する", "", () => { const r = known(); if (!r) return toast("先に「作戦を読み取る」を押してください"); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name); });
-  let saved = me.loadout && { type: s.type, stats: { ...s.stats }, text: text.value, consent: me.consent };
+  let saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
   const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify(saved) === JSON.stringify(now());
   // 保存できたら true。書きかけのまま始めてしまわないよう、開始のボタンからも呼ぶ
   const save = async () => {
@@ -57,10 +62,10 @@ export function createEditor({ api, me, locked }) {
   const paint = () => {
     const n = size(text.value), sum = STATS.reduce((a, k) => a + s.stats[k], 0), r = known();
     count.textContent = `${n} / ${MAX_TEXT}字`; count.classList.toggle("over", n > MAX_TEXT);
-    left.textContent = sum === RULE.STAT_TOTAL ? "合計100。ちょうどです" : sum < RULE.STAT_TOTAL ? `あと${RULE.STAT_TOTAL - sum}振り分けてください` : `${sum - RULE.STAT_TOTAL}減らしてください`; left.classList.toggle("bad", sum !== RULE.STAT_TOTAL);
+    left.textContent = sum === RULE.STAT_TOTAL ? "合計100。ちょうどです" : sum < RULE.STAT_TOTAL ? `能力の点が、あと${RULE.STAT_TOTAL - sum}残っています` : `能力の点を、合わせて${sum - RULE.STAT_TOTAL}減らしてください`; left.classList.toggle("bad", sum !== RULE.STAT_TOTAL);
     for (const k of STATS) if (sliders[k]) { sliders[k].range.value = s.stats[k]; sliders[k].num.textContent = s.stats[k]; }
     for (const id of TYPE_IDS) cards[id]?.setAttribute("aria-pressed", String(id === s.type));
-    out.replaceChildren(r ? rulesView(r) : h("p", { class: "note" }, text.value.trim() ? "書いた作戦は、まだ読み取っていません。" : "作戦を書いてください。"));
+    out.replaceChildren(r ? rulesView(r) : h("p", { class: "note" }, text.value.trim() ? "書いた作戦は、まだ読み取っていません。" : "「作戦を読み取る」を押すと、書いた文を「条件 → 行動」の順番に直します。"));
     readBtn.classList.toggle("go", !r); saveBtn.classList.toggle("go", !!r); face.replaceChildren(robot(s.type, "#e8431a"), h("strong", {}, typeName(s.type)), h("span", {}, TYPES[s.type]?.plan ?? "基本の動き"));
   };
   text.addEventListener("input", () => { status.textContent = ""; paint(); });
@@ -74,7 +79,7 @@ export function createEditor({ api, me, locked }) {
     h("section", { class: "block" }, h("h3", {}, h("label", { for: "plan" }, "作戦を書く"), count), text,
       h("div", { class: "phrases" }, h("small", {}, "押すと、文を足せます"), h("div", {}, PHRASES.map((p) => h("button", { type: "button", onclick: () => { text.value = `${text.value.trimEnd()}${text.value.trim() ? "\n" : ""}${p}`; status.textContent = ""; paint(); } }, p)))),
       !locked && h("button", { type: "button", class: "mini", onclick: () => { text.value = TYPES[s.type].text; paint(); } }, "この型の見本に戻す"),
-      out, h("label", { class: "agree" }, agree, h("span", {}, "作戦の文を、対戦中と結果の画面で全員に見せてよい"))),
+      out, h("label", { class: "agree" }, agree, h("span", {}, "作戦の文を全員に見せてよい（自分が出た戦いの結果と、優勝した時の画面）"))),
     h("div", { class: "actions" }, status, h("div", { class: "row" }, readBtn, tryBtn, saveBtn)),
   ];
   paint();

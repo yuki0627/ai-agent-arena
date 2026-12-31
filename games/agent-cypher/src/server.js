@@ -20,7 +20,7 @@ async function createRoom(request, env) {
 
 async function route(request, env, { page }) {
   const { pathname } = new URL(request.url), { method } = request;
-  const only = (m) => { if (method !== m) throw new HttpError(405, "method", "この操作はできません"); };
+  const only = (m) => { if (method !== m) throw new HttpError(405, "method", "この操作はできません。ページを読み込み直してください"); };
   if (/^\/(api|ws)(\/|$)/.test(pathname)) {
     if (!env.AGENT_CYPHER_ROOM) throw new HttpError(503, "unavailable", "ここでは遊べません。ゲーム一覧から開き直してください"); // 以前からある Worker（wrangler.legacy.jsonc）には部屋がない
     if (pathname === "/api/rooms") { only("POST"); return createRoom(request, env); }
@@ -31,7 +31,7 @@ async function route(request, env, { page }) {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "upgrade", "WebSocketで接続してください");
       return env.AGENT_CYPHER_ROOM.getByName(ws[1]).fetch(request);
     }
-    throw new HttpError(404, "not_found", "見つかりません");
+    throw new HttpError(404, "not_found", "見つかりません。ページを読み込み直してください");
   }
   return PAGE.test(pathname) ? page() : null; // 中身は public/app.js が URL を見て決める
 }

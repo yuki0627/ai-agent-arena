@@ -1,14 +1,14 @@
 // 役割ごとに、見せてよいものだけを組み立てる。作戦を守る境目はここ。
-//   作戦の文と行動の一覧は、本人と、本人が公開に同意した時（対戦中と結果の画面）にだけ出す。
+//   作戦の文と行動の一覧は、本人と、本人が公開に同意した時にだけ出す。
+//   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
 import { matchLabel, qualifiers, scored, stageMatches, totals, favorites, STAGE } from "./cup.js";
-import { ruleText } from "../public/rules.js";
 
-const OPEN_PHASES = ["battle", "result", "table", "vote", "champion"];
+const planIsOpen = (r, id) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id);
 
 function entrant(r, p, here) {
   const l = p.loadout, x = { id: p.id, name: p.name, type: l?.type ?? "standard", bot: !!p.bot, saved: !!l, here: !!here[p.id] };
   if (r.phase !== "lobby") x.stats = l?.stats ?? null;
-  if (!p.bot && p.consent && l && OPEN_PHASES.includes(r.phase)) x.plan = { text: l.text, rules: l.rules.map(ruleText) };
+  if (!p.bot && p.consent && l && planIsOpen(r, p.id)) x.plan = { text: l.text };
   return x;
 }
 const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot: m.slots[who], damage: Math.round(r.damage / 100), hp: Math.ceil(m.stats[who].hp / 100), outAt: m.stats[who].outAt })) : null);
@@ -26,7 +26,7 @@ function cupView(r) {
 }
 
 // who = { role: "host" | "watch" | "join" | "player", player? }
-export function buildView(r, who, { now, here, aiReady }) {
+export function buildView(r, who, { now, here, aiReady, canEdit }) {
   const v = { role: who.role, mode: r.mode, phase: r.phase, step: r.step, rev: r.rev, now, aiReady, count: r.players.filter((p) => !p.bot).length, capacity: r.capacity };
   if (who.role === "join") return { ...v, full: v.count >= r.capacity, open: r.phase === "lobby" };
   v.entrants = r.players.map((p) => entrant(r, p, here));
@@ -43,7 +43,7 @@ export function buildView(r, who, { now, here, aiReady }) {
   if (r.cup) v.cup = cupView(r);
   if (who.player) {
     const p = who.player;
-    v.me = { id: p.id, name: p.name, owner: !!p.owner, consent: !!p.consent, loadout: p.loadout, draft: p.draft, canEdit: r.phase === "lobby" || (r.phase === "edit" && r.editing.includes(p.id)), locked: r.phase !== "lobby", vote: r.cup?.votes[p.id] ?? null };
+    v.me = { id: p.id, name: p.name, owner: !!p.owner, consent: !!p.consent, loadout: p.loadout, draft: p.draft, canEdit, locked: r.phase !== "lobby", vote: r.cup?.votes[p.id] ?? null };
     if (r.phase === "result" && m?.used) { const i = m.players.indexOf(p.id); if (i >= 0) v.me.used = { rules: m.rules[i], ticks: m.used[i] }; }
   }
   return v;

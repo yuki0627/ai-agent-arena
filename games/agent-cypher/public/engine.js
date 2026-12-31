@@ -100,7 +100,7 @@ function spawnBot(f, i, slot) {
   const d = derive(f.stats), p = SPAWNS[slot], face = unit(-p.x, -p.y);
   return {
     i, d, rules: f.rules?.length ? f.rules : [], x: p.x, y: p.y, vx: 0, vy: 0, fx: face.x, fy: face.y,
-    hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dx: 0, dy: 0,
+    hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dodge: false, dx: 0, dy: 0,
     swing: 0, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
     kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], pushX: 0, pushY: 0,
   };
@@ -126,7 +126,7 @@ function look(s, b) {
 
 const TEST = {
   always: () => true,
-  outside_zone: (b, v) => v.r > v.zone - 0.4,
+  outside_zone: (b, v) => v.r > v.zone,
   near_edge: (b, v) => v.r > v.zone - TUNE.edge,
   hp_below: (b, v, n) => v.hp <= n, hp_above: (b, v, n) => v.hp >= n,
   item_ready: (b, v) => v.item,
@@ -135,7 +135,8 @@ const TEST = {
   enemy_far: (b, v) => v.foes.length > 0 && v.foes[0].d >= TUNE.far,
   in_range: (b, v) => v.foes.length > 0 && v.foes[0].d <= TUNE.gun.range,
   enemy_hp_below: (b, v, n) => v.foes.some((e) => e.hp <= n),
-  energy_below: (b, v, n) => v.energy <= n || b.energy < TUNE.dash.cost && n >= 30, energy_above: (b, v, n) => v.energy >= n,
+  energy_below: (b, v, n) => v.energy <= n, energy_above: (b, v, n) => v.energy >= n,
+  dash_short: (b) => b.energy < TUNE.dash.cost,
   heat_above: (b, v, n) => b.heat >= n, heat_below: (b, v, n) => b.heat <= n,
   overheated: (b) => b.jam > 0,
   missile_left: (b) => b.ammo > 0,
@@ -237,7 +238,7 @@ export function simulate(fighters, seed) {
   const alive = () => s.bots.filter((b) => b.outAt === null);
   const snap = () => frames.push(s.bots.map((b) => (b.outAt !== null && b.outAt < s.tick ? 0 : [
     Math.round(b.x * 50), Math.round(b.y * 50), Math.round(b.fx * 9), Math.round(b.fy * 9), Math.ceil(b.hp / 100), Math.round(b.heat), Math.round((b.energy / b.d.energy) * 100),
-    b.row, ACT.indexOf(b.act), (b.dash > 0 ? 1 : 0) + (b.jam > 0 ? 2 : 0) + (b.swing > 0 ? 4 : 0), b.ammo])));
+    b.row, ACT.indexOf(b.act), (b.dodge ? 1 : 0) + (b.jam > 0 ? 2 : 0) + (b.swing > 0 ? 4 : 0), b.ammo])));
   snap();
 
   while (s.tick < last) {
@@ -251,16 +252,16 @@ export function simulate(fighters, seed) {
       live.forEach((b, k) => { if (!b.dash) plans[b.i] = decide(b, views[k], rnd); });
     }
 
-    // 2. 動く・撃つ
+    // 2. 全機が動く
     for (const b of alive()) {
       const p = plans[b.i];
       b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
-      const foe = p.at ? s.bots[p.at.i] : null;
       if (p.dash && !b.dash && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
         add("dash", { by: b.i });
       }
       let wx = 0, wy = 0, grip = 0.32;
+      b.dodge = b.dash > 0; // この瞬間にダッシュで動いた機体は、最後の一歩まで攻撃をよける
       if (b.dash) { b.dash--; wx = b.dx * T.dash.speed; wy = b.dy * T.dash.speed; grip = 1; }
       else if (p.go) { const k = b.d.speed * (b.swing ? T.lunge : p.pace ?? 1); wx = p.go.x * k; wy = p.go.y * k; }
       b.vx += (wx - b.vx) * grip; b.vy += (wy - b.vy) * grip;
@@ -268,14 +269,18 @@ export function simulate(fighters, seed) {
       keepOut(b);
       const f = p.at ? unit(p.at.x - b.x, p.at.y - b.y) : unit(b.vx, b.vy);
       if (f.x || f.y) { b.fx = f.x; b.fy = f.y; }
-
+    }
+    // 3. 全機が動き終わった位置で、格闘と射撃。並び順で有利・不利が出ないよう、押し出しは最後にまとめる
+    const pushes = [];
+    for (const b of alive()) {
+      const p = plans[b.i], foe = p.at ? s.bots[p.at.i] : null;
       if (b.swing) { // 振りかぶった後、当たる距離に残っていれば命中
         if (--b.swing === 0) {
-          const e = s.bots[b.prey], ok = e.outAt === null && !e.dash && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
-          if (ok) { const u = unit(e.x - b.x, e.y - b.y); hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack, kind: "melee" }); e.pushX += u.x * T.melee.push; e.pushY += u.y * T.melee.push; }
+          const e = s.bots[b.prey], ok = e.outAt === null && !e.dodge && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
+          if (ok) { const u = unit(e.x - b.x, e.y - b.y); hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack, kind: "melee" }); pushes.push([e, u]); }
           add("swing", { by: b.i, to: e.i, hit: ok });
         }
-      } else if (p.fire && foe && foe.outAt === null && !b.jam && !b.dash) {
+      } else if (p.fire && foe && foe.outAt === null && !b.jam && !b.dodge) {
         if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every); }
         const gun = p.fire === "gun" && now >= b.gunAt, missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
@@ -293,6 +298,7 @@ export function simulate(fighters, seed) {
       else if (!b.jam && now - b.firedAt > sec(T.coolRest)) b.heat = Math.max(0, b.heat - T.cool / TICK);
       if (now - b.dashedAt > sec(T.energyRest)) b.energy = Math.min(b.d.energy, b.energy + T.energyBack / TICK);
     }
+    for (const [e, u] of pushes) { e.pushX += u.x * T.melee.push; e.pushY += u.y * T.melee.push; }
     // 機体どうしは重ならない
     const live = alive();
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
@@ -300,18 +306,18 @@ export function simulate(fighters, seed) {
       if (over > 0) { const u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; a.x += u.x * over / 2; a.y += u.y * over / 2; b.x -= u.x * over / 2; b.y -= u.y * over / 2; keepOut(a); keepOut(b); }
     }
 
-    // 3. 弾を進める。壁で消え、よけている機体は素通りする。撃った機体が脱落していても飛び続ける
+    // 4. 弾を進める。壁で消え、よけている機体は素通りする。撃った機体が脱落していても飛び続ける
     s.shots = s.shots.filter((m) => {
       const w = m.kind === "gun" ? T.gun : T.missile;
       if (m.kind === "missile" && !m.lost) {
         const e = s.bots[m.to];
         if (e.outAt !== null || !clear(m, e)) m.lost = true;
-        else { const u = unit(e.x - m.x, e.y - m.y), d = unit(m.vx / w.speed + u.x * w.turn, m.vy / w.speed + u.y * w.turn); m.vx = d.x * w.speed; m.vy = d.y * w.speed; if (e.dash && gap(m, e) < 3) m.lost = true; }
+        else { const u = unit(e.x - m.x, e.y - m.y), d = unit(m.vx / w.speed + u.x * w.turn, m.vy / w.speed + u.y * w.turn); m.vx = d.x * w.speed; m.vy = d.y * w.speed; if (e.dodge && gap(m, e) < 3) m.lost = true; }
       }
       const nx = m.x + m.vx / TICK, ny = m.y + m.vy / TICK, wall = wallHit(m.x, m.y, nx, ny);
       let best = null, at = wall ?? 2;
       for (const e of s.bots) {
-        if (e.i === m.by || e.outAt !== null || e.dash) continue;
+        if (e.i === m.by || e.outAt !== null || e.dodge) continue;
         const dx = nx - m.x, dy = ny - m.y, k = Math.min(1, Math.max(0, ((e.x - m.x) * dx + (e.y - m.y) * dy) / (dx * dx + dy * dy)));
         if (len(m.x + dx * k - e.x, m.y + dy * k - e.y) <= w.reach && k < at) { at = k; best = e; }
       }
@@ -323,13 +329,13 @@ export function simulate(fighters, seed) {
       return !done;
     });
 
-    // 4. 同じ瞬間の攻撃をすべて反映 → 円の外のダメージ → 生き残りの確認
+    // 5. 同じ瞬間の攻撃をすべて反映 → 円の外のダメージ → 生き残りの確認
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
       if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko ?? null }); }
     }
-    // 5. 回復。同時に触れたら HP の低い機体、同じなら抽選
+    // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
       const near = alive().filter((b) => len(b.x, b.y) <= T.itemReach), low = Math.min(...near.map((b) => b.hp)), ties = near.filter((b) => b.hp === low);
       if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }

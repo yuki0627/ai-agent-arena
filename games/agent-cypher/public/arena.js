@@ -82,7 +82,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote), feed, cut, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
-  const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "標"), h("span", {}, "どれにも当てはまらない時の、標準の動き"));
+  const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "どの行にも当てはまらない時の、標準の動き"));
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
 
   const size = () => { const b = cv.getBoundingClientRect(); D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
@@ -191,14 +191,14 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
       put(`hp${i}`, b.hp, (v) => { c.hp.style.width = c.lag.style.width = `${v}%`; c.num.textContent = v; c.root.classList.toggle("low", v > 0 && v <= 30); });
       put(`heat${i}`, b.heat, (v) => { c.heat.style.width = `${v}%`; }); put(`jam${i}`, !!b.jam, (v) => c.root.classList.toggle("jam", v)); put(`pow${i}`, b.energy, (v) => { c.power.style.width = `${v}%`; });
-      put(`ammo${i}`, b.ammo, (v) => { c.ammo.textContent = `${stage ? "ミサイル" : "弾"}${v}`; c.ammo.title = "残りのミサイル"; }); put(`kill${i}`, kills, (v) => { c.kills.textContent = v ? `撃破 ${v}` : ""; });
+      put(`ammo${i}`, b.ammo, (v) => { c.ammo.textContent = `ミサイル${v}`; c.ammo.title = "残りのミサイル"; }); put(`kill${i}`, kills, (v) => { c.kills.textContent = v ? `撃破 ${v}` : ""; });
       put(`out${i}`, b.dead, (v) => c.root.classList.toggle("out", v));
-      put(`row${i}`, b.dead ? "x" : `${b.row}|${b.act}|${!!b.jam}`, () => { c.row.textContent = b.dead ? "脱落" : b.row < 0 ? "標準" : `${b.row + 1}行目`; c.act.textContent = b.dead ? `${(b.out / TICK).toFixed(1)}秒` : b.jam && ["wait"].includes(b.act) ? "冷却中" : ACTIONS[b.act]; });
+      put(`row${i}`, b.dead ? "x" : `${b.row}|${b.act}|${!!b.jam}`, () => { c.row.textContent = b.dead ? "脱落" : b.row < 0 ? "標準" : `${b.row + 1}行目`; c.act.textContent = b.dead ? `${(b.out / TICK).toFixed(1)}秒` : b.jam && b.act === "wait" ? "過熱で攻撃できない" : ACTIONS[b.act]; });
     });
     if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
-    put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で力尽きた"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
-    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); cut.replaceChildren(h("strong", {}, latest.by === null ? "場外脱落！" : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+    put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
