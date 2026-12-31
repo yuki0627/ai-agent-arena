@@ -18,7 +18,7 @@
 | `src/say.js` | AI の「ひとこと」から、作戦と出目がこぼれるのを減らす |
 | `src/lines.js` | 観戦画面で読み上げる文と、だれの声で読むか。画面が送るのは文の `id` だけ |
 | `src/engine.js` / `src/config.js` / `src/http.js` | 判定 / 設定の検査 / 応答とトークン |
-| `public/` | 画面。`base.js` が置き場所、`presets.js`（作戦の見本）はサーバーも読む。`live.js` が部屋との通信、`vote.js` が観客の予想の画面、`qr.js` が予想用URLのQRコード、`effects.js` が画面いっぱいの演出と振動 |
+| `public/` | 画面。`base.js` が置き場所、`presets.js`（作戦の見本）はサーバーも読む。`live.js` が部屋との通信、`vote.js` が観客の予想の画面、`effects.js` が画面いっぱいの演出と振動 |
 | `sfx.json` | 効果音の一覧。鳴る場面と、重ねる音源 |
 | `classic/` | 元になった claude.ai 版。公開はせず、同じルールで動くことの照合（`test/parity.test.js`）に使う |
 

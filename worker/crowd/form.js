@@ -1,0 +1,28 @@
+// 観客席に渡す物の形。書き間違いは、試合中に「観客がいない」と取り違えないよう、呼んだ所ですぐに例外にする。
+export const LIMITS = { people: 300, sockets: 400, name: 10, title: 40, label: 16, text: 60, options: 24, words: 6, message: 300 };
+const ID = /^[\w-]{1,32}$/;
+
+// 制御文字と、文字の並ぶ向きを変える文字を除く
+export const cut = (text, max) => [...String(text ?? "").replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\p{Cc}\s]+/gu, " ").trim()].slice(0, max).join("");
+
+export function idOf(id) {
+  if (!ID.test(id)) throw new TypeError(`観客席: id は英数字・_・- の32文字までです（${id}）`);
+  return String(id);
+}
+export function optionsOf(list) {
+  if (!Array.isArray(list) || !list.length || list.length > LIMITS.options) throw new TypeError(`観客席: options は1〜${LIMITS.options}個の配列です`);
+  const out = list.map((x) => ({ id: idOf(x.id), label: cut(x.label, LIMITS.label) || String(x.id), ...(x.note && { note: cut(x.note, LIMITS.text) }), ...(/^#[0-9a-f]{6}$/i.test(x.color) && { color: x.color }) }));
+  if (new Set(out.map((x) => x.id)).size !== out.length) throw new TypeError("観客席: options の id が重なっています");
+  return out;
+}
+
+export function pollOf({ id, title, note = "", options, ms = null, points = false, secret = true, stay = false, except = [] }) {
+  if (ms !== null && !(ms > 0)) throw new TypeError("観客席: ms は0より大きい数です");
+  return { id: idOf(id), title: cut(title, LIMITS.title), note: cut(note, LIMITS.text), options: optionsOf(options), ms, points: !!points, secret: secret !== false, slot: stay ? "stay" : "now", except: except.map(String) };
+}
+export function padOf(pad) {
+  if (!pad) return null;
+  const words = (pad.words ?? ["応援する"]).map((x) => cut(x, LIMITS.label));
+  if (!words.length || words.length > LIMITS.words || words.some((x) => !x)) throw new TypeError(`観客席: words は1〜${LIMITS.words}個の短い言葉です`);
+  return { id: idOf(pad.id), title: cut(pad.title, LIMITS.title), options: optionsOf(pad.options), words, of: pad.of == null ? null : idOf(pad.of) };
+}

@@ -26,7 +26,7 @@ globalThis.Response = class extends NodeResponse {
   }
 };
 
-class FakeContext {
+export class FakeContext {
   constructor() {
     const db = new DatabaseSync(":memory:"), ctx = this;
     this.alarmAt = null; this.sockets = []; this.db = db;

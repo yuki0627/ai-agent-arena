@@ -7,4 +7,7 @@ export { LiarsDiceRoom } from "../games/liars-dice/src/room.js";
 // 読み上げの受付（全部のゲームで共通）
 export { VoiceDesk } from "./voice/desk.js";
 
+// 観客席（全部のゲームで共通）
+export { CrowdRoom } from "./crowd/room.js";
+
 export default serve(route);

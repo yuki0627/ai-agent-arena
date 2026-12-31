@@ -11,8 +11,8 @@ const { SERVERS } = await import("../games/servers.js");
 const ENTRY = { "wrangler.jsonc": await import("../worker/index.js"), "wrangler.legacy.jsonc": await import("../worker/legacy.js") };
 const ROOT = path.join(import.meta.dirname, ".."), at = (...p) => path.join(ROOT, ...p);
 const config = (file) => JSON.parse(fs.readFileSync(at(file), "utf8").replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, (_, text) => text ?? "").replace(/,(\s*[}\]])/g, "$1"));
-// どのゲームのものでもない、共通の Durable Object（読み上げの受付）
-const SHARED = [{ binding: "VOICE_DESK", className: "VoiceDesk" }];
+// どのゲームのものでもない、共通の Durable Object（読み上げの受付と、観客席）
+const SHARED = [{ binding: "VOICE_DESK", className: "VoiceDesk" }, { binding: "CROWD_ROOM", className: "CrowdRoom" }];
 const files = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
 
 t("登録: id は重複せず、フォルダ・画面・絵がそろい、一覧に出す項目が埋まっている", () => {

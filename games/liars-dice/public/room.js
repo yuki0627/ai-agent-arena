@@ -6,7 +6,7 @@ import { choices, choose, editing, fighterForm } from "./form.js";
 import { draft } from "./draft.js";
 import { RULES, RULE_NOTE } from "./home.js";
 import { live } from "./live.js";
-import { qrSvg } from "./qr.js";
+import { qrSvg } from "/qr.js";
 import { hitText, split } from "./vote.js";
 import { HELLO, LIMITS, TARGET } from "./presets.js";
 import { revealPlan } from "./reveal.js";
