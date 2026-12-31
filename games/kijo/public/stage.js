@@ -103,8 +103,17 @@ export class Stage {
   async load() {
     await Promise.all([loadSoldier(ASSETS), this.table || new Promise((go) => { this.laid = go; })]);
     this.resize(); this.before = performance.now(); this.ready = true;
-    const loop = (t) => { if (this.closed) return; const dt = (t - this.before) / 1000; this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); this.before = t; requestAnimationFrame(loop); };
-    requestAnimationFrame(loop);
+    requestAnimationFrame((t) => this.turn(t));
+  }
+  // 1コマ。途中で問題が起きても絵が止まったままにならないよう、描く前に次のコマを予約する。問題は記録に出す（毎コマ続くことがあるので、同じ物は1回だけ）
+  turn(t) {
+    if (this.closed) return;
+    requestAnimationFrame((next) => this.turn(next));
+    const dt = (t - this.before) / 1000; this.before = t;
+    try { this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); } catch (e) {
+      this.troubles ??= new Set(); if (this.troubles.has(String(e))) return;
+      this.troubles.add(String(e)); console.error("kijo_draw_error", e);
+    }
   }
 
   // 重い端末では、描く細かさを少しずつ下げて、動きのなめらかさを守る。
@@ -376,10 +385,17 @@ export class Stage {
     for (const g of this.nades.values()) g.t += dt;
   }
 
-  draw(dt) {
-    const real = dt; dt *= this.rate; this.director.near = this.near;
-    if (this.slowly > 0 && !this.finale) { this.slowly -= real; dt *= 0.35; } // 観戦では、狙い撃ちが当たった瞬間をゆっくり見せる。遅れた分は、その後に少しずつ取り戻す
+  // 見せ場では、時間をゆっくり進めたり、止めたりする。遅れた分は、その後に少しずつ取り戻す（advance）。
+  // ここと advance・push を変えて遅れが増えたら、スマホへ知らせるのを待つ長さ（../src/fans.js の SEEN）も測り直す
+  stretch(real) {
+    let dt = real * this.rate;
+    if (this.slowly > 0 && !this.finale) { this.slowly -= real; dt *= 0.35; } // 観戦では、狙い撃ちが当たった瞬間をゆっくり見せる
     if (this.freeze > 0) { this.freeze -= real; dt = 0; }
+    return dt;
+  }
+
+  draw(real) {
+    const dt = this.stretch(real); this.director.near = this.near;
     this.finale?.update(real);
     this.advance(dt); this.ontick();
     this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない

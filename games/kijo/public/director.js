@@ -206,7 +206,7 @@ export class Director {
     }
     if (s.view) { const now = seen(); s.hidden = men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) ? 0 : s.hidden + dt; }
     if (fresh) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
-    if (fresh && s.prey && s.view?.a === s.view?.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
+    if (fresh && s.prey && s.view && s.view.a === s.view.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
     if (!s.view || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
     const g = seen(), [x, y, z] = g.eye; // 遠い時や、行く途中に物がある時は、通り抜けずに切り替える
     return { ...g, quick: 3.8, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };

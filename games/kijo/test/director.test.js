@@ -6,7 +6,7 @@ import { Battle } from "../public/shared/battle.js";
 import { cellIndex } from "../public/shared/battlefield.js";
 
 const calm = { matches: false };
-globalThis.matchMedia = () => calm;
+globalThis.matchMedia = () => calm; globalThis.requestAnimationFrame = () => 0;
 const { Director } = await import("../public/director.js"), { Stage } = await import("../public/stage.js"), { Reel } = await import("../public/reel.js");
 
 const setup = (desk = "night", seed = 8) => {
@@ -108,4 +108,15 @@ test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、
       for (const [i, p] of s.men.entries()) assert.ok(inside(s.cam, p), `${desk} 並び${seed / 8} 縦横比${aspect.toFixed(2)} の ${i + 1}人目が画面の外`);
     }
   } finally { calm.matches = false; }
+});
+
+test("カメラ: 追いつめられた兵士が、どの向きからも見えない時は、寄らずに全体を映す。止まらない", () => {
+  const s = setup(); s.men = [s.men[0], ...s.men.slice(5)]; s.d.compose = () => null; assert.doesNotThrow(() => run(s, 0, 8, 16 / 9)); assert.ok(!s.d.shot?.view);
+});
+
+test("戦場の絵: 1コマの描画で問題が起きても、次のコマを予約し、記録に出す。同じ問題は1回だけ書く。閉じたら、予約しない", (t) => {
+  const booked = [], wrote = t.mock.method(console, "error", () => {}); t.mock.method(globalThis, "requestAnimationFrame", (f) => booked.push(f));
+  let bad = true, drawn = 0; const s = Object.assign(Object.create(Stage.prototype), { before: 0, pace() {}, draw() { if (bad) throw new TypeError("だめ"); drawn++; } });
+  s.turn(16); booked.at(-1)(32); assert.equal(booked.length, 2); assert.equal(wrote.mock.callCount(), 1); assert.match(String(wrote.mock.calls[0].arguments), /kijo_draw_error.*だめ/);
+  bad = false; booked.at(-1)(48); assert.equal(drawn, 1); s.closed = true; booked.at(-1)(64); assert.equal(booked.length, 3);
 });
