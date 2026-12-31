@@ -66,6 +66,13 @@ test("カメラ: 5対2の大差がついたら、追いつめられた兵士を�
   assert.ok(even.first > 3.5, `互角: ${JSON.stringify(even)}`);
 });
 
+test("カメラ: 追いつめられた兵士に寄ったら、物に隠れても、ほかの見どころが来ても、1秒は離れない", () => {
+  const s = setup(); s.men = [s.men[0], s.men[3], ...s.men.slice(5)]; let clock = 0;
+  while (!s.d.shot?.view && clock < 3) { run(s, clock, clock + 1 / 120, 16 / 9); clock += 1 / 60; }
+  const { shot } = s.d; assert.ok(shot?.prey); s.d.sees = () => false; run(s, clock, clock + 1, 16 / 9); s.d.cue({ x: 0, z: -1 }, 3); assert.equal(s.d.shot, shot, "寄ってすぐに離れた");
+  run(s, clock + 1, clock + 2, 16 / 9); assert.notEqual(s.d.shot, shot, "隠れたまま、映し続けている");
+});
+
 test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、どの並びの全員も入る", () => {
   calm.matches = true;
   try {

@@ -8,6 +8,7 @@ const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * M
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
 const MIDDLE = { x: 0, z: -1.05 }, TILTS = [0.42, 0.7, 1.05, 1.7, 2.8]; // TILTS = 見下ろす角度（高さ÷横の距離）の候補
 const BIG = 0.27; // 倒れる兵士の背の高さが、画面の高さのこれより小さくなるなら、撃った兵士は一緒に入れない
+const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
 // いちばん離れている2人。この2人が入れば、間の全員が入る
 function ends(list) {
   let best = [list[0], list[0]], far = 0.01;
@@ -40,7 +41,8 @@ export class Director {
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
   // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
-  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !this.holding &&!(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  get holding() { return !!this.shot?.prey && this.shot.t < HOLD; }
   // 2人を、同じ画面に入れて見せる
   duel(a, b, weight, seconds) { if (this.free(weight)) this.shot = { a, b, weight, seconds, t: 0, hidden: 0 }; }
 
@@ -203,7 +205,7 @@ export class Director {
     if (s.view) { const now = seen(); s.hidden = men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) ? 0 : s.hidden + dt; }
     if (fresh) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
     if (fresh && s.prey && s.view?.a === s.view?.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
-    if (!s.view || s.hidden > 0.4) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
+    if (!s.view || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
     const g = seen(), [x, y, z] = g.eye; // 遠い時や、行く途中に物がある時は、通り抜けずに切り替える
     return { ...g, quick: 3.8, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };
   }
