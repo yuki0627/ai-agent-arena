@@ -2,6 +2,7 @@
 import { robot } from "./arena.js";
 import { RULE } from "./engine.js";
 import { candidates, typeName } from "./presets.js";
+import { isAlways, ruleText } from "./rules.js";
 import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
@@ -27,14 +28,14 @@ export function standings(v, rows, pass = 0) {
   return h("table", { class: "standings" }, h("thead", {}, h("tr", {}, ["順位", "名前", "順位点", "撃破", "与ダメージ"].map((t) => h("th", {}, t)))),
     h("tbody", {}, rows.map((r) => { const e = who(v, r.id); return h("tr", { class: `${r.place <= pass ? "pass" : ""}${mine(v, r.id)}` }, h("td", {}, r.place), h("td", {}, h("span", { class: "cell" }, robot(e.type, "#e8431a"), h("span", {}, h("strong", {}, e.name), r.drawn && h("em", {}, "抽選")))), h("td", { class: "big" }, r.points, h("small", {}, r.each.length > 1 ? r.each.join("+") : "")), h("td", {}, r.kills), h("td", {}, r.damage)); })));
 }
-export const groupsView = (v) => h("div", { class: "groups" }, v.cup.groups.map((g, i) => h("section", {}, h("h3", {}, `${LETTER[i]}組`), h("ul", {}, g.map((id) => { const e = who(v, id); return h("li", { class: mine(v, id) }, robot(e.type), h("span", {}, e.name)); })))));
+export const groupsView =(v) => h("div", { class: "groups" }, v.cup.groups.map((g, i) => h("section", {}, h("h3", {}, `${LETTER[i]}組`), h("ul", {}, g.map((id) => { const e = who(v, id); return h("li", { class: mine(v, id) }, robot(e.type), h("span", {}, e.name)); })))));
 export const lineup = (v, ids = v.match.players) => h("div", { class: "lineup still" }, ids.map((id, i) => { const e = who(v, id); return h("div", { class: `entry${mine(v, id)}`, vars: { c: COLORS[i % 4], n: i } }, robot(e.type, COLORS[i % 4]), h("b", {}, e.name), h("small", {}, typeName(e.type))); }));
 
 export function tableView(v) {
   const c = v.cup, t = c.table;
-  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], 1), h("p", { class: "note" }, `1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
+  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], c.groups.length > 2 ? 1 : 2), h("p", { class: "note" }, `${c.groups.length > 2 ? "1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。" : "上位の2人が決勝へ進みます。"}順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
   if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
-  if (t.kind === "finalists") return [h("h2", {}, "決勝へ進む4人"), lineup(v, c.finalists), h("div", { class: "two" }, c.semi.map((s, i) => h("section", {}, h("h3", {}, `準決勝 ${LETTER[i]}組`), standings(v, s.rows, 2))))];
+  if (t.kind === "finalists") return [h("h2", {}, "決勝へ進む4人"), lineup(v, c.finalists), h("div", { class: "two" }, (c.semi.length ? c.semi.map((s) => s.rows) : c.qual).map((rows, i) => h("section", {}, h("h3", {}, `${c.semi.length ? "準決勝" : "予選"} ${LETTER[i]}組`), standings(v, rows, 2))))];
   return [];
 }
 // 表彰。優勝者と、決勝3戦の合計点は、ここで初めて見せる。練習機が優勝した時は、人の中の最高順位もたたえる
@@ -46,7 +47,7 @@ export function championView(first, now) {
   const tell = (v, key, make) => { if (!v.cup[key] || shown.has(key)) return; shown.add(key); for (const x of make(v, v.cup)) if (v !== first) x.classList.add("told"); if (v !== first) play(key === "champion" ? "champion" : "reveal"); };
   const update = (v) => {
     tell(v, "seers", (_, { seers: s }) => { const p = prize("予想の名人", s.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${s.ids.length > 3 ? `ほか${s.ids.length - 3}人　` : ""}${s.count}戦的中`); prizes.prepend(p); return [p]; });
-    tell(v, "favorites", (_, { favorites: f }) => { const p = prize("人気賞", f.winners.length ? f.winners.map((id) => h("b", {}, `${who(v, id).name}（${f.count[id]}票）`)) : "投票がありませんでした"); prizes.append(p); return [p]; });
+    if (v.cup.favorites?.winners.length) tell(v, "favorites", (_, { favorites: f }) => { const p = prize("人気賞", f.winners.map((id) => h("b", {}, `${who(v, id).name}（${f.count[id]}票）`))); prizes.append(p); return [p]; });
     tell(v, "champion", () => { const c = crown(v, prize), finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, v.cup.final, 1)); teaser.replaceWith(c); el.append(finals); return [c]; });
   };
   return { el, update };
@@ -72,15 +73,15 @@ function bestPerson(v) {
 // 投票の候補。本人の画面では、自分を除く
 export const nominees = (v, me) => candidates(v.entrants).filter((e) => e.id !== me);
 
-// 負けた時の、次に直す所を1つだけ。row は結果の1行、used は { rules, ticks }
+// 負けた時の、次に直す所を1つだけ。row は結果の1行、used は { rules, ticks, shade }。shade は、行ごとに、当てはまったのに先を越された相手の行
 export function advice(row, used) {
   if (!row || !used || row.dq) return null;
-  const total = used.ticks.reduce((a, b) => a + b, 0) || 1, idle = used.rules.findIndex((_, i) => !used.ticks[i + 1]);
+  const total = used.ticks.reduce((a, b) => a + b, 0) || 1, idle = used.rules.findIndex((r, i) => !used.ticks[i + 1] && (used.shade?.[i] ?? -1) >= 0 && !isAlways(r)), text = (i) => `${i + 1}行目「${ruleText(used.rules[i]).split(" → ")[0]}」`;
+  if (idle >= 0 && row.rank !== 1) return `${text(idle)}は、一度も使われませんでした。${text(used.shade[idle])}が先に当てはまるからです。${idle + 1}行目の文を、${used.shade[idle] + 1}行目より前に書くと使われます。`;
   if (row.rank === 1) return "この作戦で勝てました。次は、使われた時間が短い行を入れ替えて試せます。";
   if (row.damage < 10) return "ほとんど攻撃できませんでした。「敵が見えたら撃つ」を、逃げる行より上に書いてみてください。";
   if (row.outAt !== null && row.outAt < 25 * 20) return `${Math.round(row.outAt / 20)}秒で脱落しました。「HPが40以下なら敵から離れる」を、一番上に書いてみてください。`;
   if (used.ticks[0] / total > 0.5) return "半分より長い時間、どの行にも当てはまりませんでした。「敵が見えなければ探す」のような行を足してみてください。";
-  if (idle >= 0) return `${idle + 1}行目は一度も使われませんでした。上の行が先に当てはまるので、使いたいなら上へ動かしてください。`;
   return "倒しきれずに終わりました。「弱った敵がいれば撃つ」のように、狙う相手も書いてみてください。";
 }
 

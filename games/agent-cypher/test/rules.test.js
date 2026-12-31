@@ -1,6 +1,6 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords, ruleText, wordRules } from "../public/rules.js";
+import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords, ruleText, shadowed, wordRules } from "../public/rules.js";
 import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
 import { ACT } from "../public/engine.js";
 
@@ -62,6 +62,13 @@ t("戦闘の計算は、作戦に使える行動をすべて知っている。�
 t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () => {
   const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
   a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
+});
+t("順番の間違い: 上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
+  const of = (text) => shadowed(readWords(text).rules);
+  a.deepEqual(of("敵が見えたら撃つ。HPが40以下なら敵から離れる。敵が近ければ格闘する。"), [-1, 0, 0]);
+  a.deepEqual(of("敵が近ければ格闘する。敵が見えたら撃つ。"), [-1, -1]);
+  a.deepEqual(of("HPが30以下なら逃げる。HPが50以下なら撃つ。HPが20以下なら格闘する。"), [-1, -1, 0]);
+  for (const x of Object.values(TYPES)) a.ok(shadowed(x.rules).every((n) => n === -1), x.name);
 });
 t("言葉の一致: 300字の意地悪な文でも、すぐ終わる", () => {
   const start = performance.now();

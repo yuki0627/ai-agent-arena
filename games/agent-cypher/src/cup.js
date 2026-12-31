@@ -2,6 +2,9 @@
 import { RULE } from "../public/engine.js";
 
 export const CUP_SIZE = 20;
+// 人が少ない時は、練習機だらけにせず、短い大会にする。4人までは全員で決勝3戦、8人までは2組の予選と決勝で全7戦、9人からは全15戦
+export const cupSize = (people) => (people <= 4 ? 4 : people <= 8 ? 8 : CUP_SIZE);
+export const cupMatches = (cup) => ({ 1: 3, 2: 7 })[cup.groups.length] ?? 15;
 export const EDIT_MS = 60000;
 export const STAGE = { qual: "予選", semi: "準決勝", final: "決勝" };
 const LETTER = "ABCDE";
@@ -13,16 +16,19 @@ export function shuffle(list, rnd) {
 }
 // 人と練習機を別々に混ぜてから順に配る。人が少ない時も、1つの組に固まらない
 export function drawGroups(people, bots, rnd) {
-  const groups = Array.from({ length: 5 }, () => []);
-  [...shuffle(people, rnd), ...shuffle(bots, rnd)].forEach((id, i) => groups[i % 5].push(id));
+  const n = (people.length + bots.length) / 4, groups = Array.from({ length: n }, () => []);
+  [...shuffle(people, rnd), ...shuffle(bots, rnd)].forEach((id, i) => groups[i % n].push(id));
   return groups.map((g) => shuffle(g, rnd));
 }
 
 const make = (stage, group, round, players, slots) => ({ id: `${stage}-${group}-${round}`, stage, group, round, players, slots, dq: [], ranking: null, stats: null, seed: null });
 export const matchLabel = (m) => (m.stage === "final" ? `決勝 第${m.round + 1}戦` : m.stage === "semi" ? `準決勝 ${LETTER[m.group]}組` : `予選 ${LETTER[m.group]}組 第${m.round + 1}戦`);
 
+// 決勝の3戦。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
+const finals = (four) => [0, 1, 2].map((r) => make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
 export function newCup(people, bots, rnd) {
   const groups = drawGroups(people, bots, rnd), lots = Object.fromEntries(shuffle([...people, ...bots], rnd).map((id, i) => [id, i]));
+  if (groups.length === 1) return { groups, lots, matches: finals(groups[0]), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };
   // 2戦目は、開始位置を反対側に入れ替える
   const matches = groups.flatMap((g, k) => [make("qual", k, 0, g, [0, 1, 2, 3]), make("qual", k, 1, g, [2, 3, 0, 1])]);
   return { groups, lots, matches, at: 0, table: null, semis: null, finalists: null, votes: {}, champion: null };
@@ -71,16 +77,16 @@ export function advance(cup, phase, rnd) {
   }
   if (phase === "table") {
     const { kind } = cup.table; 
-    if (kind === "group" && m.group < 4) { cup.table = null; cup.at++; return { phase: "ready" }; }
+    if (kind === "group" && m.group < cup.groups.length - 1) { cup.table = null; cup.at++; return { phase: "ready" }; }
+    if (kind === "group" && cup.groups.length === 2) { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "qual", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
     // 次の戦いの4機は、修正が始まる時に決める。修正の60秒の間に、紹介の声を作っておける
     if (kind === "qualified") {
       for (const g of [0, 1]) cup.matches.push(make("semi", g, 0, cup.semis.slice(g * 4, g * 4 + 4), [0, 1, 2, 3]));
       const { firsts, seconds } = cup.table; cup.table = null; return { phase: "edit", who: [...firsts, ...seconds] }; // 組と位置は紹介まで伏せるので、予選の順に並べて返す
     }
-    if (kind === "finalists") { // 最初の位置は抽選で、次の戦いからは時計回りに1つずつ
-      const four = shuffle(cup.finalists, rnd);
-      for (const r of [0, 1, 2]) cup.matches.push(make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
+    if (kind === "finalists") {
+      cup.matches.push(...finals(shuffle(cup.finalists, rnd)));
       cup.table = null; return { phase: "edit", who: cup.finalists };
     }
   }

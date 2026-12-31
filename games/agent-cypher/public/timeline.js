@@ -1,7 +1,9 @@
 // 戦闘の記録を、実際の時間に合わせて再生するための対応。サーバー（終わりの時刻）と全部の画面が同じものを使う。
 import { TICK } from "./engine.js";
 export const INTRO_MS = 5200; // 機体の紹介と 3・2・1
-export const OUTRO_MS = 3200; // 決着の余韻
+export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せて、勝者の画面を出すまで
+export const OUTRO_MS = FALL_MS + 3000; // 決着の余韻
+export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
 const SLOW = 0.3, SLOW_TICKS = 12; // 最後の一撃の前後だけ、ゆっくり見せる
 
 const slowFrom = (rec) => (rec.bots.filter((b) => b.alive).length <= 1 ? Math.max(0, rec.ticks - SLOW_TICKS) : rec.ticks);

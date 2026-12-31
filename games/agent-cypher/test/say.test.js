@@ -57,7 +57,7 @@ t("キーがない時: 先に作らず、503 を返して、試合は進む", ()
 }));
 t("大会: 次の組の紹介と優勝の文を、その場面より前に作り始める。音声の受付が落ちていても大会は進む", () => clock(async () => {
   const desk = fakeDesk(() => { throw new Error("down"); }), s = makeServer({ ELEVENLABS_API_KEY: KEY, VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, w = await r.socket(`auth ${r.tokens.watch}`);
-  await r.join("ユキ"); await r.run("start", host); await settle(r); a.ok(desk.asked.some((x) => x.text === "予選、エー組！"));
+  for (const x of "アイウエオ") await r.join(`参加${x}`); await r.run("start", host); await settle(r); a.ok(desk.asked.some((x) => x.text === "予選、エー組！"));
   let v; for (v = await r.view(host); v.phase !== "champion"; v = await r.view(host)) { if (v.phase === "vote") { await settle(r); a.ok(desk.asked.some((x) => x.text.endsWith("！ おめでとうございます！"))); } await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host); }
   // 表彰は、時間を置いて発表する。最後が優勝
   const said = () => w.received.filter((m) => m.type === "say").map((m) => m.lines[0]), { award } = v.cup; a.ok(award.champion - Date.now() > 3000); a.ok(!said().some((x) => x.id === "cup-champion"));

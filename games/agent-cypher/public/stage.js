@@ -2,6 +2,7 @@
 import { createArena, robot } from "./arena.js";
 import { BASE } from "./base.js";
 import { LETTER, championView, countdown, feat, foulBox, groupsView, guessCount, howto, lineup, nominees, resultTable, tableView, who } from "./parts.js";
+import { cupShape } from "./presets.js";
 import { qrCanvas } from "./qr.js";
 import { silent, soundPanel } from "./sound.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
@@ -30,7 +31,7 @@ export function enterStage(root, room, token) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));
     const sure = (label, text, action) => button(label, "ghost", async () => { if (confirm(text)) await api.run(action); });
     const watch = button("観戦用のURLをコピー", "ghost", async () => { await navigator.clipboard.writeText(location.origin + pageUrl("watch", room, v.watchToken)); toast("コピーしました。プロジェクターの画面で開いてください"); });
-    const next = { group: v.cup?.table?.group === 4 ? "準決勝の進出者を見る" : `${LETTER[(v.cup?.table?.group ?? 0) + 1]}組の戦いへ`, qualified: "準決勝の前の作戦修正へ", finalists: "決勝の前の作戦修正へ" };
+    const next = { group: v.cup?.table?.group === v.cup?.groups.length - 1 ? (v.cup.groups.length > 2 ? "準決勝の進出者を見る" : "決勝の進出者を見る") : `${LETTER[(v.cup?.table?.group ?? 0) + 1]}組の戦いへ`, qualified: "準決勝の前の作戦修正へ", finalists: "決勝の前の作戦修正へ" };
     // 結果の次に何が出るか。押す前に、行き先が分かるようにする
     const after = () => { const { stage, id } = v.match, [, group, round] = id.split("-"); if (stage === "予選") return round === "0" ? "作戦の修正（60秒）へ" : `${LETTER[group]}組の合計を見る`; if (stage === "準決勝") return group === "0" ? "準決勝 B組の戦いへ" : "決勝の進出者を見る"; return round === "2" ? "人気賞の投票へ" : "作戦の修正（60秒）へ"; };
     const close = button("受付を締め切って組み分け", "go", async () => { const late = api.view.entrants.filter((e) => !e.saved); if (!late.length || confirm(`作戦をまだ保存していない人が${late.length}人います（${late.slice(0, 5).map((e) => e.name).join("、")}${late.length > 5 ? " ほか" : ""}）。このまま締め切ると、標準機で出場します。締め切りますか。`)) await api.run("start"); });
@@ -46,11 +47,14 @@ export function enterStage(root, room, token) {
 
   const screens = {
     lobby(main, v) {
-      const people = h("ul", { class: "people" }), n = h("b", {}), url = location.origin + pageUrl("join", room, v.joinToken);
-      main.append(h("div", { class: "gate" }, h("div", {}, h("h1", { class: "logo" }, "AGENT CYPHER"), howto()), h("div", { class: "entrance" }, qrCanvas(url), h("p", {}, "スマホで読み取って参加"), h("p", { class: "seats" }, n, ` / ${v.capacity}人`), v.role === "host" && button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }))), people);
-      return (w) => { n.textContent = w.count; people.replaceChildren(...w.entrants.map((e) => h("li", { class: e.saved ? "ok" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "準備中"), w.role === "host" && h("button", { type: "button", class: "mini", "aria-label": `${e.name}の参加を取り消す`, onclick: () => { if (confirm(`${e.name} の参加を取り消しますか。`)) api.run("remove", { id: e.id }).catch((x) => toast(x.message)); } }, "×")))); };
+      const people = h("ul", { class: "people" }), n = h("b", {}), shape = h("p", { class: "note" }), url = location.origin + pageUrl("join", room, v.joinToken);
+      main.append(h("div", { class: "gate" }, h("div", {}, h("h1", { class: "logo" }, "AGENT CYPHER"), howto()), h("div", { class: "entrance" }, qrCanvas(url), h("p", {}, "スマホで読み取って参加"), h("p", { class: "seats" }, n, ` / ${v.capacity}人`), v.mode === "cup" && shape, v.role === "host" && button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }))), people);
+      return (w) => { n.textContent = w.count; shape.textContent = cupShape(w.count); people.replaceChildren(...w.entrants.map((e) => h("li", { class: e.saved ? "ok" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "準備中"), w.role === "host" && h("button", { type: "button", class: "mini", "aria-label": `${e.name}の参加を取り消す`, onclick: () => { if (confirm(`${e.name} の参加を取り消しますか。`)) api.run("remove", { id: e.id }).catch((x) => toast(x.message)); } }, "×")))); };
     },
-    draw(main, v) { main.append(h("h2", {}, "予選の組み分け"), groupsView(v), h("p", { class: "note" }, "各組2戦。1位の5人と、2位の上位3人が準決勝へ進みます。")); },
+    draw(main, v) {
+      const n = v.cup.groups.length; if (n === 1) return void main.append(h("h2", {}, "決勝に出る4機"), lineup(v, v.cup.groups[0]), h("p", { class: "note" }, "全3戦。順位点の合計が一番高い機体が優勝です。1戦ごとに、作戦を直せます。"));
+      main.append(h("h2", {}, "予選の組み分け"), groupsView(v), h("p", { class: "note" }, n === 2 ? "各組2戦。それぞれの上位2人が決勝へ進みます。" : "各組2戦。1位の5人と、2位の上位3人が準決勝へ進みます。"));
+    },
     ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。")); return (n) => crowd.replaceChildren(guessCount(n)); },
     battle(main, v) {
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };

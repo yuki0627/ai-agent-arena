@@ -13,8 +13,8 @@ export const TUNE = {
   speedBase: 4, speedPer: 0.1, attackBase: 0.78, attackPer: 0.011, armorBase: 1.16, armorPer: 0.008,
   sightBase: 13, sightPer: 0.5, energyBase: 30, energyPer: 3, energyBack: 6, energyRest: 0.8,
   close: 7.5, far: 13, edge: 3,
-  gun: { range: 17, damage: 1.9, every: 0.35, speed: 30, heat: 8.5, spread: 0.085, reach: 1.25 },
-  melee: { range: 3.4, damage: 6.5, every: 1.2, windup: 0.15, push: 5 },
+  gun: { range: 17, damage: 1.6, every: 0.35, speed: 30, heat: 8.5, spread: 0.085, reach: 1.25 },
+  melee: { range: 3.4, damage: 6.5, every: 1.2, windup: 0.15, push: 5, chain: 3, within: 3, blow: 34, blowPower: 1.5, stun: 0.5, rest: 0.9 }, // 続けて3回目の打撃は、大きく弾き飛ばす
   missile: { damage: 15, every: 1.6, speed: 14, heat: 24, turn: 0.14, life: 4, reach: 1.4 },
   dash: { cost: 32, seconds: 0.3, speed: 19, every: 0.75 },
   reverse: 0.42, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
@@ -102,7 +102,7 @@ function spawnBot(f, i, slot) {
     i, d, rules: f.rules?.length ? f.rules : [], x: p.x, y: p.y, vx: 0, vy: 0, fx: face.x, fy: face.y,
     hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dodge: false, dx: 0, dy: 0,
     swing: 0, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
-    kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], pushX: 0, pushY: 0,
+    kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], shade: [], pushX: 0, pushY: 0, chain: 0, chainAt: -99, stun: 0,
   };
 }
 
@@ -224,9 +224,17 @@ function decide(b, v, rnd) {
     const r = lists[k][i];
     if (!r.when.every((c) => TEST[c.kind](b, v, c.value))) continue;
     const plan = PLAN[r.do](b, v, choose(b, v, r.target), r, rnd);
+    if (plan && !k) for (let j = i + 1; j < b.rules.length; j++) if (b.rules[j].when.every((c) => TEST[c.kind](b, v, c.value))) { const m = (b.shade[j] ??= []); m[i] = (m[i] ?? 0) + 1; } // 当てはまったのに、上の行に先を越された回数
     if (plan) return { ...plan, row: k ? -1 : i, act: r.do };
   }
   return { go: STOP, row: -1, act: "wait" };
+}
+
+// 弾き飛ばす向き。まっすぐ押すのでなく、斜めへ飛ばして立ち位置を入れ替える。円の外や壁へは飛ばさない
+function blowTo(b, e, zone) {
+  const u = unit(e.x - b.x, e.y - b.y), k = TUNE.melee.blow / 4; // 押す力が弱まりきるまでに進む距離
+  for (const [c, s] of [[0.8, 0.6], [0.8, -0.6], [0, 1], [0, -1]]) { const p = { x: u.x * c - u.y * s * b.side, y: u.y * c + u.x * s * b.side }, to = { x: e.x + p.x * k, y: e.y + p.y * k }; if (len(to.x, to.y) < zone - 1 && clear(e, to, TUNE.body)) return p; }
+  return u;
 }
 
 /* ---------- 1戦 ---------- */
@@ -257,13 +265,14 @@ export function simulate(fighters, seed) {
     for (const b of alive()) {
       const p = plans[b.i];
       b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
-      if (p.dash && !b.dash && b.energy >= T.dash.cost && now >= b.dashAt) {
+      if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
         add("dash", { by: b.i });
       }
       let wx = 0, wy = 0, grip = 0.32;
       b.dodge = b.dash > 0; // この瞬間にダッシュで動いた機体は、最後の一歩まで攻撃をよける
       if (b.dash) { b.dash--; wx = b.dx * T.dash.speed; wy = b.dy * T.dash.speed; grip = 1; }
+      else if (b.stun) b.stun--; // 飛ばされている間は、自分では動けない
       else if (p.go) { const k = b.d.speed * (b.swing ? T.lunge : p.pace ?? 1); wx = p.go.x * k; wy = p.go.y * k; }
       b.vx += (wx - b.vx) * grip; b.vy += (wy - b.vy) * grip;
       b.x += (b.vx + b.pushX) / TICK; b.y += (b.vy + b.pushY) / TICK; b.pushX *= 0.8; b.pushY *= 0.8;
@@ -278,11 +287,16 @@ export function simulate(fighters, seed) {
       if (b.swing) { // 振りかぶった後、当たる距離に残っていれば命中
         if (--b.swing === 0) {
           const e = s.bots[b.prey], ok = e.outAt === null && !e.dodge && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
-          if (ok) { const u = unit(e.x - b.x, e.y - b.y); hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack, kind: "melee" }); pushes.push([e, u]); }
-          add("swing", { by: b.i, to: e.i, hit: ok });
+          const chain = ok ? (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + 1 : 0, blow = chain >= T.melee.chain;
+          if (ok) {
+            hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
+            pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK)) : unit(e.x - b.x, e.y - b.y), blow]); e.chain = blow ? 0 : chain; e.chainAt = now;
+            if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
+          }
+          add("swing", { by: b.i, to: e.i, hit: ok, ...(blow && { blow }) });
         }
-      } else if (p.fire && foe && foe.outAt === null && !b.jam && !b.dodge) {
-        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every); }
+      } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
+        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
         const gun = p.fire === "gun" && now >= b.gunAt, missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
           const w = gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
@@ -299,7 +313,7 @@ export function simulate(fighters, seed) {
       else if (!b.jam && now - b.firedAt > sec(T.coolRest)) b.heat = Math.max(0, b.heat - T.cool / TICK);
       if (now - b.dashedAt > sec(T.energyRest)) b.energy = Math.min(b.d.energy, b.energy + T.energyBack / TICK);
     }
-    for (const [e, u] of pushes) { e.pushX += u.x * T.melee.push; e.pushY += u.y * T.melee.push; }
+    for (const [e, u, blow] of pushes) { const k = blow ? T.melee.blow : T.melee.push; e.pushX += u.x * k; e.pushY += u.y * k; if (blow) { e.stun = sec(T.melee.stun); e.swing = 0; e.vx = e.vy = 0; } }
     // 機体どうしは重ならない
     const live = alive();
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
@@ -347,7 +361,7 @@ export function simulate(fighters, seed) {
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];
@@ -366,7 +380,7 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     for (const h of mine) { h.share = Math.floor((real * h.dmg) / sum); rest -= h.share; }
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
-    for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10 }); }
+    for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
     if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind }; s.bots[winner.by].kills++; }
   }
 }

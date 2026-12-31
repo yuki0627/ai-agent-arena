@@ -97,6 +97,18 @@ t("光る当たり: 同じ機体は0.5秒に1回まで。撃破は必ず光る",
 t("釣り合い: 見本の作戦でも、型と作戦を混ぜても、勝率が1つの型に偏りすぎない", () => {
   for (const plan of ["own", "mixed"]) { const m = measure(6, plan); for (const id of TYPE_IDS) { const w = m.stat[id].win / m.stat[id].n; a.ok(w > 0.08 && w < 0.5, `${plan} ${id} ${w}`); } }
 });
+t("格闘: 3回目の打撃は相手を弾き飛ばし、くっついたままの殴り合いが続かない", () => {
+  let blows = 0, far = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 7000 + i);
+    for (const e of r.events) if (e.type === "hit" && e.blow) { blows++; a.equal(e.kind, "melee"); const f = Math.floor(e.t / 2), p = r.frames[f]?.[e.to], q = r.frames[Math.min(f + 8, r.frames.length - 1)]?.[e.to]; if (p && q && Math.hypot(p[0] - q[0], p[1] - q[1]) > 2) far++; }
+  }
+  a.ok(blows > 80, `${blows}`); a.ok(far > blows * 0.4, `${far} / ${blows}`);
+});
+t("使われない行には、先に当てはまった上の行の番号が付く", () => {
+  const rules = [{ when: [{ kind: "always" }], do: "wait" }, { when: [{ kind: "hp_above", value: 1 }], do: "go_center" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
+  a.deepEqual(r.shade[0], [-1, 0]); a.equal(r.used[0][2] ?? 0, 0);
+});
 t("ダッシュで動いた瞬間は、最後の一歩まで弾も格闘も当たらない", () => {
   let dashes = 0;
   for (let i = 0; i < 80; i++) {

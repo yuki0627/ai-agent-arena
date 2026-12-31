@@ -23,7 +23,7 @@ export function home(root) {
       h("section", { class: "start" }, h("h2", {}, "機体を選んで出撃"), h("div", { class: "types" }, TYPE_IDS.map((id) => (cards[id] = h("button", { type: "button", onclick: () => pick(id) }, robot(id), h("b", {}, TYPES[id].name))))), note,
         h("label", { class: "field", for: "name" }, "あなたの名前"), name, h("div", { class: "stack" }, quick, write), h("p", { class: "note" }, SPOKEN, "「すぐ遊ぶ」は、見本の作戦でコンピューターが動かす練習機3機と戦います。作戦は1戦のあとに直せます。友達は「作戦を書いてから遊ぶ」から呼べます。")),
       h("section", {}, h("h2", {}, "30秒で分かる遊び方"), howto()),
-      h("section", { class: "cupbox" }, h("h2", {}, "20人の大会"), h("p", {}, "予選、準決勝、決勝を、司会者の画面から順番に進めます。人が足りない席には練習機が入るので、少ない人数でも最後まで遊べます。"), cup)),
+      h("section", { class: "cupbox" }, h("h2", {}, "20人までの大会"), h("p", {}, "司会者の画面から順番に進めます。集まった人数で形が変わり、4人までは全員で決勝3戦、8人までは予選と決勝の7戦、9人からは準決勝もある15戦です。空いた席には練習機が入ります。"), cup)),
     h("footer", { class: "credit" }, "企画・ルール: creator uesugi"));
   pick(type);
 }
