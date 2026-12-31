@@ -1,0 +1,232 @@
+// 対戦の画面。サーバーが作った記録を、開始時刻からの経過に合わせて描く。
+// どの瞬間も「記録と時刻」だけから描くので、途中から開いても、ゆっくり再生しても、同じ絵になる。
+import { ACT, RULE, TICK, TUNE, WALLS, zoneRadius } from "./engine.js";
+import { typeName } from "./presets.js";
+import { ACTIONS } from "./rules.js";
+import { play } from "./sound.js";
+import { INTRO_MS, fightMs, tickAt } from "./timeline.js";
+import { COLORS, art, calm, h } from "./util.js";
+
+const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n)), lerp = (a, b, k) => a + (b - a) * k;
+
+/* ---------- 絵の用意 ---------- */
+const images = new Map();
+const load = (name) => { if (!images.has(name)) images.set(name, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = art(name); })); return images.get(name); };
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const tinted = new Map();
+// 橙の装甲だけを、その機体の色に塗り替える。目の黄色・骨の白・墨はそのまま残す
+async function sprite(type, pose, color) {
+  const key = `${type}${pose}${color}`; if (tinted.has(key)) return tinted.get(key);
+  const work = (async () => {
+    const img = await load(`${type}-${pose}`); if (!img) return null;
+    const c = document.createElement("canvas"); c.width = c.height = img.width;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, to = rgb(color), white = document.createElement("canvas"); white.width = white.height = c.width;
+    if (color !== COLORS[0]) for (let i = 0; i < p.length; i += 4) {
+      const r = p[i], g = p[i + 1], b = p[i + 2]; if (!p[i + 3] || r < 40) continue;
+      const sat = (r - Math.min(g, b)) / r; if (sat < 0.45 || g > r * 0.62) continue;
+      const k = r / 232, w = clamp((g / r - 0.2) * 1.1, 0, 0.5); // 明るさと、ハイライトの白さを引き継ぐ
+      for (let j = 0; j < 3; j++) p[i + j] = clamp(to[j] * k * (1 - w) + 255 * k * w, 0, 255);
+    }
+    x.putImageData(d, 0, 0);
+    const y = white.getContext("2d"); y.drawImage(c, 0, 0); y.globalCompositeOperation = "source-in"; y.fillStyle = "#fff"; y.fillRect(0, 0, c.width, c.width);
+    return { c, white };
+  })();
+  tinted.set(key, work); return work;
+}
+export async function portrait(type, color, pose = 0) { return (await sprite(type, pose, color))?.c; }
+// 一覧や結果に置く、機体の絵
+export function robot(type, color = COLORS[0], pose = 0) {
+  const c = h("canvas", { class: "robot", width: 400, height: 400, role: "img", "aria-label": typeName(type) });
+  portrait(type, color, pose).then((p) => p && c.getContext("2d").drawImage(p, 0, 0)); return c;
+}
+
+/* ---------- 記録の読み出し ---------- */
+function reader(rec) {
+  const at = (k) => Math.min(rec.ticks, k * 2), n = rec.frames.length, last = rec.bots.map((b, i) => { let k = n - 1; while (k > 0 && !rec.frames[k][i]) k--; return k; });
+  const raw = (i, k) => rec.frames[Math.min(k, last[i])][i];
+  return {
+    bot(i, t) {
+      const k = Math.min(n - 1, Math.floor(t / 2)), a = raw(i, k), b = raw(i, Math.min(n - 1, k + 1)), span = at(k + 1) - at(k), f = span > 0 ? clamp((t - at(k)) / span, 0, 1) : 0;
+      const out = rec.bots[i].outAt, dead = out !== null && t >= out;
+      const x = lerp(a[0], b[0], f) / 50, y = lerp(a[1], b[1], f) / 50;
+      let q = Math.min(k, last[i]), dir = 0; while (q >= 0 && !dir) { const fx = rec.frames[q][i][2]; if (Math.abs(fx) >= 2) dir = Math.sign(fx); q--; }
+      return { x, y, dir: dir || 1, fx: a[2] / 9, fy: a[3] / 9, speed: Math.hypot(b[0] - a[0], b[1] - a[1]) / 50 / 0.1, hp: dead ? 0 : a[4], heat: dead ? 0 : a[5], energy: dead ? 0 : a[6], row: a[7], act: ACT[a[8]], dash: a[9] & 1, jam: a[9] & 2, swing: a[9] & 4, ammo: a[10], dead, out };
+    },
+  };
+}
+
+/* ---------- 画面 ---------- */
+// roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
+export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd }) {
+  const read = reader(rec), quiet = calm(), ev = rec.events, shots = ev.filter((e) => e.type === "shot").map((e) => ({ t: e.t, ...e.shot }));
+  const hits = ev.filter((e) => e.type === "hit"), swings = ev.filter((e) => e.type === "swing"), outs = ev.filter((e) => e.type === "out"), dashes = ev.filter((e) => e.type === "dash"), heals = ev.filter((e) => e.type === "heal"), jams = ev.filter((e) => e.type === "overheat");
+  const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit }));
+  const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
+  const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = null, ended = false;
+  roster.forEach((r, i) => [0, 1, 2, 3].forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
+  load("floor").then((f) => { floor = f; });
+
+  /* 画面の外側の表示（HP・作戦・時間・知らせ） */
+  const cards = roster.map((r, i) => {
+    const q = (c, ...k) => h("i", { class: c }, ...k), el = { hp: q("fill"), lag: q("lag"), num: h("b", { class: "hpnum" }), heat: q("fill"), power: q("fill"), kills: h("span", { class: "kills" }), ammo: h("span", { class: "ammo" }), row: h("b", { class: "rowno" }), act: h("span", { class: "acting" }) };
+    el.root = h("section", { class: `unit${i === me ? " mine" : ""}`, vars: { c: COLORS[i] } }, h("div", { class: "face" }, robot(r.type, COLORS[i])), h("div", { class: "info" },
+      h("header", {}, h("strong", {}, r.name), h("small", {}, typeName(r.type)), el.kills),
+      h("div", { class: "hp" }, h("div", { class: "bar" }, el.lag, el.hp), el.num),
+      h("div", { class: "sub" }, h("span", {}, "熱"), h("div", { class: "bar heat" }, el.heat), h("span", {}, "電"), h("div", { class: "bar power" }, el.power), el.ammo),
+      h("div", { class: "now" }, el.row, el.act)));
+    return el;
+  });
+  const clock = h("div", { class: "clock" }), zoneNote = h("div", { class: "zonenote" }), feed = h("ol", { class: "feed" }), cut = h("div", { class: "cut", "aria-live": "polite" });
+  const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
+  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote), feed, cut, intro, finish),
+    stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
+  const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "どの行にも当てはまらない時の、標準の動き"));
+  if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
+
+  const size = () => { const b = cv.getBoundingClientRect(); D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
+  const watch = new ResizeObserver(size); watch.observe(cv);
+
+  // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
+  function camera(t) {
+    let cx = 0, cy = 0, k = 0; const n = 12, wide = stage && W > 900 ? W * 0.66 : W, low = Math.min(wide / 60, H / (66 * TILT)); // 左右の表示に隠れない幅
+    for (let j = 0; j < n; j++) {
+      const u = clamp(t - 36 + j * 5, 0, rec.ticks); let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
+      roster.forEach((_, i) => { const b = read.bot(i, u); if (b.dead && u - b.out > 16) return; x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); });
+      const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + 21); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 4; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? 1.9 : 2.6));
+    }
+    return { x: cx / n, y: cy / n, k: k / n };
+  }
+
+  function draw(t, ms) {
+    const cam = camera(t), now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
+    let sx = 0, sy = 0;
+    if (!quiet) for (const e of [...near(outs, 14).map((e) => [e.t, 14, 1.1]), ...near(ends, 8).map((e) => [e.t, 8, 0.5]), ...near(hits, 5).filter((e) => e.kind === "melee").map((e) => [e.t, 5, 0.28])]) { const a = (1 - (t - e[0]) / e[1]) * e[2] * cam.k; sx += Math.sin(t * 9.1) * a * 0.35; sy += Math.cos(t * 7.7) * a * 0.35; }
+    const X = (v) => W / 2 + (v - cam.x) * cam.k + sx, Y = (v) => H / 2 + (v - cam.y) * cam.k * TILT + sy, K = cam.k;
+    x.setTransform(D, 0, 0, D, 0, 0); x.fillStyle = "#17171c"; x.fillRect(0, 0, W, H);
+    if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
+    const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
+    // 円の外。赤い斜線で塗る
+    const zr = zoneRadius(now), moving = now >= RULE.ZONE_START && now < RULE.ZONE_STOP;
+    x.save(); x.beginPath(); x.rect(0, 0, W, H); x.moveTo(X(zr), Y(0)); x.ellipse(X(0), Y(0), zr * K, zr * K * TILT, 0, 0, Math.PI * 2); x.closePath(); x.clip("evenodd");
+    x.fillStyle = "rgba(150,16,10,.42)"; x.fillRect(0, 0, W, H); x.strokeStyle = "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); x.beginPath();
+    const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
+    ring(zr, K * 0.5, INK); ring(zr, K * 0.26, moving && Math.floor(t / 5) % 2 ? "#ffcf24" : "#ff5a2c"); ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
+    // 回復
+    const itemOn = ev.reduce((s, e) => (e.t > t ? s : e.type === "item" ? true : e.type === "heal" ? false : s), false);
+    x.save(); x.translate(X(0), Y(0)); x.scale(1, TILT); x.lineWidth = K * 0.12; x.strokeStyle = itemOn ? "#7fe0ae" : "rgba(242,240,234,.25)"; x.beginPath(); x.arc(0, 0, K * 1.9, 0, 7); x.stroke(); x.restore();
+
+    const jobs = [];
+    for (const w of WALLS) jobs.push([w.y + w.h, () => {
+      const a = X(w.x - w.w), b = X(w.x + w.w), top = Y(w.y - w.h), low = Y(w.y + w.h), up = K * 2.1;
+      x.fillStyle = "rgba(0,0,0,.45)"; x.fillRect(a + K * 0.5, top + K * 0.4, b - a, low - top); x.lineWidth = Math.max(1.5, K * 0.16); x.strokeStyle = INK; x.lineJoin = "round";
+      x.fillStyle = "#5c5a5e"; x.fillRect(a, low - up, b - a, up); x.strokeRect(a, low - up, b - a, up);
+      x.fillStyle = "#a19d98"; x.fillRect(a, top - up, b - a, low - top); x.strokeRect(a, top - up, b - a, low - top);
+      x.strokeStyle = "rgba(12,12,16,.55)"; x.lineWidth = Math.max(1, K * 0.07); x.beginPath(); for (let q = a + K * 0.6; q < b - 2; q += K * 0.75) { x.moveTo(q, low - up + K * 0.35); x.lineTo(q, low - K * 0.35); } x.stroke();
+    }]);
+    if (itemOn) jobs.push([0, () => { const s = K * 1.15, yy = Y(0) - K * (1.7 + (quiet ? 0 : Math.sin(t / 5) * 0.25)); x.fillStyle = "#7fe0ae"; x.strokeStyle = INK; x.lineWidth = K * 0.22; x.beginPath(); const c = X(0), q = s * 0.36; for (const [a, b] of [[-q, -s], [q, -s], [q, -q], [s, -q], [s, q], [q, q], [q, s], [-q, s], [-q, q], [-s, q], [-s, -q], [-q, -q]]) x.lineTo(c + a, yy + b); x.closePath(); x.stroke(); x.fill(); }]);
+
+    const S = 8.4 * K, state = roster.map((_, i) => read.bot(i, t));
+    state.forEach((b, i) => {
+      jobs.push([b.y, () => {
+        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 3 && t < e.t + 6), pose = b.dead ? 3 : swing ? 2 : b.speed > 1.6 ? 1 : 0, img = bodies[i][pose];
+        const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1.6 : 4)), run = pose === 1 && !quiet, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0;
+        x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6, K * 1.15, 0, 0, 7); x.fill();
+        if (!b.dead) { x.strokeStyle = COLORS[i]; x.lineWidth = Math.max(2, K * (i === me ? 0.36 : 0.22)); x.beginPath(); x.ellipse(px, py, K * 2.7, K * 1.25, 0, 0, 7); x.stroke(); }
+        if (!img) return;
+        const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox, py + oy + K * 0.7 - hop); if (run) x.rotate(Math.sin(t * 0.42 + i) * 0.06); if (swing) x.translate(b.dir * K * 0.9, 0); x.scale(b.dir, 1); x.drawImage(c, -S / 2, -S * 0.965, S, S); x.restore(); };
+        if (b.dash) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
+        if (b.dead) x.filter = "none"; one(img.c, 0, 0, b.dead ? 0.8 : 1); if (hurt) one(img.white, 0, 0, quiet ? 0.35 : 0.75);
+        if (b.jam) { x.strokeStyle = "rgba(242,240,234,.75)"; x.lineWidth = K * 0.2; for (let q = 0; q < 3; q++) { const u = ((t * 0.05 + q / 3) % 1), ox = (q - 1) * K * 1.1; x.globalAlpha = 1 - u; x.beginPath(); x.moveTo(px + ox, py - K * (4 + u * 3)); x.bezierCurveTo(px + ox + K * 0.7, py - K * (4.7 + u * 3), px + ox - K * 0.7, py - K * (5.3 + u * 3), px + ox, py - K * (6 + u * 3)); x.stroke(); } x.globalAlpha = 1; }
+      }]);
+    });
+    jobs.sort((p, q) => p[0] - q[0]).forEach((j) => j[1]());
+
+    /* 弾・ミサイル */
+    for (const s of shots) {
+      if (t < s.t || t >= s.end) continue;
+      const c = COLORS[s.by], lift = K * 2.2;
+      if (s.kind === "gun") {
+        const f = (t - s.t) / Math.max(1, s.end - s.t), g = Math.max(0, f - 1.1 / Math.max(1, s.end - s.t)), P = (u) => [X(lerp(s.x, s.ex, u) / 50), Y(lerp(s.y, s.ey, u) / 50) - lift];
+        x.lineCap = "round"; for (const [w, col] of [[0.62, INK], [0.42, c], [0.16, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w; x.beginPath(); x.moveTo(...P(g)); x.lineTo(...P(f)); x.stroke(); }
+        if (t - s.t < 1.5) burst(X(s.x / 50), Y(s.y / 50) - lift, K * 0.9, 6, "#fff3b0", s.id);
+      } else {
+        const p = s.path, pos = (u) => { let a = [s.t, s.x, s.y], b = a; for (let q = 0; q < p.length; q += 3) { b = [p[q], p[q + 1], p[q + 2]]; if (b[0] >= u) break; a = b; } const f = b[0] > a[0] ? clamp((u - a[0]) / (b[0] - a[0]), 0, 1) : 1; return [X(lerp(a[1], b[1], f) / 50), Y(lerp(a[2], b[2], f) / 50) - lift]; };
+        for (let q = 14; q > 0; q--) { const u = t - q * 1.3; if (u < s.t) continue; const [a, b] = pos(u); x.globalAlpha = 0.65 * (1 - q / 15); x.fillStyle = q < 4 ? "#ffcf24" : "#d8d4cc"; x.beginPath(); x.arc(a, b, K * (0.25 + q * 0.055), 0, 7); x.fill(); } x.globalAlpha = 1;
+        const [a, b] = pos(t), [a0, b0] = pos(t - 1.5), ang = Math.atan2(b - b0, a - a0); x.save(); x.translate(a, b); x.rotate(ang); x.fillStyle = c; x.strokeStyle = INK; x.lineWidth = K * 0.16; x.beginPath(); x.moveTo(K * 1.3, 0); x.lineTo(K * 0.4, -K * 0.42); x.lineTo(-K * 0.9, -K * 0.42); x.lineTo(-K * 1.3, -K * 0.85); x.lineTo(-K * 1.1, 0); x.lineTo(-K * 1.3, K * 0.85); x.lineTo(-K * 0.9, K * 0.42); x.lineTo(K * 0.4, K * 0.42); x.closePath(); x.stroke(); x.fill(); x.restore();
+      }
+    }
+    /* 当たり・爆発・叫びの文字 */
+    for (const s of shots) if (s.kind === "gun" && s.hit !== null && t >= s.end && t < s.end + 4) burst(X(s.ex / 50), Y(s.ey / 50) - K * 2.1, K * (s.hit === "wall" ? 0.7 : 1.25), 7, s.hit === "wall" ? "#cfcac2" : "#ffe27a", s.id);
+    for (const e of near(dashes, 8)) { const a = 1 - (t - e.t) / 8, p = read.bot(e.by, e.t), q = state[e.by]; x.globalAlpha = a; x.strokeStyle = BONE; x.lineWidth = K * 0.14; x.beginPath(); for (let j = -2; j <= 2; j++) { x.moveTo(X(p.x), Y(p.y) - K * (2.4 + j * 0.8)); x.lineTo(lerp(X(p.x), X(q.x), 0.8), lerp(Y(p.y), Y(q.y), 0.8) - K * (2.4 + j * 0.8)); } x.stroke(); x.globalAlpha = 1; }
+    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, ax = lerp(X(a.x), X(b.x), 0.6), ay = lerp(Y(a.y), Y(b.y), 0.6) - K * 2.4; x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { burst(ax, ay, K * (1.2 + f * 1.7), 11, "#fff", e.t); x.globalAlpha = 1; shout(e.t % 3 ? "ドガッ" : "ガギィン", ax + a.dir * K * 2, ay - K * (2.2 + f * 1.4), K * 1.9, "#ffcf24", 1 - f * f, a.dir * -0.14); } x.globalAlpha = 1; }
+    for (const e of near(ends, 12)) { const f = (t - e.t) / 12, px = X(e.x), py = Y(e.y) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (big) shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
+    for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1) continue; x.globalAlpha = 1 - f * f; text(`${v}`, X(b.x) + K * (((e.t * 7) % 5) - 2) * 0.6, Y(b.y) - K * (6.4 + f * 2.2), K * (big ? 2.3 : 1.25), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
+    for (const e of near(heals, 24)) { const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
+    for (const e of near(jams, 18)) { const b = state[e.by], f = (t - e.t) / 18; if (!b.dead) shout("過熱！", X(b.x), Y(b.y) - K * (7 + f), K * 1.7, "#ff8a3c", 1 - f * f, 0.05); }
+    for (const e of near(outs, 30)) { const b = state[e.who], f = (t - e.t) / 30, px = X(b.x), py = Y(b.y) - K * 1.6; x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 13), BONE); if (f < 0.6) { burst(px, py, K * (3 + f * 9), 16, "#ff5a2c", e.t); burst(px, py, K * (2 + f * 5), 12, "#ffe27a", e.t + 5); } for (let j = 0; j < 12; j++) { const a = j * 0.53 + e.who, r = K * (1 + f * (5 + (j * 37) % 5)); x.fillStyle = j % 3 ? COLORS[e.who] : "#8d8a86"; x.save(); x.translate(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.7 + f * f * K * 6); x.rotate(f * 9 + j); x.fillRect(-K * 0.35, -K * 0.2, K * 0.7, K * 0.4); x.restore(); } x.globalAlpha = 1; }
+    /* 名札 */
+    state.forEach((b, i) => {
+      if (b.dead) return; const px = X(b.x), py = Y(b.y) - K * 7.4, w = Math.max(54, K * 6), fs = Math.max(11, K * 1.02);
+      text(roster[i].name, px, py - fs * 0.75, fs, "#fff", "700 ", '"Zen Kaku Gothic New", sans-serif');
+      x.fillStyle = INK; x.fillRect(px - w / 2 - 2, py - 2, w + 4, Math.max(6, K * 0.5) + 4); x.fillStyle = "#4a4a50"; x.fillRect(px - w / 2, py, w, Math.max(6, K * 0.5)); x.fillStyle = b.hp > 30 ? COLORS[i] : Math.floor(t / 4) % 2 ? "#fff" : "#ff3b1f"; x.fillRect(px - w / 2, py, (w * b.hp) / 100, Math.max(6, K * 0.5));
+    });
+    if (!quiet) for (const e of near(outs, 3)) { x.fillStyle = `rgba(255,255,255,${0.6 * (1 - (t - e.t) / 3)})`; x.fillRect(0, 0, W, H); }
+    if (ms < INTRO_MS - 3000) { x.fillStyle = "rgba(12,12,16,.55)"; x.fillRect(0, 0, W, H); }
+    return state;
+  }
+  const ring2 = (a, b, r, c) => { x.strokeStyle = c; x.lineWidth = Math.max(2, r * 0.07); x.beginPath(); x.ellipse(a, b, r, r * TILT, 0, 0, 7); x.stroke(); };
+  function burst(a, b, r, n, c, seed) { x.beginPath(); for (let i = 0; i < n * 2; i++) { const u = (i / (n * 2)) * 6.283 + seed, q = i % 2 ? r * 0.45 : r * (0.8 + ((seed * 13 + i * 7) % 5) * 0.1); x.lineTo(a + Math.cos(u) * q, b + Math.sin(u) * q); } x.closePath(); x.lineWidth = Math.max(1.5, r * 0.14); x.strokeStyle = INK; x.lineJoin = "miter"; x.stroke(); x.fillStyle = c; x.fill(); }
+  function text(s, a, b, size, c, weight, font) { x.font = `${weight}${size}px ${font}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; x.lineWidth = Math.max(3, size * 0.2); x.strokeStyle = INK; x.strokeText(s, a, b); x.fillStyle = c; x.fillText(s, a, b); }
+  function shout(s, a, b, size, c, alpha, turn) { x.save(); x.globalAlpha = clamp(alpha, 0, 1); x.translate(a, b); x.rotate(turn); text(s, 0, 0, Math.max(15, size), c, "", SHOUT); x.restore(); }
+
+  /* ---------- 文字の表示と音 ---------- */
+  let shown = {}; const put = (key, value, run) => { if (shown[key] !== value) { shown[key] = value; run(value); } };
+  function hud(t, state) {
+    const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
+    put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
+    put("zone", now < 6 ? 0 : now < 25 ? 4 : now < RULE.ZONE_START ? 1 : now < RULE.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", ""][v]; zoneNote.classList.toggle("warn", v === 1 || v === 2); });
+    state.forEach((b, i) => {
+      const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
+      put(`hp${i}`, b.hp, (v) => { c.hp.style.width = c.lag.style.width = `${v}%`; c.num.textContent = v; c.root.classList.toggle("low", v > 0 && v <= 30); });
+      put(`heat${i}`, b.heat, (v) => { c.heat.style.width = `${v}%`; }); put(`jam${i}`, !!b.jam, (v) => c.root.classList.toggle("jam", v)); put(`pow${i}`, b.energy, (v) => { c.power.style.width = `${v}%`; });
+      put(`ammo${i}`, b.ammo, (v) => { c.ammo.textContent = `ミサイル${v}`; c.ammo.title = "残りのミサイル"; }); put(`kill${i}`, kills, (v) => { c.kills.textContent = v ? `撃破 ${v}` : ""; });
+      put(`out${i}`, b.dead, (v) => c.root.classList.toggle("out", v));
+      put(`row${i}`, b.dead ? "x" : `${b.row}|${b.act}|${!!b.jam}`, () => { c.row.textContent = b.dead ? "脱落" : b.row < 0 ? "標準" : `${b.row + 1}行目`; c.act.textContent = b.dead ? `${(b.out / TICK).toFixed(1)}秒` : b.jam && b.act === "wait" ? "過熱で攻撃できない" : ACTIONS[b.act]; });
+    });
+    if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); });
+    const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
+    put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+  }
+  function opening(ms) {
+    const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
+    put("intro", n, (v) => { intro.className = `intro ${v === 9 ? "show" : v >= 0 ? "counting" : "gone"}`; if (v >= 0 && v < 9) { const c = intro.querySelector(".count"); c.replaceChildren(h("b", {}, v || "始め！")); play(v ? "count" : "go"); } });
+  }
+  function closing(done) {
+    put("finish", done, (v) => {
+      finish.classList.toggle("on", v); if (!v) return;
+      const w = rec.ranking[0], r = roster[w.who], alone = rec.bots.filter((b) => b.alive).length === 1; finish.style.setProperty("--c", COLORS[w.who]);
+      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? "最後の1機" : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : "判定勝ち"), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者"))); play("win");
+    });
+  }
+  function noises(a, b) {
+    if (a === null || b <= a || b - a > 12) return;
+    const crossed = (n) => a < n && b >= n;
+    for (const e of ev) { if (e.t > b) break; if (e.t <= a) continue; if (e.type === "shot") play(e.shot.kind); else if (e.type === "swing") play(e.hit ? "punch" : "whiff"); else if (e.type === "hit" && e.kind === "gun") play("tick"); else if (["dash", "overheat", "heal", "item", "out"].includes(e.type)) play(e.type); }
+    for (const e of ends) if (crossed(e.t)) play("boom");
+    if (crossed(RULE.ZONE_START * TICK)) play("zone");
+  }
+
+  function frame() {
+    if (!alive) return;
+    const ms = elapsed(), t = tickAt(rec, ms), done = ms >= INTRO_MS + fightMs(rec) + 350;
+    if (W > 2) { hud(t, draw(t, ms)); }
+    opening(ms); noises(prev, t); prev = t; closing(done);
+    if (done && !ended) { ended = true; onEnd?.(); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(() => { size(); if (elapsed() < 2000) play("slam"); frame(); });
+  return { root, stop() { alive = false; watch.disconnect(); } };
+}

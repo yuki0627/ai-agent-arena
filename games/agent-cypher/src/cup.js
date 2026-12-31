@@ -1,0 +1,97 @@
+// 大会の組み合わせと順位（ルールブック5〜6ページ）。通信も時計も使わない。乱数は rnd（0以上1未満）で受け取る。
+import { RULE } from "../public/engine.js";
+
+export const CUP_SIZE = 20;
+export const EDIT_MS = 60000;
+export const STAGE = { qual: "予選", semi: "準決勝", final: "決勝" };
+const LETTER = "ABCDE";
+
+export function shuffle(list, rnd) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// 人と練習機を別々に混ぜてから順に配る。人が少ない時も、1つの組に固まらない
+export function drawGroups(people, bots, rnd) {
+  const groups = Array.from({ length: 5 }, () => []);
+  [...shuffle(people, rnd), ...shuffle(bots, rnd)].forEach((id, i) => groups[i % 5].push(id));
+  return groups.map((g) => shuffle(g, rnd));
+}
+
+const make = (stage, group, round, players, slots) => ({ id: `${stage}-${group}-${round}`, stage, group, round, players, slots, dq: [], ranking: null, stats: null, seed: null });
+export const matchLabel = (m) => (m.stage === "final" ? `決勝 第${m.round + 1}戦` : m.stage === "semi" ? `準決勝 ${LETTER[m.group]}組` : `予選 ${LETTER[m.group]}組 第${m.round + 1}戦`);
+
+export function newCup(people, bots, rnd) {
+  const groups = drawGroups(people, bots, rnd), lots = Object.fromEntries(shuffle([...people, ...bots], rnd).map((id, i) => [id, i]));
+  // 2戦目は、開始位置を反対側に入れ替える
+  const matches = groups.flatMap((g, k) => [make("qual", k, 0, g, [0, 1, 2, 3]), make("qual", k, 1, g, [2, 3, 0, 1])]);
+  return { groups, lots, matches, at: 0, table: null, semis: null, finalists: null, votes: {}, champion: null };
+}
+
+// 反則（dq）の機体を0点にし、ほかを繰り上げた、その戦いの成績
+export function scored(m) {
+  const good = m.ranking.filter((r) => !m.dq.includes(r.who)), bad = m.ranking.filter((r) => m.dq.includes(r.who));
+  return [...good.map((r, i) => ({ id: m.players[r.who], who: r.who, rank: i + 1, points: RULE.POINTS[i], kills: m.stats[r.who].kills, damage: m.stats[r.who].damage, drawn: r.drawn, dq: false })),
+    ...bad.map((r, i) => ({ id: m.players[r.who], who: r.who, rank: good.length + i + 1, points: 0, kills: 0, damage: 0, drawn: false, dq: true }))];
+}
+
+// 合計点 → 合計撃破数 → 合計与ダメージ → 最終戦の順位 → 抽選（lots は大会の最初に引いておく）
+const KEYS = ["points", "kills", "damage", "last"];
+export function compare(p, q) { for (const k of KEYS) if (p[k] !== q[k]) return k === "last" ? p[k] - q[k] : q[k] - p[k]; return 0; }
+export function sortRows(rows, lots) {
+  return [...rows].sort((p, q) => compare(p, q) || lots[p.id] - lots[q.id]).map((r, i) => ({ ...r, place: i + 1, drawn: rows.some((x) => x.id !== r.id && compare(x, r) === 0) }));
+}
+export function totals(matches, lots) {
+  const rows = new Map();
+  for (const m of matches) if (m.ranking) for (const r of scored(m)) {
+    const x = rows.get(r.id) ?? { id: r.id, points: 0, kills: 0, damage: 0, last: 9, each: [] };
+    x.points += r.points; x.kills += r.kills; x.damage += r.damage; x.last = r.rank; x.each.push(r.points); rows.set(r.id, x);
+  }
+  return sortRows([...rows.values()], lots);
+}
+export const stageMatches = (cup, stage, group) => cup.matches.filter((m) => m.stage === stage && (group === undefined || m.group === group));
+
+// 予選の通過者: 各組1位の5人と、2位のうち成績上位3人
+export function qualifiers(cup) {
+  const tables = cup.groups.map((_, k) => totals(stageMatches(cup, "qual", k), cup.lots));
+  const seconds = sortRows(tables.map((t) => t[1]), cup.lots);
+  return { firsts: tables.map((t) => t[0].id), seconds: seconds.slice(0, 3).map((r) => r.id), race: seconds };
+}
+
+// 結果を確定して次へ進む。戻り値は次の場面 { phase: "table" | "edit" | "ready" | "vote" }
+export function advance(cup, phase, rnd) {
+  const m = cup.matches[cup.at];
+  if (phase === "result") {
+    if (m.stage === "qual" && m.round === 0) return { phase: "edit", who: m.players };
+    if (m.stage === "qual") { cup.table = { kind: "group", group: m.group }; return { phase: "table" }; }
+    if (m.stage === "semi" && m.group === 0) { cup.at++; return { phase: "ready" }; }
+    if (m.stage === "semi") { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
+    if (m.round < 2) return { phase: "edit", who: m.players };
+    cup.table = { kind: "final" }; return { phase: "table" };
+  }
+  if (phase === "table") {
+    const { kind } = cup.table; 
+    if (kind === "group" && m.group < 4) { cup.table = null; cup.at++; return { phase: "ready" }; }
+    if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
+    if (kind === "qualified") { cup.table = null; return { phase: "edit", who: cup.semis }; }
+    if (kind === "finalists") { cup.table = null; return { phase: "edit", who: cup.finalists }; }
+    cup.champion = totals(stageMatches(cup, "final"), cup.lots)[0].id; cup.table = null; return { phase: "vote" };
+  }
+  if (phase === "edit") {
+    if (m.stage === "qual" && m.round === 1) { // 準決勝の前
+      for (const g of [0, 1]) cup.matches.push(make("semi", g, 0, cup.semis.slice(g * 4, g * 4 + 4), [0, 1, 2, 3]));
+    } else if (m.stage === "semi") { // 決勝の前。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
+      const four = shuffle(cup.finalists, rnd);
+      for (const r of [0, 1, 2]) cup.matches.push(make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
+    }
+    cup.at++; return { phase: "ready" };
+  }
+  throw new Error(`advance: ${phase}`);
+}
+
+// 人気賞。最多得票、同票なら共同受賞
+export function favorites(votes) {
+  const count = {}; for (const id of Object.values(votes)) count[id] = (count[id] ?? 0) + 1;
+  const top = Math.max(0, ...Object.values(count));
+  return { count, winners: top ? Object.keys(count).filter((id) => count[id] === top) : [] };
+}
