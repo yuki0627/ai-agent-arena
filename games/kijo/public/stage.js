@@ -248,7 +248,7 @@ export class Stage {
     if (this.freeze > 0) { this.freeze -= real; dt = 0; }
     this.finale?.update(real);
     this.advance(dt); this.ontick();
-    this.fx.quiet = this.quiet; this.dark = Math.max(0, (this.dark ?? 0) - real * 2.6);
+    this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない
     const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
     for (const w of this.field.walls) if (w.busy) this.fx.work(w, dt);
     this.fx.update(dt, { F: this.field, u: [...this.units.values()], gr: [...this.nades.values()] });

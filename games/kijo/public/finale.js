@@ -70,7 +70,8 @@ export class Finale {
   }
 
   again() {
-    const s = this.stage;
+    const s = this.stage, last = s.fell;
+    if (last) this.point = () => last; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
     this.step = 1; this.t = 0;
     s.replay(this.history, AGAIN, 0.55); s.cutTo(); s.director.set("replay", { point: this.point });
     this.say("replay");

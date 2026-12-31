@@ -67,7 +67,9 @@ export class Control {
     if (this.tool) { this.drag = { finger, tool: this.tool, x0: x, y0: y }; this.preview(x, y); return; }
     const reach = Math.max(34, this.stage.W * 0.07), [mine, dm] = this.pick(me, x, y, reach), [foe, df] = this.pick(other(me), x, y, reach);
     if (this.stage.aim?.foe) { // 狙っている間は、別の敵を押した時だけ狙い直し、ほかはどこを押しても撃つ
-      if (foe && foe.id !== this.stage.aim.foe && df < 20) this.send({ type: "aim", id: foe.id }); else this.fire();
+      if (foe && foe.id !== this.stage.aim.foe && df < 20) this.send({ type: "aim", id: foe.id });
+      else if (mine && dm < 20 && !(foe && df < dm)) this.drag = { finger, unit: mine, x0: x, y0: y, moved: false, aiming: true }; // 自分の兵士の上だけは、引っぱれば移動、押しただけなら射撃
+      else this.fire();
       return;
     }
     if (foe && df < dm) { this.unit = null; this.stage.guide = null; this.send({ type: "aim", id: foe.id }); return; }
@@ -78,7 +80,7 @@ export class Control {
   move(e) {
     if (!this.enabled) return;
     const [x, y] = this.point(e);
-    if (this.drag?.unit && !this.drag.moved && Math.hypot(x - this.drag.x0, y - this.drag.y0) > 10) this.drag.moved = true;
+    if (this.drag?.unit && !this.drag.moved && Math.hypot(x - this.drag.x0, y - this.drag.y0) > 10) { this.drag.moved = true; if (this.drag.aiming) this.send({ type: "cancel" }); }
     if (this.drag ? this.drag.tool || this.drag.moved : this.tool) this.preview(x, y);
   }
 
@@ -88,7 +90,7 @@ export class Control {
     if (!d || !this.enabled) return;
     const [x, y] = this.point(e);
     if (d.unit) {
-      if (!d.moved) return; // 選んだだけ。次に押した場所へ動く
+      if (!d.moved) { if (d.aiming) this.fire(); return; } // 選んだだけ。次に押した場所へ動く
       this.drag = d; const q = this.preview(x, y); this.drag = null;
       if (q?.to && !d.unit.dead) this.send({ type: "move", id: d.unit.id, x: q.to.x, z: q.to.z });
       this.unit = null; this.stage.guide = null;
