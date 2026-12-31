@@ -1,0 +1,10 @@
+/* 「仕掛け」の設定（/tricks.js）。色は、ゲームの CSS の変数（--gold・--line）があれば、それに合わせる */
+.tricks { border: 1px solid var(--line, #ffffff33); border-radius: 12px; text-align: left; }
+.tricks > summary { display: flex; align-items: center; min-height: 48px; padding: 8px 14px; cursor: pointer; font-weight: 700; line-height: 1.4; list-style: none; }
+.tricks > summary::-webkit-details-marker { display: none; } .tricks > summary::after { content: "変える"; margin-left: auto; padding-left: 12px; color: var(--gold, #ffcf4a); white-space: nowrap; } .tricks[open] > summary::after { content: "閉じる"; }
+.tricks ul { display: grid; gap: 2px; margin: 0; padding: 0 6px 8px; list-style: none; }
+.tricks label { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 8px; border-radius: 8px; cursor: pointer; } .tricks label:hover { background: #ffffff10; }
+.tricks input { flex: 0 0 auto; width: 24px; height: 24px; margin: 1px 0 0; accent-color: var(--gold, #ffcf4a); }
+.tricks strong { margin-right: 8px; } .tricks em { padding: 1px 8px; border-radius: 6px; background: var(--gold, #ffcf4a); color: #1c1204; font-size: .75rem; font-style: normal; font-weight: 700; }
+.tricks small { display: block; font-size: .85rem; line-height: 1.5; opacity: .8; }
+.tricks-rule { display: grid; gap: 6px; padding: 12px 16px; border: 2px solid var(--gold, #ffcf4a); border-radius: 12px; text-align: left; } .tricks-rule :is(h3, p) { margin: 0; }

@@ -179,6 +179,42 @@ if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞�
 
 **音源の決まり。** 使えるのは、CC0 か、自分で作った音だけです。出どころを必ず書き、[SOUNDS.md](SOUNDS.md) にも足してください。有料サービスで作った音は、単体のファイルとして配ることを禁じている場合があるので入れません。効果音にも、伏せている情報を出さない（相手に見えていない手や出目で、鳴らす音を変えない）でください。
 
+### 仕掛けを付ける（オン・オフを選べる演出や特別ルール）
+
+ゲームごとに仕掛けの一覧を1つ書き、画面とサーバーの両方で読みます。`games/<id>/public/tricks.js` に置きます。
+
+```js
+export const TRICKS = [
+  { id: "cups", name: "カップを1つずつ開ける", note: "どんな仕掛けかを1、2文で", on: true },  // on = 最初の設定
+  { id: "fate", name: "運命のサイコロ", note: "…", rule: true },                             // rule = 勝ち負けやルールが変わる物
+  { id: "leak", name: "心の声", note: "…", not: ["cups"] },                                  // not = 一緒に使えない物（片方だけに書く）
+];
+```
+
+部屋が持つ値は `{ cups: true, fate: false, leak: false }` の形です。
+
+```js
+// サーバー（src/）。site/tricks.js を相対パスで読む
+import { mergeTricks, startOf } from "../../../site/tricks.js";
+config.tricks = startOf(TRICKS);                               // 新しい部屋
+const next = mergeTricks(TRICKS, config.tricks, body.tricks);  // 変えたい物だけを受け取って重ねる。形が正しくなければ null（400 を返す）
+view.tricks = mergeTricks(TRICKS, config.tricks);              // 画面に渡す値。後から足した仕掛けも、最初の設定で入る
+
+// 画面（public/）
+import { createTricks, ruleNotice } from "/tricks.js";
+const tricks = createTricks({ list: TRICKS, value: view.tricks, key: "<ゲームの id>", onchange: (patch) => save({ tricks: patch }) });
+form.append(tricks.el);              // 閉じた1行。開くとオン・オフを選べる
+tricks.value();                      // いまの値。部屋を作る時に送る
+tricks.update(view.tricks);          // サーバーの値に合わせる
+lobby.append(ruleNotice(TRICKS, view.tricks) ?? "");  // ルールが変わる物がオンの時だけ、「今日の特別ルール」を出す
+```
+
+- `value` を省くと、その端末で前に選んだ値から始まります（なければ最初の設定）。部屋を作る画面では省いてください
+- 見せ方だけの物は `on: true`、ルールが変わる物はオフから始めます。ルールが変わる物がオンの時は、`ruleNotice` を全員の画面（会場・手元）の試合の前に出してください
+- 設定を開かなくても、そのまま始められるようにします。観客が少なくても、だれも参加しなくても、試合が止まらないようにします
+- 伏せている情報を、仕掛けの動きや音で漏らさないでください。点滅は1秒に3回までにし、「動きを減らす」設定（`prefers-reduced-motion`）では止めます
+- 全部をオンにした試合と、全部をオフにした試合の両方を、最後まで通して確かめてください
+
 ## 書き方の目安
 
 - 画面の文は日本語。PC とスマホ（幅390px）の両方で確かめる
