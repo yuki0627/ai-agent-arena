@@ -1,0 +1,20 @@
+{
+  "shake": { "prompt": "Five wooden dice rattling fast inside a leather dice cup, close-up, dry room, one-shot", "seconds": 1.2, "scene": "ラウンドの始まり。カップを振る", "synth": "shake" },
+  "slam": { "prompt": "A leather dice cup slammed upside down onto a heavy wooden table, one solid thud, dry", "seconds": 0.6, "scene": "カップを伏せる", "synth": "hit", "volume": 0.7 },
+  "bid": { "prompt": "A single heavy casino chip placed firmly on a wooden table, crisp, one-shot", "seconds": 0.5, "scene": "宣言した時", "synth": "click", "volume": 0.8 },
+  "high": { "prompt": "Short rising tension whoosh ending with a low cinematic thump, game show stinger", "seconds": 1, "scene": "場のサイコロの半分以上に届く、大きな宣言が初めて出た時", "synth": "whoosh", "volume": 0.8 },
+  "doubt": { "prompt": "Dramatic accusation stinger, huge deep impact with a sharp metallic slash, short reverb tail, game show", "seconds": 1.4, "scene": "ダウトを言った時", "synth": "hit" },
+  "drum": { "prompt": "Tense snare drum roll building up quickly, no final hit, theatre", "seconds": 2.2, "scene": "カップを開ける前のため", "synth": "rise", "volume": 0.6 },
+  "open": { "prompt": "Dice cups lifted quickly off a wooden table revealing dice, wooden clatter, then a bright short shimmer", "seconds": 0.8, "scene": "カップを開けた時", "synth": "open" },
+  "count": { "prompt": "One bright marimba note, short and clean, game counting sound", "seconds": 0.5, "scene": "当たりのサイコロを1個ずつ数える時。数えるたびに音が高くなる", "synth": "tick" },
+  "truth": { "prompt": "Bright victorious brass hit with a bell chime, correct answer, game show, short", "seconds": 1.2, "scene": "判定が「本当」だった時", "synth": "win" },
+  "lie": { "prompt": "Comedic busted sound, low brass stab with a short descending slide, wrong answer reveal, game show", "seconds": 1.2, "scene": "判定が「ウソ」だった時", "synth": "alert" },
+  "lost": { "prompt": "A small stone die cracking and crumbling into pieces on a wooden table, dry, one-shot", "seconds": 0.9, "scene": "サイコロ減少のルールで、負けた側のサイコロが1個割れて消える時", "synth": "lose", "volume": 0.9 },
+  "point": { "prompt": "Two deep heartbeats with a dark tense drone, short, suspense", "seconds": 1.4, "scene": "あと1回で優勝が決まるラウンドの始まり。残り1個を含む", "synth": "rise", "volume": 0.8 },
+  "champion": { "prompt": "Triumphant short brass fanfare with a cheering arena crowd and confetti cannon pop", "seconds": 3, "scene": "優勝が決まった時", "synth": "fanfare" },
+  "defeat": { "prompt": "Soft descending piano phrase, sad but light, game over, short", "seconds": 1.5, "scene": "自分の手元の画面で、自分が負けた時", "synth": "lose" },
+  "turn": { "prompt": "Gentle two-note glass chime notification, friendly, short", "seconds": 0.5, "scene": "自分の番が来た時", "synth": "tick" },
+  "vote": { "prompt": "Soft satisfying pop with a tiny sparkle, button confirm", "seconds": 0.5, "scene": "観客が予想を入れた時", "synth": "click" },
+  "hit": { "prompt": "Cheerful winning jingle with coins and sparkles, short", "seconds": 1.2, "scene": "観客の予想が当たった時", "synth": "fanfare" },
+  "miss": { "prompt": "Light comedic single low boing, friendly miss sound, short", "seconds": 0.6, "scene": "観客の予想がはずれた時", "synth": "lose", "volume": 0.8 }
+}

@@ -103,3 +103,11 @@ t("入切と音量を覚える。壊れた記録は既定に戻す", async () =>
   const kept = stage({ saved: '{"on":false,"volume":0.3}' }); a.match(kept.button.textContent, /OFF/); a.equal(kept.slider.value, "30");
   for (const saved of ["{", "null", '{"on":"x","volume":9}']) { const b = stage({ saved }); a.equal(b.slider.value, "80"); a.match(b.button.textContent, /押すと/); }
 });
+t("前後の無音は飛ばす。読んでいる間は arena-voice で知らせ、読み終えたら onidle を呼ぶ", async () => {
+  let idle = 0; const s = stage({ onidle: () => idle++ }), told = [], ranges = []; s.window.addEventListener("arena-voice", (e) => told.push(e.detail.speaking));
+  const { AudioContext } = s.window, decode = AudioContext.prototype.decodeAudioData, make = AudioContext.prototype.createBufferSource;
+  AudioContext.prototype.decodeAudioData = async function (bytes) { const wave = new Float32Array(2000); if (new TextDecoder().decode(bytes) === "a") wave.fill(0.5, 500, 1500); return { ...(await decode.call(this, bytes)), sampleRate: 1000, getChannelData: () => wave }; };
+  AudioContext.prototype.createBufferSource = function () { const x = make.call(this), start = x.start; x.start = (...args) => { ranges.push(args.map((n) => Math.round(n * 100) / 100)); start(); }; return x; };
+  await s.touch(); await s.play(line("a"), line("silent")); a.deepEqual([told, idle], [[true], 0]); await s.end(); await s.end(); a.deepEqual([told, idle], [[true, false], 1]);
+  a.deepEqual(ranges, [[0, 0.45, 1.1], [0, 0, 2]], "全部が無音なら、そのまま鳴らす");
+});

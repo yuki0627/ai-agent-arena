@@ -8,7 +8,7 @@ import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js
 import { patchAgent, patchAll } from "./config.js";
 import { buildClientView } from "./view.js";
 import { findLine } from "./lines.js";
-import { voiceResponse } from "../../../worker/voice/index.js";
+import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const KEYED = ["spectator", ...SIDES]; // 鍵（トークン）がいる役割
 const ROLES = [...KEYED, "audience"]; // audience は勝者予想だけの観客。鍵なしで入れ、見せるのは公開してよいものだけ
@@ -77,7 +77,11 @@ export class LiarsDiceRoom extends DurableObject {
       roomId, tokens.spectator, tokens.blue, tokens.red, Date.now(), JSON.stringify(config), JSON.stringify({ ready: { blue: false, red: false }, matchNo: 0, rev: 1, nextAt: null, usedAt: Date.now() }));
     this.load();
     await this.ctx.storage.setAlarm(this.dueAt());
+    this.warm();
   }
+
+  // 試合で使う声を、先に準備しておく（初めて使う声は、最初の1回に10秒以上かかる）
+  warm() { this.ctx.waitUntil(warmVoices(this.env, [...SIDES, "host"])); }
 
   // QUOTA_ID の部屋だけで使う（ほかの部屋から呼ばれる）。今日の分が残っていれば1回分を使って true を返す。
   // 日付は世界標準時なので、日本時間の朝9時に0へ戻る。途中に await がないので、同時に呼ばれても数え間違えない
@@ -189,6 +193,7 @@ export class LiarsDiceRoom extends DurableObject {
     r.matchNo += 1;
     r.ready = { blue: false, red: false };
     r.stats = newStats(Date.now(), this.env.ANTHROPIC_MODEL || DEFAULT_MODEL);
+    this.warm(); // 作ってから長く置いた部屋のため
     await this.commit(PACE.versus);
   }
 
@@ -222,7 +227,7 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room, st = r.stats, { state } = play(r.game, side, move);
     const said = move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge;
     if (auto) said.auto = auto;
-    if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。有料の読み上げには渡さない（src/lines.js）
+    if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
     st.moves += 1; st.rounds = state.history.length;
     if (state.phase === "match_over") st.endedAt = Date.now();
     r.game = state;

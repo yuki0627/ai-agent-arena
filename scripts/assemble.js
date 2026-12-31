@@ -1,10 +1,12 @@
 // 公開する静的ファイルを generated/public/ にまとめる。wrangler の dev と deploy の前に自動で動く。
 //   site/              → /
 //   games/<id>/public/ → /games/<id>/   （games/registry.js に登録したものだけ）
+//   games/<id>/sfx.json → /games/<id>/sfx/sounds.json   （効果音の一覧。画面に要る項目だけ）
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GAMES, baseOf } from "../games/registry.js";
+import { manifest } from "./sfx.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARK = /<!-- GAMES:.*?-->/;
@@ -34,6 +36,10 @@ export function assemble(out, games = GAMES) {
   fs.rmSync(out, { recursive: true, force: true });
   copy(path.join(ROOT, "site"), out);
   for (const g of games) copy(path.join(ROOT, "games", g.id, "public"), path.join(out, "games", g.id));
+  for (const g of games) {
+    const sounds = manifest(path.join(ROOT, "games", g.id)), dir = path.join(out, "games", g.id, "sfx");
+    if (sounds) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "sounds.json"), JSON.stringify(sounds)); }
+  }
   const index = path.join(out, "index.html"), html = fs.readFileSync(index, "utf8");
   if (!MARK.test(html)) throw new Error("site/index.html に GAMES の印がありません");
   fs.writeFileSync(index, html.replace(MARK, () => games.map(card).join("\n      ")));

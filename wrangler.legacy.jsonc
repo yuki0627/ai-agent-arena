@@ -14,7 +14,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom"] }],
   "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500",
     // 読み上げ（worker/voice/）。文字数の上限は、1文・1部屋の1日分・全部の合計の1日分。CAST は声の名前と ElevenLabs の voice_id
-    "ELEVENLABS_MODEL": "eleven_flash_v2_5", "VOICE_LINE_LIMIT": "120", "VOICE_ROOM_LIMIT": "5000", "VOICE_DAILY_LIMIT": "40000", "VOICE_CONCURRENCY": "4",
+    "ELEVENLABS_MODEL": "eleven_v4_turbo", "VOICE_LINE_LIMIT": "120", "VOICE_ROOM_LIMIT": "10000", "VOICE_DAILY_LIMIT": "40000", "VOICE_TYPED_LIMIT": "4000", "VOICE_CONCURRENCY": "3",
     "VOICE_CAST": { "blue": "3XfTol6Yvbw47KM7ViuQ", "red": "nxrOul5ja6FfQOQnhA98", "host": "rRab5jkpRHptfg9j6YQ6" }
   }
 }
