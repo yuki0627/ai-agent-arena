@@ -91,7 +91,7 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 ```js
 // サーバー（src/server.js）。入力を検査した後、部屋を作る直前に1回
 import { takeRoom } from "../../../worker/rooms/index.js";
-const full = await takeRoom(env, request, { cost: 200 });              // 作ってよければ null
+const full = await takeRoom(env, request, { cost: 200, match: 100 }); // 作ってよければ null
 if (full) throw new HttpError(429, full.code, full.message);
 
 // 画面（public/）。部屋を作る通信にだけ付ける
@@ -99,15 +99,15 @@ import { passHeader } from "/pass.js";
 fetch(`${BASE}/api/rooms`, { method: "POST", headers: { ...passHeader(), "content-type": "application/json" }, body });
 ```
 
-`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。
+`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。`match` は1試合の分で、会場用の合言葉がある人の部屋は、こちらで数えます（書かなければ `cost` と同じ）。
 
 | 上限（`worker/rooms/desk.js` の `LIMITS`） | 1日分 | 使う人 |
 |---|---:|---|
 | `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64） |
-| `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍 |
-| `ROOM_HALL_LIMIT` | 30,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
+| `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍。会場用の合言葉を登録している間は 15,000 |
+| `ROOM_HALL_LIMIT` | 75,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
 
-変える時は `wrangler.jsonc` の `vars` に書きます。3つのうち `ROOM_PUBLIC_LIMIT` と `ROOM_HALL_LIMIT` の合計は、8万までにしてください（残りは、長く遊ぶ部屋と読み上げの分）。日本時間の朝9時に0へ戻ります。接続元のアドレスは数えるためだけに使い、日付が変わって次に数える時に消します。数える所が動かない時は、対戦を止めないよう、数えずに作ります。会場用の合言葉の登録のしかたは、[README](README.md) の「会場で使う」にあります。
+変える時は `wrangler.jsonc` の `vars` に書きます。合言葉を登録している間は、ふつうの分と会場用の分の合計が9万を超えないよう、ふつうの分を自動で絞ります（残りの1万は、見積もりとのずれの分）。会場用の75,000は、1日に AGENT CYPHER の大会20回（2,500×20）と、ライアーズダイス100試合（100×100）、机上作戦100試合（120×100）ができる数です。日本時間の朝9時に0へ戻ります。接続元のアドレスは数えるためだけに使い、日付が変わって次に数える時に消します。数える所が動かない時は、対戦を止めないよう、数えずに作ります。会場用の合言葉の登録のしかたは、[README](README.md) の「会場で使う」にあります。
 
 ### 声を付ける
 
