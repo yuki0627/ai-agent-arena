@@ -59,7 +59,7 @@ p, dd, h1, h2, h3, b { overflow-wrap: anywhere; text-wrap: pretty; }
 .field { display: grid; }
 input[type="text"], textarea { width: 100%; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 6px; background: #fffdf7; color: var(--ink); font: 400 16px/1.6 var(--text); }
 textarea { resize: vertical; min-height: 130px; field-sizing: content; }
-.counter { color: var(--mute); font-weight: 400; font-size: .82rem; }
+.countdowner { color: var(--mute); font-weight: 400; font-size: .82rem; }
 .brain { display: grid; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .88rem; }
 .chips button { min-height: 44px; padding: 4px 14px; border: 2px solid var(--rule); border-radius: 6px; background: #fffdf7; color: var(--ink); font: 700 .9rem/1.3 var(--text); cursor: pointer; }
@@ -173,7 +173,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .shout span { padding: 2px 16px; border-radius: 5px; background: #0b1014cc; font-weight: 900; font-size: clamp(.9rem, 1.7vw, 1.6rem); line-height: 1.5; } .shout span:empty { display: none; }
 .shout.prize b { font-size: min(13vw, 14dvh, 6.5rem) !important; }
 .close .act { visibility: hidden !important; opacity: 0 !important; } /* 倒れる所へ寄っている間は、兵士を隠さない */
-.count .foe { display: grid; margin-bottom: 4px; padding: 6px 18px; border-radius: 6px; background: #0b1014cc; font-size: clamp(.92rem, 1.7vw, 1.3rem); } .count .foe b { font: 400 clamp(1.3rem, 2.8vw, 2.4rem)/1.3 var(--display); color: var(--orange); } .blue .count .foe b { color: var(--orange); } .orange .count .foe b { color: var(--blue); }
+.countdown .foe { display: grid; margin-bottom: 4px; padding: 6px 18px; border-radius: 6px; background: #0b1014cc; font-size: clamp(.92rem, 1.7vw, 1.3rem); } .countdown .foe b { font: 400 clamp(1.3rem, 2.8vw, 2.4rem)/1.3 var(--display); color: var(--orange); } .blue .countdown .foe b { color: var(--orange); } .orange .countdown .foe b { color: var(--blue); }
 .ladder { display: grid; gap: 6px; } .ladder ol { display: flex; align-items: center; gap: 0; } .ladder li { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--rule); border-radius: 50%; color: var(--mute); font-weight: 900; }
 .ladder li + li { margin-left: 16px; position: relative; } .ladder li + li::before { content: ""; position: absolute; right: calc(100% + 3px); width: 16px; height: 3px; background: var(--rule); } .ladder .done { border-color: var(--ink); background: var(--ink); color: var(--paper); } .ladder .done + li::before { background: var(--ink); } .ladder .now { border-color: #e0560f; background: #ffe1c7; color: #8a3103; }
 /* 印は、紙に押した朱肉のはんこ。取っていない所は、鉛筆の点線の枠 */
@@ -212,7 +212,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
   .room:not(.spectator) .bottom { padding: 8px 128px calc(8px + env(safe-area-inset-bottom, 0px)) var(--edge); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
   .room:not(.spectator) .bottom > :not(.tools, .aim) { grid-column: 1 / -1; } .tool { min-height: 44px; padding: 2px 8px; } .tool svg { width: 24px; } .tool b { font-size: 1.1rem; }
   .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
-  .room:has(.count:not([hidden])) .caption { visibility: hidden; }
+  .room:has(.countdown:not([hidden])) .caption { visibility: hidden; }
   .title { margin-top: -34px; } .title h1 { font-size: 3.7rem; } .title .lead { margin-top: 2px; font-size: 1rem; } .hero { background-position: center, 50% 78%; } /* 題字を、兵士の絵の上の空いた所に収める */
   .room:not(.spectator) :is(.camp .kind, .camp .wins) { display: none; } .room:not(.spectator) .top { gap: 3px; padding-top: 4px; padding-bottom: 10px; } .room:not(.spectator) .camp strong { font-size: 2rem; }
   .room:not(.spectator) .caption { top: 78px; padding: 2px 12px; font-size: .82rem; } .room:not(.spectator):has(.shout.show) .caption { visibility: hidden; } /* 高さが足りないので、大きな文字が出ている間は、字幕を引っこめる */
@@ -221,9 +221,9 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .orders li { display: flex; gap: 10px; color: #d7cfbf; } .orders li.done { color: var(--lamp); } .orders em { margin-left: auto; font-style: normal; white-space: nowrap; }
 @media (min-width: 900px) { .spectator .feed { display: none; } .spectator .bottom { padding-bottom: 18px; } .spectator[data-phase="playing"] .sounds { opacity: .5; } .spectator[data-phase="playing"] .sounds:is(:hover, :focus-within, :has(.shut, [open])) { opacity: 1; } .spectator .caption { margin-bottom: 34px; } }
 
-.count { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
-.count b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .count p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .count .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
-.spectator:has(.count:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
+.countdown { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
+.countdown b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .countdown p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .countdown .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
+.spectator:has(.countdown:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
 .laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; background: #0b0f12; color: #fff3d6; font: 900 clamp(1.1rem, 2.4vw, 1.8rem)/1.4 var(--text); } .laying[hidden] { display: none; }
 .room:has(.laying:not([hidden])) .bottom { visibility: hidden; }
 .opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
@@ -241,7 +241,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room:not(.spectator):is([data-scene="decided"], [data-scene="replay"]) .caption { top: auto; bottom: 12dvh; } /* 「決着！」の文字と重ねない */
 .spectator:is([data-scene="decided"], [data-scene="replay"]) .caption { position: fixed; top: auto; bottom: 9dvh; margin: 0; }
 .room:not(.spectator) .kills { display: none; }
-.room:not(.spectator) .count { padding-bottom: 31dvh; }
+.room:not(.spectator) .countdown { padding-bottom: 31dvh; }
 
 /* ---------- 決着 ---------- */
 .again, .skip { position: absolute; z-index: 6; visibility: hidden; font-weight: 900; pointer-events: none; }
@@ -251,9 +251,17 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 /* 推しの兵士（観客席）。共通の部品の色を、紙の上に合わせる */
 .seats { display: grid; gap: 14px; } .seats :is(.crowd-join, .crowd-board) { color: var(--ink); --crowd-gold: #8a4b00; } .seats .crowd-board { --crowd-gold: #ffcf4a; } .seats .crowd-join .qr { width: clamp(116px, 17vh, 200px); } .seats .crowd-join strong { font-size: 1.35rem; } .seats .crowd-join p { font-size: 1rem; }
 .seats .crowd-board h2 { font-size: 1.2rem; } .seats .crowd-board .note { font-size: 1rem; } .seats .crowd-board .tags { --tag: 1.15rem !important; }
+@media (max-height: 800px) and (min-width: 900px) { /* 高さのない画面でも、だれが決めたかが、押さずに見えるように、QRコードの右へ名札を並べる */
+  .host .seats { grid-template-columns: auto minmax(0, 1fr); align-items: center; } .host .seats:has(.crowd-board:not([hidden])) .crowd-join p:not(.count) { display: none; } .host .seats .crowd-join { display: grid; gap: 4px; justify-items: center; text-align: center; } .host .seats .crowd-join strong { font-size: 1.05rem; } .host .seats .crowd-board .tags { --tag: .84rem !important; gap: 8px; } .host .seats .crowd-seats { justify-content: flex-start; }
+}
+/* 試合中は、右下の隅に小さく出す。兵士の名札は机の上にあるので、客席は出さない。倒れる所へ寄っている間は引っこめる */
+.corner { position: absolute; right: var(--edge); bottom: 74px; z-index: 3; width: min(340px, 30vw); transition: opacity .25s; } .close .corner:not(:has([data-now="true"])), .room:not([data-phase="playing"]) .corner { opacity: 0; visibility: hidden; }
+.corner .seats { padding: 10px 12px; border-radius: 8px; background: #0b1014e0; } .corner .seats:not([data-open="true"], [data-now="true"]), .corner .seats:not([data-open="true"]) .crowd-join, .corner .seats:not([data-now="true"]) .crowd-board, .corner .seats[data-now="true"] .crowd-join, .corner .crowd-seats { display: none; }
+.corner .seats :is(.crowd-join, .crowd-board) { color: #fff; --crowd-gold: #ffcf4a; } .corner .crowd-join { gap: 12px; } .corner .seats .crowd-join .qr { width: clamp(96px, 15vh, 190px); } .corner .seats .crowd-join strong { font-size: clamp(1rem, 1.3vw, 1.6rem); } .corner .seats .crowd-join p { font-size: clamp(.8rem, 1vw, 1.2rem); line-height: 1.4; }
+.corner .crowd-board header { display: grid; justify-items: center; gap: 0; } .corner .seats .crowd-board .tags { --tag: .9rem !important; gap: 6px; }
 .fans ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; } .fans li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 6px 10px; border-radius: 4px; background: #fff8; } .fans li.won { background: #ffe9a8; } .fans span[class] { color: var(--side-ink); font-weight: 900; } .fans em { margin-left: auto; font-style: normal; font-weight: 900; color: #8a4b00; }
 /* 作戦の答え合わせ */
-.answer { display: grid; gap: 10px; padding: 14px 16px; border: 2px dashed var(--ink); border-radius: 6px; } .answer h2 { font-size: 1.05rem; } .answer > .btn { justify-self: end; }
+.paper > .answer { display: grid; gap: 10px; padding: 14px 16px; border: 2px dashed var(--ink); border-radius: 6px; } .paper > .answer h2 { font-size: 1.05rem; } .paper > .answer > .btn { justify-self: end; }
 .words { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 700; line-height: 1.6; } .fired strong { grid-column: 1 / -1; color: var(--side-ink); }
 .reveal { position: absolute; inset: 0; z-index: 7; display: grid; align-content: center; justify-items: center; gap: 2.4vh; padding: 20px var(--edge) 9dvh; background: #0b1014c9; animation: fade .3s; } @keyframes fade { from { opacity: 0; } }
 .reveal.scene { align-content: end; background: linear-gradient(transparent 55%, #0b1014e6); pointer-events: none; } .reveal h2 { font: 400 clamp(1.8rem, 4.4vw, 5rem)/1.2 var(--display); color: var(--lamp); }
@@ -261,7 +269,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .scripts { width: min(1700px, 100%); max-height: 62dvh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px; }
 .scripts .side { padding: clamp(16px, 2vw, 34px); border-radius: 6px; background: var(--paper); color: var(--ink); border-top: 8px solid var(--side); } .scripts h3 { font-size: clamp(1.1rem, 1.8vw, 2rem); color: var(--side-ink); } .scripts .words { margin-top: 8px; font-size: clamp(1.05rem, 1.9vw, 2.2rem); }
 .reveal .order { display: grid; gap: 4px; max-width: min(1500px, 100%); padding: 14px clamp(18px, 2.4vw, 44px); border-radius: 8px; background: #0b1014e0; border-left: 8px solid var(--side); } .reveal .order small { color: var(--side); font-weight: 900; font-size: clamp(.95rem, 1.5vw, 1.8rem); } .reveal .order b { font: 900 clamp(1.3rem, 2.9vw, 3.4rem)/1.35 var(--text); } .reveal .order em { min-height: 1.5em; font-style: normal; font-weight: 900; font-size: clamp(1.05rem, 2vw, 2.3rem); color: var(--lamp); }
-.paper .tricks { --gold: #8a4b00; --line: var(--rule); } .paper .tricks em { color: #fff; }.shout.long:not(.huge) b { font-size: clamp(1.7rem, 3.8vw, 4.2rem); }
+.paper .tricks { --gold: #8a4b00; --line: var(--rule); } .paper .tricks em { color: #fff; white-space: nowrap; } .shout.long:not(.huge) b { font-size: clamp(1.7rem, 3.8vw, 4.2rem); }
 .room[data-scene="replay"] .again, .room:is([data-scene="replay"], [data-scene="winner"]) .skip { visibility: visible; }
 .room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .top, .room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.tools, .aim, .orders, .feed) { opacity: 0; pointer-events: none; }
 .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::before, .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::after { content: ""; position: absolute; left: 0; right: 0; height: 6.5dvh; z-index: 2; background: #000; animation: bars .3s; } /* 映画のような上下の帯 */
@@ -278,10 +286,10 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .line h2 { font-size: .95rem; } .line h2 small { margin-left: 10px; font: 700 .78rem/1 var(--text); color: var(--mute); } .line h2 b { color: var(--side-ink); }
 .result footer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; } /* 下に続きがあることを、文字が薄れる所で見せる */
 .track { position: relative; height: calc(var(--lanes, 2) * 25px + 8px); margin: 6px 24px 0; border-bottom: 3px solid var(--ink); }
-.mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
-.mark.back { padding: 0 5px; border: 1px solid var(--side-ink); background: var(--paper, #f3eddc); color: var(--side-ink); font-size: .78rem; }
+.track .mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
+.track .mark.back { padding: 0 5px; border: 1px solid var(--side-ink); background: var(--paper, #f3eddc); color: var(--side-ink); font-size: .78rem; }
 .ends { display: flex; justify-content: space-between; margin: 0 24px; color: var(--mute); font-size: .82rem; }
-.best b { color: var(--side-ink); }
+.best b { color: var(--side-ink); } .best small { display: block; color: var(--mute); }
 .fired { display: grid; } .fired li { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; padding: 5px 0; border-top: 1px solid var(--rule); font-size: .88rem; line-height: 1.45; } .fired em { font-style: normal; color: var(--side-ink); font-weight: 700; }
 .result .summary { font-size: .92rem; }
 .result table { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
@@ -306,7 +314,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 /* 画面の大きさごとの、結果の紙と秒読みの置き方。上の共通の指定より後に置かないと、効かない */
 @media (max-width: 560px) { .room[data-phase="over"] .panel { padding-top: 31dvh; } .result { gap: 12px; } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  .room:not(.spectator) .count { gap: 2px; padding-bottom: 66px; } .room .count b { font-size: 3.6rem; } .room .count p { font-size: 1.05rem; } .room .count .foe { padding: 3px 14px; } .room .count .foe b { font-size: 1.3rem; }
+  .room:not(.spectator) .countdown { gap: 2px; padding-bottom: 66px; } .room .countdown b { font-size: 3.6rem; } .room .countdown p { font-size: 1.05rem; } .room .countdown .foe { padding: 3px 14px; } .room .countdown .foe b { font-size: 1.3rem; }
   .room[data-phase="over"] .paper { margin-bottom: 0; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }

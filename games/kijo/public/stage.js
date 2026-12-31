@@ -20,7 +20,7 @@ import { SPAN } from "./shared/answer.js";
 
 const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07; // DELAY は、少し過去を描くと、通信が揺れてもなめらかに見える
 const TILT = new T.Quaternion(), AXIS = new T.Vector3();
-const LESSON = 9500; // 引っぱる練習の案内を出しておく長さ（ミリ秒）
+const LESSON = 9500, CHEER = 1600; // 引っぱる練習の案内と、声援の吹き出しを出しておく長さ（ミリ秒）
 const COLOR = { blue: "#38b6ff", orange: "#ff7a2e" }, WHITE = "#fff", GOLD = "#ffd34d";
 const TEAM = { blue: "b", orange: "o" }; // 1人用の部品での呼び名
 const POINT = new T.Vector3();
@@ -75,7 +75,7 @@ export class Stage {
     this.onlay();
     loadTable(base, look).then((table) => {
       if (old()) return table.dispose();
-      this.table?.dispose(); this.table = table; this.drops.clear(); this.field = new Battlefield(id); this.plan = null; if (this.walls) this.applyWalls(this.walls); if (this.lesson) this.lesson.unit = null; // 待つ間に積まれた土のうを移し、練習の行き先は選び直す
+      this.table?.dispose(); this.table = table; this.drops.clear(); this.field = new Battlefield(id); this.plan = null; this.tweezers.suit(id); if (this.walls) this.applyWalls(this.walls); if (this.lesson) this.lesson.unit = null; // 待つ間に積まれた土のうを移し、練習の行き先は選び直す
       this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
       lamp.color.set(look.sun[0]); lamp.intensity = look.sun[1]; lamp.angle = look.sun[2]; lamp.position.set(...look.lamp); lamp.target.position.set(...look.aim);
       lamp.shadow.camera.near = look.far[0]; lamp.shadow.camera.far = look.far[1]; lamp.shadow.camera.updateProjectionMatrix();
@@ -419,7 +419,7 @@ export class Stage {
   /* ---------- 兵士の印・下見・照準 ---------- */
   // 物の陰にいても見失わないよう、頭の上にいつも印を出す。自分の兵士は番号つきで大きく
   drawMarks() {
-    const g = this.pen, now = performance.now();
+    const g = this.pen, now = performance.now(), calls = [];
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
       const p = this.screen(u.x, u.y + this.high(u) * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
@@ -438,15 +438,25 @@ export class Stage {
         const t = fans.length > 2 ? `${fans[0]} ほか${fans.length - 1}人` : fans.join("・"), s = this.stamp(t, "#0b0f12", 0), k = Math.max(15, size * 1.05) / s.size, wide = s.c.width * k, tall = Math.max(15, size * 1.05) * 1.25, y0 = top - tall - 5, on = Math.max(0, 1 - (now - (u.cheerAt ?? -9e9)) / 700);
         g.fillStyle = on ? GOLD : "#fff6e0"; g.beginPath(); g.roundRect(p[0] - wide / 2 - 4, y0, wide + 8, tall, 4); g.fill(); g.drawImage(s.c, p[0] - wide / 2, y0 + tall / 2 - (s.c.height * k) / 2 + tall * 0.03, wide, s.c.height * k);
         if (on) { g.globalAlpha = on; g.strokeStyle = GOLD; g.lineWidth = 3; g.beginPath(); g.arc(p[0], y - size * 0.35, size * (1.2 + (1 - on) * (this.director.calm ? 0.3 : 1.6)), 0, 7); g.stroke(); }
+        const said = (now - (u.cheerAt ?? -9e9)) / CHEER; // 声援の吹き出し。名札の上に、送った人の名前と一緒に出す
+        if (said < 1) calls.push({ u, x: p[0], y: y0 - 8, said });
       }
       g.globalAlpha = 1;
     }
+    for (const c of calls) this.drawCall(c); // 吹き出しは、ほかの兵士の印に隠れないよう、最後に描く
   }
-  // 声援が届いた。言葉は、同じ兵士に続けて届いても1秒に3つまで
-  cheer({ side, number }, word) {
+  drawCall({ u, x, y, said }) {
+    const g = this.pen, size = Math.max(20, this.H * 0.036), a = this.stamp(u.call.name, "#5a4300", 0), b = this.stamp(u.call.word,"#0b0f12", 0), ka = (size * 0.62) / a.size, kb = size / b.size;
+    const w = Math.max(a.c.width * ka, b.c.width * kb) + 14, h = size * 1.95, pop = this.director.calm ? 1 : Math.min(1, 0.7 + said * 5), left = Math.max(6, Math.min(this.W - w - 6, x - w / 2)), top = Math.max(6, y - h);
+    g.save(); g.globalAlpha = Math.min(1, (1 - said) * 5); g.translate(x, top + h); g.scale(pop, pop); g.translate(-x, -top - h);
+    g.fillStyle = GOLD; g.strokeStyle = "#0b0f12"; g.lineWidth = 3; g.beginPath(); g.roundRect(left, top, w, h, 9); g.stroke(); g.fill(); g.beginPath(); g.moveTo(x - 8, top + h - 1); g.lineTo(x + 8, top + h - 1); g.lineTo(x, top + h + 7); g.fill();
+    g.drawImage(a.c, left + (w - a.c.width * ka) / 2, top + size * 0.4 - (a.c.height * ka) / 2, a.c.width * ka, a.c.height * ka); g.drawImage(b.c, left + (w - b.c.width * kb) / 2, top + size * 1.26 - (b.c.height * kb) / 2, b.c.width * kb, b.c.height * kb); g.restore();
+  }
+  // 声援が届いた。同じ兵士の吹き出しは、読めるように、0.7秒は替えない
+  cheer({ side, number }, word, name) {
     const u = [...this.units.values()].find((v) => v.side === side && v.number === number), now = performance.now();
-    if (!u || u.dead || !this.marks) return;
-    if (now - (u.cheerAt ?? -9e9) > 340) { u.cheerAt = now; this.pops.push({ x: u.x, y: u.y + SOLDIER.height * 1.5, z: u.z, t: 0, text: word }); }
+    if (!u || u.dead || !this.marks || now - (u.cheerAt ?? -9e9) < 700) return;
+    u.cheerAt = now; u.call = { word, name };
   }
 
   // 左下の小さな図。机を真上から見た形で、兵士の場所と、いま映している所を見せる。向きは観戦のカメラに合わせる（左が青、右が橙）

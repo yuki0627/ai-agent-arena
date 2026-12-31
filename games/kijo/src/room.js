@@ -4,11 +4,11 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { patchBoth, patchSide } from "./config.js";
-import { Fans, PICK_SECONDS } from "./fans.js";
+import { Fans, PICK_SECONDS, SEEN } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
-import { DEFAULT_PLAN, DO, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, DO, PROGRAM_PLAN, SAMPLES, describe, outline, planFromWords } from "../public/shared/plan.js";
 import { DROP, RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { countAfter } from "../public/shared/answer.js";
 import { deskFor } from "../public/shared/desks.js";
@@ -70,7 +70,7 @@ export class KijoRoom extends DurableObject {
     const state = { config, plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
     sql.exec("INSERT INTO room (id, room_id, tokens, created_at, state) VALUES (1, ?, ?, ?, ?)", roomId, JSON.stringify(tokens), Date.now(), JSON.stringify(state));
     this.load();
-    this.ctx.waitUntil(this.readyVoice()); this.ctx.waitUntil(this.openSeats());
+    this.ctx.waitUntil(this.readyVoice());
   }
 
   // QUOTA_ID の部屋だけで使う（ほかの部屋から呼ばれる）。今日の分が残っていれば1回分を使って true を返す。
@@ -200,20 +200,34 @@ export class KijoRoom extends DurableObject {
   /* ---------- 観客席（推しの兵士） ---------- */
   get crew() { return (this.fans ??= new Fans(this.env, this.room.id)); }
 
-  // 試合をしていない間に、観客席を開き、次の試合の推しを聞いておく。何度呼んでもよい。asked は、推しを聞いた試合の番号
+  // 観客席を開き、推しを聞く。何度呼んでもよい。asked は、推しを聞いた試合の番号
+  // 参加用のQRコードは観戦の画面にだけ出るので、観戦の画面が開いていない部屋（1人で遊ぶ勝ち抜きなど）では、何もしない
   openSeats() {
     return this.crew.run(async () => {
       const r = this.room;
       if (!this.tricks.fan && r.asked) { r.asked = 0; this.save(); this.crew.off(); }
-      if (!this.tricks.fan && !this.tricks.drop) return;
-      if (this.battle || this.starting || (r.phase === "over" && this.crew.timers.size)) return; // 試合中と、結果を発表している間は待つ
+      if ((!this.tricks.fan && !this.tricks.drop) || !this.sockets("spectator").length) return;
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
-      if (this.tricks.fan && r.asked !== r.matchNo + 1 && !this.battle && await this.crew.ask(r.matchNo + 1)) { r.asked = r.matchNo + 1; this.save(); }
+      if (!this.tricks.fan || this.starting || (this.battle ? !this.picking : r.phase === "over" && this.crew.timers.size)) return; // 締め切った後の試合中と、結果を発表している間は待つ
+      const no = this.battle ? r.matchNo : r.matchNo + 1;
+      if (r.asked !== no && await this.crew.ask(no)) { r.asked = no; this.save(); }
     });
   }
 
+  // 推しの締め切りと、勝つ方の予想。会場の画面で最初の1人が倒れるのを見た時に、推しを締め切る
+  askFans(b) {
+    const no = this.room.matchNo;
+    if (this.picking && (b.falls.length || b.result || b.time >= PICK_SECONDS)) {
+      this.picking = false;
+      this.crew.later(b.result ? 0 : SEEN, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no))));
+    }
+    // 3人倒れて、どちらも残っている時に1回だけ。物を落とす投票もある試合では、聞くことが増えすぎるので出さない
+    if (!this.guessed && this.tricks.fan && !this.tricks.drop && this.room.seat && !b.result && b.falls.length >= 3) { this.guessed = true; this.crew.guess(no); }
+  }
+
   /* ---------- 作戦の答え合わせ ---------- */
-  get tricks() { return mergeTricks(TRICKS, this.room.config.tricks); }
+  // いま効いている仕掛け。勝ち抜きの部屋では、だれが遊んでも同じ条件になるよう、ルールが変わる物は入れない
+  get tricks() { const now = mergeTricks(TRICKS, this.room.config.tricks); return SIDES.some((s) => isRival(this.room.config[s].rival)) ? { ...now, ...Object.fromEntries(TRICKS.filter((x) => x.rule).map((x) => [x.id, false])) } : now; }
 
   // role の人が「見せる」を押せる側。作戦を書いた本人が押す。
   // 部屋を作った人が書いた作戦（その側の人が画面を開いておらず、書き直してもいない）は、観戦の画面から押せる
@@ -297,10 +311,9 @@ export class KijoRoom extends DurableObject {
     this.timer = setInterval(() => this.tick(), TICK);
     this.broadcast();
     this.sendFrame();
-    this.picking = false; if (!this.room.seat) return;
-    this.crew.settle(); if (!this.tricks.fan) return;
-    this.picking = true; // 続けて次の試合を始めた時は、まだ推しを聞いていない。始まってから PICK_SECONDS までに選んでもらう
-    const no = this.room.matchNo; this.ctx.waitUntil(this.crew.run(async () => { if (this.room.asked !== no && await this.crew.ask(no)) { this.room.asked = no; this.save(); } }));
+    this.picking = this.tricks.fan; this.guessed = false;
+    if (this.room.seat) this.crew.settle();
+    this.ctx.waitUntil(this.openSeats()); // 続けて次の試合を始めた時は、まだ推しを聞いていない。始まってからも、しばらくは選べる
   }
   // 全員がそろって自動で始まる時。失敗の理由は begin() が画面に配るので、ここでは記録だけする
   async beginIfSet() {
@@ -339,7 +352,7 @@ export class KijoRoom extends DurableObject {
         b.step();
         if (b.tick % SEND_EVERY === 0 || b.result) this.sendFrame();
       }
-      if (this.picking && (b.time >= PICK_SECONDS || b.result)) { this.picking = false; const no = this.room.matchNo; this.ctx.waitUntil(this.crew.run(() => this.crew.close(no))); }
+      this.askFans(b);
       this.askDrop(b);
       if (now - this.clock > TICK * 4) this.clock = now;
       if (b.result) this.finish();
@@ -377,10 +390,12 @@ export class KijoRoom extends DurableObject {
     const r = this.room, b = this.battle, { result, team } = b;
     if (result.winner) r.wins[result.winner] += 1;
     const sides = Object.fromEntries(SIDES.map((s) => [s, { used: team[s].used, ...team[s].stats, ...this.ordersOf(s) }]));
-    r.told = Object.fromEntries(SIDES.filter((s) => r.config[s].kind === "ai").map((s) => [s, r.plans[s].strategy])); // 答え合わせで見せる文。本人が見せると言うまで、ここから出さない
+    // 答え合わせで見せる文。本人が見せると言うまで、ここから出さない。だれも書いていない作戦（空のまま、見本のまま）は、見せ合う物がないので入れない
+    const written = (s) => r.wrote?.[s] || (r.plans[s].strategy && !SAMPLES.some((x) => x.text === r.plans[s].strategy));
+    r.told = Object.fromEntries(SIDES.filter((s) => r.config[s].kind === "ai" && written(s)).map((s) => [s, r.plans[s].strategy]));
     this.stop({ phase: "over", last: { ...result, falls: b.falls, best: b.best(), ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
-    // 決着の場面（最後の一発・もう一度・勝ち名乗り）が終わる頃に、一番の働きを発表する
-    if (this.tricks.fan && r.seat) this.crew.end(r.matchNo, r.last.best, result.reason !== "wipeout" ? 6500 : this.tricks.again ? 12500 : 8500, () => this.openSeats());
+    // 決着の場面（最後の一発 2.4秒・もう一度 4.6秒・勝ち名乗り 3.8秒）が終わる頃に、一番の働きを発表する。観戦の画面は、試合より2秒遅い
+    if (this.tricks.fan && r.asked === r.matchNo) this.crew.end(r.matchNo, r.last.best, result.winner, result.reason !== "wipeout" ? 6500 : this.tricks.again ? 13500 : 9000, () => this.openSeats());
   }
 
   // 結果の画面で全員に見せる、その側の作戦のまとめと、試合で動いた決まり。人が動かした側には無い。

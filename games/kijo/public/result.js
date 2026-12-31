@@ -24,6 +24,12 @@ function timeline(last) {
     h("p", { class: "ends" }, h("span", {}, "開始"), h("span", {}, `${Math.round(last.time)}秒`)));
 }
 
+// 一番の働きと同じ人数を倒した兵士が、ほかにもいるか（battle.js の best と同じ数え方）
+export function tied({ falls = [], best }) {
+  const found = {}; for (const { by, own } of falls) if (by && !own) found[by.side + by.number] = (found[by.side + by.number] ?? 0) + 1;
+  return !!best && Object.values(found).filter((n) => n === best.kills).length > 1;
+}
+
 const kills = (order) => (order.downs ?? []).reduce((a, b) => a + b, 0);
 function camp(view, s) {
   const side = view.last.sides[s], { orders = [], summary } = side;
@@ -67,7 +73,7 @@ export function resultCard(view, me, { again, edit, stay, roomId, answer, fans, 
     ladderRow(view, me, roomId, stay),
     told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, whose(told.text)), detailsOf(last, focus).map((t) => h("p", { class: "also" }, whose(t))), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
-    last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),
+    last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`, tied(last) && h("small", {}, "同じ人数の兵士がほかにもいる時は、勝った軍、生き残った兵士、先に倒した兵士の順に選ぶ")),
     fans, answer,
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),
     seats, h("details", {}, h("summary", {}, "くわしい数字"), h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "blue" }, sides.blue.name), h("td", {}), h("th", { class: "orange" }, sides.orange.name))),

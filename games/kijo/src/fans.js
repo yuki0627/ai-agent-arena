@@ -1,12 +1,13 @@
-// 推しの兵士。観客がスマホで兵士を1人選び、名前がその兵士の上に出る。席・名前・点は、共通の観客席（worker/crowd/）が預かる。
+// 推しの兵士・勝つ方の予想・机に落とす物の投票。観客がスマホで選び、名前がその兵士の上に出る。席・名前・点は、共通の観客席（worker/crowd/）が預かる。
 // 観客席は、なくても、止まっても、試合は続く。ここから試合の計算（battle.js）には、何も渡さない。
 // スマホに出すのは、会場の画面にもう出た物だけにする（対戦する人も、同じページを開けるため）。
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { DROP, RULES, SIDES } from "../public/shared/rules.js";
 
 const NAME = { blue: "青", orange: "橙" }, COLOR = { blue: "#1f6fc4", orange: "#c2540f" };
-export const PICK_SECONDS = 12; // 試合が始まってから、推しを選べる長さ。撃ち合いで差がつく前に締め切る
-const SEEN = 1900; // 会場の画面は、見せ場にカメラを向けるために遅れて出る。スマホが先に知らせないよう、その分だけ待つ
+export const PICK_SECONDS = 25; // 推しを選べるのは、最初の1人が倒れるまで。だれも倒れなくても、この長さで締め切る
+export const SEEN = 2300; // 会場の画面は、試合より2秒と少し遅れて出る（room.js の AHEAD と stage.js の DELAY）。スマホが先に知らせないよう、その分だけ待つ
+const BET = 9000; // 勝つ方を予想できる長さ
 const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
 const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: COLOR[s] }))).flat();
@@ -18,15 +19,15 @@ export class Fans {
     this.crowd = crowdOf(env, "kijo", roomId);
     this.line = Promise.resolve(); // 観客席への頼みごとは、順番どおりに1つずつ
     this.likes = new Set(); // だれかの推しになっている兵士
-    this.timers = new Set(); this.rest = null; this.voted = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票の片付け
+    this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open }
   }
   run(work) { return (this.line = this.line.then(work).catch((e) => console.error("kijo_fans_error", e?.name))); }
   later(ms, work) { const id = setTimeout(() => { this.timers.delete(id); work(); }, ms); this.timers.add(id); return id; }
 
   async open() { return (await this.crowd.setup({ title: "机上作戦" }))?.screen ?? null; }
   async ask(no) {
-    this.likes.clear(); await this.crowd.cheer(null);
-    return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "名前がその兵士の上に出ます。一番の働きをしたら1点", options: SOLDIERS, stay: true, secret: false, points: true });
+    this.likes.clear(); this.bet = null; await this.crowd.cheer(null);
+    return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "名前がその兵士の上に出ます。いちばん多く倒す兵士を当てたら1点", options: SOLDIERS, stay: true, secret: false, points: true });
   }
   // 締め切って、声援のボタンを出す
   async close(no) {
@@ -34,6 +35,22 @@ export class Fans {
     if (!out?.total) return;
     this.likes = new Set(out.people.map((p) => p.pick));
     await this.crowd.cheer({ id: `cheer-${no}`, title: "推しに声援を送ろう", options: SOLDIERS, words: ["がんばれ！", "いけー！", "よけて！"], of: `fan-${no}` });
+  }
+  // 試合の途中で、勝つ方を予想してもらう。推しが倒れた人も、途中から来た人も答えられる。見ている人がいなければ、すぐ片付ける
+  guess(no) {
+    this.later(SEEN, () => this.run(async () => {
+      const id = `win-${no}`; this.voted = () => { this.voted = null; return this.crowd.clear(id); };
+      const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: "当たったら1点", options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
+      if (!seen?.here) return void (await this.voted());
+      this.bet = { id, open: true }; this.later(BET + 200, () => this.shut());
+    }));
+  }
+  shut() {
+    this.run(async () => {
+      if (!this.bet?.open) return;
+      this.bet.open = false; await this.crowd.close(this.bet.id, { flip: true });
+      this.later(3000, () => this.run(() => this.voted?.())); // 答えの割れ方を読む間だけ残して、声援の画面へ戻す
+    });
   }
   // 机に落とす物の投票。見ている人がいなければ、すぐ done(null)。始まったら begin()、決まったら done(物)。同じ票数なら抽選
   // 落ちる所は、だれも選べない。スマホにも「両軍の間に落ちる」とだけ書く
@@ -46,28 +63,38 @@ export class Fans {
       if (!seen?.here) { if (seen) await put(); return done(null); }
       begin();
       this.later(DROP.vote * 1000 + 200, () => this.run(async () => {
-        const out = await this.crowd.close(id, { flip: true }), most = Math.max(0, ...Object.values(out?.counts ?? {})), top = things.filter((t) => most && out.counts[t.id] === most);
-        done(top[Math.floor(Math.random() * top.length)]?.id ?? null);
-        this.later(4000, () => this.run(put)); // 結果を読む間だけ残して、声援の画面へ戻す
+        const top = (await this.crowd.close(id, { flip: true }))?.top ?? [], thing = top[Math.floor(Math.random() * top.length)] ?? null;
+        done(thing);
+        // 決まった物を出すのは、会場の画面に影が出る頃。読む間だけ残して、声援の画面へ戻す
+        this.later(SEEN, () => { if (thing) this.run(() => this.crowd.show(id, thing)); this.later(1800, () => this.run(put)); });
       }));
     });
   }
-  // 推しが倒した・倒れたことを、その推しの人だけに知らせる
+  // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
+  // 最初の1人が倒れた時は、まだ締め切る前なので、だれの推しかは、知らせる時になってから見る
   saw(no, events, units) {
-    if (!this.likes.size) return;
-    const tell = (u, text) => { const pick = fanId(u.side, u.number); if (this.likes.has(pick)) this.later(SEEN, () => this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true })); };
+    const tell = (u, text) => { const pick = fanId(u.side, u.number); this.later(SEEN + 100, () => this.run(() => this.likes.has(pick) && this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true }))); };
     for (const [name, id, , by] of events) {
       if (name !== "die") continue;
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
-      tell(fell, `推しの${labelOf(fell)}が倒れた…`); if (killer) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
+      tell(fell, `推しの${labelOf(fell)}が倒れた…`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
   }
-  // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きを発表する。next は、読み終わる頃に呼ぶ
-  end(no, best, wait, next) {
-    const show = () => { this.rest = null; return this.run(async () => { await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number)); await this.crowd.cheer(null); }); };
+  // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ
+  end(no, best, winner, wait, next) {
+    this.shut(); // まだ予想を受け付けていたら、勝ち負けが出る前に締め切る
+    const show = () => {
+      this.rest = null;
+      return this.run(async () => {
+        await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number)); await this.crowd.cheer(null);
+        const bet = this.bet; this.bet = null; if (!bet) return;
+        await this.crowd.show(bet.id, winner);
+        for (const s of winner ? SIDES : []) await this.crowd.tell(s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: bet.id, pick: s });
+      });
+    };
     this.rest = show; this.later(wait, () => { show(); this.later(READ, next); });
   }
   // 次へ進む時に、残っている知らせをやめる。まだ発表していない結果だけは、点が消えないよう、先に済ませる
-  settle() { for (const id of this.timers) clearTimeout(id); this.timers.clear(); if (this.voted) this.run(this.voted); this.rest?.(); }
-  off() { this.settle(); this.likes.clear(); return this.run(() => this.crowd.clear()); }
+  settle() { for (const id of this.timers) clearTimeout(id); this.timers.clear(); if (this.voted) this.run(() => this.voted?.()); this.rest?.(); }
+  off() { this.settle(); this.likes.clear(); this.bet = null; return this.run(() => this.crowd.clear()); }
 }

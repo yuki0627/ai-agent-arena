@@ -28,7 +28,7 @@ export function enterRoom(root, roomId, role, token) {
   const audio = createSound({ audience: !me || alone, sfx: { base: `${BASE}/sfx/` }, bgm: { track: "fight" }, voice: { get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }) } });
   const { voice, sfx, bgm } = audio, sounds = createSounds(sfx);
 
-  const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, LOST), laying = h("p", { class: "laying", hidden: true, role: "status" }, "戦場を読み込んでいます…");
+  const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "countdown", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, LOST), laying = h("p", { class: "laying", hidden: true, role: "status" }, "戦場を読み込んでいます…");
   let stage;
   const stop = (title, text) => { over = true; audio.end(); root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me, sounds); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }

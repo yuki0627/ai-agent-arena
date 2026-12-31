@@ -24,7 +24,7 @@ function arm() {
 export class Tweezers {
   constructor(stage) {
     this.stage = stage; this.rec = null; this.held = null; this.away = null; this.tip = new T.Vector3(); this.to = null;
-    const metal = new T.MeshStandardMaterial({ color: 0xb4b8bc, roughness: 0.34, metalness: 0.25, emissive: 0x8a857a, emissiveIntensity: 0.22 }), dark = new T.MeshStandardMaterial({ color: 0x4a545e, roughness: 0.6 });
+    const metal = (this.metal = new T.MeshStandardMaterial({ color: 0xb4b8bc, roughness: 0.34, metalness: 0.25, emissive: 0x8a857a, emissiveIntensity: 0.22 })), dark = new T.MeshStandardMaterial({ color: 0x4a545e, roughness: 0.6 });
     this.root = new T.Group(); this.root.visible = false;
     const shape = arm(), groove = new T.BoxGeometry(0.0016, 0.005, 0.031);
     this.arms = [1, -1].map((side) => {
@@ -36,6 +36,9 @@ export class Tweezers {
     this.root.quaternion.setFromUnitVectors(UP, LEAN).multiply(new T.Quaternion().setFromAxisAngle(UP, Math.PI / 4)); // 横から見る観戦と、手前から見る対戦の、どちらからも2本に見える向き
     stage.scene.add(this.root);
   }
+
+  // 机に合わせる。白い机（朝の食卓）では、銀色だと溶けて見えるので、黒く染めた鋼にする
+  suit(desk) { const pale = desk === "breakfast"; this.metal.color.set(pale ? 0x2b3138 : 0xb4b8bc); this.metal.emissiveIntensity = pale ? 0 : 0.22; }
 
   // 場面が届くたびに呼ぶ
   set(row) {

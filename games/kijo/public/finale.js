@@ -90,7 +90,7 @@ export class Finale {
     const s = this.stage;
     this.step = 2; this.t = 0;
     s.settleAll(); s.cutTo(); s.rate = 1;
-    if (this.winner) this.gather();
+    if (this.winner) { this.gather(); s.drops.tidy(this.at, 0.26); }
     s.director.set(this.winner ? "cheer" : "orbit", { point: this.at });
     this.say("winner");
   }

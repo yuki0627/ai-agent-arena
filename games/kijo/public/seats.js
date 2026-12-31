@@ -12,9 +12,9 @@ export function seats({ room, key, stage }) {
       last = v;
       const names = new Map(v.people.map((p) => [String(p.id), p.name])); picks = new Map();
       if (v.stay && v.stay.state !== "shown") for (const [who, id] of Object.entries(v.stay.picks ?? {})) if (names.has(who)) picks.set(id, [...(picks.get(id) ?? []), names.get(who)]);
-      stage.fans = picks; draw();
+      stage.fans = picks; el.dataset.open = String(v.stay?.state === "open"); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、推しを選べる間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
-    oncheer: ({ option, word, n }) => stage.cheer(split(option), word, n),
+    oncheer: ({ option, word, id }) => stage.cheer(split(option), word, last?.people.find((p) => p.id === id)?.name ?? ""),
   });
   const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
 

@@ -55,7 +55,7 @@ const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setI
 async function match(t, { counts = {}, here = 3, down = false, tricks = { drop: true, fan: false } } = {}) {
   mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) });
   try {
-    const asked = [], answer = { setup: () => ({ screen: "s".repeat(22) }), ask: (q) => { if (down && !q.stay) throw new Error("down"); return { here, total: here }; }, close: () => ({ total: here, counts, top: [], people: [] }) };
+    const asked = [], answer = { setup: () => ({ screen: "s".repeat(22) }), ask: (q) => { if (down && !q.stay) throw new Error("down"); return { here, total: here }; }, close: () => { const left = asked.findLast(([m, q]) => m === "ask" && !q.stay)[1].options.map((o) => o.id).filter((k) => counts[k]); return { total: here, counts, top: left.filter((k) => counts[k] === Math.max(...left.map((x) => counts[x]))), people: [] }; } };
     const env = { CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { asked.push([m, ...a]); return (answer[m] ?? (() => ({})))(...a); } }) } };
     const camp = { kind: "ai", strategy: "守る" }, room = await makeRoom(makeServer(env), { blue: camp, orange: camp, tricks }), wide = await room.join("spectator"), man = await room.join("blue"); await settle();
     await room.post("spectator", "start"); const kept = room.obj.battle;

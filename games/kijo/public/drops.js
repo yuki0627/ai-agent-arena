@@ -50,9 +50,12 @@ export class Drops {
       seen.add(id); let q = this.items.get(id);
       if (!q) {
         const { size } = DROP.things[kind], root = new T.Group(), shade = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: this.blot, color: 0, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+        // 影だけだと、暗い机で見えにくい。落ちる所のまわりに、机に引いたチョークのような明るい線を出す
+        const [w, d] = size, edge = new T.Shape(), a = w / 2 + 0.03, b = d / 2 + 0.03, hole = new T.Path(); for (const [p, k] of [[edge, 0.009], [hole, 0]]) { p.moveTo(-a - k, -b - k); p.lineTo(a + k, -b - k); p.lineTo(a + k, b + k); p.lineTo(-a - k, b + k); p.closePath(); }
+        edge.holes.push(hole); const line = new T.Mesh(new T.ShapeGeometry(edge).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); line.position.set(x, 0.004, z); line.rotation.y = yaw; line.renderOrder = 6; line.visible = false; s.scene.add(line);
         root.add(...make[kind](size)); for (const m of root.children) { m.castShadow = true; m.receiveShadow = true; }
         root.position.set(x, 0, z); root.rotation.y = yaw; root.visible = false; shade.position.set(x, 0.003, z); shade.rotation.y = yaw; shade.renderOrder = 5; s.scene.add(root, shade);
-        this.items.set(id, (q = { kind, x, z, yaw, size, root, shade, at: now + left, down: !left, still: !left, cells: s.field.dropCells(x, z, yaw, size), h: size[2] })); changed ||= !left;
+        this.items.set(id, (q = { kind, x, z, yaw, size, root, shade, line, at: now + left, down: !left, still: !left, cells: s.field.dropCells(x, z, yaw, size), h: size[2] })); changed ||= !left;
       }
       if (left) { if (q.down) { q.down = q.still = false; changed = true; } q.at = now + left; } else if (!q.down) { q.down = true; q.at = Math.min(q.at, now); changed = true; }
     }
@@ -62,8 +65,10 @@ export class Drops {
 
   update(now) {
     for (const q of this.items.values()) {
+      if (q.away) { q.root.visible = q.shade.visible = false; continue; }
       const left = q.at - now, [w, d] = q.size, near = clamp(1 - left / DROP.warn), k = 1.9 - near * 0.75;
       q.shade.visible = left > -0.1; q.shade.scale.set(w * k, 1, d * k * 1.25); q.shade.material.opacity = 0.45 + 0.45 * near;
+      q.line.visible = left > 0; q.line.material.opacity = 0.35 + 0.6 * near; // 点滅はさせず、近づくほど濃くする
       if (left > FALL) { q.root.visible = false; q.still = false; continue; }
       q.root.visible = true;
       if (q.still) continue;
@@ -88,6 +93,9 @@ export class Drops {
     s.sounds.play("fall", { pan: s.fx.pan(q) }); s.fx.A.tick?.("wall", 0.5, s.fx.pan(q));
   }
 
-  remove(q) { q.root.removeFromParent(); q.shade.removeFromParent(); q.shade.geometry.dispose(); q.shade.material.dispose(); for (const m of q.root.children) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } }
+  // 勝ち名乗りの旗のまわりに落ちている物だけを隠す。兵士の足元に重なるため
+  tidy(at, r) { for (const q of this.items.values()) if (Math.hypot(q.x - at.x, q.z - at.z) < r + q.size[0] / 2) q.away = true; }
+
+  remove(q) { q.root.removeFromParent(); for (const m of [q.shade, q.line]) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } for (const m of q.root.children) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } }
   clear() { for (const q of this.items.values()) this.remove(q); this.items.clear(); this.stage.field.drops = []; }
 }
