@@ -11,7 +11,7 @@ export class AiError extends Error {
 
 export const DEFAULT_DAILY_LIMIT = 500;
 
-const limitOf = (text, fallback) => { const n = Number.parseInt(text, 10); return Number.isInteger(n) && n >= 0 ? n : fallback; };
+export const limitOf = (text, fallback) => { const n = Number.parseInt(text, 10); return Number.isInteger(n) && n >= 0 ? n : fallback; };
 export const callLimit = (env) => limitOf(env.AI_CALL_LIMIT_PER_ROOM, DEFAULT_CALL_LIMIT); // 1部屋あたり
 export const dailyLimit = (env) => limitOf(env.AI_DAILY_LIMIT_GLOBAL, DEFAULT_DAILY_LIMIT); // 全部の部屋の合計、1日あたり
 
