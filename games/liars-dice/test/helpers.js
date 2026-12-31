@@ -8,22 +8,22 @@ const STUB = "data:text/javascript," + encodeURIComponent("export class DurableO
 registerHooks({ resolve: (spec, ctx, next) => (spec === "cloudflare:workers" ? { url: STUB, format: "module", shortCircuit: true } : next(spec, ctx)) });
 
 class FakeSocket {
-  readyState = 1; received = []; code = null; note = null;
-  accept() {}
+  readyState = 1; received = []; code = null; note = null; early = false; waiting = false;
+  accept() { this.waiting = false; }
   send(text) { if (this.readyState !== 1) throw new Error("closed"); this.peer.received.push(JSON.parse(text)); }
-  close(code) { if (this.readyState === 3) return; this.readyState = this.peer.readyState = 3; this.code = this.peer.code = code; }
+  close(code) { if (this.waiting) throw new TypeError("accept を先に呼ぶ"); if (this.readyState === 3) return; if (this.early) { this.readyState = 3; return; } this.readyState = this.peer.readyState = 3; this.code = this.peer.code = code; }
   // 休止しても残るのは、ここへ書いたものだけ。本物と同じく写しを持つ
   serializeAttachment(x) { this.note = JSON.stringify(x); }
   deserializeAttachment() { return JSON.parse(this.note); }
 }
-globalThis.WebSocketPair = class { constructor() { this[0] = new FakeSocket(); this[1] = new FakeSocket(); this[0].peer = this[1]; this[1].peer = this[0]; } };
+globalThis.WebSocketPair = class { constructor() { this[0] = new FakeSocket(); this[1] = new FakeSocket(); this[0].peer = this[1]; this[1].peer = this[0]; this[1].waiting = true; } };
 globalThis.WebSocketRequestResponsePair = class {};
 // Node の Response は 101 を作れないので、その時だけ差し替える
 const NodeResponse = globalThis.Response;
 globalThis.Response = class extends NodeResponse {
   constructor(body, init) {
     if (init?.status !== 101) { super(body, init); return; }
-    super(null); Object.defineProperty(this, "status", { value: 101 }); this.webSocket = init.webSocket;
+    super(null); Object.defineProperty(this, "status", { value: 101 }); this.webSocket = init.webSocket; init.webSocket.peer.early = false;
   }
 };
 
@@ -38,7 +38,7 @@ export class FakeContext {
     };
   }
   tables() { return this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((x) => x.name); }
-  acceptWebSocket(ws) { this.sockets.push(ws); }
+  acceptWebSocket(ws) { ws.accept(); ws.early = true; this.sockets.push(ws); } // 本物と同じく、101 を返す前に切ると、理由の番号が相手に届かない
   getWebSockets() { return this.sockets.filter((ws) => ws.readyState !== 3); }
   setWebSocketAutoResponse() {}
   waitUntil() {}

@@ -51,8 +51,11 @@ export function createSfx({ base, audience = false, synth = {} }) {
 
   /* ---------- 音の用意 ---------- */
   // 一覧や mp3 を読み込めなくても、合成音か無音になるだけで、ゲームは止めない
-  let known = null, asking = false;
-  function ask() { if (asking || Object.keys(list).length) return; asking = true; known = fetch(`${base}sounds.json`).then((r) => (r.ok ? r.json() : {})).then((x) => { list = x; }).catch(() => {}).finally(() => { asking = false; }); }
+  let known = null, asking = false, again = false, stops = 0;
+  const get = () => fetch(`${base}sounds.json`).then((r) => (r.ok ? r.json() : {})).then((x) => { list = x; }).catch(() => {}), none = () => !Object.keys(list).length;
+  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に取り直す。頼まれていなければ、くり返さない
+  async function fetchList() { do { again = false; await get(); } while (again && none()); asking = false; }
+  function ask() { if (!none()) return; if (asking) { again = true; return; } asking = true; known = fetchList(); }
   ask();
   // 前に読み込めなかった一覧と mp3 だけを、取り直す
   function reload() { ask(); if (loading) loading = loading.then(() => { loading = null; return load(); }); }
@@ -89,7 +92,7 @@ export function createSfx({ base, audience = false, synth = {} }) {
   async function turn(next) {
     on = next; save(); draw();
     if (!on) return stop();
-    await wake(); await loading; play(Object.keys(list)[0]); // 入れたことが、すぐ音で分かるように
+    const mine = stops; await wake(); await loading; if (mine === stops) play(Object.keys(list)[0]); // 入れたことが、すぐ音で分かるように。読み込む間に止められたら、鳴らさない
   }
   button.addEventListener("click", () => turn(!on));
   slider.addEventListener("input", () => { volume = Math.min(1, Math.max(0, Number(slider.value) / 100)); if (master) master.gain.value = volume; save(); });
@@ -111,7 +114,7 @@ export function createSfx({ base, audience = false, synth = {} }) {
       return true;
     } catch { return false; }
   }
-  function stop() { for (const out of live.keys()) out.disconnect(); live.clear(); }
+  function stop() { stops++; for (const out of live.keys()) out.disconnect(); live.clear(); }
 
   draw();
   return { el, play, stop, turn, reload, on: () => on, open, chosen: () => typeof read(key).on === "boolean" };

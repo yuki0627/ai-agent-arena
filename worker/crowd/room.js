@@ -132,7 +132,8 @@ export class CrowdRoom extends DurableObject {
   // 声援のボタンを出す。null で片付ける。options は応援する相手、words は送れる言葉。of に ask の id を書くと、その時に選んだ相手だけを応援できる。except は送れない人（admit に渡した who）
   async cheer(pad) {
     if (!this.meta) return null;
-    this.meta.cheer = padOf(pad); this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
+    const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
+    this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
   // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため
@@ -187,7 +188,7 @@ export class CrowdRoom extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair()), now = Date.now(), all = this.ctx.getWebSockets().filter((ws) => ws.readyState < 2);
     for (const ws of all) { const x = noteOf(ws); if (!x.role && now - x.since > HELLO_MS) hangUp(ws, CLOSED.late); }
     // 断る時も、つないでから理由の番号で切る。404 などで断ると理由が画面に届かず、つなぎ直しが続く。acceptWebSocket の直後に切っても番号が届かないので、ここだけ accept を使う
-    const no = !this.meta ? CLOSED.gone : all.length >= LIMITS.sockets ? CLOSED.full : 0;
+    const no = !this.meta ? CLOSED.gone : all.filter((ws) => ws.readyState < 2).length >= LIMITS.sockets ? CLOSED.full : 0;
     if (no) { server.accept(); hangUp(server, no); } else { this.ctx.acceptWebSocket(server); server.serializeAttachment({ since: now, line: newKey() }); }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -207,7 +208,7 @@ export class CrowdRoom extends DurableObject {
     if (!m || typeof m !== "object") return;
     if (!role) return this.hello(ws, m, line);
     if (role !== "phone") return;
-    const p = this.people.get(person); if (!p) return hangUp(ws, CLOSED.key);
+    const p = this.people.get(person); if (!p || (!p.who && !this.meta.join)) return hangUp(ws, CLOSED.key); // 切った後に、前に送られた物が届くことがある
     if (m.type === "cheer") this.shout(p, m);
     if (m.type === "name" && !p.who && typeof m.name === "string") { this.rename(p, m.name); this.changed(); }
     if (m.type === "pick") this.pick(ws, p, m);
@@ -240,7 +241,7 @@ export class CrowdRoom extends DurableObject {
   // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
   shout(p, { id, option, hits }) {
     const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
-    if (pad.except?.includes(p.who)) return;
+    if (this.meta.mute?.includes(p.who)) return;
     if (pad.of && (!this.canCheer() || this.polls.get(pad.of).picks.get(p.id) !== option)) return;
     pad.words.forEach((_, word) => {
       const n = Number.isInteger(hits[word]) && hits[word] > 0 ? this.allow(`cheer ${p.id}`, CHEERS, hits[word]) : 0; if (!n) return;
@@ -282,7 +283,7 @@ export class CrowdRoom extends DurableObject {
   }
   // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
   viewOf(me) {
-    const { except, ...pad } = this.meta.cheer ?? {}, cheer = pad.id && this.canCheer() && !(me && except?.includes(me.who)) ? pad : null; // 送れない人には、ボタンを出さない。except の中身は、だれにも見せない
+    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? this.meta.cheer : null; // 送れない人には、ボタンを出さない
     const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
     if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.polls.get(cheer.of)?.picks.get(me.id) ?? null : null } };
     // 名札。いま見ている人と、もう答えた人

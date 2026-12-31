@@ -47,8 +47,13 @@ t("after を付けた文は、前の文が早く終わっても、その長さ�
 });
 t("after で長く待つ間は、読んでいないと知らせる（BGM の大きさが戻る）。読む時に、また知らせる", async () => {
   mock.timers.enable({ apis: ["setTimeout", "Date"] }); const s = stage(), told = []; s.window.addEventListener("arena-voice", (e) => told.push(e.detail.speaking)); await s.touch();
-  s.voice.play([{ ...line("a"), after: 3000 }]); await flush(); a.deepEqual(told, [true, false]); mock.timers.tick(3000); await flush(); a.deepEqual(told, [true, false, true]); await s.end(); a.deepEqual(told, [true, false, true, false]);
+  s.voice.play([{ ...line("a"), after: 3000 }]); await flush(); a.deepEqual(told, []); mock.timers.tick(3000); await flush(); a.deepEqual(told, [true]); await s.end(); a.deepEqual(told, [true, false]);
+  told.length = 0; s.voice.play([line("x"), { ...line("y"), after: 3000 }]); await flush(); await s.end(); a.deepEqual(told, [true, false]); s.voice.hush(); await flush(); a.deepEqual(told, [true, false], "待っている間に止めたら、下げ直さない");
   told.length = 0; s.voice.play([{ ...line("b"), after: 300 }]); await flush(); a.deepEqual(told, [true], "短い待ちでは、上げ下げしない");
+});
+t("after で長く待つ間は、音声がまだ届いていなくても、BGM の大きさを戻しておく", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] }); let give; const s = stage({ reply: () => new Promise((done) => { give = done; }) }), told = []; s.window.addEventListener("arena-voice", (e) => told.push(e.detail.speaking)); await s.touch();
+  s.voice.play([{ ...line("a"), after: 3000 }]); await flush(); mock.timers.tick(2400); a.deepEqual(told, []); give(new Response("a")); await flush(); mock.timers.tick(600); await flush(); a.deepEqual([told, s.heard], [[true], ["el:a"]]);
 });
 t("onstart は、声が実際に出た文でだけ呼ぶ。声を出す手段がなければ呼ばない。切った時は onoff で知らせる", async () => {
   const started = [], onstart = (l) => started.push(l.id); let off = 0; const s = stage({ reply: () => new Response("{}", { status: 503 }), onoff: () => off++ }); await s.touch(); s.voice.play([line("a")], { onstart }); await flush(); a.deepEqual(started, ["a"]);
