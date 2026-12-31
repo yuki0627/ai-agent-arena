@@ -14,6 +14,12 @@ function entrant(r, p, here, now) {
   return x;
 }
 const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot: m.slots[who], damage: Math.round(r.damage / 100), hp: Math.ceil(m.stats[who].hp / 100), outAt: m.stats[who].outAt })) : null);
+// 効いた一行。いちばんダメージを与えた行の、本人が書いた文。公開してよいと答えた人の分だけ
+function bestLine(r, m, id) {
+  const p = r.players.find((x) => x.id === id), i = m.players.indexOf(id), dealt = m.dealt?.[i]; if (!p || p.bot || !p.consent || !dealt) return null;
+  const sum = dealt.reduce((a, b) => a + b, 0), n = dealt.indexOf(Math.max(...dealt)), text = m.rules[i][n]?.source?.trim().replace(/[。、]+$/u, "");
+  return sum > 0 && text ? { text, share: Math.round((dealt[n] / sum) * 100) } : null;
+}
 const neat = (t) => t.map(({ id, points, kills, damage, last, each, place, drawn }) => ({ id, points, kills, damage: Math.round(damage / 100), last, each, place, drawn }));
 
 // 決勝の点を、下の順位から1人ずつ開く。2戦目までの点は最初から見せ、3戦目の点は、発表した人の分だけ送る
@@ -56,7 +62,10 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (m) {
     v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
-    if (r.phase === "result") { v.match.rows = rows(m); if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } } // 最後の戦いの点は、表彰まで伏せる
+    if (r.phase === "result") {
+      v.match.rows = rows(m); for (const x of v.match.rows) { const best = bestLine(r, m, x.id); if (best) x.best = best; }
+      if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } // 最後の戦いの点は、表彰まで伏せる
+    }
   }
   if (r.phase === "gift") v.gift = { until: r.nextAt, picked: m.gift ?? null, votes: m.gift ? m.votes : null }; // 途中の割れ方は送らない
   if (m && r.phase !== "ready") v.match.gift = m.gift ?? null;

@@ -31,6 +31,21 @@ t("言葉の一致: よくある書き方", () => {
 t("言葉の一致: 6つの型の見本は、人が決めた変換と同じになる", () => {
   for (const [id, x] of Object.entries(TYPES)) a.deepEqual(brief(wordRules(x.text)), brief(x.rules), id);
 });
+t("言葉の一致: くだけた言い方", () => {
+  for (const [s, ...want] of [
+    ["目の前に来たやつは全力でぶん殴る", "enemy_close>melee"], ["円から出たらすぐ戻る", "outside_zone>return_zone"], ["エリアから出たら急いで戻る", "outside_zone>return_zone"], ["外に出ちゃったら中に戻る", "outside_zone>return_zone"],
+    ["端っこに来たら中に戻る", "near_edge>return_zone"], ["近くに来たやつは殴る", "enemy_close>melee"], ["そばに寄ってきたらぶっ飛ばす", "enemy_close>melee"], ["寄ってきた奴はボコる", "enemy_close>melee"],
+    ["敵が来たら殴る", "enemy_close>melee"], ["近寄られたらダッシュで逃げる", "enemy_close>dash_away"], ["離れてるやつは撃つ", "enemy_far>shoot"], ["遠くにいるうちはミサイルぶっぱなす", "enemy_far>missile"],
+    ["誰もいなかったら真ん中に行く", "no_enemy>go_center"], ["相手が弱ってたら一気に突っ込む", "enemy_hp_below40>dash_in"], ["残り2人になったらガンガン攻める", "alive_at_most2>shoot"], ["体力が少ないやつから狙う", "always>shoot@weak"],
+    ["電池なくなったら撃つ", "dash_short>shoot"], ["敵が撃ってきたら隠れる", "under_fire>hide"], ["敵に攻められたら逃げる", "under_fire>retreat"], ["体力やばくなったら隠れる", "hp_below35>hide"], ["HPが半分切ったら逃げる", "hp_below50>retreat"],
+    ["近いやつは殴る", "enemy_close>melee"], ["近くまで来たやつは殴る", "enemy_close>melee"], ["攻めてきたら隠れる", "under_fire>hide"],
+    ["逃げなくちゃダメ", "always>retreat"], ["隠れなくてはだめ", "always>hide"], ["一番近いやつは撃つ", "always>shoot"], // 「しないとだめ」は、打ち消しではない
+    ["逃げるやつは追う", "always>approach"], ["逃げる敵を追え", "always>approach"], ["円がせまくなってきたら中央へ", "time_after30>go_center"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
+    ["近くのやつは殴る、遠くのやつは撃つ","enemy_close>melee","enemy_far>shoot"], ["一番近くにいる敵を撃つ", "always>shoot"], // 相手の選び方は、条件にしない
+  ]) same(s, want);
+  // 打ち消しと、言い換えられない条件は、行動にしない
+  for (const s of ["回復は取りに行かなくていい", "突っ込んじゃダメ", "撃っちゃだめ", "殴ってはダメ", "撃たなくていいよ", "円から出ない", "近づかれても殴らないで", "撃ちまくるな","ビビったら逃げる", "強いやつは避ける", "敵が元気なうちは隠れる", "円がせまくならないうちは隠れる"]) a.deepEqual(readWords(s), { rules: [], missed: [s] }, s);
+});
 t("見本の作戦は300字以内で、すべての行が検査を通る", () => {
   for (const x of [...Object.values(TYPES), STANDARD_LOADOUT]) { a.ok([...x.text].length <= MAX_TEXT); a.deepEqual(cleanRules(x.rules), x.rules); }
 });

@@ -281,8 +281,8 @@ export class AgentCypherRoom extends DurableObject {
     const crew = m.players.map((id) => byId.get(id).loadout ?? STANDARD_LOADOUT);
     m.no = ++r.battles; if (!r.cup) m.id = `b${m.no}`;
     m.seed = Math.floor(secure() * 2 ** 32); m.dq = [];
-    const { used, shade, bots, ranking, ...log } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed, m.gift ?? null);
-    Object.assign(m, { ranking, stats: bots, used, shade, rules: crew.map((l) => l.rules) });
+    const { used, shade, dealt, bots, ranking, ...log } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed, m.gift ?? null);
+    Object.assign(m, { ranking, stats: bots, used, shade, dealt, rules: crew.map((l) => l.rules) });
     m.players.forEach((id, i) => { const p = byId.get(id); if (!p.bot) p.last = { rules: m.rules[i], ticks: used[i] }; }); // 次に直す時の参考に、本人にだけ見せる
     const on = this.shows, rec = { ...log, bots, ranking: ranking.map(({ points, ...x }) => x), players: m.players, show: { focus: on.focus, replay: on.replay && ["semi", "final"].includes(m.stage) } };
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));

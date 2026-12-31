@@ -32,7 +32,7 @@ export function soundTrack(rec, crew) {
     else if (e.type === "hit") { if (e.kind === "gun") tick(e.t, "hit", { x: where(e.to, e.t) }); else if (e.dmg >= BIG) cry(e.to, e.t); }
     else if (e.type === "overheat") { tick(e.t, "overheat", { x: where(e.by, e.t) }); }
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
-    else if (e.type === "heal") tick(e.t, "heal", { x: where(e.who, e.t) });
+    else if (e.type === "heal" || e.type === "spoil") tick(e.t, "heal", { x: where(e.who, e.t) });
     else if (e.type === "item") tick(e.t, "item", { x: 0 });
     else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); if (--left === 2 && e.t < rec.ticks) put(msAt(rec, e.t) + 700, "duel"); }
   }

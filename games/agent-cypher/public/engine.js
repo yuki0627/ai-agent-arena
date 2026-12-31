@@ -5,8 +5,8 @@ import { STANDARD } from "./rules.js";
 
 export const TICK = 20; // 1秒の刻み
 export const RULE = {
-  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25,
-  MISSILES: 3, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
+  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
+  MISSILES: 3, HIDE_SECONDS: 15, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
@@ -207,7 +207,8 @@ const PLAN = {
   dash_in: (b, v, e) => (e && e.d > 3 && canDash(b, v) ? { dash: go(b, e), at: e } : null),
   approach: (b, v, e) => (e ? { go: e.d > 2.6 ? go(b, e) : STOP, at: e } : null),
   retreat: (b, v, e) => (e ? { go: backward(b, e, v), at: e } : null),
-  hide: (b, v, e) => { const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
+  // 隠れられるのは、1戦で合計 HIDE_SECONDS 秒まで。上限が無いと、隠れ続けて弱った最後の1機だけを倒す作戦が、4機の戦いで8割以上勝ってしまう
+  hide: (b, v, e) => { if ((b.hid ?? 0) >= RULE.HIDE_SECONDS * TICK) return null; const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
   search: (b, v, e, r, rnd) => {
     if (e) return null; // 見つけたら、次の行へ
     const m = recent(b, v);
@@ -278,6 +279,7 @@ export function simulate(fighters, seed, gift = null) {
     // 2. 全機が動く
     for (const b of alive()) {
       const p = plans[b.i];
+      if (p.act === "hide") b.hid = (b.hid ?? 0) + 1;
       b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
       if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
@@ -375,12 +377,17 @@ export function simulate(fighters, seed, gift = null) {
       if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + s.rule.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }
     }
     const left = alive().length;
+    // 7. 敵を倒した機体は回復する。戦わずに逃げ続けるのが一番強い、とならないように。最後の1機を決めた一撃では回復しない（残りHPの見え方を変えないため）
+    if (left > 1) for (const e of s.bots) {
+      const b = e.outAt === now && e.ko ? s.bots[e.ko.by] : null; if (!b || b.outAt !== null) continue;
+      const from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.KILL_HEAL * 100); if (b.hp > from) add("spoil", { who: b.i, amount: Math.round((b.hp - from) / 100) });
+    }
     if (now % 2 === 0 || left <= 1) snap();
     if (left <= 1) break;
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ...(gift && { gift }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];
@@ -399,7 +406,7 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     for (const h of mine) { h.share = Math.floor((real * h.dmg) / sum); rest -= h.share; }
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
-    for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
+    for (const h of mine) { const from = s.bots[h.by]; from.damage += h.share; if (h.row >= 0) { from.dealt ??= []; from.dealt[h.row] = (from.dealt[h.row] ?? 0) + h.share; } add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
     if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind, row: winner.row }; s.bots[winner.by].kills++; }
   }
 }

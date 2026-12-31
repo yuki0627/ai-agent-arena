@@ -16,6 +16,7 @@ import { lost } from "./stage.js";
 export const roster = (v) => v.match.players.map((id) => who(v, id));
 
 export function enterPlayer(root, room, token) {
+  let coach = null; // 前の戦いの「次に試すなら」。直す画面でも読めるように覚えておく
   let fix = null; // 結果の画面から、直しに行く行の文
   let seat = null; // 観客席（投票と声援）。鍵は、出番でない間と、脱落した後にだけ届く
   const sit = (box, v) => { if (!v.crowd?.key || seat) return; const el = h("div", {}); box.append(el); seat = crowdPhone({ root: el, game: "agent-cypher", room, key: v.crowd.key, title: false }); }, stand = () => { seat?.close(); seat = null; };
@@ -39,7 +40,7 @@ export function enterPlayer(root, room, token) {
     lobby(main, v) {
       const people = h("ul", { class: "people" });
       const editor = createEditor({ api, me: v.me, locked: false, room, start: v.me.owner ? () => api.run("start") : null }), cup = v.mode === "cup", total = h("summary", {});
-      main.append(h("h2", {}, "作戦を教える"), cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, ...(v.me.owner ? [share(v)] : []), editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
+      main.append(h("h2", {}, "作戦を教える"), coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "", cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, ...(v.me.owner ? [share(v)] : []), editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
       return (n) => {
         people.replaceChildren(...n.entrants.map((e) => h("li", { class: e.id === n.me.id ? "mine" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "作戦を準備中"))));
         total.textContent = `いまの参加者 ${n.count}人`;
@@ -64,20 +65,25 @@ export function enterPlayer(root, room, token) {
       // どう勝ったか・なぜ負けたか。記録が届かなくても、順位の表は出す
       if (v.me.used) { main.append(story); api.record(v.match.no).then((rec) => {
         const blow = lastBlow(rec, me), row = blow?.who === me ? v.me.used.rules[blow.row] : null; if (blow) story.before(createReplay({ rec, roster: roster(v), me, blow }));
-        story.replaceChildren(...howItWent(rec, me, roster(v).map((r) => r.name), v.me.used.rules.map(ruleText)).map((x) => h("p", {}, x)));
+        story.replaceChildren(...howItWent(rec, me, roster(v).map((r) => r.name), v.me.used.rules.map(ruleText), v.me.used.ticks).map((x) => h("p", {}, x)));
         if (row && v.canRun) story.append(button(`${blow.row + 1}行目を直す`, "small", () => { fix = row.source; return api.run("again", { edit: true }); }));
       }).catch(() => story.remove()); } const list = h("div", {}), tip = h("p", { class: "tip" }); main.append(list);
       if (v.me.used) main.append(tip, usedView(v.me.used.rules, v.me.used.ticks));
       if (v.canRun) main.append(h("div", { class: "dock two fixed" }, button("作戦を直す", "", () => api.run("again", { edit: true })), button("もう一度戦う", "go", () => api.run("again")))); else main.append(wait(v.cup ? "司会者が次へ進めます。" : "部屋を作った人が「作戦を直す」を押すと、作戦を書き直せます。"));
       // 反則で順位が変わることがあるので、見出しも毎回作り直す
-      return (n) => { const r = n.match.rows.find((x) => x.id === n.me.id); title.className = r?.rank === 1 && !r.dq ? "won" : ""; title.textContent = !r ? `${n.match.label} の結果` : r.dq ? "反則" : r.rank === 1 ? "勝った！" : `${r.rank}位`; list.replaceChildren(resultTable(n)); const hint = r?.dq ? "司会者が反則にしたので、この戦いは0点で、一番下の順位になりました。次の戦いには、いつも通り出られます。" : advice(r, n.me.used); tip.replaceChildren(h("b", {}, r?.dq ? "反則とは" : "次に試すなら"), hint ?? ""); tip.hidden = !hint; guess.replaceChildren(guessBox(n, sendGuess) ?? ""); };
+      return (n) => { const r = n.match.rows.find((x) => x.id === n.me.id); title.className = r?.rank === 1 && !r.dq ? "won" : ""; title.textContent = !r ? `${n.match.label} の結果` : r.dq ? "反則" : r.rank === 1 ? "勝った！" : `${r.rank}位`; list.replaceChildren(resultTable(n)); const hint = r?.dq ? "司会者が反則にしたので、この戦いは0点で、一番下の順位になりました。次の戦いには、いつも通り出られます。" : advice(r, n.me.used); tip.replaceChildren(h("b", {}, r?.dq ? "反則とは" : "次に試すなら"), hint ?? ""); tip.hidden = !hint; coach = r && !r.dq ? hint : null; guess.replaceChildren(guessBox(n, sendGuess) ?? ""); };
     },
     edit(main, v) {
-      const mine = v.edit.who.includes(v.me.id); main.append(h("div", { class: "editbar" }, h("span", {}, mine ? "作戦を直せます。残り" : "作戦の修正中。残り"), countdown(v.edit.until, api.now), h("span", {}, "秒"), mine && h("small", {}, "保存しなければ、前の作戦のまま出場します")));
+      const mine = v.edit.who.includes(v.me.id); main.append(h("div", { class: "editbar" }, h("span", {}, mine ? "作戦を直せます。残り" : "作戦の修正中。残り"), countdown(v.edit.until, api.now), h("span", {}, "秒"), mine && h("small", {}, "保存しなければ、前の作戦のまま出場します")), mine && coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "");
       main.append(mine ? createEditor({ api, me: v.me, locked: true, room }) : h("p", { class: "note" }, "いまは、次の戦いに出る人が作戦を直しています。")); if (mine) return;
       const guess = h("div", {}); main.append(guess, v.cup.guess ? "" : lineup(v, v.edit.who)); return (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? "");
     },
-    table(main, v) { main.append(...tableView(v), wait("司会者が次へ進めます。")); },
+    table(main, v) {
+      // 自分がどうなったかを、表より先に言葉で伝える
+      const { kind } = v.cup.table, id = v.me.id, on = kind === "finalists" ? v.cup.finalists.includes(id) : kind === "qualified" ? [...v.cup.table.firsts, ...v.cup.table.seconds].includes(id) : null, to = kind === "finalists" ? "決勝" : "準決勝";
+      if (on !== null) main.append(h("p", { class: `callout${on ? " me" : ""}` }, on ? `${to}へ進出！` : `ここで敗退です。${to}は、スマホで勝者を予想できます。`));
+      main.append(...tableView(v), wait("司会者が次へ進めます。"));
+    },
     vote(main, v) {
       const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。"), list);
       return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.append(robot(e.type), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));

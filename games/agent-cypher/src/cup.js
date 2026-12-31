@@ -71,14 +71,15 @@ export function advance(cup, phase, rnd) {
     if (m.stage === "qual" && m.round === 0) return { phase: "edit", who: m.players };
     if (m.stage === "qual") { cup.table = { kind: "group", group: m.group }; return { phase: "table" }; }
     if (m.stage === "semi" && m.group === 0) { cup.at++; return { phase: "ready" }; }
-    if (m.stage === "semi") { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
+    // 並びは、ここで抽選しておく。進出の画面と決勝で、機体の色が変わらないようにするため
+    if (m.stage === "semi") { cup.finalists = shuffle([0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)), rnd); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (m.round < 2) return { phase: "edit", who: m.players };
     cup.champion = totals(stageMatches(cup, "final"), cup.lots)[0].id; return { phase: "vote" }; // 合計点と優勝者は、投票の後の表彰で初めて見せる
   }
   if (phase === "table") {
     const { kind } = cup.table; 
     if (kind === "group" && m.group < cup.groups.length - 1) { cup.table = null; cup.at++; return { phase: "ready" }; }
-    if (kind === "group" && cup.groups.length === 2) { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "qual", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
+    if (kind === "group" && cup.groups.length === 2) { cup.finalists = shuffle([0, 1].flatMap((g) => totals(stageMatches(cup, "qual", g), cup.lots).slice(0, 2).map((r) => r.id)), rnd); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
     // 次の戦いの4機は、修正が始まる時に決める。修正の60秒の間に、紹介の声を作っておける
     if (kind === "qualified") {
@@ -86,7 +87,7 @@ export function advance(cup, phase, rnd) {
       const { firsts, seconds } = cup.table; cup.table = null; return { phase: "edit", who: [...firsts, ...seconds] }; // 組と位置は紹介まで伏せるので、予選の順に並べて返す
     }
     if (kind === "finalists") {
-      cup.matches.push(...finals(shuffle(cup.finalists, rnd)));
+      cup.matches.push(...finals(cup.finalists));
       cup.table = null; return { phase: "edit", who: cup.finalists };
     }
   }

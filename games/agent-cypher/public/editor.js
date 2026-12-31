@@ -40,7 +40,7 @@ export function practice(loadout, name) {
 // どの行がどれだけ働いたか。本人にだけ見せる
 export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) || 1) {
   const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, `${Math.round((n / total) * 100)}%`));
-  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き（どの行にも当てはまらない時）", used[0] ?? 0)));
+  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き。書いた行がどれも使えない時に、近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう", used[0] ?? 0)));
 }
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない

@@ -125,6 +125,21 @@ t("決着の呼び方: 互いに倒した時だけ相打ち、本当に負けて
   const rec = (mine, foe) => ({ ranking: [{ who: 0 }], events: [{ type: "out", who: 1 }], bots: [{ alive: true, hp: 800 }], frames: [[[0, 0, 0, 0, mine], [0, 0, 0, 0, foe], 0, 0]] });
   a.equal(comeback(rec(10, 60)), true); a.equal(comeback(rec(26, 4)), false); a.equal(comeback({ ...rec(10, 60), bots: [{ alive: true, hp: 3000 }] }), false);
 });
+t("壁に隠れていられるのは、1戦で合計15秒まで。その後は、次の行か標準の動きになる", () => {
+  for (let s = 0; s < 12; s++) { const r = simulate([{ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind: "always" }], do: "hide" }] }, ...[s, s + 1, s + 2].map(practiceBot)], s); a.ok((r.used[0][1] ?? 0) <= RULE.HIDE_SECONDS * TICK); }
+});
+t("敵を倒した機体は、HPが40まで回復する。最後の1機を決めた一撃では回復しない", () => {
+  let seen = 0;
+  for (let s = 0; s < 30; s++) {
+    const r = simulate([s, s + 1, s + 2, s + 4].map(practiceBot), 300 + s), outs = r.events.filter((e) => e.type === "out"), live = (at) => 4 - outs.filter((e) => e.t <= at).length;
+    for (const e of r.events) if (e.type === "spoil") { seen++; a.ok(e.amount > 0 && e.amount <= RULE.KILL_HEAL * outs.filter((o) => o.t === e.t && o.by === e.who).length); a.ok(live(e.t) > 1); }
+  }
+  a.ok(seen > 20);
+});
+t("逃げ続ける・隠れ続けるだけの作戦が、いちばん強くならない", () => {
+  const w = (kind, value) => [{ kind, ...(value !== undefined && { value }) }], plans = [[{ when: w("always"), do: "hide" }], [{ when: w("outside_zone"), do: "return_zone" }, { when: w("alive_at_most", 2), do: "shoot" }, { when: w("enemy_visible"), do: "retreat" }, { when: w("no_enemy"), do: "wait" }]];
+  for (const rules of plans) { let win = 0; for (let s = 0; s < 80; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 40, `${win} / 80`); } // 直す前は8割
+});
 t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
   const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
   a.deepEqual(r.shade[0], [-1, -1]);
