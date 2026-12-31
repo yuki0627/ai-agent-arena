@@ -115,9 +115,10 @@ export function guessMatch(cup, phase, editing) {
 // その戦いの勝者を当てた人。guesses は始まる前の予想、calls は最終対決の予想（room.js の call）
 export const rightOnes = (m, picks) => { if (!m.ranking || !picks) return []; const [top] = scored(m); return top.dq ? [] : Object.keys(picks).filter((who) => picks[who] === top.id); };
 // 参加者ごとの、当てた数。反則や再試合で勝者が変われば、数え直す
+//   最終対決の予想（calls）は数えない。戦いの記録は始まる時に全部の画面へ届くので、調べれば勝者が分かってしまい、表彰に使えない
 export function guessHits(cup) {
   const hits = {};
-  for (const m of cup.matches) for (const who of [...rightOnes(m, m.guesses), ...rightOnes(m, m.calls)]) hits[who] = (hits[who] ?? 0) + 1;
+  for (const m of cup.matches) for (const who of rightOnes(m, m.guesses)) hits[who] = (hits[who] ?? 0) + 1;
   return hits;
 }
 // 当てた数の多い順。同じ数の人は同じ順位

@@ -145,7 +145,7 @@ t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰
   await r.run("start", host); a.equal((await r.post("guess", ps[out[0]], { id: four[1] })).status, 409); a.equal((await r.view(ps[out[0]])).me.hits, null);
   await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
 });
-t("最終対決の予想: 決勝で残り2機になってから数秒だけ、戦っている2人のほかが選べる。始まるまで2機は分からず、当たり数に入る", async () => {
+t("最終対決の予想: 決勝で残り2機になってから数秒だけ、戦っている2人のほかが選べる。始まるまで2機は分からず、表彰の当たり数には入れない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, ps = {}; for (let i = 0; i < 9; i++) { const k = await r.join(`参加${i}`); ps[(await r.view(k)).me.id] = k; }
   await r.run("start", host); let tried = 0;
   for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
@@ -160,7 +160,7 @@ t("最終対決の予想: 決勝で残り2機になってから数秒だけ、�
         await send(out[0], bots[1]); await send(out[0], bots[0]); await send(out[1], bots[1]); const w = await r.view(host);
         a.deepEqual(w.match.duel.count, [1, 1]); for (const id of out.slice(0, 2)) a.ok(!JSON.stringify([w.match.duel, w.cup.guess]).includes(`"${id}"`)); // 誰が選んだかは出さない
         a.equal((await r.view(ps[out[0]])).me.call, bots[0]); mock.timers.tick(until + 900 - Date.now()); a.equal((await send(out[2], bots[0])).status, 409);
-        const before = r.entry.obj.room.cup.matches.flatMap((x) => x.calls ?? {}).length; await r.run("skip", host); const { guess } = (await r.view(host)).cup, [top] = (await r.view(host)).match.rows; a.ok(before);
+        await r.run("skip", host); const { guess } = (await r.view(host)).cup, [top] = (await r.view(host)).match.rows; a.equal((await r.view(ps[out[bots[0] === top.id ? 0 : 1]])).me.hits, 0);
         a.equal(guess.calls, 2); a.deepEqual(guess.called, [out[bots[0] === top.id ? 0 : 1]]); continue;
       }
     }

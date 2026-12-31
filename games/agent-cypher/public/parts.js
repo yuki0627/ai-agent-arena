@@ -134,7 +134,7 @@ export function advice(row, used) {
 export function guessBox(v, send) {
   const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
   const mine = v.me.guess, call = v.phase === "result" && v.me.call, won = call && v.match.rows[0].id === call && !v.match.rows[0].dq;
-  if (call && !mine) return h("p", { class: "callout" }, won ? [h("span", {}, "最終対決の予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `最終対決の予想は外れ（${who(v, call).name}）`);
+  if (call && !mine) return h("p", { class: "callout" }, won ? "最終対決の予想が当たり！" :`最終対決の予想は外れ（${who(v, call).name}）`);
   if (v.phase === "battle" && mine) return h("p", { class: "callout picked", vars: { c: colorOf(v, mine) } }, `あなたの予想　${who(v, mine).name}`);
   if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine && !v.match.rows[0].dq ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
   return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));

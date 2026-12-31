@@ -20,7 +20,7 @@ export function rulesView(d, last = null) {
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
     d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, x))), h("small", {}, "「敵が近ければ」「HPが30以下なら」のように、いつ・何をするかを書くと使えます。「〜しない」だけの文は使えません。代わりにすることを書いてください。使えるのは10行までです。")),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
-    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round(((last.ticks[i + 1] ?? 0) / total) * 100)}%`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
+    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${part(last.ticks[i + 1] ?? 0, total)}`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
 }
 
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
@@ -40,9 +40,12 @@ export function practice(loadout, name, field) {
 }
 // どの行がどれだけ働いたか。本人にだけ見せる
 export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) || 1) {
-  const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, `${Math.round((n / total) * 100)}%`));
-  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き。書いた行がどれも使えない時に、近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう", used[0] ?? 0)));
+  const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, part(n, total)));
+  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き。書いた行がどれも使えない時に、近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう", used[0] ?? 0)),
+    (used[0] ?? 0) / total >= 0.2 && !rules.some(isAlways) && h("p", { class: "note" }, "「他」が長いのは、どの行の条件にも合わない時間と、合っても弾・電力・熱のせいで実行できない時間が多かったからです。最後に「それ以外は敵を探す」のような行を足すと、その時間の動きも自分で決められます。"));
 }
+// ミサイルのように一瞬で終わる行動は、使っても割合がほぼ0になる。使わなかった行と見分けられるようにする
+const part = (n, total) => { const p = Math.round((n / total) * 100); return n && !p ? "1%未満" : `${p}%`; };
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない
 // start: 部屋を作った人だけに渡す、対戦を始める関数。保存だけのボタンの代わりに「保存して対戦を始める」を出す
