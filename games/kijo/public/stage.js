@@ -8,7 +8,7 @@ import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Drops } from "./drops.js";
 import { Finale, REACH, blown } from "./finale.js";
-import { apart, below, chooseCalls, liftTag, markOf } from "./labels.js";
+import { apart, below, chooseCalls, markOf, placeTag } from "./labels.js";
 import { Lens } from "./lens.js";
 import { lessonOf } from "./lesson.js";
 import { LIFE, Proof } from "./proof.js";
@@ -515,11 +515,12 @@ export class Stage {
       const fans = !this.me && !u.dead && this.fans.get(`${u.side}-${u.number}`);
       if (fans) {
         const t = fans.length > 2 ? `${fans[0]} ほか${fans.length - 1}人` : fans.join("・"), s = this.stamp(t, "#0b0f12", 0), k = Math.max(15, size * 1.05) / s.size, wide = s.c.width * k, tall = Math.max(15, size * 1.05) * 1.25, on = Math.max(0, 1 - (now - (u.cheerAt ?? -9e9)) / 700);
-        const at = liftTag([p[0] - wide / 2 - 4, top - tall - 5, wide + 8, tall], blocks, [...tags, ...this.said.filter((c) => c.u !== u).map((c) => c.rect)]);
-        if (at) { tags.push(at); g.fillStyle = on ? GOLD : "#fff6e0"; g.beginPath(); g.roundRect(...at, 4); g.fill(); g.drawImage(s.c, p[0] - wide / 2, at[1] + tall / 2 - (s.c.height * k) / 2 + tall * 0.03, wide, s.c.height * k); }
+        const marks = rows.filter((r) => r.u !== u).map((r) => [r.p[0] - r.size, r.y - r.size * r.tip - 6, r.size * 2, r.size * (r.tip + 0.65) + 6]);
+        const put = placeTag({ x: p[0], y: y - size * 0.35, r: size, top }, wide + 8, tall, { blocks, taken: [...tags, ...this.said.filter((c) => c.u !== u).map((c) => c.rect)], marks, W: this.W, last: u.spot }), at = put?.at; u.spot = put?.spot ?? 0;
+        if (at) { tags.push(at); g.fillStyle = on ? GOLD : "#fff6e0"; g.beginPath(); g.roundRect(...at, 4); g.fill(); g.drawImage(s.c, at[0] + 4, at[1] + tall / 2 - (s.c.height * k) / 2 + tall * 0.03, wide, s.c.height * k); }
         if (on) { g.globalAlpha = on; g.strokeStyle = GOLD; g.lineWidth = 3; g.beginPath(); g.arc(p[0], y - size * 0.35, size * (1.2 + (1 - on) * (this.director.calm ? 0.3 : 1.6)), 0, 7); g.stroke(); }
         const said = (now - (u.cheerAt ?? -9e9)) / CHEER; // 声援の吹き出し。名札の上に、送った人の名前と一緒に出す
-        if (said < 1) calls.push(this.callOf(u, p[0], (at?.[1] ?? top - tall - 5) - 8, said));
+        if (said < 1) calls.push(this.callOf(u, p[0], (put?.spot < 3 ? at[1] : put ? top : top - tall - 5) - 8, said));
       }
       g.globalAlpha = 1;
     }

@@ -26,9 +26,15 @@ export function markOf(id, { aim, guide, lost }) {
   return aim?.can.includes(id) && (!aim.foe || lost) ? "aim" : null;
 }
 
-// 名札の場所。ほかの名札と重なる時は、2つ分まで上へずらす。blocks（画面の表示）に掛かる時と、空かない時は null（出さない）
-export function liftTag([x, y, w, h], blocks, taken) {
-  for (const up of [0, 1, 2]) { const at = [x, y - up * (h + 3), w, h]; if (blocks.some((b) => hits(at, b))) return null; if (!taken.some((b) => hits(at, b))) return at; }
+// 名札の場所。番号（mark = { x, y, r: 丸の中心と半径, top: 体力の目盛りの上 }）の上を先に選び、ほかの名札と重なる時は、2つ分まで上へずらす。
+// 寄った絵では、番号が上の点数の帯のすぐ下に来て、上に置けない。その時は、番号の右・左・下の順に探す。返り値の spot は、選んだ場所（3〜5 が、右・左・下）
+// blocks（画面の表示）と taken（ほかの名札）に掛からず、画面に収まる所だけ。右・左・下では、ほかの兵士の番号（marks）もよける。どこも空かない時は null（出さない）
+// last: 前のコマの場所。行ったり来たりしないよう、横や下に置いたら、上が十分に空くまで、同じ所を先に試す
+export function placeTag({ x, y, r, top }, w, h, { blocks = [], taken = [], marks = [], W = Infinity, last = 0 }) {
+  if (x < 0 || x > W) return null;
+  const left = Math.max(4, Math.min(W - w - 4, x - w / 2)), spots = [...[0, 1, 2].map((n) => [left, top - h - 5 - n * (h + 3), w, h]), [x + r + 6, y - h / 2, w, h], [x - r - 6 - w, y - h / 2, w, h], [left, y + r + 5, w, h]];
+  const free = (at, spot) => at[0] >= 0 && at[0] + w <= W && !blocks.some((b) => hits(at, b, last > 2 && spot < 3 ? 14 : 2)) && ![...taken, ...(spot > 2 ? marks : [])].some((b) => hits(at, b));
+  for (const spot of last > 2 ? [0, 1, 2, last, 3, 4, 5] : [0, 1, 2, 3, 4, 5]) if (free(spots[spot], spot)) return { at: spots[spot], spot };
   return null;
 }
 
