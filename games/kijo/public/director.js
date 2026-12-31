@@ -15,7 +15,7 @@ const SHUT = 0.19, PULLS = [1, 1.3, 1.7], TALLEST = 0.8, NET = 150; // NET: 高�
 const LOOK = 0.12; // 寄っている間、物がふさいでいないかを見直す間（秒）
 const AROUND =FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
-const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
+const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助・倒れる瞬間と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
 // いちばん離れている2人。この2人が入れば、間の全員が入る
 function ends(list) {
   let best = [list[0], list[0]], far = 0.01;
@@ -176,6 +176,7 @@ export class Director {
 
   goal(units, dt, aspect) {
     const t = this.calm ? 0 : this.t;
+    const wait = this.near !== false && !this.calm && this.mode === "wide" && this.plans.find((p) => p.sharp); if (wait) this.reel.spare(wait.peak - LEAD, wait.peak + STAY);
     let film = this.live && this.mode === "wide" ? this.reel.now(this.clock) : null;
     if (this.calm && this.mode === "wide") film ??= this.film; // 結果が届くのが遅れても、寄った絵のまま待つ
     // 端末で「視差効果を減らす」を選んだ人には、カメラを動かさない。決着（stage.js が、試合を決める一発だけを予約する）と勝ち名乗りだけは、別の固定した位置へ、1回ずつ切り替えて見せる

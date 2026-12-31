@@ -69,6 +69,18 @@ test("カメラ: 決着の一発は、遠くから撃たれても、続けて何
   s.d.reel.book({ ...end, t: 5, by, last: true }); run(s, 3, 5, 16 / 9); assert.ok(inside(s.cam, end) && inside(s.cam, by), "近い撃ち合いで、撃った兵士が入っていない");
 });
 
+test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵士が倒れても切り替えない。決着の一発だけは、そちらを映す", () => {
+  const land = 8; let fell = 0;
+  for (const desk of ["night", "breakfast"]) for (let at = land - 1.6; at < land + 1.8; at += 0.1) for (const soft of [true, false]) for (const last of [false, true]) {
+    if (last && (soft || Math.abs(at - land) > 0.4)) continue;
+    const s = setup(desk), [thing] = s.b.field.spots.filter((p) => Math.abs(p.z + 1.1) < 0.3), man = s.men[0], name = `${desk} ${(at - land).toFixed(1)}秒 ${soft ? "命中" : last ? "決着" : "倒れる"}`;
+    s.d.follow({ point: () => ({ ...thing, y: 0 }), to: thing, peak: land, until: land + 1.2, back: () => 1.25, sharp: true }); run(s, 4.5, 5, 16 / 9); s.d.reel.book({ ...man, t: at, by: null, last }, soft);
+    let seen = false; for (let t = 5; t < 10; t += 1 / 60) { run(s, t, t + 1e-6, 16 / 9); if (last) seen ||= !!s.d.film; else if (t > land - 0.29 && t < land + 0.49) assert.ok(s.d.shot?.sharp && inside(s.cam, { ...thing, y: 0 }), `${name}: ${(t - land).toFixed(2)}秒に、落ちる物を映していない`); if (Math.abs(t - at) < 1 / 120 && s.d.film) fell++; }
+    if (last) assert.ok(seen, `${name}: 決着を映していない`);
+  }
+  assert.ok(fell > 20, `着地と離れて倒れた兵士は、これまでどおり映す（${fell}）`);
+});
+
 test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、カメラの場所を変えずに、目で追う", () => {
   const s = setup(), end = { ...s.men[2], blown: true }, body = { ...end };
   s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();
