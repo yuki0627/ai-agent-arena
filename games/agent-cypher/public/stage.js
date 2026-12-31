@@ -2,7 +2,7 @@
 import { crowdBoard } from "/crowd.js";
 import { createArena, prepare, robot } from "./arena.js";
 import { BASE } from "./base.js";
-import { LETTER, championView, contenders, countdown, feat, fieldCard, foulBox, groupsView, guessCount, hallResult, howto, lineup, nominees, tableView, tint, who } from "./parts.js";
+import { LETTER, championView, contenders, countdown, feat, fieldCard, foulBox, groupsView, crowdNews, guessCount, guessRace, hallResult, howto, lineup, nominees, tableView, tint, who } from "./parts.js";
 import { cupShape } from "./presets.js";
 import { qrCanvas } from "./qr.js";
 import { GIFTS, SHOWS, giftOf } from "./shows.js";
@@ -26,6 +26,7 @@ export function enterStage(root, room, token) {
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
   // 場面の変わり目は、4色の帯を1回だけ通す。画面を覆った時に、下の場面を入れ替える（先に入れ替えると、次の場面が見えた後で帯が通ってしまう）
+  let loudest = null; // 前の戦いで、声援を一番集めた機体
   let turning = 0, next = null, held = []; // held は、戦闘の画面ができる前に届いた声援
   const cheerOn = (v, { option, n, word }) => arena.cheer(v.match.players.indexOf(option), n, word);
   const turn = (v) => {
@@ -40,7 +41,8 @@ export function enterStage(root, room, token) {
     sounds.scene(v); document.body.dataset.phase = v.phase;
     if (v.crowd?.key && !board) { board = crowdBoard({ game: "agent-cypher", room, key: v.crowd.key, oncheer: (c) => { const at = `${api.view.phase}|${api.view.step}`; if (arena && !turning) cheerOn(api.view, c); else if (api.view.phase === "battle") held.push({ at, c }); } }); document.querySelector(".desk .audience")?.append(board.seats); } // 観客席の鍵は、受付を締め切った後に届く
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
-    key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
+    key = k; if (arena) { const all = arena.voices(), n = Math.max(...all); loudest = n && v.match ? { no: v.match.no, id: v.match.players[all.indexOf(n)], n } : null; } // 声援の数は、この画面だけが数えている
+    arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
   };
@@ -92,16 +94,17 @@ export function enterStage(root, room, token) {
       main.append(h("div", { class: "waitroom" }, h("h2", { class: "huge" }, v.match.label), lineup(v))); // 記録を読み込むまでの間も、出場する機体を見せる
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       const drawn = Promise.race([prepare(v.match.players.map((id) => who(v, id)), v.match.arena), new Promise((done) => setTimeout(done, 2500))]); // 絵がそろってから始める。遅い時は待ちすぎない
-      get().then(async (rec) => { await drawn; if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; for (const { at, c } of held.splice(0)) if (at === key) cheerOn(v, c); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
+      get().then(async (rec) => { await drawn; if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; for (const { at, c } of held.splice(0)) if (at === key) cheerOn(v, c); count(api.view); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
+      const count = (n) => { if (n.phase === "battle" && arena?.duel) arena.votes(n.match.duel?.count ?? null, !!n.cup && n.entrants.some((e) => !e.bot && !arena.duel.includes(n.match.players.indexOf(e.id)))); }; return count; // 最終対決の予想の割れ方
     },
     result(main, v) {
       const box = h("div", {}), foul = h("div", {}); main.append(h("h2", {}, `${v.match.label} の結果`), box, foul); let open = false;
       const onDq = (id, dq) => { if (confirm(dq ? "反則にしますか。この機体は0点になり、ほかの機体の順位が繰り上がります。" : "反則を取り消しますか。順位と点は元に戻ります。")) api.run("dq", { id, dq }).catch((e) => toast(e.message)); };
       const redo = () => { if (confirm("この戦いを無効にして、同じスタート位置・同じ作戦でもう一度戦います。戦う前の紹介の画面に戻ります。")) api.run("redo").catch((e) => toast(e.message)); };
-      return (n) => { box.replaceChildren(hallResult(n)); if (n.role !== "host" || !n.cup) return; open = foul.firstChild?.open ?? open; const d = foulBox(n, onDq); d.open = open; d.append(h("button", { type: "button", class: "mini", onclick: redo }, "この戦いを無効にして再試合")); foul.replaceChildren(d); };
+      return (n) => { box.replaceChildren(hallResult(n), crowdNews(n, loudest?.no === n.match.no ? loudest : null)); if (n.role !== "host" || !n.cup) return; open = foul.firstChild?.open ?? open; const d = foulBox(n, onDq); d.open = open; d.append(h("button", { type: "button", class: "mini", onclick: redo }, "この戦いを無効にして再試合")); foul.replaceChildren(d); };
     },
     edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "headrow" }, h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), fieldCard(v.edit.arena, null, "次の戦いは")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess && spare(v, v.edit.who) ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
-    table(main, v) { main.append(...tableView(v)); },
+    table(main, v) { main.append(...tableView(v), guessRace(v)); },
     vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, "票")), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", {}, robot(e.type, tint(v, e.id)), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el); return c.update; },
   };

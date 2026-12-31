@@ -2,7 +2,8 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, look, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
-import { INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, mutual, tickAt } from "../public/timeline.js";
+import { LAST_NOTE } from "../public/shows.js";
+import { DUEL_MS, INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, lastDuel, msAt, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
 
 const four = () => [0, 1, 2, 3].map(practiceBot);
@@ -25,6 +26,19 @@ t("能力の働き: 攻撃・速度・装甲・索敵・電力が、それぞれ
 });
 t("円: 30秒までは動かず、75秒で止まる", () => {
   a.equal(zoneRadius(0), zoneRadius(30)); a.ok(zoneRadius(31) < zoneRadius(30)); a.ok(zoneRadius(74) > zoneRadius(75)); a.equal(zoneRadius(75), zoneRadius(90)); a.equal(zoneRadius(90), TUNE.zoneTo);
+});
+t("最終対決: 戦場を渡した決勝だけで、残り2機になると1回起き、HPの差が半分になり、熱と電力が戻る。時間の止まる長さも合う", () => {
+  let seen = 0;
+  for (let i = 0; i < 60; i++) {
+    const crew = [i, i + 1, i + 2, i + 3].map(practiceBot), arena = Object.keys(ARENAS)[i % 3], r = simulate(crew, i, null, arena), all = r.events.filter((e) => e.type === "last"); a.ok(all.length <= 1);
+    a.ok(simulate(crew, i).events.every((e) => e.type !== "last")); const e = lastDuel(r); if (!e) continue; seen++;
+    a.ok(e.t > RULE.ZONE_START * TICK); a.equal(e.bots.length, 2); a.ok(e.bots.includes(e.who) && e.amount >= 0); a.ok(r.events.filter((x) => x.type === "out" && x.t <= e.t).length === 2);
+    const slack = msAt(r, e.t + 1) - msAt(r, e.t); if (e.t < r.ticks) a.ok(Math.abs(slack - DUEL_MS) < 1);
+  }
+  a.ok(seen > 50); a.ok(LAST_NOTE.includes(`${RULE.LAST_ATTACK}倍`));
+});
+t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
+  for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }
 });
 t("円の外にいる機体は毎秒5ずつ減る。動かなければ全機が場外で脱落し、撃破は誰にも付かない", () => {
   const r = simulate([still(), still(), still(), still()], 3), out = r.events.filter((e) => e.type === "out");

@@ -5,7 +5,7 @@ import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { readName } from "./room.js";
 import { takeRoom } from "../../../worker/rooms/index.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|guess|start|next|skip|redo|dq|again|remove|show)$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|guess|call|start|next|skip|redo|dq|again|remove|show)$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
 
 // 1つの部屋が使う Durable Object の呼び出しの見積もり。測り方は README の「仕組み」

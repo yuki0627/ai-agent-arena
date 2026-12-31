@@ -133,11 +133,27 @@ export function advice(row, used) {
 // 勝者の予想。出番でない人だけが選べる
 export function guessBox(v, send) {
   const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
-  const mine = v.me.guess;
+  const mine = v.me.guess, call = v.phase === "result" && v.me.call, won = call && v.match.rows[0].id === call && !v.match.rows[0].dq;
+  if (call && !mine) return h("p", { class: "callout" }, won ? [h("span", {}, "最終対決の予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `最終対決の予想は外れ（${who(v, call).name}）`);
   if (v.phase === "battle" && mine) return h("p", { class: "callout picked", vars: { c: colorOf(v, mine) } }, `あなたの予想　${who(v, mine).name}`);
   if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine && !v.match.rows[0].dq ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
   return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));
 }
+// 決勝の最終対決が始まった時に、見ている人の手元へ出す「どっちが勝つ？」。bots は残った2機の id
+export function callBox(v, bots, open, send) {
+  if (bots.includes(v.me.id)) return null;
+  const mine = v.me.call; if (!open) return mine && h("p", { class: "callout picked", vars: { c: colorOf(v, mine) } }, `あなたの予想　${who(v, mine).name}`);
+  return h("section", { class: "calling" }, h("h3", {}, mine ? "まだ変えられる！" : "どっちが勝つ？"), h("div", { class: "votes" }, bots.map((id) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.style.setProperty("--c", colorOf(v, id)); b.append(robot(e.type, colorOf(v, id)), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })));
+}
+// 結果の画面に出す、予想の答え合わせと、声援を一番集めた機体。voices は { id, n }
+const some = (v, ids) => `${ids.slice(0, 6).map((id) => who(v, id).name).join("・")}${ids.length > 6 ? ` ほか${ids.length - 6}人` : ""}`;
+export function crowdNews(v, voices) {
+  const g = v.cup?.guess, line = (title, total, right) => total > 0 && h("p", {}, h("span", {}, title), h("b", {}, right.length ? `${total}人中${right.length}人が的中` : `${total}人、全員はずれ！`), right.length ? h("em", {}, some(v, right)) : "");
+  const rows = [g && line("始まる前の予想", g.total, g.right ?? []), g && line("最終対決の予想", g.calls, g.called ?? []), voices?.n > 0 && h("p", {}, h("span", {}, "声援が一番多かった"), h("b", { class: "loud", vars: { c: colorOf(v, voices.id) } }, who(v, voices.id).name), h("em", {}, `${voices.n}回`))].filter(Boolean);
+  return rows.length ? h("section", { class: "crowdnews" }, rows) : "";
+}
+// 合計の画面に出す、予想の当たり数の上位
+export const guessRace = (v) => (v.cup?.guessRace?.length ? h("p", { class: "guessrace" }, h("span", {}, "予想の名人は誰だ"), v.cup.guessRace.map((x) => h("b", { class: mine(v, x.id) }, `${x.place}位 ${who(v, x.id).name}`, h("small", {}, `${x.hits}戦的中`)))) : "");
 // みんなで見る画面に出す、会場の予想の数
 export const guessCount = (v) => { const g = v.cup?.guess, n = g ? Object.values(g.count).reduce((a, b) => a + b, 0) : 0; return n ? h("p", { class: "crowd" }, h("span", {}, "会場の予想"), g.players.map((id, i) => h("b", { vars: { c: COLORS[i] } }, `${who(v, id).name} ${g.count[id]}`))) : ""; };
 export function countdown(until, now) {

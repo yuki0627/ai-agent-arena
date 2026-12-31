@@ -123,8 +123,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
   const phrase = h("div", { class: "phrase", "aria-live": "polite" }), again = h("div", { class: "again" }, h("span", { class: "tag" }, "決まり手をもう一度"), h("div", { class: "move" }, h("small", {}, "決まり手"), h("strong", {}, finishName(rec) ?? ""), h("q", {})));
   // 決勝の最終対決の始まり。時間が止まっている間、残った2機を左右から向かい合わせて見せる
-  const versus = h("div", { class: "versus", "aria-live": "polite" }), faceoff = duel && [h("i", { class: "shade" }), duel.bots.map((i, k) => h("div", { class: `half ${k ? "right" : "left"}`, vars: { c: COLORS[i] } }, h("b", {}, label(i)), robot(roster[i].type, COLORS[i], 2), h("small", {}, i === duel.who && duel.amount ? `HP +${duel.amount} 回復` : ""))), h("div", { class: "call" }, h("strong", {}, "最終対決"), h("span", {}, `HPの差は半分に。攻撃は${RULE.LAST_ATTACK}倍！`))];
-  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, versus, intro, finish),
+  const poll = h("div", { class: "poll" }), versus = h("div", { class: "versus", "aria-live": "polite" }), faceoff = duel && [h("i", { class: "shade" }), duel.bots.map((i, k) => h("div", { class: `half ${k ? "right" : "left"}`, vars: { c: COLORS[i] } }, h("b", {}, label(i)), robot(roster[i].type, COLORS[i], 2), h("small", {}, i === duel.who && duel.amount ? `HP +${duel.amount} 回復` : ""))), h("div", { class: "call" }, h("strong", {}, "最終対決"), h("span", {}, `HPの差は半分に。攻撃は${RULE.LAST_ATTACK}倍！`))];
+  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, versus, stage && poll, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   if (look.art) { root.dataset.look = look.art; root.style.setProperty("--look", `url("${art(look.art)}")`); }
   // 熱と電力の説明。その戦いで初めて過熱した時と、それと重ならない最初のダッシュの時に、1回ずつ出す。過熱は1戦に10回ほど起きるので、毎回は出さない
@@ -394,7 +394,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
     put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
     put("zone", duel && t >= duel.t ? 5 : now < 4 ? 0 : now < rule.ZONE_START - 5 ? 4 : now < rule.ZONE_START ? 1 : now < rule.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", "", `最終対決 攻撃${RULE.LAST_ATTACK}倍`][v]; zoneNote.classList.toggle("warn", [1, 2, 5].includes(v)); });
-    if (duel && !focus) put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
+    if (duel && !focus) {
+      put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
+      put("poll", t >= duel.t && t < rec.ticks, (v) => poll.classList.toggle("on", v));
+    }
     if (!focus) put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= rule.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
     state.forEach((b, i) => {
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
@@ -469,5 +472,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const roar = (c, card) => {
     card.classList.remove("roar"); void card.offsetWidth; card.classList.add("roar"); if (stage) play("reveal"); clearTimeout(c.off); c.off = setTimeout(() => card.classList.remove("roar"), 2500);
   };
-  return { root, wake, speak, cheer, stop() { alive = false; watch.disconnect(); for (const c of cheers) clearInterval(c.pour); } };
+  // 最終対決の「どっちが勝つ？」の割れ方。count は、残った2機それぞれを選んだ人数。asking は、選べる人がいるか
+  const votes = (count, asking = false) => {
+    if (!duel) return; const [a, b] = count ?? [0, 0], n = a + b; poll.classList.toggle("some", n > 0); poll.classList.toggle("asking", asking && !n); poll.style.setProperty("--a", n ? a / n : 0.5);
+    poll.replaceChildren(h("span", {}, n ? "会場の予想" : "スマホで勝者を予想！"), n ? h("div", { class: "split" }, h("b", { vars: { c: COLORS[duel.bots[0]] } }, `${label(duel.bots[0])} ${a}`), h("b", { vars: { c: COLORS[duel.bots[1]] } }, `${b} ${label(duel.bots[1])}`)) : "");
+  };
+  return { root, wake, speak, cheer, votes, duel: duel?.bots ?? null, voices: () => cheers.map((c) => c.n + c.wait), stop() { alive = false; watch.disconnect(); for (const c of cheers) clearInterval(c.pour); } };
 }

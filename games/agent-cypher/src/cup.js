@@ -112,12 +112,16 @@ export function guessMatch(cup, phase, editing) {
   const next = cup.matches[cup.at + 1];
   return phase === "edit" && next && editing.length === 4 ? next : null;
 }
+// その戦いの勝者を当てた人。guesses は始まる前の予想、calls は最終対決の予想（room.js の call）
+export const rightOnes = (m, picks) => { if (!m.ranking || !picks) return []; const [top] = scored(m); return top.dq ? [] : Object.keys(picks).filter((who) => picks[who] === top.id); };
 // 参加者ごとの、当てた数。反則や再試合で勝者が変われば、数え直す
 export function guessHits(cup) {
   const hits = {};
-  for (const m of cup.matches) if (m.ranking && m.guesses) { const [top] = scored(m); for (const [who, id] of Object.entries(m.guesses)) if (id === top.id && !top.dq) hits[who] = (hits[who] ?? 0) + 1; }
+  for (const m of cup.matches) for (const who of [...rightOnes(m, m.guesses), ...rightOnes(m, m.calls)]) hits[who] = (hits[who] ?? 0) + 1;
   return hits;
 }
+// 当てた数の多い順。同じ数の人は同じ順位
+export function guessRace(cup) { const hits = guessHits(cup), all = Object.entries(hits).sort((a, b) => b[1] - a[1]); return all.map(([id, n]) => ({ id, hits: n, place: all.filter((x) => x[1] > n).length + 1 })); }
 
 // 一番多く当てた人。誰も当てていなければ null
 export function seers(cup) { const hits = guessHits(cup), count = Math.max(0, ...Object.values(hits)); return count ? { count, ids: Object.keys(hits).filter((id) => hits[id] === count) } : null; }

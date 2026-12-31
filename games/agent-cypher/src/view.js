@@ -2,7 +2,7 @@
 //   作戦の文と行動の一覧は、本人と、本人が公開に同意した時にだけ出す。
 //   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
 import { showDefaults } from "../public/shows.js";
-import { cupMatches, guessHits, guessMatch, matchLabel, qualifiers, scored, seers, settled, stageMatches, totals, favorites, STAGE } from "./cup.js";
+import { cupMatches, guessHits, guessMatch, guessRace, matchLabel, qualifiers, rightOnes, scored, seers, settled, stageMatches, totals, favorites, STAGE } from "./cup.js";
 
 const told = (r, key, now) => now >= (r.award?.[key] ?? 0);
 const planIsOpen = (r, id, now) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id && told(r, "champion", now));
@@ -46,7 +46,10 @@ function cupView(r, now) {
   const open = guessMatch(c, r.phase, r.editing), m = open ?? (["battle", "result"].includes(r.phase) ? c.matches[c.at] : null);
   if (m) { // 誰が誰を選んだかは、本人にしか見せない。みんなには、それぞれ何人が選んだかだけ
     const picks = Object.values(m.guesses ?? {}), players = r.phase === "edit" ? r.editing : m.players; v.guess = { open: !!open, players, count: Object.fromEntries(players.map((id) => [id, picks.filter((x) => x === id).length])) };
+    // 結果の画面では、当てた人の名前だけを出す。外した人が誰を選んだかは出さない
+    if (r.phase === "result") Object.assign(v.guess, { total: picks.length, right: rightOnes(m, m.guesses), calls: Object.keys(m.calls ?? {}).length, called: rightOnes(m, m.calls) });
   }
+  if (r.phase === "table") v.guessRace = guessRace(c).filter((x) => x.place <= 3).slice(0, 5);
   return v;
 }
 
@@ -63,6 +66,8 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (m) {
     v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots, arena: m.arena ?? null };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
+    // 最終対決の予想。始まる時刻までは、残る2機が分かってしまうので送らない。誰が誰を選んだかは、本人にしか見せない
+    if (r.phase === "battle" && m.duel && now >= m.duel.from) { const picks = Object.values(m.calls ?? {}); v.match.duel = { ...m.duel, count: m.duel.bots.map((id) => picks.filter((x) => x === id).length) }; }
     if (r.phase === "result") {
       v.match.rows = rows(m); for (const x of v.match.rows) { const best = x.dq ? null : bestLine(r, m, x.id); if (best) x.best = best; }
       if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1 && !settled(r.cup)) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } // 最後の戦いの点は、表彰まで伏せる
@@ -78,7 +83,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
     const p = who.player;
     // 同意の欄は、戦闘中も含む今の同意（live）だけを入れておく。前の作りの同意しかない人が、読まずに保存し直しただけで、戦闘中に文が出ないように
     v.me = { id: p.id, name: p.name, owner: !!p.owner, consent: !!p.live, loadout: p.loadout, draft: p.draft, canEdit, locked: r.phase !== "lobby", vote: r.cup?.votes[p.id] ?? null };
-    if (v.cup?.guess) { const g = guessMatch(r.cup, r.phase, r.editing) ?? r.cup.matches[r.cup.at]; Object.assign(v.me, { guess: g.guesses?.[p.id] ?? null, hits: ["battle"].includes(r.phase) ? null : guessHits(r.cup)[p.id] ?? 0 }); }
+    if (v.cup?.guess) { const g = guessMatch(r.cup, r.phase, r.editing) ?? r.cup.matches[r.cup.at]; Object.assign(v.me, { guess: g.guesses?.[p.id] ?? null, call: ["battle", "result"].includes(r.phase) ? g.calls?.[p.id] ?? null : null, hits: ["battle"].includes(r.phase) ? null : guessHits(r.cup)[p.id] ?? 0 }); }
     if (["lobby", "edit"].includes(r.phase)) v.me.last = p.last ?? null;
     if (r.phase === "result" && m?.used) { const i = m.players.indexOf(p.id); if (i >= 0) v.me.used = { rules: m.rules[i], ticks: m.used[i], shade: m.shade?.[i] ?? [] }; }
   }

@@ -5,7 +5,7 @@ import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
 import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
-import { REPLAY_MS, msAt, showMs } from "../public/timeline.js";
+import { CALL_MS, REPLAY_MS, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, settled, shuffle, stageMatches, totals } from "./cup.js";
@@ -19,7 +19,7 @@ import { SHOW_MS, wordCues } from "./words.js";
 export const QUOTA_ID = "__agent_cypher_quota__";
 export const KEEP_MS = 7 * 86400000; // 使われなくなってから、部屋を消すまで
 export const GIFT_MS = 10000, GIFT_SHOW_MS = 3200; // 差し入れの投票と、決まった物を見せる長さ
-const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
+const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150, CALL_LATE_MS = 800; // CALL_LATE_MS は、締め切りの間際に押した予想が届くまでの分
 const secure = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const no = (status, code, message) => new HttpError(status, code, message);
 
@@ -111,9 +111,9 @@ export class AgentCypherRoom extends DurableObject {
 
   async act(action, who, body) {
     if (action === "join") return this.join(who, body);
-    if (["compile", "save", "consent", "vote", "guess"].includes(action)) {
+    if (["compile", "save", "consent", "vote", "guess", "call"].includes(action)) {
       if (!who.player) throw no(403, "forbidden", "参加者だけができる操作です");
-      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess }[action].call(this, who.player, body);
+      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess, call: this.call }[action].call(this, who.player, body);
     }
     const run = { start: this.start, next: this.next, skip: this.skip, redo: this.redo, dq: this.dq, again: this.again, remove: this.remove, show: this.setShow }[action];
     if (!run) throw no(404, "not_found", "この操作はありません。ページを読み込み直してください");
@@ -291,6 +291,8 @@ export class AgentCypherRoom extends DurableObject {
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));
     this.ctx.storage.sql.exec("DELETE FROM record WHERE CAST(id AS INTEGER) <= ?", m.no - 20);
     r.startsAt = Date.now() + LEAD_MS;
+    const last = r.cup && lastDuel(rec), from = last && r.startsAt + Math.ceil(msAt(rec, last.t)); m.calls = {}; // 再試合では、予想もやり直す
+    m.duel = last ? { bots: last.bots.map((i) => m.players[i]), from, until: Math.min(from + CALL_MS, r.startsAt + Math.floor(msAt(rec, rec.ticks)) - 1000) } : null;
     const cues = battleCues(rec, m.no, this.voices(m)), next = r.cup?.matches[r.cup.at + 1];
     const words = on.words ? wordCues(rec, m.players.map((id, i) => ({ open: !byId.get(id).bot && byId.get(id).live === true, rules: m.rules[i] }))) : [];
     this.openCheer(rec); this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);
@@ -380,6 +382,14 @@ export class AgentCypherRoom extends DurableObject {
     if (m.players.includes(p.id)) throw no(400, "self", "自分が出る戦いは予想できません");
     if (!m.players.includes(body.id)) throw no(404, "no_player", "次の戦いに出る機体から選んでください");
     m.guesses = { ...m.guesses, [p.id]: body.id }; await this.commit();
+  }
+  // 決勝の最終対決で、どちらが勝つかの予想。戦っている2人のほかの全員が、始まってから数秒の間だけ選べる。脱落した人も選べる
+  async call(p, body) {
+    const r = this.room, m = r.match, now = Date.now();
+    if (r.phase !== "battle" || !m?.duel || now < m.duel.from || now > m.duel.until + CALL_LATE_MS) throw no(409, "wrong_phase", "予想の受付は終わりました");
+    if (m.duel.bots.includes(p.id)) throw no(400, "self", "自分が出る対決は予想できません");
+    if (!m.duel.bots.includes(body.id)) throw no(404, "no_player", "残っている2機から選んでください");
+    m.calls = { ...m.calls, [p.id]: body.id }; await this.commit();
   }
 
   async commit() {

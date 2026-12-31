@@ -7,7 +7,8 @@ export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せる
 export const REPLAY_MS = 4800; // 決まり手の見せ直し
 export const OUTRO_MS = 3000; // 勝者の画面
 export const DUEL_MS = 2600; // 最終対決の始まりで、時間を止めておく長さ
-export const lastDuel = (rec) => rec.events.find((e) => e.type === "last") ?? null; // 決勝の最終対決。{ t, bots: [残った2機] }
+export const CALL_MS = DUEL_MS + 5500; // 最終対決の勝者を、見ている人が予想できる長さ。止まっている間も含む
+export const lastDuel =(rec) => rec.events.find((e) => e.type === "last") ?? null; // 決勝の最終対決。{ t, bots: [残った2機] }
 export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
 // 同じ瞬間に落ちた機体が、互いに倒し合ったか。円の外などで一緒に落ちただけなら false
 export const mutual = (outs) => outs.some((p) => outs.some((q) => p !== q && p.by === q.who && q.by === p.who));
