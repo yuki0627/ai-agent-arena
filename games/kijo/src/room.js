@@ -413,8 +413,7 @@ export class KijoRoom extends DurableObject {
     v.open = true;
     this.ctx.waitUntil(this.crew.vote(this.room.matchNo, ++v.asked, b.field.drops.map((d) => d.kind), () => { if (this.battle === b) b.emit("vote", 0, DROP.vote); }, (kind) => {
       v.open = false; v.at = b.time;
-      if (!kind || this.battle !== b || !this.sockets("spectator").length || !b.drop(kind)) return false;
-      v.made++; return true;
+      if (kind && this.battle === b && this.sockets("spectator").length && b.drop(kind)) v.made++;
     }).then(() => { if (!this.crew.voted) v.open = false; }));
   }
 
@@ -499,7 +498,7 @@ export class KijoRoom extends DurableObject {
     const b = this.battle, events = withEvents ? b.takeEvents() : [], whole = { type: "frame", ...b.snapshot(), events }, frame = JSON.stringify(whole);
     const secret = events.some(([name]) => name === "order"), players = secret ? JSON.stringify({ ...whole, events: events.filter(([name]) => name !== "order") }) : frame; // 作戦が動いたことは、対戦する人の端末には送らない
     for (const role of ROLES) this.send(role, role === "spectator" ? frame : players);
-    if (withEvents) { this.comment(events); if (this.tricks.fan && this.room.seat) this.crew.saw(this.room.matchNo, events, b.units); }
+    if (withEvents) { this.comment(events); if (this.room.seat && hasSeats(this.room.config)) this.crew.saw(this.room.matchNo, events, b.units); }
     for (const side of SIDES) {
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }

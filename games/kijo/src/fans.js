@@ -94,7 +94,7 @@ export class Fans {
   // 観客席は、届かなかった時に null を返す（例外にはしない）。届くまで番号を left に残し、次へ進む時に、もう一度片付ける
   async clean(id) { if (this.left.has(id) && await this.crowd.clear(id)) this.left.delete(id); }
   putAway() { const put = this.voted, again = [...this.left]; this.voted = null; for (const id of again) this.run(() => this.clean(id)); if (put) this.run(put); }
-  // 机に落とす物の投票。見ている人がいなければ、すぐ done(null)。始まったら begin()、決まったら done(物)。done が true を返した（本当に落とした）時だけ、結果をスマホに出す。同じ票数なら抽選
+  // 机に落とす物の投票。見ている人がいなければ、すぐ done(null)。始まったら begin()、決まったら done(物)。同じ票数なら抽選
   // 落ちる所は、だれも選べない。スマホにも「両軍の間に落ちる」とだけ書く
   // used は、この試合でもう落ちた物。次の投票では選べない
   vote(no, times, used, begin, done) {
@@ -109,12 +109,14 @@ export class Fans {
         if (!live()) return;
         const top = (await this.crowd.close(id))?.top ?? [], thing = top[Math.floor(Math.random() * top.length)] ?? null;
         if (!live()) return;
-        const { era } = this, fell = done(thing);
-        // 決まった物を知らせるのは、会場の画面に影が出た後。それまで投票の画面を残すと、声援を送れない時間が長くなるので、先に片付けて、短い知らせで出す
-        if (fell) this.later(SEEN, () => this.run(() => this.era === era && this.crowd.tell(`「${THINGS.find((x) => x.id === thing).label}」に決まりました`)));
-        await put();
+        done(thing); await put(); // すぐ声援の画面へ戻す。何に決まったかは、落ちた後に出す（landed）
       }));
     });
+  }
+  // 物が机に落ちた。会場の画面で落ちた後に、短い知らせで出す。影が出た時に知らせると、会場の画面がピンセットの救助を映していて題字を待たせている時に、スマホの方が先になる
+  landed(kind) {
+    const { era } = this;
+    this.later(SEEN, () => this.run(() => this.era === era && this.crowd.tell(`${THINGS.find((x) => x.id === kind).label}が机に落ちました`)));
   }
   // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
   // 途中で推しを聞いた時は、最初の1人が倒れてもまだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
@@ -123,7 +125,8 @@ export class Fans {
     const up = SOLDIERS.filter((x) => units.some((u) => !u.dead && fanId(u.side, u.number) === x.id)), known = up.map((x) => x.id).join();
     if (known !== this.known) { this.known = known; this.later(SEEN, () => { this.up = up; if (this.padded === no) this.run(() => this.padded === no && this.pad(no)); }); }
     const tell = (u, text) => { const pick = fanId(u.side, u.number); this.later(SEEN + 200, () => this.run(() => this.likes.has(pick) && this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true }))); };
-    for (const [name, id, , by] of events) {
+    for (const [name, id, what, by] of events) {
+      if (name === "landed") this.landed(what);
       if (name !== "die") continue;
       if (!this.fell) { this.fell = Date.now(); this.later(BLIND, () => this.shut()); } // 人数の差を見てからは、予想を変えられない
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
