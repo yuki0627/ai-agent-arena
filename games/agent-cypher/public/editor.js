@@ -1,9 +1,11 @@
 // 機体と作戦を作る所。能力の振り分け、作戦の読み取りと確認、練習、保存。
-import { createArena, robot } from "./arena.js";
+import { createArena, createReplay, robot } from "./arena.js";
 import { STATS, RULE, simulate, validStats } from "./engine.js";
 import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, typeName } from "./presets.js";
-import { MAX_TEXT, insertPlan, isAlways, ruleText } from "./rules.js";
+import { MAX_TEXT, insertPlan, isAlways, ruleText, shadowed } from "./rules.js";
+import { advice } from "./parts.js";
 import { settle } from "./sound.js";
+import { howItWent, lastBlow } from "./story.js";
 import { button, h, store, toast } from "./util.js";
 
 const size = (t) => [...t].length;
@@ -12,13 +14,13 @@ const BY = { ai: "AIが読み取った行動", preset: "見本の作戦の行動
 
 // last は、前の戦いで使った { rules, ticks }。同じ行には、使われた時間の割合を添える
 export function rulesView(d, last = null) {
-  const end = d.rules.findIndex(isAlways); // これより下の行は、順番が回ってこない
+  const end = d.rules.findIndex(isAlways), above = shadowed(d.rules); // 「いつでも」より下の行と、上の行がいつも先に当てはまる行は、順番が回ってこない
   const same = last && JSON.stringify(last.rules) === JSON.stringify(d.rules), total = same && (last.ticks.reduce((a, b) => a + b, 0) || 1);
   return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "AIを使わず、決まった言葉から作った行動" : BY[d.by] ?? BY.preset),
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
     d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, x))), h("small", {}, "「敵が近ければ」「HPが30以下なら」のように、いつ・何をするかを書くと使えます。「〜しない」だけの文は使えません。代わりにすることを書いてください。使えるのは10行までです。")),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
-    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), dead = end >= 0 && i > end; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round(((last.ticks[i + 1] ?? 0) / total) * 100)}%`)), dead ? h("small", {}, `ここは使われません。${end + 1}行目の「いつでも」が先に当てはまります`) : r.source && h("small", {}, r.source)); })));
+    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round(((last.ticks[i + 1] ?? 0) / total) * 100)}%`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
 }
 
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
@@ -30,7 +32,8 @@ export function practice(loadout, name) {
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる
   arena = createArena({ rec, me: 0, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
-    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const blow = lastBlow(rec, 0), crew = [{ name, type: loadout.type }, ...foes.map((f) => ({ name: f.name, type: f.type }))], r = rec.ranking.find((x) => x.who === 0), tip = advice({ ...r, damage: Math.round(rec.bots[0].damage / 100), outAt: rec.bots[0].outAt }, { rules: loadout.rules, ticks: rec.used[0], shade: rec.shade[0] });
+    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), blow ? createReplay({ rec, roster: crew, me: 0, blow }) : "", h("div", { class: "story" }, howItWent(rec, 0, crew.map((x) => x.name), loadout.rules.map(ruleText)).map((x) => h("p", {}, x))), h("p", { class: "tip" }, h("b", {}, "次に試すなら"), tip), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } });
   box.append(arena.root, after, h("div", { class: "row quit" }, button("練習をやめる", "ghost", close))); document.body.append(box); document.body.classList.add("locked"); closeNow = close;
 }
@@ -41,8 +44,9 @@ export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) ||
 }
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない
-// solo: 部屋を作った人。「保存して対戦を始める」が別にあるので、保存だけのボタンは出さない
-export function createEditor({ api, me, locked, room = "", solo = false }) {
+// start: 部屋を作った人だけに渡す、対戦を始める関数。保存だけのボタンの代わりに「保存して対戦を始める」を出す
+export function createEditor({ api, me, locked, room = "", start = null }) {
+  const solo = !!start;
   const old = me.loadout ?? (locked ? null : store.get("loadout")), base = old && Object.hasOwn(TYPES, old.type) && validStats(old.stats) ? old : presetLoadout("gorilla");
   const s = { type: locked ? me.loadout?.type ?? "standard" : base.type, stats: { ...(locked && me.loadout ? me.loadout.stats : base.stats) }, read: me.loadout ? { text: me.loadout.text, rules: me.loadout.rules, by: me.loadout.by, missed: me.loadout.missed } : null };
   const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
@@ -78,7 +82,7 @@ export function createEditor({ api, me, locked, room = "", solo = false }) {
     store.set("loadout", { type: sent.type, stats: sent.stats, text: sent.text });
     if (text.value !== sent.text) { keep(); paint(); return void (status.textContent = "保存しました。そのあとに書いた分は、まだ保存していません。"); } // 返事を待つ間に書いた分は、書きかけのまま残す
     store.del(slot); status.textContent = `保存しました。${fresh ? "上の順番で動きます。" : ""}${locked ? "時間まで" : "始まるまで"}、何度でも直せます。`; if (fresh) show(); return true;
-  }, saveBtn = button("この内容で保存", "go", save);
+  }, saveBtn = button("この内容で保存", "go", solo ? async () => { if (same() || await save()) await start(); } : save);
   const paint = () => {
     const n = size(text.value), sum = STATS.reduce((a, k) => a + s.stats[k], 0), r = known();
     count.textContent = `${n} / ${MAX_TEXT}字`; count.classList.toggle("over", n > MAX_TEXT);
@@ -86,7 +90,7 @@ export function createEditor({ api, me, locked, room = "", solo = false }) {
     for (const k of STATS) if (sliders[k]) { sliders[k].range.value = s.stats[k]; sliders[k].num.textContent = s.stats[k]; }
     for (const id of TYPE_IDS) cards[id]?.setAttribute("aria-pressed", String(id === s.type));
     out.replaceChildren(r ? rulesView(r, me.last) : h("p", { class: "note" }, text.value.trim() ? "書いた作戦は、まだ読み取っていません。" : "「作戦を読み取る」を押すと、書いた文を「条件 → 行動」の順番に直します。"));
-    saveBtn.textContent = locked || validStats(s.stats) ? "この内容で保存" : "能力の合計を100にしてください"; readBtn.classList.toggle("go", solo && !r); face.replaceChildren(robot(s.type, "#e8431a"), h("strong", {}, typeName(s.type)), h("span", {}, TYPES[s.type]?.plan ?? "基本の動き"));
+    saveBtn.textContent = !locked && !validStats(s.stats) ? "能力の合計を100にしてください" : solo ? "保存して対戦を始める" : "この内容で保存"; face.replaceChildren(robot(s.type, "#e8431a"), h("strong", {}, typeName(s.type)), h("span", {}, TYPES[s.type]?.plan ?? "基本の動き"));
   };
   text.addEventListener("input", () => { status.textContent = ""; keep(); paint(); });
   const pick = (id) => { const wasSample = !text.value.trim() || Object.values(TYPES).some((t) => t.text === text.value); s.type = id; s.stats = { ...TYPES[id].stats }; if (wasSample) text.value = TYPES[id].text; status.textContent = wasSample ? "" : "作戦の文は、書いたものをそのまま残しています。"; paint(); };
@@ -100,10 +104,10 @@ export function createEditor({ api, me, locked, room = "", solo = false }) {
       h("div", { class: "phrases" }, h("small", {}, "押すと、文を足せます"), h("div", {}, PHRASES.map((p) => h("button", { type: "button", onclick: () => { text.value = insertPlan(text.value, p); status.textContent = ""; keep(); paint(); } }, p)))),
       !locked && h("button", { type: "button", class: "mini", onclick: () => { text.value = TYPES[s.type].text; paint(); } }, "この型の見本に戻す"),
       out, h("label", { class: "agree" }, agree, h("span", {}, "作戦の文を全員に見せてよい（自分が出た戦いの結果と、優勝した時の画面）"))),
-    h("div", { class: "actions" }, status, h("div", { class: "row" }, readBtn, tryBtn, !solo && saveBtn)),
+    h("div", { class: "actions" }, status, h("div", { class: "row" }, readBtn, tryBtn, saveBtn)),
   ];
   paint();
   // 直したい行の文を選んだ状態にして、その場所を見せる
   const point = (source) => { const at = text.value.normalize("NFKC").length === text.value.length ? text.value.normalize("NFKC").indexOf(source.normalize("NFKC")) : text.value.indexOf(source); requestAnimationFrame(() => { text.scrollIntoView({ block: "center" }); text.focus({ preventScroll: true }); if (at >= 0) text.setSelectionRange(at, at + source.length); }); };
-  return Object.assign(h("div", { class: "editor" }, body), { ready: async () => same() || save(), point });
+  return Object.assign(h("div", { class: "editor" }, body), { point });
 }

@@ -100,8 +100,15 @@ async function playCup(r, names) {
   }
   throw new Error("終わらない");
 }
-t("大会: 1人でも20人でも、休止をはさんでも、15戦を終えて優勝者が決まる", async () => {
-  for (const n of [1, 20]) {
+t("大会: 人数に合った形になり、休止をはさんでも最後まで進む。4人までは3戦、8人までは7戦で、空いた席だけに練習機が入る", async () => {
+  for (const [n, seats, fights, edits] of [[1, 4, 3, 2], [4, 4, 3, 2], [5, 8, 7, 5], [8, 8, 7, 5]]) {
+    const { v, log } = await playCup(await makeRoom(makeServer(), { mode: "cup" }), Array.from({ length: n }, (_, i) => `参加${i}`)), count = (x) => log.filter((y) => y === x).length;
+    a.deepEqual([v.entrants.length, count("battle"), count("edit"), v.cup.matchTotal, v.cup.matchNo], [seats, fights, edits, fights, fights]); a.equal(v.entrants.filter((e) => e.bot).length, seats - n);
+    a.equal(v.cup.final.length, 4); a.ok(v.cup.final.every((x) => x.each.length === 3)); a.ok(v.cup.finalists.includes(v.cup.champion)); a.deepEqual(v.cup.semi, []);
+  }
+});
+t("大会: 9人でも20人でも、休止をはさんでも、15戦を終えて優勝者が決まる", async () => {
+  for (const n of [9, 20]) {
     const { v, log } = await playCup(await makeRoom(makeServer(), { mode: "cup" }), Array.from({ length: n }, (_, i) => `参加${i}`));
     a.equal(log.filter((x) => x === "battle").length, 15); a.equal(log.filter((x) => x === "edit").length, 9); a.equal(v.entrants.length, 20); a.ok(v.entrants.some((e) => e.id === v.cup.champion)); a.equal(v.cup.final.length, 4); a.ok(v.cup.final.every((x) => x.each.length === 3));
   }
@@ -114,7 +121,7 @@ t("大会: 締め切った後は型と能力を変えられず、直せるのは
   a.equal(ok, 4); mock.timers.tick(61000); for (const p of ps) a.equal((await r.post("save", p, loadout("eagle"))).status, 409);
 });
 t("大会: 反則は合計点に効き、取り消せる。再試合は同じ位置で戦い、対戦中は結果が漏れない", async () => {
-  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host; await r.join("ア"); await r.run("start", host); await r.run("next", host); await r.run("start", host);
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host; for (let i = 0; i < 9; i++) await r.join(`参加${i}`); await r.run("start", host); await r.run("next", host); await r.run("start", host);
   let v = await r.view(host); a.equal(v.match.rows, undefined); a.deepEqual(v.cup.qual[0], []); r.restart(); await r.ring(); v = await r.view(host); const top = v.match.rows[0].id, slots = v.match.slots;
   await r.run("dq", host, { id: top, dq: true }); await r.run("dq", host, { id: top, dq: true }); a.equal((await r.run("dq", host, { id: top })).status, 400); v = await r.view(host); a.equal(v.match.rows.at(-1).id, top); a.equal(v.cup.qual[0].find((x) => x.id === top).points, 0);
   await r.run("dq", host, { id: top, dq: false }); a.equal((await r.view(host)).match.rows[0].id, top);
@@ -139,7 +146,7 @@ t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰
   await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
 });
 t("決勝の最後の戦いから投票が終わるまで、優勝者も合計も、誰の画面にも出ない。決勝の紹介は、修正の間に決まっている", async () => {
-  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; await r.run("start", host); let checked = 0;
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; for (let i = 0; i < 8; i++) await r.join(`参加${i}`); await r.run("start", host); let checked = 0;
   for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
     if (v.phase === "result" && v.match.id === "final-0-2") { checked++; for (const k of [host, p, r.tokens.watch]) a.deepEqual((await r.view(k)).cup.final, []); }
     const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
@@ -148,7 +155,7 @@ t("決勝の最後の戦いから投票が終わるまで、優勝者も合計�
     if (v.phase === "edit" && cup.at === 11) { a.deepEqual(v.edit.who, v.cup.finalists); a.deepEqual((await r.view(r.tokens.watch)).cup.guess.players, v.cup.finalists); }
     v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
   }
-  a.equal(checked, 1);
+  a.equal(checked, 1); a.equal(r.entry.obj.room.cup.matches.length, 15);
   for (const k of [host, p, r.tokens.watch]) { const { cup } = await r.view(k); a.equal(cup.champion, undefined); a.deepEqual(cup.final, []); }
   // 表彰も、発表の時刻が来るまで送らない
   await r.post("vote", p, { id: r.entry.obj.room.players[1].id }); await r.run("next", host); const { award } = r.entry.obj.room, seen = async () => { const { cup } = await r.view(r.tokens.watch); return [!!cup.favorites, !!cup.champion, cup.final.length]; };

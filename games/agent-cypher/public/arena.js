@@ -6,7 +6,7 @@ import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
-import { INTRO_MS, brightHits, fightMs, msAt, tickAt } from "./timeline.js";
+import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, comeback, fightMs, msAt, mutual, tickAt } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
 const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
@@ -110,13 +110,20 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
 
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
   function camera(t) {
-    let cx = 0, cy = 0, k = 0; const n = 12, wide = stage && W > 900 ? W * 0.66 : W, low = Math.min(wide / 60, H / (66 * TILT)); // 左右の表示に隠れない幅
+    let cx = 0, cy = 0, k = 0; const n = 12, wide = stage && W > 900 ? W * 0.6 : W, low = Math.min(wide / 60, H / (66 * TILT)); // 左右の表示に隠れない幅
     for (let j = 0; j < n; j++) {
       const u = clamp(t - 36 + j * 5, 0, rec.ticks); let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
       roster.forEach((_, i) => { if (focus && !focus.includes(i)) return; const b = read.bot(i, u); if (!focus && b.dead && u - b.out > 16) return; x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); });
-      const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + 21); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 4; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? 1.9 : 2.6));
+      const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + 21); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 4; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? 1.7 : 2.6));
     }
-    return { x: cx / n, y: cy / n, k: k / n };
+    const c = { x: cx / n, y: cy / n, k: k / n };
+    // 戦っている機体は、左右の表示の間に必ず入れる
+    const xs = roster.map((_, i) => ({ i, b: read.bot(i, Math.min(t, rec.ticks)) })).filter(({ i, b }) => (focus ? focus.includes(i) : !b.dead)).map(({ b }) => b.x), x0 = Math.min(...xs), x1 = Math.max(...xs);
+    if (xs.length) { c.k = Math.min(c.k, wide / (x1 - x0 + 10)); const half = wide / c.k / 2 - 5; c.x = clamp(c.x, x1 - half, x0 + half); }
+    // 決着の後は、倒れる機体へ寄る
+    const last = !focus && !quiet && t > rec.ticks ? outs.at(-1) : null;
+    if (last?.t === rec.ticks) { const f = clamp((t - rec.ticks) / 10, 0, 1), e = f * f * (3 - 2 * f), b = read.bot(last.who, rec.ticks); c.x = lerp(c.x, b.x, e * 0.7); c.y = lerp(c.y, b.y - 3, e * 0.7); c.k *= 1 + 0.35 * e; }
+    return c;
   }
 
   // 近づいた機体の名札が重ならないよう、奥の機体の名札を上へずらす。前後の時刻の平均なので、急には動かない
@@ -142,7 +149,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
       else { const f = d < 1.6 ? d / 1.6 : 1 - (d - 1.6) / 5.4; m.x = b.dir * 2 * f; m.turn = b.dir * 0.16 * f; m.wide = 1 + 0.1 * f; m.tall = 1 - 0.05 * f; }
     }
     const e = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9);
-    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
+    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; if (e.blow) { m.turn += away * 6.283 * (1 - f) * (1 + f); m.up += Math.sin((1 - f) * Math.PI) * 2.6; return m; } m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
     const s = shots.findLast((q) => q.by === i && t >= q.t && t < q.t + 3); if (s) m.x -= b.dir * (s.kind === "missile" ? 0.8 : 0.25) * (1 - (t - s.t) / 3);
     return m;
   }
@@ -192,6 +199,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     //   腕を伸ばしきった形（1.5刻み目）まで一気に進め、そこで2刻み止め、5刻み目で元の時刻に戻る。HPや撃破の時刻は変えない
     const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => q.kind === "melee" && (q.by === i || q.to === i) && t >= q.t && t < q.t + 5); if (!e) return t; const d = t - e.t; return e.t + (d < 0.5 ? d * 3 : d < 2.5 ? 1.5 : 1.5 + (d - 2.5) * 1.4); };
     const S = 8.4 * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
+    // 殴る時と殴られた時は、必ず相手の方を向く。上下に並んだ2機が、背中合わせで打ち合って見えないように
+    const facing = state.map((b, i) => { const s = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), e = s ? s.to : hits.findLast((q) => q.to === i && q.kind === "melee" && t >= q.t && t < q.t + 6)?.by, d = e === undefined ? 0 : state[e].x - b.x; return Math.abs(d) > 0.05 ? Math.sign(d) : 0; });
+    state.forEach((b, i) => { if (facing[i]) b.dir = facing[i]; });
     state.forEach((b, i) => {
       jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
         const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = !b.dead && b.speed > 1.6 ? 1 : 0;
@@ -228,7 +238,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     for (const s of shots) if (s.kind === "gun" && s.hit !== null && t >= s.end && t < s.end + 4) burst(X(s.ex / 50), Y(s.ey / 50) - K * 2.1, K * (s.hit === "wall" ? 0.7 : 1.25), 7, s.hit === "wall" ? "#8d8a86" : glow(s.hit, s.end) ? "#ffd26a" : "#a8622a", s.id);
     for (const e of near(dashes, 8)) { const a = 1 - (t - e.t) / 8, p = read.bot(e.by, e.t), q = state[e.by]; x.globalAlpha = a; x.strokeStyle = BONE; x.lineWidth = K * 0.14; x.beginPath(); for (let j = -2; j <= 2; j++) { x.moveTo(X(p.x), Y(p.y) - K * (2.4 + j * 0.8)); x.lineTo(lerp(X(p.x), X(q.x), 0.8), lerp(Y(p.y), Y(q.y), 0.8) - K * (2.4 + j * 0.8)); } x.stroke(); x.globalAlpha = 1; }
     // 当たった火花は3刻みで消す。よろけた姿勢が見えるように
-    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, ax = lerp(X(a.x), X(b.x), 0.6), ay = lerp(Y(a.y), Y(b.y), 0.6) - K * 2.4; x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; shout(e.t % 3 ? "ドガッ" : "ガギィン", ax + a.dir * K * 2, ay - K * (2.2 + f * 1.4), K * 1.9, "#ffcf24", 1 - f * f, a.dir * -0.14); } x.globalAlpha = 1; }
+    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, ax = lerp(X(a.x), X(b.x), 0.6), ay = lerp(Y(a.y), Y(b.y), 0.6) - K * 2.4; x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; shout(e.blow ? "ドッゴォォン！" : e.t % 3 ? "ドガッ" : "ガギィン", ax + a.dir * K * 2, ay - K * (2.2 + f * 1.4), K * (e.blow ? 2.5 : 1.9), "#ffcf24", 1 - f * f, a.dir * -0.14); } x.globalAlpha = 1; }
     for (const e of near(ends, 12)) { const f = (t - e.t) / 12, px = X(e.x), py = Y(e.y) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (big) shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
     for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1) continue; x.globalAlpha = 1 - f * f; text(`${v}`, X(b.x) + K * (((e.t * 7) % 5) - 2) * 0.6, Y(b.y) - K * (6.4 + f * 2.2), K * (big ? 2.3 : 1.25), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
     for (const e of near(heals, 24)) { const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
@@ -248,7 +258,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const ring2 = (a, b, r, c) => { x.strokeStyle = c; x.lineWidth = Math.max(2, r * 0.07); x.beginPath(); x.ellipse(a, b, r, r * TILT, 0, 0, 7); x.stroke(); };
   function burst(a, b, r, n, c, seed) { x.beginPath(); for (let i = 0; i < n * 2; i++) { const u = (i / (n * 2)) * 6.283 + seed, q = i % 2 ? r * 0.45 : r * (0.8 + ((seed * 13 + i * 7) % 5) * 0.1); x.lineTo(a + Math.cos(u) * q, b + Math.sin(u) * q); } x.closePath(); x.lineWidth = Math.max(1.5, r * 0.14); x.strokeStyle = INK; x.lineJoin = "miter"; x.stroke(); x.fillStyle = c; x.fill(); }
   function text(s, a, b, size, c, weight, font) { x.font = `${weight}${size}px ${font}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; x.lineWidth = Math.max(3, size * 0.2); x.strokeStyle = INK; x.strokeText(s, a, b); x.fillStyle = c; x.fillText(s, a, b); }
-  function shout(s, a, b, size, c, alpha, turn) { x.save(); x.globalAlpha = clamp(alpha, 0, 1); x.translate(a, b); x.rotate(turn); text(s, 0, 0, Math.max(15, size), c, "", SHOUT); x.restore(); }
+  function shout(s, a, b, size, c, alpha, turn) { const half = Math.max(15, size) * s.length * 0.5, lane = (stage && W > 900 ? W * 0.3 : W / 2) - half; if (lane > 0) a = clamp(a, W / 2 - lane, W / 2 + lane); x.save(); // 左右の表示に隠れない所へ寄せる
+ x.globalAlpha = clamp(alpha, 0, 1); x.translate(a, b); x.rotate(turn); text(s, 0, 0, Math.max(15, size), c, "", SHOUT); x.restore(); }
 
   /* ---------- 文字の表示と音 ---------- */
   let shown = {}; const put = (key, value, run) => { if (shown[key] !== value) { shown[key] = value; run(value); } };
@@ -270,7 +281,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
-    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length; cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
@@ -279,8 +290,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   function closing(done) {
     put("finish", done, (v) => {
       finish.classList.toggle("on", v); if (!v) return;
-      const w = rec.ranking[0], r = roster[w.who], alone = rec.bots.filter((b) => b.alive).length === 1; finish.style.setProperty("--c", COLORS[w.who]);
-      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? "最後の1機" : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : "判定勝ち"), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者")));
+      const w = rec.ranking[0], r = roster[w.who], alone = rec.bots.filter((b) => b.alive).length === 1, hp = Math.ceil(rec.bots[w.who].hp / 100); finish.style.setProperty("--c", COLORS[w.who]);
+      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? (comeback(rec) ? `残りHP${hp}の大逆転` : hp <= CLOSE_HP ? `残りHP${hp}で勝利` : "最後の1機") : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : `${mutual(outs.filter((e) => e.t === rec.ticks)) ? "相打ち！" : "同時に脱落！"} 判定勝ち`), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者")));
     });
   }
   // 音の一覧（track.js）を、時刻どおりに鳴らす。裏に回っていた間の分は、まとめて鳴らさない
@@ -290,8 +301,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
 
   function frame() {
     if (!alive) return;
-    const ms = elapsed(), t = tickAt(rec, ms), done = ms >= INTRO_MS + fightMs(rec) + 350;
-    if (W > 2) { hud(t, draw(t, ms)); }
+    // 決着の一撃で少し止め、倒れる姿を見せてから、勝者の画面にする
+    const ms = elapsed(), end = INTRO_MS + fightMs(rec), t = tickAt(rec, ms), done = ms >= end + FALL_MS, after = focus || quiet ? 0 : clamp(ms - end - 250, 0, FALL_MS) * TICK / 1000;
+    if (W > 2) { hud(t, draw(t + after, ms)); }
     if (focus) { if (root.isConnected) return void (over(t) ? (asleep = true) : requestAnimationFrame(frame)); alive = false; return watch.disconnect(); } // 見せ終わったら、描くのも休む
     opening(ms); noises(prev, ms, view); prev = ms; closing(done);
     if (done && !ended) { ended = true; onEnd?.(); }
