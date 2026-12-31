@@ -5,7 +5,7 @@ import { BODY, Battle } from "../public/shared/battle.js";
 import { Battlefield, dist } from "../public/shared/battlefield.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, PROGRAM_PLAN, SAMPLES, planFromWords } from "../public/shared/plan.js";
-import { RULES, SIDES, SNIPE, STEP, WALL } from "../public/shared/rules.js";
+import { CALM, RULES, SIDES, SNIPE, STEP, WALL } from "../public/shared/rules.js";
 import { onScreen } from "../public/shared/view.js";
 
 const run = (b, seconds) => { for (let i = 0; i < seconds / STEP && !b.result; i++) b.step(); };
@@ -103,6 +103,40 @@ test("勝敗: 全滅、時間切れの人数差、体力差、引き分け", () 
   r = done(() => {}); assert.deepEqual([r.winner, r.reason], [null, "draw"]);
   const b = new Battle(); b.time = RULES.timeLimit; b.random = () => 0.99; b.step();
   assert.equal(b.order("blue", { type: "cancel" }).ok, false, "終わった後の操作は受け付けない");
+});
+
+test("にらみ合い: 残りが少なく、だれも撃たない時だけ秒読みをして、その時の人数で決める。撃てば止まる。差が無ければ始めない", () => {
+  const still = (gone, seconds, shotAt = null) => {
+    const b = new Battle(); b.stepUnit = () => {};
+    for (const s of SIDES) for (const u of b.alive(s).slice(0, gone[s])) Object.assign(u, { hp: 0, dead: true });
+    for (let t = 0; t < seconds && !b.result; t += STEP) { if (shotAt !== null && Math.abs(t - shotAt) < STEP / 2) b.emit("shot"); b.step(); }
+    return b;
+  };
+  let b = still({ blue: 3, orange: 4 }, 10); assert.ok(b.closeAt > 0 && !b.result); assert.equal(b.snapshot().closeAt, Math.round(b.closeAt * 1000) / 1000);
+  b = still({ blue: 3, orange: 4 }, 25); assert.deepEqual([b.result.winner, b.result.reason, b.result.early], ["blue", "soldiers", true]); assert.ok(b.result.time < CALM.wait + CALM.count + 1);
+  b = still({ blue: 3, orange: 4 }, 18.5, 12); assert.equal(b.result, null, "撃てば、秒読みはやり直し"); assert.equal(b.closeAt, 0);
+  assert.equal(still({ blue: 4, orange: 4 }, 30).result, null, "人数も体力も同じ間は、始めない");
+  assert.equal(still({ blue: 2, orange: 3 }, 30).result, null, "まだ5人いる間は、始めない");
+});
+
+test("狙い撃ち: 押した時に相手が物の陰なら、撃たずに、すぐ狙い直せる", () => {
+  const b = new Battle(), [u] = b.alive("blue"), [foe] = b.alive("orange"), { visible } = b.field;
+  b.field.visible = () => 0; b.team.blue.aim = { shooter: u, foe, from: 0, place: null }; b.time = SNIPE.close; b.takeEvents();
+  const r = b.order("blue", { type: "fire" });
+  assert.equal(r.ok, false); assert.match(r.reason, /物の陰/); assert.equal(b.takeEvents().length, 0, "弾は出ない");
+  assert.ok(Math.abs(b.team.blue.aimReadyAt - b.time - SNIPE.again) < 1e-9); assert.equal(b.team.blue.stats.snipes, 0);
+  b.field.visible = visible;
+});
+
+test("始まりの並び: 3通りあり、どの戦場でも、両軍の全員が離れて歩ける所に立つ", () => {
+  for (const desk of ["night", "breakfast", "workshop"]) {
+    const seen = new Set();
+    for (const seed of [0, 8, 16]) {
+      const b = new Battle({ seed, desk }); seen.add(JSON.stringify(b.units.map((u) => [u.x, u.z])));
+      for (const u of b.units) { assert.ok(b.field.ok(u.x, u.z)); assert.ok(b.units.every((o) => o === u || dist(o, u) > BODY), `${desk} ${seed}`); }
+    }
+    assert.equal(seen.size, 3);
+  }
 });
 
 test("AI どうし・練習プログラムどうしが、どの作戦でも時間内に終わり、作戦の道具を使う", () => {

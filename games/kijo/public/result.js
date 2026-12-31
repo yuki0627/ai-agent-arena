@@ -4,7 +4,8 @@ import { detailsOf, review } from "./shared/review.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
 const CAUSE = { frag: ["frag", "手榴弾"], snipe: ["scope", "狙い撃ち"], shot: ["shot", "銃"] };
-const WHY = { wipeout: (won) => `${SIDE_NAME[other(won)]}軍が全滅`, soldiers: () => "時間切れ。残った人数の差", hp: () => "時間切れ。残った体力の差", draw: (won, last) => (last.left.blue ? "時間切れ。人数も体力も同じ" : "同時に全滅") };
+const ENDED = (last) => (last.early ? "にらみ合いで判定" : "時間切れ");
+const WHY = { wipeout: (won) => `${SIDE_NAME[other(won)]}軍が全滅`, soldiers: (won, last) => `${ENDED(last)}。残った人数の差`, hp: (won, last) => `${ENDED(last)}。残った体力の差`, draw: (won, last) => (last.left.blue ? "時間切れ。人数も体力も同じ" : "同時に全滅") };
 
 export const titleOf = ({ last, sides }, me) => (!last.winner ? "引き分け" : !me ? `${sides[last.winner].name}の勝ち` : last.winner === me ? "勝利！" : "敗北");
 
@@ -29,12 +30,27 @@ function camp(view, s) {
     orders.length === 0 && view.sides[s].kind !== "human" && h("p", { class: "note" }, "動いた決まりは、ありませんでした。"));
 }
 
+// この端末で自分が指揮した試合の記録。前の試合と比べて言えることを、1つだけ出す。端末の中だけに残し、どこにも送らない
+function record({ last, sides }, me) {
+  if (!me || sides[me].kind !== "human") return null;
+  let log; try { log = JSON.parse(localStorage.getItem("kijo-log")); } catch { return null; } // 覚えられない端末では、出さない
+  const { games = [], kills = {} } = log ?? {}, id = `${last.time}-${last.falls?.map((f) => f.t).join()}`, seen = games.at(-1)?.id === id; // 開き直した時は、数え直さない
+  const now = seen ? games.at(-1) : { id, won: last.winner === me, left: last.left[me], beat: last.sides[me].kills }, before = games.filter((g) => g !== now), prev = before.at(-1), mine = {};
+  for (const f of last.falls ?? []) if (f.by?.side === me && f.side !== me) { mine[f.by.number] = (mine[f.by.number] ?? 0) + 1; if (!seen) kills[f.by.number] = (kills[f.by.number] ?? 0) + 1; }
+  if (!seen) try { localStorage.setItem("kijo-log", JSON.stringify({ games: [...games, now].slice(-10), kills })); } catch { /* 残せなくても、結果は出す */ }
+  const lost = before.findLastIndex((g) => !g.won), streak = now.won ? before.length - lost : 0, [ace] = Object.keys(mine).sort((a, b) => mine[b] - mine[a]);
+  if (streak > 1) return `${streak}連勝中！`;
+  if (prev && now.left > prev.left) return `前の試合より${now.left - prev.left}人多く生き残った`;
+  if (prev && now.beat > prev.beat) return `前の試合より${now.beat - prev.beat}人多く倒した`;
+  return ace && kills[ace] > mine[ace] ? `${ace}番の兵士は、これまでに合わせて${kills[ace]}人を倒している` : null;
+}
+
 export function resultCard(view, me, { again, edit }) {
   const { last, wins, sides } = view, won = last.winner, lost = won ? other(won) : null, focus = me ?? lost ?? "blue", told = review(last, focus, sides[focus].kind);
-  const whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
+  const mark = record(view, me), whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
-    h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`)),
+    h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`), mark && h("p", { class: "mark-up" }, mark)),
     told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, whose(told.text)), detailsOf(last, focus).map((t) => h("p", { class: "also" }, whose(t))), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
     last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),

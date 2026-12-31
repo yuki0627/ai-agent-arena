@@ -1,7 +1,7 @@
 // 戦闘の計算。位置と判断だけを持ち、絵や音は画面側（public/stage.js）に任せる。
 // 部屋（サーバー）が step() で少しずつ進め、起きたことを events に積む。青と橙に同じ計算を使う。
 import { Battlefield, EYE, TOP, cellIndex, clamp, dist, pointOf, rowsOf } from "./battlefield.js";
-import { FRAG, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
+import { CALM, FRAG, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
 import { onScreen } from "./view.js";
 import { CELL } from "../solo/kijo/field.js";
 
@@ -35,15 +35,16 @@ export class Battle {
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
     this.result = null;
     this.falls = []; this.quietFrom = 0; // falls: だれが、だれに、どう倒されたか ／ quietFrom: 最後にだれかが倒れた時刻
+    this.shotAt = 0; this.closeAt = 0; // shotAt: 最後にだれかが撃つか投げるかした時刻 ／ closeAt: にらみ合いの秒読みが終わる時刻（0 は、秒読みをしていない）
     this.team = Object.fromEntries(SIDES.map((side) => [side, {
       items: { ...RULES.items }, used: { frag: 0, smoke: 0, wall: 0 }, focus: "near", aim: null, aimReadyAt: 0,
       stats: { shots: 0, hits: 0, kills: 0, snipes: 0, snipeHits: 0 },
     }]));
-    for (const side of SIDES) for (const p of startLine(this.field, start[side], RULES.soldiers)) this.addUnit(side, p);
+    for (const side of SIDES) for (const p of startLine(this.field, start[side], RULES.soldiers, (seed >>> 3) % LINES.length)) this.addUnit(side, p);
   }
 
   between(lo, hi) { return lo + this.random() * (hi - lo); }
-  emit(...event) { this.events.push(event); }
+  emit(...event) { this.events.push(event); if (["shot", "throw", "boom"].includes(event[0])) this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
   smoked(a, b) {
@@ -188,9 +189,10 @@ export class Battle {
     const team = this.team[side], aim = team.aim;
     if (!aim) return no("だれも狙っていません");
     const { shooter: u, foe } = aim, held = this.time - aim.from, seen = this.field.visible(u.x, u.z, u.post, foe);
+    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no("物の陰に隠れられた。すぐに狙い直せる"); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
     const perfect = held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect;
     const chance = this.smoked(u, foe) ? 0.1 : held >= SNIPE.close - 0.1 ? (perfect ? 1 : 0.7) : 0.2 + 0.5 * (held / SNIPE.close);
-    const hit = seen > 0 && this.random() < chance;
+    const hit = this.random() < chance;
     this.endAim(side);
     team.aimReadyAt = this.time + SNIPE.cooldown; team.stats.snipes++;
     const y = u.y + EYE[u.post];
@@ -372,9 +374,12 @@ export class Battle {
     const left = Object.fromEntries(SIDES.map((s) => [s, this.alive(s).length]));
     const hp = Object.fromEntries(SIDES.map((s) => [s, this.alive(s).reduce((n, u) => n + u.hp, 0)]));
     const wiped = SIDES.some((s) => !left[s]);
-    if (!wiped && this.time < RULES.timeLimit) return;
     const lead = left.blue - left.orange || hp.blue - hp.orange;
+    if (!lead || left.blue + left.orange > CALM.men || this.time - this.shotAt < CALM.wait) this.closeAt = 0; else this.closeAt ||= this.time + CALM.count;
+    const early = this.closeAt > 0 && this.time >= this.closeAt && this.time < RULES.timeLimit;
+    if (!wiped && !early && this.time < RULES.timeLimit) return;
     this.result = {
+      early: early && !wiped, // 時間を残して、にらみ合いの判定で終わった
       winner: lead > 0 ? "blue" : lead < 0 ? "orange" : null, left, hp, time: this.time,
       reason: !lead ? "draw" : wiped ? "wipeout" : left.blue !== left.orange ? "soldiers" : "hp",
     };
@@ -495,7 +500,7 @@ export class Battle {
   snapshot() {
     const r = (v) => Math.round(v * 1000) / 1000;
     return {
-      t: r(this.time),
+      t: r(this.time), closeAt: r(this.closeAt),
       units: this.units.map((u) => [u.id, u.side === "blue" ? 0 : 1, r(u.x), r(u.z), r(u.y), r(u.yaw), u.state, u.post, u.hp]),
       nades: this.nades.map((g) => [g.id, g.kind, g.side === "blue" ? 0 : 1, r(g.x0), r(g.z0), r(g.x), r(g.z), r(g.t), r(g.flight), g.by.id]),
       walls: this.field.walls.map((w) => [w.id, w.side === "blue" ? 0 : 1, r(w.a.x), r(w.a.z), r(w.b.x), r(w.b.z), Math.round(w.hp), this.units.some((u) => u.job === w) ? 1 : 0]),
@@ -519,12 +524,18 @@ export class Battle {
 // 画面のたての位置（0 が上、1 が下）。青は手前、橙は奥に、横一列に並ぶ
 export const START = { blue: 0.71, orange: 0.16 };
 
-function startLine(field, v, count) {
+// 並び方は3通り。両軍とも同じ並びで始める。[横の位置, 前へ出る量]
+const LINES = [
+  [[0.14, 0], [0.32, -0.035], [0.5, 0], [0.68, -0.035], [0.86, 0]], // 横一列
+  [[0.2, -0.05], [0.35, 0], [0.5, 0.04], [0.65, 0], [0.8, -0.05]], // 真ん中が前
+  [[0.12, 0.02], [0.24, -0.03], [0.5, -0.02], [0.76, -0.03], [0.88, 0.02]], // 両端に2人ずつ
+];
+function startLine(field, v, count, shape) {
   const open = [];
   field.walk.forEach((ok, k) => { if (ok) { const p = pointOf(k); open.push({ ...p, at: onScreen(p.x, 0, p.z) }); } });
   const out = [];
   for (let i = 0; i < count; i++) {
-    const u = 0.14 + (0.72 * i) / Math.max(1, count - 1), w = v + (i % 2) * 0.035;
+    const [u, ahead] = LINES[shape][i], w = shape ? v + ahead * (v > 0.45 ? -1 : 1) : v - ahead; // 前は、相手のいる方。横一列の時だけ、両軍とも同じ向きに互い違いにする
     let best = null, score = Infinity;
     for (const p of open) {
       const d = Math.hypot((p.at.u - u) * 0.7, (p.at.v - w) * 1.6) + out.filter((q) => dist(q, p) < 0.075).length * 0.6;

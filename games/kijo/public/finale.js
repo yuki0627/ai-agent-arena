@@ -59,7 +59,7 @@ export class Finale {
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     if (!wiped) return void this.cheer();
     stage.rate = this.calm ? 1 : 0.32;
-    stage.director.set("last", { point: this.point });
+    stage.director.set("last", { point: this.point, by: this.by });
     say("decided");
   }
 

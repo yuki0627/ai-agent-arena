@@ -1,0 +1,37 @@
+// 観戦の「撮る予定」。観戦の画面は試合より少し遅れて流すので、だれがいつ倒れるかを先に知ってから、全部の倒れる瞬間に枠を取る。
+// 時刻はすべて、試合の中の秒数。
+export const BEFORE = 0.85, AFTER = 1.05; // 倒れる何秒前から、何秒後まで映すか
+const JOIN = 0.75; // これより続けて倒れた時は、切り替えずに、1つの画面に一緒に入れる
+const CUT = 0.3; // 切り替えが間に合わなくても、倒れる瞬間より、これだけ前には映す
+
+export class Reel {
+  constructor() { this.clear(); }
+  clear() { this.films = []; }
+
+  // man = { t, x, z, y, by } を1つ予約する。soft は、狙い撃ちが当たっただけの時。倒れる瞬間と重なれば、そちらに譲る
+  book(man, soft = false) {
+    let last = this.films.at(-1);
+    if (soft && last && man.t - BEFORE < last.to) return;
+    if (last?.soft && !soft && last.to > man.t - BEFORE) { last.to = Math.min(last.to, man.t - BEFORE); if (last.to - last.from < BEFORE) { this.films.pop(); last = this.films.at(-1); } }
+    if (last && !last.soft && man.t - last.men.at(-1).t < JOIN) { last.men.push(man); last.to = man.t + AFTER; last.view = null; return; }
+    const from = Math.max(man.t - BEFORE, Math.min(last?.to ?? -Infinity, man.t - CUT));
+    if (last) last.to = Math.min(last.to, from);
+    this.films.push({ from, to: man.t + AFTER, men: [man], soft, view: null });
+  }
+
+  // 一緒には入らなかった時、いまの予定を1人ずつに分けて、順に映す
+  split() {
+    const { from, to, men } = this.films.shift();
+    this.films.unshift(...men.map((man, i) => ({ from: i ? this.part(men, i) : from, to: i < men.length - 1 ? this.part(men, i + 1) : to, men: [man], soft: false, view: null })));
+    return this.films[0];
+  }
+  part(men, i) { return Math.max(men[i - 1].t + 0.15, men[i].t - CUT); }
+
+  // いま映す物。終わった予定は捨てる
+  now(clock) {
+    while (this.films.length && this.films[0].to <= clock) this.films.shift();
+    return this.films[0]?.from <= clock ? this.films[0] : null;
+  }
+  // 映している最中か、これから seconds 秒のうちに始まるか
+  busy(clock, seconds) { return this.films.some((f) => f.to > clock && f.from - clock < seconds); }
+}

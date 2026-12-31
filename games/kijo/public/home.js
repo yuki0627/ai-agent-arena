@@ -35,8 +35,8 @@ export function home(root) {
     const b = h("button", { type: "button", class: cls, onclick: async () => {
       b.disabled = true;
       try {
-        const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: sides });
-        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(role === "spectator" ? goKey(roomId) : aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
+        const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: { ...sides, desk } });
+        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
         location.href = urls[role];
       } catch (err) { toast(err.message); b.disabled = false; }
     } }, h("b", {}, label), h("small", {}, text));

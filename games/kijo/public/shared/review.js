@@ -98,7 +98,7 @@ function turnOf({ falls, winner }) {
 function gapOf(last, side) {
   if (last.reason !== "soldiers" && last.reason !== "hp") return null;
   const [table, unit] = last.reason === "soldiers" ? [last.left, "人"] : [last.hp, ""], gap = table[side] - table[other(side)];
-  return `時間切れの時、${unit ? "人数" : "体力の合計"}が敵より${Math.abs(gap)}${unit}${gap < 0 ? "少" : "多"}なかった`.replace("多なかった", "多かった");
+  return `${last.early ? "判定" : "時間切れ"}の時、${unit ? "人数" : "体力の合計"}が敵より${Math.abs(gap)}${unit}${gap < 0 ? "少" : "多"}なかった`.replace("多なかった", "多かった");
 }
 
 // review() の1文のほかに、勝負を分けた事実を2つまで。まとめて倒れた手榴弾、倒れ方の多かった物、最後の一騎打ちの順

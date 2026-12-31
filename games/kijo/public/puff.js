@@ -26,19 +26,19 @@ function clouds() {
 
 // material を差し替え、戦場の光の色（tint）と、光のある場所（lamp）を入れる所を返す
 export function puffLook(material) {
-  const tint = { value: new T.Vector3(1, 1, 1) }, lamp = { value: new T.Vector3(0, 1, 0) };
-  material.uniforms.t.value.dispose(); material.uniforms.t.value = clouds(); Object.assign(material.uniforms, { tint, lamp });
+  const tint = { value: new T.Vector3(1, 1, 1) }, lamp = { value: new T.Vector3(0, 1, 0) }, thin = { value: 1 }; // thin: 煙の濃さ
+  material.uniforms.t.value.dispose(); material.uniforms.t.value = clouds(); Object.assign(material.uniforms, { tint, lamp, thin });
   material.vertexShader = material.vertexShader
     .replace("varying float vA;", "varying float vA; varying vec2 vR; varying vec3 vL; uniform vec3 lamp;")
     .replace("vec2 q=mat2", "vR=vec2(c,s); vL=normalize((viewMatrix*vec4(normalize(lamp-aP.xyz),0.)).xyz); vec2 q=mat2");
-  material.fragmentShader = `uniform sampler2D t; uniform vec3 tint; varying vec4 vC; varying vec2 vU, vR; varying float vA; varying vec3 vL;
+  material.fragmentShader = `uniform sampler2D t; uniform vec3 tint; uniform float thin; varying vec4 vC; varying vec2 vU, vR; varying float vA; varying vec3 vL;
     void main() {
-      vec4 q = texture2D(t, vU); float a = q.a * vC.a; vec2 n = q.gb * 2. - 1.; n = mat2(vR.x, vR.y, -vR.y, vR.x) * n;
+      vec4 q = texture2D(t, vU); float a = q.a * vC.a * mix(thin, 1., vA); vec2 n = q.gb * 2. - 1.; n = mat2(vR.x, vR.y, -vR.y, vR.x) * n;
       float lit = dot(normalize(vec3(n, .75)), vL) * .5 + .5; // 裏側にも、少し光が回り込む
       vec3 haze = vC.rgb * tint * q.r * mix(.30, 1.45, lit * lit);
       vec3 fire = vC.rgb * mix(vec3(.9, .62, .1), vec3(1.15, 1.2, 1.3), smoothstep(.25, 1., q.a * q.r)); // 火は、芯が白く、ふちが赤い
       fire = vec3(fire.r, max(fire.g, fire.r * .34), fire.b * smoothstep(.25, .8, vC.g / vC.r)); // 消えかけの火が、桃色に転ばないようにする
       gl_FragColor = vec4(mix(haze, fire, vA) * a, a * (1. - vA));
     }`;
-  material.needsUpdate = true; return { tint, lamp };
+  material.needsUpdate = true; return { tint, lamp, thin };
 }

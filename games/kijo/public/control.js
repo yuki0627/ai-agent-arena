@@ -9,7 +9,7 @@ const FINGER = 7; // 指先は見た目より少し下に当たるので、そ�
 const REACH = { frag: FRAG.reach, smoke: SMOKE.reach };
 
 export class Control {
-  // send(命令), onarm(持っている道具), stock() → 残りの数, onmiss() は兵士のいない所を押した時
+  // send(命令), onarm(持っている道具), stock() → 残りの数, onmiss(訳) は、兵士のいない所を押した時と、道具を使えない所を押した時
   constructor(stage, { send, onarm, stock, onmiss }) {
     Object.assign(this, { stage, send, onarm, stock, onmiss, tool: null, unit: null, drag: null, enabled: false });
     const c = stage.over;
@@ -99,7 +99,7 @@ export class Control {
       return;
     }
     this.drag = d; const q = this.preview(x, y); this.drag = null;
-    if (!q?.ok) return; // 届かない・置けない時は、道具を持ったまま選び直せる
+    if (!q?.ok) { this.at = null; this.stage.guide = null; if (q?.why) this.onmiss(q.why); return; } // 届かない・置けない時は、訳を下に出して輪を消す。道具は持ったまま、選び直せる
     if (d.tool === "wall") this.send({ type: "wall", ax: q.a.x, az: q.a.z, bx: q.b.x, bz: q.b.z }); else this.send({ type: d.tool, x: q.at.x, z: q.at.z });
     this.clear();
   }

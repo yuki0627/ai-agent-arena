@@ -213,10 +213,18 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .spectator:has(.count:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
 .laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; background: #0b0f12; color: #fff3d6; font: 900 clamp(1.1rem, 2.4vw, 1.8rem)/1.4 var(--text); } .laying[hidden] { display: none; }
 .room:has(.laying:not([hidden])) .bottom { visibility: hidden; }
+.opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
+@media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
+#app:not([class]) { min-height: 100svh; background: url(/games/kijo/hero.jpg) 50% 50% / cover; } @media (max-width: 560px) { #app:not([class]) { background-image: url(/games/kijo/hero-tall.jpg); } } /* 部屋を開いている間も、黒い画面にしない */
+.room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
+@keyframes near { to { transform: scale(1.35); } }
+.room:has(.opening:not(.gone)) .laying { place-content: end center; padding-bottom: 14dvh; background: none; text-shadow: 0 2px 10px #000; }
 .link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; white-space: nowrap; border-radius: 6px; }
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }
+@media (min-width: 900px) and (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .caption { top: 21dvh; } .room:not(.spectator) .shout:not(.huge) { top: 28%; } } /* 優勢の帯と重ねない */
 .room:not(.spectator):is([data-scene="decided"], [data-scene="replay"]) .caption { top: auto; bottom: 12dvh; } /* 「決着！」の文字と重ねない */
 .spectator:is([data-scene="decided"], [data-scene="replay"]) .caption { position: fixed; top: auto; bottom: 9dvh; margin: 0; }
 .room:not(.spectator) .kills { display: none; }
@@ -235,7 +243,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .room[data-phase="over"] .panel:not([hidden]) .paper { animation: rise .5s cubic-bezier(.2, .9, .3, 1); }
 @keyframes rise { from { transform: translateY(70px); opacity: 0; } }
 .result { gap: 16px; }
-.result header { display: grid; gap: 2px; } .result header p { font-weight: 700; color: var(--mute); }
+.result header { display: grid; gap: 2px; } .result header .mark-up { justify-self: start; margin-top: 4px; padding: 2px 12px; border-radius: 5px; background: var(--lamp); color: var(--ink); font-weight: 900; } .result header p { font-weight: 700; color: var(--mute); }
 .why { padding: 14px 18px; border-left: 6px solid var(--ink); background: #fffdf7; } .why h2 { font-size: .9rem; color: var(--mute); }
 .also { position: relative; margin-top: 4px; padding-left: 1em; font-weight: 700; } .also::before { content: ""; position: absolute; left: .2em; top: .65em; width: .36em; height: .36em; border-radius: 50%; background: var(--mute); }
 .told { font-weight: 900; font-size: 1.25rem; line-height: 1.5; } .tip { margin-top: 6px; } .tip b { margin-right: 8px; padding: 1px 9px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .85rem; }

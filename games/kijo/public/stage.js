@@ -15,7 +15,8 @@ import { Battlefield, cellIndex, dist, rowsOf } from "./shared/battlefield.js";
 import { DESKS } from "./shared/desks.js";
 import { FRAG, RULES, SIDES, SNIPE, SOLDIER } from "./shared/rules.js";
 
-const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07, LOOK = 0.65; // LOOK = 見せ場の何秒前からカメラを向けるか。DELAY は、 少し過去を描くと、通信が揺れてもなめらかに見える
+const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07; // DELAY は、少し過去を描くと、通信が揺れてもなめらかに見える
+const TILT = new T.Quaternion(), AXIS = new T.Vector3();
 const LESSON = 9500; // 引っぱる練習の案内を出しておく長さ（ミリ秒）
 const COLOR = { blue: "#38b6ff", orange: "#ff7a2e" }, WHITE = "#fff", GOLD = "#ffd34d";
 const TEAM = { blue: "b", orange: "o" }; // 1人用の部品での呼び名
@@ -31,7 +32,7 @@ export class Stage {
     this.field = new Battlefield();
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
-    this.pops = []; this.history = []; this.plans = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
+    this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.quiet = false;
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
@@ -164,7 +165,7 @@ export class Stage {
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.gone(g);
-    this.plans = []; this.blast = null; this.slowly = 0;
+    this.director.reel.clear(); this.blast = null; this.slowly = 0;
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.walls = null; this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
@@ -241,19 +242,21 @@ export class Stage {
     const [name, id, ...a] = e, u = this.units.get(id), fx = this.fx;
     if (this.quietly && name !== "die") return;
     if (name === "shot" && u) {
+      this.shooter = u;
       fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]); this.table.flash({ x: u.x, y: 0.09, z: u.z }, a[4] ? 0.5 : 0.09);
-      if (a[4]) { // 狙い撃ち。当たった時だけ、一瞬止めて、当たった所へ寄る
-        const p = { x: a[0], z: a[2] };
+      if (a[4]) { // 狙い撃ち。当たった時だけ、一瞬止める
         this.struck = a[3] === "body";
-        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); this.director.cue(p, 3, 1.5); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = 0.11; this.director.kick = 1; } }
+        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = 0.11; this.director.kick = 1; } }
       }
     }
     else if (name === "hit" && u) {
       const lost = (u.shown ?? RULES.hp) - a[0]; u.shown = a[0];
+      const by = this.blast && this.now - this.blast.at < 0.15 ? this.blast : this.shooter ?? u, far = Math.max(0.01, dist(u, by));
+      if (!(u.reel?.t < 0.15)) u.reel = { t: 0, x: (u.x - by.x) / far, z: (u.z - by.z) / far, deep: this.struck || lost > 1 ? 0.42 : 0.24 };
       fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) });
       this.pops.push({ x: u.x, y: u.y + this.tall * 1.25, z: u.z, text: `-${lost}`, big: this.struck, side: u.side, t: 0 }); this.struck = false;
     }
-    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); paint(u); this.fell = { x: u.x, z: u.z }; this.director.cue(this.fell, 2, 1.7); this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
+    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); paint(u); this.fell = { x: u.x, z: u.z }; this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
     else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
     else if (name === "boom") { this.blast = { x: a[0], z: a[1], at: this.now }; for (const q of this.units.values()) if (q.dead && q.fellAt > this.now - 0.15) this.fling(q); fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.cue({ x: a[0], z: a[1] }, 2, 1.4); }
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
@@ -281,18 +284,19 @@ export class Stage {
 
   // 届いたばかりの場面から、少し先に起きることを知る。撃つ兵士と倒れる兵士へ、起きる前にカメラを向けておく（観戦だけ。room.js が、場面をその分だけ遅らせて渡す）
   foresee(f) {
-    if (this.director.calm) return;
-    const at = (id) => { const r = f.units.find((u) => u[0] === id); if (r) return { x: r[2], z: r[3], y: r[4] }; const u = this.units.get(id); return u && { x: u.x, z: u.z, y: u.y }; };
-    const sniped = f.events.find((e) => e[0] === "shot" && e[6] && e[5] === "body"), died = f.events.filter((e) => e[0] === "die"), victim = died.length ? at(died[0][1]) : null;
-    let a = victim, b = died.length && died[0][3] ? at(died[0][3]) : null, weight = 3;
-    if (sniped) { b = at(sniped[1]); a = { x: sniped[2], z: sniped[4], y: 0 }; weight = 5; }
-    if (a) this.plans.push({ t: f.t - LOOK, a, b: b ?? a, weight });
+    const { reel, calm } = this.director, at = (id) => { const r = f.units.find((u) => u[0] === id); return r && { x: r[2], z: r[3], y: r[4], yaw: r[5] }; };
+    if (calm) return;
+    const died = f.events.filter((e) => e[0] === "die"), sniped = f.events.find((e) => e[0] === "shot" && e[6] && e[5] === "body");
+    for (const [, id, clip, by] of died) { // head: 倒れた時に、頭がある所
+      const p = at(id), way = clip === "dieB" ? -0.1 : 0.1;
+      if (p) reel.book({ ...p, t: f.t, by: by ? at(by) : null, head: { x: p.x + Math.sin(p.yaw) * way, z: p.z + Math.cos(p.yaw) * way } });
+    }
+    if (sniped && !died.length) reel.book({ t: f.t, x: sniped[2], z: sniped[4], y: this.field.floor(sniped[2], sniped[4]), by: at(sniped[1]) }, true);
   }
 
   advance(dt) {
     for (const u of this.units.values()) if (u.fly) this.soar(u, dt);
     if (this.now === null) return;
-    while (this.plans.length && this.plans[0].t <= this.now) { const p = this.plans.shift(); if (this.now - p.t < 1) this.director.duel(() => p.a, () => p.b, p.weight, LOOK + 1.85, true); }
     const lag = this.replaying || this.finale ? 0 : this.serverTime() - DELAY - this.now;
     this.now += dt * (1 + Math.max(-0.3, Math.min(0.5, lag))); // 遅れたら少し速く、進みすぎたら少し遅く
     while (this.frames.length && this.frames[0].t <= this.now) this.apply(this.frames.shift());
@@ -318,10 +322,14 @@ export class Stage {
     this.finale?.update(real);
     this.advance(dt); this.ontick();
     this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない
+    if (this.onopen && this.dark < 1) { this.onopen(); this.onopen = null; }
+    this.director.clock = this.now ?? 0;
     const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
-    this.grow(real); this.table.clear(this.director.subjects, real);
+    this.grow(real);
+    this.haze.thin.value += ((this.director.clouded ? 0.22 : 1) - this.haze.thin.value) * Math.min(1, real * 7); // 倒れる所が煙の中の時は、煙を薄くする
     for (const w of this.field.walls) if (w.busy) this.fx.work(w, dt);
     this.fx.update(dt, { F: this.field, u: [...this.units.values()], gr: [...this.nades.values()] });
+    this.rock(real);
     if (this.finale) for (const g of this.nades.values()) if (g.ring) g.ring.visible = false; // 決着の場面では、操作のための輪は出さない
     this.scene.updateMatrixWorld(true);
     this.table.update(this.cam, real);
@@ -332,9 +340,21 @@ export class Stage {
     if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawLesson(); this.drawGuide(); this.drawAim(); }
   }
 
+  // 弾が当たった兵士は、撃たれた向きへ、台座ごと傾いて戻る
+  rock(dt) {
+    for (const u of this.units.values()) {
+      const r = u.reel, { rotation, quaternion } = u.skin.root;
+      if (!r) continue;
+      r.t += dt; rotation.set(0, u.yaw, 0);
+      const k = r.t / 0.3; if (k >= 1 || u.dead) { u.reel = null; continue; }
+      const a = r.deep * (k < 0.2 ? k / 0.2 : (1 - (k - 0.2) / 0.8) * Math.cos((k - 0.2) * 7)) * (this.director.calm ? 0.4 : 1);
+      quaternion.premultiply(TILT.setFromAxisAngle(AXIS.set(r.z, 0, -r.x), a));
+    }
+  }
+
   // 操作する画面では、机の全体を見下ろすので兵士が小さい。絵だけを大きくして、だれがどこにいるかを読めるようにする（当たりの計算は変わらない）
   grow(dt) {
-    const want = this.me && this.marks ? (this.W < this.H ? 1.32 : this.H < 500 ? 1.5 : 1.25) : 1;
+    const want = this.me && this.marks ? (this.W < this.H ? 1.32 : this.H < 500 ? 1.6 : 1.42) : 1;
     this.size += (want - this.size) * Math.min(1, dt * 4);
     for (const u of this.units.values()) u.skin.root.scale.setScalar((SOLDIER.height / 1.85) * this.size); // 1.85 は、元の人形の背の高さ
   }
@@ -452,7 +472,11 @@ export class Stage {
       g.stroke(); g.setLineDash([]);
       const c = covers(q.to), p = this.screen(q.to.x, 0.004, q.to.z);
       this.ring(q.to.x, q.to.z, 0.045, c > 0.66 ? "#7fe0a7" : c > 0.3 ? WHITE : "#ff5a3c", 4);
-      this.tag(c > 0.66 ? "安全" : c > 0.3 ? "半分かくれる" : "丸見え", p[0], p[1] - this.H * 0.085);
+      const open = foes.filter((f) => !this.field.covered(q.to.x, q.to.z, f)); // 撃たれる向きを、赤い線で見せる
+      g.strokeStyle = "#ff5a3c"; g.lineWidth = 3; g.globalAlpha = 0.85;
+      for (const f of open) { const k = Math.min(0.5, 0.16 / Math.max(0.01, dist(q.to, f))), a = this.screen(q.to.x + (f.x - q.to.x) * k * 0.3, 0.01, q.to.z + (f.z - q.to.z) * k * 0.3), b = this.screen(q.to.x + (f.x - q.to.x) * k, 0.01, q.to.z + (f.z - q.to.z) * k); if (a && b) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
+      g.globalAlpha = 1;
+      this.tag(!open.length ? "だれからも見えない" : open.length === foes.length ? "丸見え" : `敵${open.length}人から見える`, p[0], p[1] - this.H * 0.085);
     }
     if (q.kind === "frag" && q.at) { this.ring(q.at.x, q.at.z, FRAG.radius, q.ok ? GOLD : "#999", 3, q.ok ? "#ffd34d33" : "#9993"); this.ring(q.at.x, q.at.z, FRAG.near, q.ok ? "#ff5a3c" : "#999", 2); if (q.why || q.own) this.note(q.at, q.why ?? "味方も巻き込む！"); }
     if (q.kind === "smoke" && q.at) { this.ring(q.at.x, q.at.z, 0.17, q.ok ? WHITE : "#999", 3, "#ffffff44"); if (q.why) this.note(q.at, q.why); }
@@ -483,7 +507,8 @@ export class Stage {
   drawAim() {
     const a = this.aimState(), foe = a && this.units.get(a.foe), by = a && this.units.get(a.by);
     if (!foe || foe.dead) return;
-    const p = this.screen(foe.x, foe.y + this.tall * 0.5, foe.z), q = by && this.screen(by.x, by.y + this.tall * 0.6, by.z), g = this.pen, r = Math.max(26, this.H * 0.04), color = a.perfect ? GOLD : WHITE;
+    const lost = by && this.field.visible(by.x, by.z, by.post, foe) <= 0; // 狙っている間に、物の陰に入られた
+    const p = this.screen(foe.x, foe.y + this.tall * 0.5, foe.z), q = by && this.screen(by.x, by.y + this.tall * 0.6, by.z), g = this.pen, r = Math.max(26, this.H * 0.04), color = lost ? "#8d9296" : a.perfect ? GOLD : WHITE;
     if (!p) return;
     if (q) { g.strokeStyle = "#ffffff88"; g.lineWidth = 2; g.setLineDash([4, 6]); g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(p[0], p[1]); g.stroke(); g.setLineDash([]); }
     g.globalAlpha = 1 - a.late * 0.75; // 過ぎた後は、輪がまた開きながら薄れていく
@@ -492,6 +517,7 @@ export class Stage {
     }
     g.globalAlpha = 1;
     g.beginPath(); g.arc(p[0], p[1], 4, 0, 7); g.fillStyle = COLOR[foe.side]; g.fill(); g.strokeStyle = "#0b0f12"; g.lineWidth = 2; g.stroke(); // 味方と重なっている時も、だれを狙っているか分かるように
+    if (lost) { this.tag("隠れた。出てくるのを待つ", p[0], p[1] - r - 22); this.locked = false; return; }
     if (a.late > 0.04) this.tag("今撃つと、威力は半分", p[0], p[1] - r - 22);
     if (a.perfect) { this.tag("いま！",p[0], p[1] - r - 22); if (!this.locked) this.sounds.play("lock"); }
     this.locked = a.perfect;

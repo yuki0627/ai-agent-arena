@@ -4,25 +4,11 @@ import * as T from "./vendor/three.module.min.js";
 
 const RANGE = 6, FLASHES = 3;
 
-// 見せたい兵士（seen の xyz、w は強さ）とカメラの間にある物を、丸く透かす。机の面は残す
-const CLEAR = `uniform vec4 seen[2]; uniform vec3 eye;
-void clearWay(vec3 p){
-  if (p.y < .012) return;
-  for (int i = 0; i < 2; i++) {
-    vec3 to = seen[i].xyz - eye; float t = dot(p - eye, to) / dot(to, to);
-    if (seen[i].w < .01 || t > .9 || t < 0.) continue;
-    float wide = .15 * t * seen[i].w, off = distance(p, eye + to * t);
-    if (off < wide * mix(.72, 1., fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.98, 78.2))) * 43758.5))) discard;
-  }
-}`;
-
 const VERT = `attribute float gloss; varying vec2 vUv2; varying vec3 vP, vN; varying float vG;
 void main(){ vUv2 = uv; vP = position; vN = normal; vG = gloss; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
-const FRAG = `${CLEAR}
-uniform sampler2D baked, night; uniform vec3 lamp, shine; uniform vec4 flashes[${FLASHES}]; uniform float wood, mirror;
+const FRAG = `uniform sampler2D baked, night; uniform vec3 lamp, eye, shine; uniform vec4 flashes[${FLASHES}]; uniform float wood, mirror;
 varying vec2 vUv2; varying vec3 vP, vN; varying float vG;
 void main(){
-  clearWay(vP);
   vec3 c = pow(texture2D(baked, vUv2).rgb, vec3(2.4)) * ${RANGE}.;
   vec3 n = normalize(vN), v = normalize(eye - vP), l = normalize(lamp - vP), h = normalize(l + v), r = reflect(-v, n);
   float lit = clamp(dot(c, vec3(.33)) * 3., 0., 1.), edge = pow(1. - max(dot(n, v), 0.), 4.);
@@ -43,7 +29,7 @@ export async function loadTable(base, look) {
   const [buffer, desk, props, night] = await Promise.all([fetch(`${base}desk.bin`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }), image(`${base}desk.jpg`), image(`${base}props.jpg`), image(`${base}night.jpg`)]);
   night.wrapS = T.MirroredRepeatWrapping;
   const size = new DataView(buffer).getUint32(0, true), parts = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
-  const shared = { night: { value: night }, lamp: { value: new T.Vector3(...look.lamp) }, shine: { value: new T.Vector3(...look.shine) }, mirror: { value: look.mirror }, sky: { value: new T.Vector2(look.sky[0], look.sky[1]) }, dim: { value: new T.Vector3(...look.sky[2]) }, eye: { value: new T.Vector3() }, seen: { value: [new T.Vector4(), new T.Vector4()] }, flashes: { value: Array.from({ length: FLASHES }, () => new T.Vector4()) } };
+  const shared = { night: { value: night }, lamp: { value: new T.Vector3(...look.lamp) }, shine: { value: new T.Vector3(...look.shine) }, mirror: { value: look.mirror }, sky: { value: new T.Vector2(look.sky[0], look.sky[1]) }, dim: { value: new T.Vector3(...look.sky[2]) }, eye: { value: new T.Vector3() }, flashes: { value: Array.from({ length: FLASHES }, () => new T.Vector4()) } };
   let at = 4 + size;
   const take = (Type, n) => { const a = new Type(buffer, at, n); at += Math.ceil((n * Type.BYTES_PER_ELEMENT) / 4) * 4; return a; };
   for (const { name, verts, index } of parts) {
@@ -56,11 +42,6 @@ export async function loadTable(base, look) {
     const mesh = new T.Mesh(shape, new T.ShaderMaterial({ uniforms: { ...shared, baked: { value: name === "desk" ? desk : props }, wood: { value: name === "desk" ? look.wood : 0 } }, vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide }));
     // 兵士の影だけを受ける、同じ形の重ね
     const shade = new T.Mesh(shape, new T.ShadowMaterial({ opacity: look.shade, color: 0x050308, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
-    shade.material.onBeforeCompile = (s) => { // 透かした所には、影も落とさない
-      Object.assign(s.uniforms, { seen: shared.seen, eye: shared.eye });
-      s.vertexShader = `varying vec3 vP;\n${s.vertexShader}`.replace("void main() {", "void main() {\nvP = position;");
-      s.fragmentShader = `varying vec3 vP;\n${CLEAR}\n${s.fragmentShader}`.replace("void main() {", "void main() {\nclearWay(vP);");
-    };
     shade.receiveShadow = true; shade.renderOrder = 1;
     root.add(mesh, shade);
   }
@@ -74,13 +55,6 @@ export async function loadTable(base, look) {
     root,
     dispose() { root.removeFromParent(); root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); for (const t of [desk, props, night]) t.dispose(); },
     flash(p, power) { shared.flashes.value[next = (next + 1) % FLASHES].set(p.x, Math.max(0.03, p.y ?? 0.05), p.z, power); },
-    // list: 見せたい兵士の場所（2人まで）。替わった時は、いったん閉じてから開く
-    clear(list, dt) {
-      shared.seen.value.forEach((v, i) => {
-        const p = list[i], far = p && Math.hypot(p.x - v.x, p.z - v.z) > 0.15;
-        if (p && (!far || v.w < 0.05)) { v.x = p.x; v.y = (p.y ?? 0) + 0.07; v.z = p.z; v.w = Math.min(1, v.w + dt * 5); } else v.w = Math.max(0, v.w - dt * 9);
-      });
-    },
     update(cam, dt) { shared.eye.value.copy(cam.position); for (const f of shared.flashes.value) f.w = f.w < 0.01 ? 0 : f.w * Math.exp(-dt * 11); },
   };
 }
