@@ -10,6 +10,7 @@ const BATCH_MS = 150; // みんなが続けて答えた時に、まとめて送�
 const CHEER_MS = 250; // 声援を、まとめて会場の画面へ送る間隔
 const CHEERS = { most: 100, perSecond: 10 }; // 1人の声援として数える数。超えた分は捨てる。画面は長くて10秒ぶんをまとめて送る（site/crowd.js の bundleMs）
 const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る通信の数。超えたら切る（無料枠を1台に使い切られないため）
+const AIM_MS = 10_000; // 応援先を替え続けた時に、保存する間隔
 const RESERVED = 40; // 出場者のために空けておく席
 const HELLO_MS = 15_000;
 export const CLOSED = { key: 4401, gone: 4404, late: 4408, busy: 4413, full: 4429 };
@@ -23,7 +24,7 @@ export class CrowdRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.meta = null; this.people = new Map(); this.polls = new Map(); // people: 番号 → 人。polls: 名前 → { …, picks: Map(番号 → 答え) }
-    this.taps = new Map(); this.cheers = new Map(); this.sending = 0; this.cheering = 0;
+    this.taps = new Map(); this.cheers = new Map(); this.sending = 0; this.cheering = 0; this.aiming = 0; this.moved = new Set(); // moved: 応援先を替えて、まだ保存していない人
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -40,7 +41,11 @@ export class CrowdRoom extends DurableObject {
   saveMeta() { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (id, data) VALUES (1, ?)", JSON.stringify(this.meta)); }
   savePerson({ id, key, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO person (id, key, data) VALUES (?, ?, ?)", id, key, JSON.stringify(data)); }
   savePoll({ picks, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO poll (id, data) VALUES (?, ?)", data.id, JSON.stringify(data)); }
-  dropPoll(id) { this.polls.delete(id); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ?", id); this.ctx.storage.sql.exec("DELETE FROM poll WHERE id = ?", id); }
+  dropPoll(id) {
+    // 声援が、この質問で選んだ相手から始まっているなら、質問が消えても相手は残す。伏せたままの答えは残さない
+    const poll = this.polls.get(id); if (poll && this.meta.cheer?.start === id && !this.meta.began && this.isOpen(poll)) { this.meta.began = Object.fromEntries(poll.picks); this.saveMeta(); }
+    this.polls.delete(id); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ?", id); this.ctx.storage.sql.exec("DELETE FROM poll WHERE id = ?", id);
+  }
 
   // 使っている間は、消す時刻を先へ延ばす。書き込みを減らすため、1時間おきにだけ直す
   async touch() {
@@ -135,19 +140,26 @@ export class CrowdRoom extends DurableObject {
   async cheer(pad) {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
-    if (pad && this.meta.cheer?.id !== shown.id) this.meta.turn = (this.meta.turn ?? 0) + 1; // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
+    if (pad && this.meta.cheer?.id !== shown.id) Object.assign(this.meta, { turn: this.turn + 1, began: null }); // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
     this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
   // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため
   dropCheers() { clearTimeout(this.cheering); this.cheering = 0; this.cheers.clear(); }
 
+  get turn() { return this.meta.turn ?? 0; } // 前のバージョンで保存した部屋には無い
   // その人が、いまの声援でだれを応援しているか。最後に声援を送った相手。まだ送っていなければ、start の時に選んだ相手。
   // もう options にいない相手（倒れた選手など）も、そのまま返す。会場で名前をどう動かすかは、ゲームが決める
   aimOf(p) {
     const { of, start } = this.meta.cheer, picked = (id) => (id && this.polls.get(id)?.picks.get(p.id)) || null;
     if (of) return picked(of);
-    return p.aim && p.aim.turn === this.meta.turn ? p.aim.to : picked(start);
+    return p.aim?.turn === this.turn ? p.aim.to : this.meta.began?.[p.id] ?? picked(start);
+  }
+  // 会場の画面を開き直しても戻らないよう、応援先を覚える。その声援での1人目はすぐ、替えた分は少し後にまとめて書く（替え続けても、1人につき AIM_MS に1回）
+  aim(p, to) {
+    const first = p.aim?.turn !== this.turn; if (!first && p.aim.to === to) return;
+    p.aim = { turn: this.turn, to }; if (first) return this.savePerson(p);
+    this.moved.add(p.id); this.aiming ||= setTimeout(() => { this.aiming = 0; for (const id of this.moved) if (this.people.has(id)) this.savePerson(this.people.get(id)); this.moved.clear(); }, AIM_MS);
   }
 
   // スマホに短い知らせを出す。poll と pick を書くと、その答えを選んだ人だけに出す。buzz: true なら振動もする
@@ -164,8 +176,8 @@ export class CrowdRoom extends DurableObject {
   async reset() {
     if (!this.meta) return null;
     for (const p of this.people.values()) { Object.assign(p, { score: 0, streak: 0, best: 0 }); this.savePerson(p); }
-    for (const id of [...this.polls.keys()]) this.dropPoll(id);
-    this.meta.cheer = null; this.dropCheers(); this.saveMeta(); this.changed(true); return this.status();
+    this.meta.cheer = null; for (const id of [...this.polls.keys()]) this.dropPoll(id);
+    this.dropCheers(); this.saveMeta(); this.changed(true); return this.status();
   }
 
   tally(poll) {
@@ -250,17 +262,19 @@ export class CrowdRoom extends DurableObject {
   }
 
   // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
-  shout(p, { id, option, hits }) {
-    const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
+  // turn は、carry: false の声援だけに付く。片付けた後に同じ id で出し直した時、前の声援の分を混ぜない
+  shout(p, { id, option, hits, turn = this.turn }) {
+    const pad = this.meta.cheer; if (!pad || pad.id !== id || turn !== this.turn || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
     if (this.meta.mute?.includes(p.who)) return;
     if (!this.canCheer() || (pad.of && this.aimOf(p) !== option)) return;
     pad.words.forEach((_, word) => {
       const n = Number.isInteger(hits[word]) && hits[word] > 0 ? this.allow(`cheer ${p.id}`, CHEERS, hits[word]) : 0; if (!n) return;
-      if (!pad.of && (p.aim?.turn !== this.meta.turn || p.aim.to !== option)) { p.aim = { turn: this.meta.turn, to: option }; this.savePerson(p); } // 会場の画面を開き直しても戻らないよう、相手が替わった時だけ書く
+      if (!pad.of) this.aim(p, option);
       const key = `${p.id} ${option} ${word}`; this.cheers.set(key, { id: p.id, option, word, n: (this.cheers.get(key)?.n ?? 0) + n });
     });
     if (this.cheers.size) this.cheering ||= setTimeout(() => {
-      this.cheering = 0; const from = [...this.cheers.values()]; this.cheers.clear();
+      const now = (x) => { const { aim } = this.people.get(x.id) ?? {}; return Number(aim?.turn === this.turn && aim.to === x.option); }; // いまの応援先への声援を後ろに置く。会場は、最後に届いた相手を応援先として覚えるため
+      this.cheering = 0; const from = [...this.cheers.values()].sort((a, b) => now(a) - now(b)); this.cheers.clear();
       if (from.length) for (const ws of this.sockets("screen")) this.send(ws, JSON.stringify({ type: "cheer", id, from }));
     }, CHEER_MS);
   }
@@ -296,7 +310,7 @@ export class CrowdRoom extends DurableObject {
   }
   // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
   viewOf(me) {
-    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? this.meta.cheer : null; // 送れない人には、ボタンを出さない
+    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? { ...this.meta.cheer, ...(this.meta.cheer.carry === false && { turn: this.turn }) } : null; // 送れない人には、ボタンを出さない
     const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
     if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.aimOf(me) : null, ...(cheer?.carry === false && { to: this.aimOf(me) }) } };
     // 名札。いま見ている人と、もう答えた人

@@ -286,6 +286,8 @@ await crowd.best(1);                                       // [{ name, score, be
 - **`start: "fan-3"`**: `ask` の `fan-3` で選んだ相手から始まり、後で替えられる。選んでいない人は、相手を選ぶ所から。前の `cheer` の相手は残らない。`of` と同じく、`fan-3` をめくるまで（`secret: false` なら、すぐ）ボタンは出ない。`of` と一緒には書けない
 - **`carry: false`**: 前の `cheer` の相手を残さず、毎回、選ぶ所から
 
+相手が1人だけの時は、選ばなくても、その相手へ送れます。
+
 同じ `id` で `cheer` を出し直すと（倒れた選手を `options` から外す時など）、応援先はそのまま続きます。次の試合では `id` を変えてください。
 
 **会場の画面**
@@ -294,7 +296,7 @@ await crowd.best(1);                                       // [{ name, score, be
 import { crowdBoard } from "/crowd.js";
 const board = crowdBoard({ game: "my-game", room: roomId, key: screen, onview: (view) => {}, oncheer: ({ option, word, n, id }) => {} });
 lobby.append(board.join);   // QR コードと、いまの人数。試合の前に大きく出す
-stage.append(board.el);     // 聞いている物と名札。聞いている間だけ出る。9人からは割合の帯も出る
+stage.append(board.el);     // 聞いている物と名札。聞いている間だけ出る（stay の物は、受付中と、めくった時、vote で決まった時）。9人からは割合の帯も出る
 footer.append(board.seats); // 客席。声援を送った人の名札が跳ね、言葉が飛ぶ
 ```
 

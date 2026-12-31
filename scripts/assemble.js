@@ -31,7 +31,7 @@ export const card = (g) => `<li class="card">
 
 // 観客のスマホのページに、ゲームの見た目を足す。crowd は { css, theme }。css は public/ の中のファイルで、共通の /crowd.css の後に読む。theme はスマホの上の帯の色
 export function crowdPage(html, { id, title, crowd: { css, theme = "#070b18" } }) {
-  if (typeof css !== "string" || !css.endsWith(".css")) throw new Error(`games/${id}/game.js: crowd.css に、public/ の中の CSS の名前を書いてください`);
+  if (!/^([\w-]+\/)*[\w-]+(\.[\w-]+)*\.css$/.test(css)) throw new Error(`games/${id}/game.js: crowd.css に、public/ の中の CSS の名前を書いてください（使える文字は、半角の英数字と - _ . /）`);
   if (!/^#[0-9a-f]{6}$/i.test(theme)) throw new Error(`games/${id}/game.js: crowd.theme は #rrggbb です`);
   const swap = (text, mark, to) => { if (!text.includes(mark)) throw new Error(`site/crowd.html に印がありません: ${mark}`); return text.replace(mark, () => to); };
   const base = `<link rel="stylesheet" href="/crowd.css">`;
