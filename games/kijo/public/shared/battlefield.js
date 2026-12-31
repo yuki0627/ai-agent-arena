@@ -12,7 +12,7 @@ const TOP = { stand: 1.72 * METER, kneel: 1.3 * METER, prone: 0.42 * METER, duck
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const milli = (v) => Math.round(v * 1000) / 1000; // 画面へ送る時と同じ丸め方（battle.js の snapshot）
-export const clamp =(v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const pointOf = (k) => ({ x: X0 + ((k % NX) + 0.5) * CELL, z: Z0 + (Math.floor(k / NX) + 0.5) * CELL });
 
 const read = new Map(); // 机は一度だけ読み解いて、全部の試合で使い回す
@@ -59,7 +59,7 @@ export class Battlefield {
   // a から b へ引いた線が通る升目。置けない所が混ざっていれば null。先に、画面へ送る時と同じ丸め方で丸めるので、置く前の下見・サーバー・送られてきた画面の3つで、同じ升目になる
   wallCells(from, to) {
     const [a, b] = [from, to].map((p) => ({ x: milli(p.x), z: milli(p.z) }));
-    const cells =new Set(), dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz) || 1, n = Math.ceil((length / CELL) * 2);
+    const cells = new Set(), dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz) || 1, n = Math.ceil((length / CELL) * 2);
     for (let i = 0; i <= n; i++) for (const o of [-0.011, 0, 0.011]) {
       const k = cellAt(a.x + (dx * i) / n - (dz / length) * o, a.z + (dz * i) / n + (dx / length) * o);
       if (k < 0) return null; // 机の外
