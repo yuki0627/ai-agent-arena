@@ -86,6 +86,7 @@ test("「1つ残す」は、道具ごとの数から残す分を引いた数ま�
   assert.deepEqual(times("手榴弾を1つ残す。", "frag"), [2]); assert.deepEqual(times("手榴弾を3つ残す。", "frag"), []);
   const two = planFromWords("撃たれたら手榴弾を1つ投げる。敵が近づいたら手榴弾を1つ残して投げる。").rules.filter((r) => r.do === "frag");
   assert.deepEqual(two.map((r) => [r.times, r.keep]), [[1, undefined], [2, 1]], "残す数は、決まりに付けて渡す");
+  assert.deepEqual(planFromWords("手榴弾は敵が近づいたら1つ残して投げる。").rules, planFromWords("敵が近づいたら手榴弾を1つ残して投げる。").rules, "道具を先に書いても、同じに読む");
   assert.deepEqual(times("煙幕を2つ温存して、撃たれたら2つ使う。", "smoke"), [2], "その時が来たら、使ってよい");
 });
 
@@ -124,6 +125,7 @@ test("Claude への頼み方: 使える値の一覧と作戦文が入り、作�
   for (const k of [...Object.keys(WHEN), ...Object.keys(DO)]) assert.ok(body.system.includes(`- ${k}:`), k);
   const check = (s) => { if (s.type === "object") { assert.equal(s.additionalProperties, false); assert.deepEqual(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(check); } if (s.items) check(s.items); };
   check(body.output_config.format.schema);
+  assert.ok(body.output_config.format.schema.properties.rules.items.properties.keep, "Claude も、残す数を返せる");
 });
 
 test("Claude の返事: 読めれば作戦になり、失敗は理由つきで伝わる。鍵や応答の本文は理由に入らない", async (t) => {

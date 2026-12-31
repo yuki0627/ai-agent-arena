@@ -165,11 +165,12 @@ export class Commander {
     const b = this.battle;
     for (const u of this.mine) {
       const mind = this.minds.get(u.id);
-      if (u.state !== "move" || u.job || this.retreats(u) || b.time < (mind.rushTo ?? 0) || !this.met(u)) continue;
+      if (u.state !== "move" || u.job || b.time < (mind.rushTo ?? 0) || !this.met(u, this.retreats(u))) continue;
       b.halt(u); mind.thinkAt = b.time + 1.6;
     }
   }
-  met(u) { const b = this.battle; return this.foes.some((f) => dist(u, f) < MEET && b.field.visible(u.x, u.z, "kneel", f) > 0.3 && !b.smoked(u, f)); }
+  // ahead: 下がっている途中の兵士は、行く手にいる敵だけを見る（離れていく敵の前では、止まらずに逃げ切る）
+  met(u, ahead = false) { const b = this.battle, to = ahead && u.path?.[0]; return this.foes.some((f) => dist(u, f) < MEET && (!to || (to.x - u.x) * (f.x - u.x) + (to.z - u.z) * (f.z - u.z) > 0) && b.field.visible(u.x, u.z, "kneel", f) > 0.3 && !b.smoked(u, f)); }
   retreats(u) { return u.hp <= this.plan.retreatHp && this.mine.length > 1 && this.push < 0.5; } // 傷ついて、下がろうとしている
 
   snipe() {

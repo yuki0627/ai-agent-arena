@@ -181,6 +181,23 @@ test("AI: 敵と出くわしたら、走り抜けずに止まって撃ち合う�
   assert.ok(near > 200, `近くで向き合った回数 ${near}`); assert.ok(run / near < 0.35, `走っていた割合 ${run / near}`); assert.ok(closest > 0.1, `一番近い距離 ${closest}`);
 });
 
+test("移動: 敵の体に近すぎる所は、少し離れた所に直して着く。走ったまま止まらなくならない", () => {
+  const b = new Battle(), [me] = b.alive("blue"), [foe] = b.alive("orange"), near = { x: foe.x + 0.08, z: foe.z };
+  Object.assign(me, { x: foe.x + 0.4, z: foe.z }); me.home = { x: me.x, z: me.z };
+  b.stepFight = () => {}; // 撃ち合いで倒れないよう、動きだけを見る
+  assert.ok(b.order("blue", { type: "move", id: me.id, ...near }).ok); assert.ok(dist(me.home, foe) >= 0.13);
+  for (let i = 0; i < 60; i++) b.step();
+  assert.equal(me.state, "hold"); assert.ok(dist(me, me.home) < 0.02, `行き先からのずれ ${dist(me, me.home)}`);
+});
+
+test("狙い撃ち: 狙えない訳を、動いている時・煙幕の時・物陰の時で言い分ける", () => {
+  const b = new Battle(), foe = b.alive("orange")[2], mine = b.alive("blue"), why = () => b.order("blue", { type: "aim", id: foe.id }).reason;
+  for (const u of mine) u.state = "move"; assert.match(why(), /動いています/);
+  for (const u of mine) u.state = "hold"; assert.ok(b.order("blue", { type: "aim", id: foe.id }).ok); b.endAim("blue");
+  b.smoked = () => true; assert.match(why(), /煙幕/);
+  b.peekAt = () => null; assert.match(why(), /物の陰/);
+});
+
 test("作戦: 右から・左からは、その側の端を通って回り込む。動かずに守る側は、自分の側に残る", () => {
   for (const [route, sign] of [["right", 1], ["left", -1]]) for (const side of SIDES) {
     const b = new Battle({ seed: 4 }), plan = { ...DEFAULT_PLAN, stance: "attack", formation: "flank", route, rules: [] }, c = new Commander(b, side, plan); let edge = 0;

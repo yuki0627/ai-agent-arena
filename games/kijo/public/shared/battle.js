@@ -94,8 +94,8 @@ export class Battle {
 
   // p のすぐ近くで、ほかの兵士の場所と重ならない所。敵の行き先は使わない（どこへ向かうかが、相手に伝わってしまうため）
   openSpot(u, p) {
-    const taken = this.units.filter((o) => o !== u && !o.dead).map((o) => (o.side === u.side ? o.home : o));
-    return this.field.near(p.x, p.z, 0.16, (q) => taken.every((o) => dist(o, q) >= BODY)) ?? p;
+    const taken = this.units.filter((o) => o !== u && !o.dead).map((o) => (o.side === u.side ? [o.home, BODY] : [o, APART]));
+    return this.field.near(p.x, p.z, 0.16, (q) => taken.every(([o, room]) => dist(o, q) >= room)) ?? p;
   }
 
   // 一番近くて届く兵士が投げる
@@ -158,10 +158,18 @@ export class Battle {
     if (!foe) return no("その敵はもういません");
     if (this.time < team.aimReadyAt) return no(`狙い撃ちは、あと${Math.ceil(team.aimReadyAt - this.time)}秒`);
     const shooter = this.pickShooter(side, foe);
-    if (!shooter) return no("物の陰で、だれからも見えません。兵士を動かす");
+    if (!shooter) return no(this.whyNoShot(side, foe));
     this.endAim(side);
     team.aim = { shooter, foe, from: this.time, place: this.peekAt(shooter, foe) };
     return { ok: true };
+  }
+
+  // 狙える兵士がいない訳。次に何をすればよいかが分かるように言う
+  whyNoShot(side, foe) {
+    const [free, busy] = [true, false].map((idle) => this.alive(side).filter((u) => (u.state === "hold" && !u.job) === idle));
+    if (free.some((u) => this.peekAt(u, foe))) return "煙幕で見えません。晴れるのを待つ";
+    if (!free.length || busy.some((u) => this.field.visible(u.x, u.z, "stand", foe) > 0.3 && !this.smoked(u, foe))) return "見える兵士が動いています。止まるのを待つ";
+    return "物の陰で、だれからも見えません。兵士を動かす";
   }
 
   pickShooter(side, foe) {
@@ -331,11 +339,8 @@ export class Battle {
     this.emit("boom", g.id, g.x, g.z);
     for (const u of this.units) {
       if (u.dead) continue;
-      const d = dist(u, g);
-      if (d > FRAG.radius) continue;
-      const damage = d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
-      const behind = this.field.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1; // 物の陰なら軽くなる
-      const left = behind ? damage - 2 : damage;
+      if (dist(u, g) > FRAG.radius) continue;
+      const left = this.field.blast(g, u);
       if (left > 0) { this.blast = g.id; this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag"); }
       u.fear = 2.4;
     }
@@ -445,7 +450,8 @@ export class Battle {
     const shut = new Set();
     for (const o of this.units) {
       if (o === u || o.dead || o.state === "move") continue;
-      for (let x = -BODY; x <= BODY; x += CELL / 2) for (let z = -BODY; z <= BODY; z += CELL / 2) if (Math.hypot(x, z) < BODY) shut.add(cellIndex(o.x + x, o.z + z));
+      const r = o.side === u.side ? BODY : APART;
+      for (let x = -r; x <= r; x += CELL / 2) for (let z = -r; z <= r; z += CELL / 2) if (Math.hypot(x, z) < r) shut.add(cellIndex(o.x + x, o.z + z));
     }
     return shut;
   }

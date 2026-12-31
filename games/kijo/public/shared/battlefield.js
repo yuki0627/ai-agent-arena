@@ -1,7 +1,7 @@
 // 戦場の地形: どこを歩けるか、どこに隠れられるか、弾が通るか。サーバーと画面の両方で使う。
 import { CELL, NX, NZ, X0, Z0, cellAt, heightAt, hitRay } from "../solo/kijo/field.js";
 import { DESKS } from "./desks.js";
-import { SOLDIER, WALL } from "./rules.js";
+import { FRAG, SOLDIER, WALL } from "./rules.js";
 import { HEIGHT_STEP } from "./view.js";
 
 const N = NX * NZ, METER = SOLDIER.height / 1.85;
@@ -196,6 +196,11 @@ export class Battlefield {
 
   /* ---------- 見える・当たる ---------- */
   // 弾が物に当たるまでの割合（0〜1）。何にも当たらなければ 2
+  // g で爆発した手榴弾が、u の兵士に与える傷。物の陰なら軽くなる
+  blast(g, u) {
+    const d = dist(u, g), damage = d > FRAG.radius ? 0 : d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
+    return Math.max(0, damage && this.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1 ? damage - 2 : damage);
+  }
   ray(ax, ay, az, bx, by, bz) { return hitRay(this, ax, ay, az, bx, by, bz); }
   floor(x, z) { const h = heightAt(this, x, z); return h > 0.012 && h <= 0.05 ? h : 0; }
   // (x,z) に post の姿勢で立つと、相手の体がどれだけ見えるか（0〜1）

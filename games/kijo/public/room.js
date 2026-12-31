@@ -145,7 +145,7 @@ export function enterRoom(root, roomId, role, token) {
       clearInterval(ticking); stage.show("play"); control?.enable(human);
       if (left <= -2) return; // 途中から開いた
       sounds.play("start"); H.big("開始！", { weight: 8, seconds: 0.9 });
-      if (human && !taught) stage.lesson = { from: performance.now() };
+      if (human && !taught) stage.lesson = {};
     };
     ticking = setInterval(tick, 100); tick();
   }

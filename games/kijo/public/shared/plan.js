@@ -280,7 +280,7 @@ function tokensOf(s) {
     // 「手榴弾は敵が来たら投げる」「手榴弾は温存して最後に使う」は、後ろの条件を先に読む
     if (next?.type === "if" && next.mode !== "though" && (/^[^、]{0,6}[はをも]、?(?:絶対に?|必ず|なるべく)?$/.test(s.slice(t.to, next.from)) || (HOLD.test(t.tail) && next.name !== "start"))) {
       t.late = true; t.tail = tailOf(i + 1, next.to); t.not = denied(t.tail) && !(next.name === "time_left" && HOLD.test(t.tail));
-      if (t.keep) t.keep = KEEP.test(t.tail) ? num(t.tail.match(KEEP)[1]) : 0; // 「2つ温存して、撃たれたら2つ使う」は、その時が来たら使い切ってよい
+      if (isTool(t)) { t.keep = KEEP.test(t.tail) ? num(t.tail.match(KEEP)[1]) : 0; if (t.keep) t.not = false; } // 「2つ温存して、撃たれたら2つ使う」は、その時が来たら使い切ってよい
       out[i] = next; out[i + 1] = t;
     }
   }

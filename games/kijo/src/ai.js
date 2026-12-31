@@ -21,7 +21,7 @@ const object = (properties) => ({ type: "object", properties, required: Object.k
 const SCHEMA = object({
   summary: { type: "string" }, stance: oneOf(STANCE), formation: oneOf(FORMATION), route: oneOf(ROUTE), focus: oneOf(FOCUS),
   retreatHp: { type: "integer", enum: [0, 1, 2] }, snipe: { type: "boolean" },
-  rules: { type: "array", items: object({ when: oneOf(WHEN), value: { type: "integer" }, do: oneOf(DO), times: { type: "integer", enum: [1, 2, 3] }, auto: { type: "boolean" } }) },
+  rules: { type: "array", items: object({ when: oneOf(WHEN), value: { type: "integer" }, do: oneOf(DO), times: { type: "integer", enum: [1, 2, 3] }, keep: { type: "integer", enum: [0, 1, 2, 3] }, auto: { type: "boolean" } }) },
   unread: { type: "array", items: { type: "string" } }, // 数と長さの上限はスキーマで指定できないので、checkPlan で切る
 });
 
@@ -39,7 +39,7 @@ focus（狙う相手）
 ${table(FOCUS)}
 retreatHp: 体力（満タンは${RULES.hp}）がこの数以下の兵士は物陰へ下がる。0 は下がらない。書かれていなければ 1
 snipe: 狙い撃ちを使うか。書かれていなければ true
-rules: 条件と行動の一覧（8個まで）。when の時に do を行い、times は最大の回数。auto は、その決まりの使いどころ（when）が作戦文に書かれておらず、あなたが選んだ時だけ true
+rules: 条件と行動の一覧（8個まで）。when の時に do を行い、times は最大の回数。keep は、その道具を手元に残す数（「1つ残して投げる」なら 1。書かれていない時と、道具でない行動は 0）。auto は、その決まりの使いどころ（when）が作戦文に書かれておらず、あなたが選んだ時だけ true
 unread: 作戦文のうち、上の設定に写せなかった部分。作戦文の文字をそのまま抜き出す（${LIMITS.unread}つまで、各${LIMITS.unreadText}字まで）。言い換えや説明は書かない。無ければ空の配列
 
 when（条件）。value を使わない条件では value を 0 にする

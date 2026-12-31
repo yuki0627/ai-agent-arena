@@ -118,7 +118,7 @@ export class Control {
     if (!at) return null;
     if (tool === "wall") return (s.guide = this.wallAt(x, y, at));
     const why = !s.inside(at) ? "机の線の中へ" : !mine.some((u) => dist(u, at) <= REACH[tool]) ? "遠すぎる。もっと近くへ" : null;
-    return (s.guide = { kind: tool, at, ok: !why, why, own: tool === "frag" && mine.some((u) => dist(u, at) < FRAG.radius) });
+    return (s.guide = { kind: tool, at, ok: !why, why, own: tool === "frag" && mine.some((u) => s.field.blast(at, u) > 0) });
   }
 
   wallAt(x, y, at) {

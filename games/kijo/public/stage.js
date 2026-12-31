@@ -386,11 +386,12 @@ export class Stage {
     this.pops = this.pops.filter((p) => p.t < 1.05);
   }
 
-  // 初めての人への手本。まだ一度も動かしていない間、指が兵士を物の陰まで引っぱって見せる。lesson は room.js が { from: 始まった時刻 } を入れ、動かしたら消す
+  // 初めての人への手本。まだ一度も動かしていない間、指が兵士を物の陰まで引っぱって見せる。lesson は room.js が {} を入れ、動かしたら消す。from は、初めて描いた時刻
   drawLesson() {
     if (!this.lesson || this.guide || this.armed || this.waiting || !this.last) return; // 道具を持っている間は「投げる場所を押す」の案内に譲る
     const mine = this.list(this.me), foes = this.list(SIDES.find((s) => s !== this.me));
     if (!mine.length || !foes.length) return;
+    this.lesson.from ??= performance.now(); // 戦場の読み込みを待った時間は、数えない
     if (performance.now() - this.lesson.from > LESSON) { this.lesson = null; return; } // ずっと出していると、戦場をふさぐ
     if (!this.lesson.unit || this.lesson.unit.dead) {
       const unit = [...mine].sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0], safe = (p) => foes.filter((f) => this.field.covered(p.x, p.z, f)).length;

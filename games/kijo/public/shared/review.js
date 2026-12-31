@@ -91,7 +91,7 @@ function turnOf({ falls, winner }) {
   if (blast) return { text: `${Math.round(blast.f.t)}秒、${NAME[winner]}${blast.f.by.number}番の手榴弾1つで、${blast.n}人が倒れた`, key: "blast" };
   if (ahead) return said(ahead, `${ahead.score}とし、そのまま押し切った`);
   if (star) return { text: `${NAME[winner]}${star.number}番が、1人で${star.n}人を倒した`, key: null };
-  return first && { ...said(first, "先に1人倒し、一度も並ばれなかった"), weak: true }; // weak: 倒れ方の集計で言えることが無い時だけ使う
+  return first && { ...said(first, `先に${first.f.own ? "人数で上回り" : "1人倒し"}、一度も並ばれなかった`), weak: true }; // weak: 倒れ方の集計で言えることが無い時だけ使う
 }
 
 // 時間切れの時の差。side から見て、人数か体力がいくつ違ったか
