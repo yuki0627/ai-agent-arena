@@ -23,7 +23,7 @@ export function answerBox({ press, watch }) {
 
 // 観戦の画面で、作戦の文 → 命令が動いた場面 → いちばん多く倒した命令、の順に見せる。最後まで行くか「結果へ」を押すと done
 export function answerShow({ view, stage, done }) {
-  const scenes = scenesOf(view.last.sides, 3).filter((s) => stage.taped(s.at)), best = bestOrder(view.last.sides), el = h("div", { class: "reveal" });
+  const { winner, falls } = view.last, scenes = scenesOf(view.last.sides, { limit: 3, winner, falls, ok: (at) => stage.taped(at) }), best = bestOrder(view.last.sides), el = h("div", { class: "reveal" });
   let step = -1, timer = 0, over = false;
   const next = h("button", { type: "button", class: "btn go", onclick: () => go() }, "次へ"), skip = h("button", { type: "button", class: "btn", onclick: () => end() }, "結果へ");
   const end = () => { if (over) return; over = true; clearTimeout(timer); el.remove(); stage.endClip(); done(); };
@@ -40,7 +40,7 @@ export function answerShow({ view, stage, done }) {
       const seconds = stage.clip(s.at, s.side, s.downs), told = h("em", {}, " ");
       setTimeout(() => { told.textContent = after(s.downs); }, Math.max(1, seconds - 1.6) * 1000);
       el.classList.add("scene");
-      return put(seconds, h("div", { class: `order ${s.side}` }, h("small", {}, `${Math.round(s.at)}秒　${view.sides[s.side].name}の作戦`), h("b", {}, `${s.when} → ${s.do}`), told));
+      return put(seconds, h("div", { class: `order ${s.side}` }, h("small", {}, `${Math.round(s.at)}秒　${view.sides[s.side].name}${s.when ? "の作戦" : "が、最後に倒した所"}`), h("b", {}, s.when ? `${s.when} → ${s.do}` : s.do), told));
     }
     if (step === scenes.length + 1 && best) { el.classList.add("scene"); return put(6, h("div", { class: `order best ${best.side}` }, h("small", {}, "いちばん多く倒した命令"), h("b", {}, `${best.when} → ${best.do}`), h("em", {}, `${view.sides[best.side].name}　合わせて${best.downs}人`))); }
     end();

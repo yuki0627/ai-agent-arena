@@ -114,10 +114,20 @@ test("命令の後に倒した人数は、直前の命令1つだけに付ける"
   const log = [{ do: "wall", at: 1 }, { do: "frag", at: 10 }, { do: "attack", at: 11 }, { do: "frag", at: 30 }];
   assert.deepEqual(countAfter(log, [fall(3), fall(12.1, "frag"), fall(12.1, "frag"), fall(13), fall(25), fall(31, "frag", { own: true }), fall(32, "frag", { by: { side: "orange", number: 2 } })], "blue"), [1, 2, 1, 0]);
   const sides = { blue: { orders: [{ when: "a", do: "b", at: [1, 9], downs: [0, 2] }] }, orange: {} };
-  assert.deepEqual(scenesOf(sides, 1), [{ side: "blue", when: "a", do: "b", at: 9, downs: 2 }]); assert.equal(bestOrder(sides).downs, 2); assert.equal(bestOrder({ blue: {}, orange: {} }), null);
+  assert.deepEqual(scenesOf(sides, { limit: 1 }), [{ side: "blue", when: "a", do: "b", at: 9, downs: 2 }]); assert.equal(bestOrder(sides).downs, 2); assert.equal(bestOrder({ blue: {}, orange: {} }), null);
   // 人数を数えていない試合（勝ち抜き）では、「だれも倒れなかった」とも言わない
   const plain = { blue: { orders: [{ when: "a", do: "b", at: [1, 9] }] }, orange: {} }, [scene] = scenesOf(plain); assert.equal(scene.at, 1); assert.equal(after(scene.downs), ""); assert.equal(bestOrder(plain), null);
   assert.equal(after(0), "その後、だれも倒れなかった"); assert.equal(after(2), "その後、2人倒した");
+});
+
+test("答え合わせの場面: 同じ命令は1回にまとめ、勝った側の場面を1つは入れる", async () => {
+  const { scenesOf } = await import("../public/shared/answer.js"), order = (when, at, downs) => ({ when, do: "x", at, downs }), ran = (list) => list.map((s) => [s.side, s.when, s.at]);
+  const blue = { orders: [order("a", [3, 9, 15], [1, 2, 1]), order("b", [5], [1]), order("c", [7], [1])] }, falls = [{ t: 30, side: "blue", by: { side: "orange", number: 4 }, cause: "frag" }, { t: 30, side: "blue", by: { side: "orange", number: 4 }, cause: "frag" }];
+  assert.deepEqual(ran(scenesOf({ blue, orange: {} }, { limit: 3 })), [["blue", "b", 5], ["blue", "c", 7], ["blue", "a", 9]]);
+  assert.deepEqual(ran(scenesOf({ blue, orange: { orders: [order("d", [20], [1])] } }, { limit: 3, winner: "orange", falls })), [["blue", "b", 5], ["blue", "a", 9], ["orange", "d", 20]]);
+  // 勝った側が人や、だれも倒さなかった作戦の時は、最後に倒した所を見せる
+  for (const orange of [{}, { orders: [order("d", [20], [0])] }]) assert.deepEqual(scenesOf({ blue, orange }, { limit: 3, winner: "orange", falls }).at(-1), { side: "orange", when: null, do: "4番の手榴弾", at: 28, downs: 2 });
+  assert.deepEqual(ran(scenesOf({ blue, orange: {} }, { limit: 3, ok: (at) => at !== 9 })), [["blue", "a", 3], ["blue", "b", 5], ["blue", "c", 7]], "流せない場面は選ばない");
 });
 
 test("動いた決まりは、動いた後に、行動の名前だけを観戦の画面へ知らせる。条件と、本人の書いた文は出さない。相手の端末には何も送らない", async (t) => {

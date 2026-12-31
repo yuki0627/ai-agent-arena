@@ -64,7 +64,7 @@ export function home(root) {
       h("a", { class: "exit", href: "/" }, "← ゲーム一覧"),
       h("div", { class: "title" }, h("h1", {}, "机上作戦"), h("p", { class: "lead" }, "いつもの机が、戦場になる。")),
       h("div", { class: "ways" },
-        quick("試合を見る", "AI同士・約1分", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
+        quick("試合を見る", "AI同士・約40秒", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
         h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); blue.pick("human"); orange.pick("human"); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
         quick("すぐ戦う", invite(ladder), "way go", "blue", versus(ladder.at)))),
     h("main", {}, rivals, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));

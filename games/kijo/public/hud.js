@@ -4,6 +4,9 @@ import { dist } from "./shared/battlefield.js";
 import { CALM, DROP, FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
 
 export const leftOf = (f) => Math.min(RULES.timeLimit, f.closeAt || Infinity) - f.t; // 残り時間。にらみ合いの秒読みの間は、その残り
+const standing = (f, side) => f.units.filter((u) => SIDES[u[1]] === side && u[8] > 0).length;
+// 実況の文を、画面のほかの所と同じ呼び名にして字幕に出す。声は作った時の文のまま（文を変えると、声とずれる）
+export const shown = (text) => text.replaceAll("青チーム", "青軍").replaceAll("オレンジチーム", "橙軍").replaceAll("両チーム", "両軍").replaceAll("どのう", "土のう");
 
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 const HOW = { frag: "投げる場所を押す", smoke: "煙を出す場所を押す", wall: "置く場所を押す。横に引くと向きが決まる" }; // 道具のボタンを押した後の案内
@@ -28,7 +31,7 @@ export function hud({ me, sounds, onarm }) {
   const bar = h("div", { class: "tools" }, Object.values(tools).map((t) => t.b)), charge = h("i", {}), aimText = h("span", {}), aim = h("p", { class: "aim" }, charge, aimText), orders = h("ol", { class: "orders" });
   const bottom = h("footer", { class: "bottom" }, words, feed, aim, bar, orders);
   let human = false, readyAt = 0, plan = null, last = null, cooling = false, fired = 0, synced = false, cause = "shot", fallen = { at: -9999, count: 0, side: null }, rank = 0; // cooling: 狙い撃ちを待っている。fired: 動いた決まりの数
-  let warned = -9999, spoke = 0; // warned: 「逃げろ！」を出した時刻 ／ spoke: 字幕を出した時刻
+  let warned = -9999, spoke = 0, flipped = null; // flipped: 「逆転！」を出している間の、上回った軍 ／ warned: 「逃げろ！」を出した時刻 ／ spoke: 字幕を出した時刻
   const timers = {}, keys = {};
   const after = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(work, ms); };
   const restart = (e, cls) => { e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); };
@@ -37,12 +40,12 @@ export function hud({ me, sounds, onarm }) {
 
   // 見せ場の大きな文字。大事な方（weight が大きい方）を残す
   function big(text, { sub = "", tone = "", weight = 1, seconds = 1.5 } = {}) {
-    if (weight < rank) return;
-    rank = weight; shoutText.textContent = text; shoutSub.textContent = sub;
+    if (weight < rank) return false;
+    rank = weight; flipped = null; shoutText.textContent = text; shoutSub.textContent = sub;
     shout.className = `shout ${tone}`; shout.style.setProperty("--n", [...text].length); restart(shout, "show"); // --n: 勝ち名乗りの文字を、幅に収まる大きさにする
-    after("shout", seconds * 1000, () => { rank = 0; shout.className = "shout"; });
+    after("shout", seconds * 1000, quiet); return true;
   }
-  const quiet = () => { clearTimeout(timers.shout); rank = 0; shout.className = "shout"; };
+  const quiet = () => { clearTimeout(timers.shout); rank = 0; flipped = null; shout.className = "shout"; };
   const mute = () => { clearTimeout(timers.words); words.hidden = true; }; // 字幕を消す。前の字幕のタイマーも解く（次の字幕を、途中で消さないように）
 
   // 書いた作戦の決まりが動いた。観戦の画面で、その軍の側に出す
@@ -50,11 +53,12 @@ export function hud({ me, sounds, onarm }) {
     const e = acts[side]; fill(e, h("small", {}, "作戦発動"), h("b", {}, what)); restart(e, "show"); after(`act-${side}`, 3200, () => e.classList.remove("show")); sounds.rule();
   }
 
-  function fell(unit, by, stage) {
+  function fell(unit, by, stage, won) { // won: 自分の指示が効いて倒した時の一言（stage.js）
     const [picture, label] = CAUSE[cause], killer = by ? stage.units?.get(by) : null, tag = (u) => h("b", { class: u.side }, `${SIDE_NAME[u.side]}${u.number}`);
     const row = h("li", { "aria-label": `${SIDE_NAME[unit.side]}軍の${unit.number}番が、${label}で倒れた` }, killer && tag(killer), icon(picture), h("s", {}, tag(unit)));
     kills.prepend(row); setTimeout(() => row.remove(), 7000);
     while (kills.children.length > (me ? 3 : 5)) kills.lastChild.remove();
+    if (cause === "boom") won = null; // 手榴弾は、動かした先とは関わりがない
     // 続けて倒れた時は、まとめて1つの見せ場にする
     const now = performance.now(); if (now - spoke > 900) words.hidden = true; // 人数が変わったので、前の字幕（「リード！」など）は残さない
     const winner = other(unit.side), hero = killer && (me || stage.onscreen(killer)) ? killer : null; // 倒した兵士が画面の外にいる時は、大きな文字では言わない（見ている人が探してしまう）
@@ -63,7 +67,8 @@ export function hud({ me, sounds, onarm }) {
  tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
     else if (cause === "snipe") big("狙い撃ち！", { sub: `${hero ? `${SIDE_NAME[hero.side]}${hero.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
     else if (!me) big(hero ? `${SIDE_NAME[hero.side]}${hero.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
-    if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
+    else if (won && !won.startsWith("動かした") && killer) big(won, { sub: `動かした${killer.number}番が、敵の${unit.number}番を倒した`, tone: me, weight: 3, seconds: 1.6 });
+    if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `${won ?? ""}敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
   }
 
   return {
@@ -83,12 +88,12 @@ export function hud({ me, sounds, onarm }) {
     },
 
     // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える。stay = 次の試合まで消さない（決着の一言）
-    caption(line, stay = false) { mute(); if (!line) return; const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); if (!stay) after("words", 1200 + [...text].length * 160, mute); },
+    caption(line, stay = false) { mute(); if (!line) return; const text = shown(line.text); words.textContent = text; words.hidden = false; spoke = performance.now(); if (!stay) after("words", 1200 + [...text].length * 160, mute); },
 
     // 実況が見つけた流れの変わり目を、大きな文字でも出す。番号の形は「試合-場面-側-回数」
     turn(id) {
       const [, scene, side] = id.split("-"), name = SIDE_NAME[side];
-      if (scene === "flip") big("逆転！", { sub: `${name}軍が上回った`, tone: side, weight: 5, seconds: 1.9 });
+      if (scene === "flip") { if ((!last || standing(last, side) > standing(last, other(side))) && big("逆転！", { sub: `${name}軍が上回った`, tone: side, weight: 5, seconds: 1.9 })) flipped = side; }
       else if (scene === "last") big("最後の1人", { sub: me ? (side === me ? "あなたの軍は、残り1人" : "敵は、残り1人") : `${name}軍、追いつめられた`, tone: side, weight: 6, seconds: 2.2 });
       else if (scene === "duel") big("一騎打ち", { sub: "先に倒した方の勝ち", tone: "gold", weight: 7, seconds: 2.4 });
       else if (scene === "hurry") big("残り20秒", { sub: "時間切れなら、人数の多い方の勝ち", tone: "gold", weight: 3, seconds: 1.8 });
@@ -124,6 +129,7 @@ export function hud({ me, sounds, onarm }) {
         fill(c.men, men.map((u, n) => h("li", { class: u[8] ? "" : "down", "aria-label": `${n + 1}番 体力${u[8]}` }, h("b", {}, String(n + 1)), h("i", { class: "hp" }, Array.from({ length: RULES.hp }, (_, k) => h("i", { class: k < u[8] ? "on" : "" }))))));
         fill(c.items, Object.keys(ITEM).map((k) => h("li", { class: f.items[s][k] ? "" : "none", "aria-label": `${ITEM[k]} 残り${f.items[s][k]}` }, icon(k), String(f.items[s][k]))));
       }
+      if (flipped && left[flipped] <= left[other(flipped)]) quiet(); // すぐ並んだ・抜き返された。「逆転！」を残さない
       const rest = leftOf(f);
       time.textContent = clock(rest); time.classList.toggle("hurry", rest <= 20);
       if (f.closeAt && !last?.closeAt) big("にらみ合い", { sub: `${CALM.count}秒だれも撃たなければ、${left.blue === left.orange ? "残りの体力" : "人数"}の多い方の勝ち`, tone: "gold", weight: 6, seconds: 2.6 });
@@ -144,7 +150,7 @@ export function hud({ me, sounds, onarm }) {
       last = f;
     },
 
-    event(name, { unit, args }, stage) {
+    event(name, { unit, args, won }, stage) {
       if (name === "boom") cause = "boom";
       else if (name === "shot") {
         cause = args[4] ? "snipe" : "shot";
@@ -158,7 +164,7 @@ export function hud({ me, sounds, onarm }) {
       else if (name === "back" && unit) { big(`${SIDE_NAME[unit.side]}${unit.number}番が復帰！`, { sub: `ピンセット救助。体力${unit.hp}から再開`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.ready(); }
       else if (name === "vote") big("机に何を落とす？", { sub: me ? "観客がスマホで選んでいます" : "スマホで選んでください", tone: "gold", weight: 3, seconds: 2.6 });
       else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 6, seconds: 2.4 }); if (me) sounds.warn(); }
-      else if (name === "die" && unit) fell(unit, args[1], stage);
+      else if (name === "die" && unit) fell(unit, args[1], stage, won);
     },
   };
 }

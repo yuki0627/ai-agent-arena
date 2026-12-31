@@ -165,7 +165,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 /* 書いた作戦が動いた知らせ。その軍の側から出てくる */
 .acts { position: absolute; left: var(--edge); right: var(--edge); top: calc(100% + 1vh); display: flex; justify-content: space-between; align-items: start; pointer-events: none; }
 .act { max-width: 26%; display: grid; padding: 5px 14px 6px; border-radius: 6px; background: #0b1014e0; border-left: 6px solid var(--side); visibility: hidden; opacity: 0; transform: translateX(-60px); transition: opacity .25s, transform .3s cubic-bezier(.2, 1.3, .4, 1), visibility .3s; }
-.act.orange { border-left: 0; border-right: 6px solid var(--side); text-align: right; transform: translateX(60px); margin-top: 12vh; } .act.show { visibility: visible; opacity: 1; transform: none; }
+.act.orange { border-left: 0; border-right: 6px solid var(--side); text-align: right; transform: translateX(var(--edge)); margin-top: 12vh; } /* 右へは、画面の端まで。はみ出すと、中身が画面より広くなる */ .act.show { visibility: visible; opacity: 1; transform: none; }
 .act small { color: var(--side); font-weight: 900; font-size: clamp(.8rem, 1.15vw, 1.4rem); } .act b { font: 900 clamp(1rem, 1.6vw, 2rem)/1.3 var(--text); } .act span { font-size: clamp(.8rem, 1.15vw, 1.4rem); color: #d7cfbf; }
 
 /* 見せ場の大きな文字 */
@@ -221,6 +221,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .room:not(.spectator) .bottom { padding: 8px 128px calc(8px + env(safe-area-inset-bottom, 0px)) var(--edge); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
   .room:not(.spectator) .bottom > :not(.tools, .aim) { grid-column: 1 / -1; } .tool { min-height: 44px; padding: 2px 8px; } .tool svg { width: 24px; } .tool b { font-size: 1.1rem; }
+  .room .result > header { order: -2; } .room .result > .why { order: -1; display: grid; padding: 8px 16px; } .why .tip { order: 1; margin-top: 2px; } .why .also { order: 2; } /* 「次は」が、押さずに見えるように、勝敗のすぐ下へ */
   .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
   .room:has(.countdown:not([hidden])) .caption { visibility: hidden; }
   .title { margin-top: -34px; } .title h1 { font-size: 3.7rem; } .title .lead { margin-top: 2px; font-size: 1rem; } .hero { background-position: center, 50% 78%; } /* 題字を、兵士の絵の上の空いた所に収める */
@@ -240,17 +241,18 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
 @media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
 #app:not([class]) { min-height: 100svh; background: url(/games/kijo/hero.jpg) 50% 50% / cover; } @media (max-width: 560px) { #app:not([class]) { background-image: url(/games/kijo/hero-tall.jpg); } } /* 部屋を開いている間も、黒い画面にしない */
+.room[data-phase="playing"]:has(.opening:not(.gone)) :is(.score, .share) { visibility: hidden; } /* 兵士が描けるまでは、点数も出さない。途中から開いた画面で、まだ5対5に見えないように */
 .room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
 @keyframes near { to { transform: scale(1.35); } }
-.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; text-align: center; border-radius: 6px; pointer-events: none; }
+.link-lost { position: absolute; inset: calc(var(--brim, 0px) + 2px) 0 auto; z-index: 20; margin: 0; padding: 1px 8px; background: var(--paper); color: var(--ink); font-size: .85rem; line-height: 1.5; font-weight: 700; text-align: center; pointer-events: none; } /* 点数の帯のすぐ下の、細い帯。戦場を隠さない。--brim は room.js */
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }
 @media (min-width: 900px) and (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .caption { top: 21dvh; } .room:not(.spectator) .shout:not(.huge) { top: 28%; } } /* 優勢の帯と重ねない */
 /* 決着の後は、最後の一言を、下の帯のすぐ上に出し続ける。結果の紙が出たら、紙の左の空いた所へ移す。空いた所の無い画面では、引っこめる */
-.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .caption { position: fixed; left: 50%; top: auto; bottom: 8dvh; margin: 0; transform: translateX(-50%); width: max-content; max-width: min(calc(100% - 20px), 24em); }
-.room[data-scene="card"] .caption { left: 25%; max-width: 44vw; } @media (max-width: 999px) { .room[data-scene="card"] .caption { visibility: hidden; } } @media (max-aspect-ratio: 1/1) { .room[data-scene="winner"] .caption { bottom: 14dvh; } } /* 「結果へ」のボタンの上 */
+.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .caption { position: fixed; left: 50%; top: auto; bottom: 8dvh; margin: 0; transform: translateX(-50%); width: max-content; max-width: min(calc(100% - 20px), 40em); }
+.room[data-scene="card"] .caption { left: 25%; bottom: 3dvh; max-width: 48vw; font-size: clamp(1rem, 1.7vw, 2.2rem); } /* 旗の足元に重ねない */ @media (max-width: 999px) { .room[data-scene="card"] .caption { visibility: hidden; } } @media (max-aspect-ratio: 1/1) { .room[data-scene="winner"] .caption { bottom: 14dvh; } } /* 「結果へ」のボタンの上 */
 .room:not(.spectator) .kills { display: none; }
 .room:not(.spectator) .countdown { padding-bottom: 31dvh; }
 
@@ -271,6 +273,13 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .corner .seats :is(.crowd-join, .crowd-board) { color: #fff; --crowd-gold: #ffcf4a; } .corner .crowd-join { gap: 12px; } .corner .seats .crowd-join .qr { width: clamp(96px, 15vh, 190px); } .corner .seats .crowd-join strong { font-size: clamp(1rem, 1.3vw, 1.6rem); } .corner .seats .crowd-join p { font-size: clamp(.8rem, 1vw, 1.2rem); line-height: 1.4; }
 .corner .seats .crowd-board .note { color: #fff; } .corner .crowd-board .tags:is([data-size="s"], [data-size="xs"]) { display: none; } /* 9人からは、名札を並べると倒した表まで隠れるので、答えた人数と、割れ方の帯だけにする */
 .corner .crowd-board header { display: grid; justify-items: center; gap: 0; } .corner .seats .crowd-board .tags { --tag: .9rem !important; gap: 6px; }
+/* 縦長の画面では、横の幅が足りず、欄が縦に伸びる。QRコードの下に文を置き、投票の欄は字幕の上に横いっぱいに出す */
+@media (max-aspect-ratio: 1/1) { .corner .crowd-join { display: grid; justify-items: center; text-align: center; } .corner:has([data-now="true"]) { left: var(--edge); width: auto; bottom: 180px; } }
+/* 手元のスマホで観戦している時は、自分の画面のQRコードを読み取れないので、誘わない */
+@media (max-width: 560px) and (max-aspect-ratio: 1/1), (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .corner .seats:not([data-now="true"]) { display: none !important; } .corner .crowd-board { gap: 6px; } .corner .crowd-board header { display: flex; justify-content: center; gap: .8em; } .corner .crowd-board h2 { font-size: 1.1rem; } .corner .seats .crowd-board .note { font-size: .92rem; }
+  .corner .crowd-board .band { gap: 2px; height: 34px; } .corner .crowd-board .band div { min-width: 0; padding: 0 2px; gap: .2em; font-size: .72rem; }
+}
 .fans ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; } .fans li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 6px 10px; border-radius: 4px; background: #fff8; } .fans li.won { background: #ffe9a8; } .fans span[class] { color: var(--side-ink); font-weight: 900; } .fans em { margin-left: auto; font-style: normal; font-weight: 900; color: #8a4b00; }
 /* 作戦の答え合わせ */
 .paper > .answer { display: grid; gap: 10px; padding: 14px 16px; border: 2px dashed var(--ink); border-radius: 6px; } .paper > .answer h2 { font-size: 1.05rem; } .paper > .answer > .btn { justify-self: end; } .paper > .answer:has(> .btn) { grid-template-columns: 1fr auto; align-items: center; } .paper > .answer:has(> .btn) > :is(.note, .versus) { grid-column: 1 / -1; grid-row: 2; } /* ボタンは見出しの横。負けた側は理由が長く、下に置くと、固定したボタンに隠れる */

@@ -14,35 +14,41 @@ const all = (last) => [1, 2, 3, 4].map((n) => down("orange", n)).concat(down("or
 
 test("決着の後: 勝ち方を、最後の1人・逆転・大差・手榴弾・狙い撃ち・時間切れに分け、記録にある事実だけを一言で言う", () => {
   const of = (...a) => { const { look, line, star } = endingOf(won(...a), 1); return [look, line, star]; }, lost = (...n) => n.map((k) => down("blue", k));
-  assert.deepEqual(of([...lost(1, 2, 4, 5), ...all()]), ["alone", "最後まで残ったのは、3番だけ", 3]);
-  assert.deepEqual(of([...lost(1, 2), ...all()]), ["comeback", "2人差をひっくり返した", 3]);
-  assert.deepEqual(of(all()), ["rout", "5人とも、倒れずに勝った", 3]);
-  assert.deepEqual(of([...all({ cause: "frag", t: 40 }), down("blue", 1, { t: 41 })]), ["frag", "決めたのは、3番の手榴弾", 3]);
-  assert.deepEqual(of([down("orange", 1), ...lost(1), ...all({ cause: "snipe" }).slice(1)]), ["snipe", "決めたのは、3番の狙い撃ち", 3]);
-  assert.deepEqual(of([down("orange", 1), ...lost(1), ...all().slice(1)]), ["rout", "5人のうち4人が残った", 3]);
-  assert.deepEqual(of([down("orange", 1), down("orange", 2), ...lost(1, 2), ...all().slice(2)]), ["plain", "決めたのは、3番の一発", 3]);
-  assert.deepEqual(of([down("orange", 1)], { reason: "soldiers", left: { blue: 5, orange: 4 } }), ["time", "時間切れ。残った人数は、5対4", undefined]);
-  assert.equal(of([], { reason: "hp", early: true, left: { blue: 5, orange: 5 }, hp: { blue: 14, orange: 12 } })[1], "にらみ合いの判定。体力の合計は、14対12");
+  // 負けた人の画面にも同じ一言が出るので、どちらの軍のことかを必ず言う
+  assert.deepEqual(of([...lost(1, 2, 4, 5), ...all()]), ["alone", "最後まで残ったのは、青軍3番だけ", 3]);
+  assert.deepEqual(of([...lost(1, 2), ...all()]), ["comeback", "青軍が、2人差を逆転した", 3]);
+  assert.deepEqual(of(all()), ["rout", "青軍は5人とも、倒れずに勝った", 3]);
+  assert.deepEqual(of([...all({ cause: "frag", t: 40 }), down("blue", 1, { t: 41 })]), ["frag", "決めたのは、青軍3番の手榴弾", 3]);
+  assert.deepEqual(of([down("orange", 1), ...lost(1), ...all({ cause: "snipe" }).slice(1)]), ["snipe", "決めたのは、青軍3番の狙い撃ち", 3]);
+  assert.deepEqual(of([down("orange", 1), ...lost(1), ...all().slice(1)]), ["rout", "青軍は、5人のうち4人が残った", 3]);
+  assert.deepEqual(of([down("orange", 1), down("orange", 2), ...lost(1, 2), ...all().slice(2)]), ["plain", "決めたのは、青軍3番の一発", 3]);
+  assert.deepEqual(of([down("orange", 1)], { reason: "soldiers", left: { blue: 5, orange: 4 } }), ["time", "時間切れ。残った人数は、青軍5・橙軍4", undefined]);
+  assert.equal(of([], { reason: "hp", early: true, left: { blue: 5, orange: 5 }, hp: { blue: 14, orange: 12 } })[1], "にらみ合いの判定。体力の合計は、青軍14・橙軍12");
 });
 
 test("決着の後: 助けられて戻った兵士を数えに入れる。最後の1発が味方の手榴弾なら、だれが決めたとは言わない", () => {
   const back = endingOf(won([down("blue", 2, { t: 5 }), ...all()], { left: { blue: 5, orange: 0 }, rescue: { side: "blue", number: 2, t: 8 } }), 1);
-  assert.equal(back.line, "5人とも、最後に立っていた", "一度倒れているので「倒れずに」とは言わない");
+  assert.equal(back.line, "青軍は5人とも、最後に立っていた", "一度倒れているので「倒れずに」とは言わない");
   const own = endingOf(won([down("orange", 1), down("orange", 2), down("blue", 1), down("blue", 2), ...all({ own: true, cause: "frag", by: { side: "orange", number: 4 } }).slice(2)]), 1);
-  assert.equal(own.look, "plain"); assert.equal(own.line, "3人を残して勝った"); assert.equal(own.star, undefined);
+  assert.equal(own.look, "plain"); assert.equal(own.line, "青軍が、3人を残して勝った"); assert.equal(own.star, undefined);
   assert.equal(endingOf({ winner: null, reason: "draw", falls: [] }, 1), null);
 });
 
-test("決着の後: 1つの手榴弾で両軍が倒れた時は、まとめてから人数の差を数える。記録の順だけで「差をひっくり返した」と言わない", () => {
+test("決着の後: 1つの手榴弾で両軍が倒れた時は、まとめてから人数の差を数える。記録の順だけで「差を逆転した」と言わない", () => {
   const boom = (side, number, blast) => down(side, number, { t: 20, cause: "frag", ...(blast && { blast }), by: { side: "orange", number: 2 }, own: side === "orange" });
   for (const blast of [undefined, 7]) {
     const { look, line } = endingOf(won([boom("blue", 1, blast), boom("blue", 2, blast), boom("orange", 1, blast), boom("orange", 2, blast), ...[3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))]), 1);
-    assert.notEqual(look, "comeback", line); assert.doesNotMatch(line, /ひっくり返した/);
+    assert.notEqual(look, "comeback", line); assert.doesNotMatch(line, /逆転/);
   }
   const two = endingOf(won([boom("blue", 1, 7), boom("blue", 2, 7), ...[1, 2, 3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))]), 1);
-  assert.equal(two.line, "2人差をひっくり返した", "本当に差が付いた時は、今までどおり言う");
+  assert.equal(two.line, "青軍が、2人差を逆転した", "本当に差が付いた時は、今までどおり言う");
   const back = endingOf(won([boom("blue", 1, 7), boom("blue", 2, 7), ...[1, 2, 3, 4, 5].map((n) => down("orange", n, { t: 30 + n }))], { left: { blue: 4, orange: 0 }, rescue: { side: "blue", number: 1, t: 24 } }), 1);
-  assert.equal(back.line, "2人差をひっくり返した", "倒れた後に1人戻っても、付いた差は変わらない");
+  assert.equal(back.line, "青軍が、2人差を逆転した", "倒れた後に1人戻っても、付いた差は変わらない");
+});
+
+test("決着の後: 結果の画面で開き直しても、勝って残った兵士の番号が、記録だけから分かる", () => {
+  const some = (more) => endingOf(won([down("blue", 2), down("blue", 5), ...all()], more), 1).up;
+  assert.deepEqual(some({ left: { blue: 3, orange: 0 } }), [1, 3, 4]); assert.deepEqual(some({ left: { blue: 3, orange: 2 }, reason: "time" }), [1, 3, 4]);
 });
 
 test("決着の後: 同じ勝ち方が続いても、偶数と奇数の試合で、カメラの回る側が替わる", () => {

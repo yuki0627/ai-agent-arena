@@ -67,7 +67,7 @@ export class Finale {
     const decisive = (f) => f.events.findLast((e) => e[0] === "die" && (!winner || SIDES[f.units.find((u) => u[0] === e[1])?.[1]] !== winner)), frame = this.history.findLast(decisive), die = frame && decisive(frame), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
     if (die) { this.fall = spot(die[1]); if (this.fall) this.fall.blown = !this.calm && blown(frame, this.fall); this.by = die[3] ? spot(die[3]) : null; }
     this.body = () => { const u = die && stage.units.get(die[1]); return u?.dead ? u : null; }; // 倒れた後の体。手榴弾で宙を舞うと、倒れた所から離れていく
-    if (short || !this.history.length) { this.step = 3; stage.settleAll(); if (winner && stage.list(winner).length) this.gather(); this.salute(); stage.director.aside = true; done(); return; } // 兵士が届いていれば（答え合わせの後）、旗の場面に戻る
+    if (short || !this.history.length) { this.step = 3; stage.settleAll(); if (winner && stage.ready && !stage.units.size) stage.stand(winner, ending?.up ?? []); if (winner && stage.list(winner).length) this.gather(); this.salute(); stage.director.aside = true; done(); return; } // 兵士が届いていれば（答え合わせの後）、旗の場面に戻る
     if (!wiped) return void this.cheer();
     stage.rate = this.calm ? 1 : 0.32;
     stage.director.set("last", { point: this.point, by: this.by, body: this.body });

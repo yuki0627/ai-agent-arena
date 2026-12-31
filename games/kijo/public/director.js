@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.min.js";
 import { facing } from "./ending.js";
 import { Reel } from "./reel.js";
+import { FRAG } from "./shared/rules.js";
 import { FOCAL } from "./shared/view.js";
 
 const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * Math.atan(0.5 / FOCAL) * DEG }; // 操作する画面の位置
@@ -10,6 +11,8 @@ const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
 const MIDDLE = { x: 0, z: -1.05 }, TILTS = [0.42, 0.7, 1.05, 1.7, 2.8]; // TILTS = 見下ろす角度（高さ÷横の距離）の候補
 const BIG = 0.27; // 倒れる兵士の背の高さが、画面の高さのこれより小さくなるなら、撃った兵士は一緒に入れない
 export const CHEER = 3.8; // 旗の場面の長さ（秒）
+const SHUT = 0.19, PULLS = [1, 1.3, 1.7], TALLEST = 0.8, NET = 150; // NET: 高さの控えの、縦横の升目の数（2cm おき） ／ 物が画面のこの割合より多くをふさぐ構図は、避ける（寄っていく分を見込んで、実際の映像で25%を超えない値） ／ ふさがる時に、どれだけ引いてみるか（決着の1人は、大きく見せたいので、2つ目まで） ／ 机の上の、いちばん高い物より上
+const AROUND = FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
 const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
 // いちばん離れている2人。この2人が入れば、間の全員が入る
@@ -43,6 +46,12 @@ export class Director {
   }
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
+  // 手榴弾の落ちる所・爆発した所に寄る。まわりの兵士も、近い人から順に、入るだけ一緒に入れる
+  burst(spot, seconds) {
+    if (!this.free(2)) return;
+    const far = (u) => Math.hypot(u.x - spot.x, u.z - spot.z), near = this.men.filter((u) => far(u) < AROUND).sort((a, b) => far(a) - far(b)).map(({ x, z, y }) => ({ x, z, y }));
+    this.duel(() => spot, null, 2, seconds); this.shot.near = near;
+  }
   // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
   free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !this.holding && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
   get holding() { return !!this.shot?.prey && this.shot.t < HOLD; }
@@ -72,15 +81,19 @@ export class Director {
     return true;
   }
 
-  // 目の手前で、物が画面をふさいでいる割合（0〜1）。見せたい所は見えていても、手前の箱が画面の半分を隠すことがある
-  cover([ex, ey, ez], [ax, ay, az], aspect) {
-    const dx = ax - ex, dz = az - ez, far = Math.hypot(dx, dz) || 1, wide = Math.hypot(far, ay - ey) * 0.3 * Math.min(aspect, 1.9);
+  // 画面の中ほど（上の表示と下の字幕を除いた所）のうち、list の人より手前か、すぐ横にある物がふさぐ割合（0〜1）。見せたい所は見えていても、カップが画面の3割を隠すことがある。
+  // 画面を縦横に割った点ごとに、目から線を伸ばし、list の人の奥行きまでに物に当たるかを見る。足もとの低い物は数えない
+  // tops: 高さの控え。1回の構図選びの間に、同じ所を何度も調べない
+  cover({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, list, aspect, tops = new Float32Array(NET * NET).fill(-1)) {
+    const fx = ax - ex, fy = ay - ey, fz = az - ez, long = Math.hypot(fx, fy, fz) || 1, flat = Math.hypot(fx, fz) || 1, high = Math.tan(fov / 2 / DEG), low = Math.min(...list.map((p) => p.y ?? 0)) + 0.045;
+    const far = 1.1 * Math.max(...list.map((p) => ((p.x - ex) * fx + ((p.y ?? 0) + 0.05 - ey) * fy + (p.z - ez) * fz) / long));
+    const top = (x, z) => { const i = Math.round((x + 1.5) / 0.02), j = Math.round((z + 2.6) / 0.02); if (i < 0 || j < 0 || i >= NET || j >= NET) return this.height(x, z); const k = j * NET + i; return tops[k] < 0 ? (tops[k] = this.height(i * 0.02 - 1.5, j * 0.02 - 2.6)) : tops[k]; };
     let shut = 0;
-    for (const s of [-0.8, -0.4, 0, 0.4, 0.8]) for (const h of [0, 0.4]) {
-      const x = ax - (dz / far) * s * wide, z = az + (dx / far) * s * wide, y = ay + h * wide * 0.5;
-      for (let k = 0.04; k < 0.72; k += 0.06) if (this.height(mix(ex, x, k), mix(ez, z, k)) > mix(ey, y, k)) { shut++; break; }
+    for (const v of [0.5, 0.35, 0.19, 0.04, -0.12, -0.27, -0.43, -0.58]) for (let i = 0; i < 20; i++) {
+      const u = ((i + 0.5) / 10 - 1) * aspect * high, w = v * high, dx = fx / long - (fz / flat) * u - ((fx * fy) / (flat * long)) * w, dy = fy / long + (flat / long) * w, dz = fz / long + (fx / flat) * u - ((fz * fy) / (flat * long)) * w;
+      for (let k = Math.max(0.04, dy < 0 ? (ey - TALLEST) / -dy : 0); k < far; k += 0.02) { const y = ey + dy * k, h = y > 0 ? top(ex + dx * k, ez + dz * k) : 9; if (h > y) { if (y > 0 && h > low) shut++; break; } }
     }
-    return shut / 10;
+    return shut / 160;
   }
   // p の兵士が、上の表示と下の字幕を除いた、見やすい枠に入るか
   framed({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p, aspect) {
@@ -107,25 +120,27 @@ export class Director {
   // must の全員が、物に隠れず、見やすい枠に入る向きと高さを選ぶ。無ければ null。
   // want（撃った兵士など。先に書いた人ほど大事）は、入れても must の全員が大きく写って、足もとまで見える時だけ、一緒に入れる。near に近い向き（ふだんは右の横から。青が左、橙が右）を優先し、低い所から見えなければ、上から見下ろす
   // from（運ばれる兵士が倒れていた所）は、同じ向きから寄った時に、なるべく見えるようにする
-  compose(must, want, aspect, near = null, from = null) {
-    const big = BIG * Math.min(1, aspect * 1.6); // 細長い画面では、1人だけを映しても小さくなる
+  // 物が画面を大きくふさぐ向き（SHUT）は避け、want を減らしても、少し引いてもだめな時だけ、いちばんふさがない向きにする
+  compose(must, want, aspect, near = null, from = null, large = BIG) {
+    const big = large * Math.min(1, aspect * 1.6), tops = new Float32Array(NET * NET).fill(-1); let spare = null; // 細長い画面では、1人だけを映しても小さくなる
     for (let n = want.length; n >= 0; n--) {
       const list = [...must, ...want.slice(0, n)], [a, b] = ends(list), m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = a === b;
       let best = null, least = 1e9;
-      for (let i = 0; i < 24; i++) for (const tilt of TILTS) {
-        const side = (i / 24) * Math.PI * 2, view = this.stand(a, b, { side, tilt }, aspect), { eye, at } = view, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
-        let cost = off * 0.9 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 1.1;
+      for (const pull of must.some((p) => p.last) ? PULLS.slice(0, 2) : PULLS) for (let i = 0; i < 24 && (pull === 1 || !(best?.shut <= SHUT)); i++) for (const tilt of TILTS) { // ふだんの向きに近い順に調べると、残りの多くは、物を調べずに済む
+        const side = base + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 12, back = pull * (one && a.blown ? 1.35 : 1), view = this.stand(a, b, { side, tilt, back }, aspect), { eye } = view, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
+        let cost = off * 0.9 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 1.1, shut = 0;
         if (cost >= least || (n && must.some((p) => this.tall(view, p) < big)) || !list.every((p) => this.framed(view, p, aspect) && this.sees(eye, p, 0.09) && this.sees(eye, p, 0.05))) continue;
         const part = must.some((p) => !this.sees(eye, p, 0.015) || (p.head && !this.sees(eye, { ...p.head, y: p.y }, 0.02))); // 足もとか、倒れた後の頭が、物に隠れる
         if (n && part) continue;
         cost += (part ? 4 : 0) + (from && !this.sees(this.stand(from, from, { side, tilt }, aspect).eye, from, 0.04) ? 4 : 0);
         for (const p of must) cost += (this.crossed(eye, p) ? 3 : 0) + (this.hazy(eye, p) ? 1.5 : 0);
-        if (cost < least) cost += this.cover(eye, at, aspect) * 9;
-        if (cost < least) { least = cost; best = { a, b, side, tilt }; }
+        if (cost < least) { shut = this.cover(view, list, aspect, tops); cost += shut * 6 + (shut > SHUT ? 6 + shut * 20 : 0); }
+        if (cost < least) { least = cost; best = { a, b, side, tilt, back, shut }; }
       }
-      if (best) return best;
+      if (best?.shut <= SHUT) return best;
+      if (best && !(spare?.shut <= best.shut)) spare = best;
     }
-    return null;
+    return spare;
   }
   // 手榴弾で倒れる1人は、宙を舞う分だけ引いておく（blown）
   stand(a, b, { side, tilt, back = a === b && a.blown ? 1.35 : 1 }, aspect) {
@@ -177,7 +192,7 @@ export class Director {
     // 倒れる瞬間は、倒れる兵士へゆっくり寄る。もう一度の時は、反対側に回る。どちらも、撃った兵士を一緒に入れる
     if (this.mode === "last" || this.mode === "replay") {
       const again = this.mode === "replay", p = this.info.point() ?? MIDDLE, by = this.info.by ? [this.info.by] : [];
-      const v = (this.info.view ??= this.info.film?.view ?? this.compose([p], by, aspect, again ? (this.side ?? this.around(p)) + 2.4 : null) ?? this.above([p], aspect));
+      const v = (this.info.view ??= this.info.film?.view ?? this.compose([{ ...p, last: true }], by, aspect, again ? (this.side ?? this.around(p)) + 2.4 : null) ?? this.above([p], aspect));
       if (!again) this.side = v.side;
       const g = this.stand(v.a, v.b, v, aspect), body = !this.calm && this.info.body?.();
       if (body && (p.blown || !this.framed(g, { ...body, y: body.y - 0.07 }, aspect))) { // 手榴弾で宙を舞う体と、倒れて画面の端にはみ出す体は、カメラの場所を変えずに、目で追う。手前へ飛んで来た時に大きく振り向かないよう、追う幅には限りがある
@@ -217,18 +232,26 @@ export class Director {
     if (s.t > s.seconds) { this.shot = null; this.rest = s.weight > 1 ? 2.2 : 0; return w; }
     if (s.to) { // 運ばれる兵士・落ちてくる物。物の上を越えていくので、行き先が見える向きに決めたら、最後まで追う
       const p = s.point(); for (const say of s.says.splice(0)) say();
-      s.view ??= this.compose([s.to], [], aspect, null, s.from) ?? this.above([s.to], aspect);
+      if (!s.view) { const v = this.compose([s.to], [], aspect, null, s.from); s.view = v ? { ...v, back: v.tilt > 1 ? 0.92 : 1 } : this.above([s.to], aspect); } // 引く分は、back() で決まっている。見下ろす時は遠くなるので、少し寄る
       return { ...this.stand(p, p, { ...s.view, side: s.view.side + s.t * 0.03, back: (s.view.back ?? 1) * s.back() }, aspect), quick: 7, free: true, cut: s !== from };
     }
-    const men = [s.a(), s.b?.()].filter(Boolean), a = men[0], b = men[1] ?? a, fresh = !s.view;
+    const fresh = !s.view;
+    if (fresh && s.near && (s.view = this.compose([s.a()], s.near, aspect, null, null, 0.13))) { const { a: p, b: q } = s.view; s.a = () => p; s.b = () => q; }
+    const men = [s.a(), s.b?.()].filter(Boolean), a = men[0], b = men[1] ?? a;
     const seen = () => this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect); // ゆっくり回る分も入れた、実際に映す位置
-    // 動いて物の陰に入ったか、見える向きが無い時は、無理に寄らず、全体に戻る
-    if (s.view) { const now = seen(); s.hidden = men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) ? 0 : s.hidden + dt; }
-    if (fresh) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
+    // 兵士が走って、手前の物が画面をふさぐようになったら、見える向きへ切り替える。カメラが物の中に入りそうな時は、すぐに
+    const shut = s.view ? this.cover(seen(), men, aspect) : 0, most = Math.max(0.24, (s.view?.shut ?? 0) + 0.02); let turned = false;
+    if (shut > most && !this.reel.busy(this.clock, 1) && s.t - (s.since ?? 0) > (shut > 0.5 ? 0.2 : HOLD)) {
+      const v = s.prey ? this.compose([a], men.slice(1), aspect) : this.compose(men, [], aspect); s.since = s.t;
+      if (v?.shut <= SHUT && !(s.b && v.a === v.b)) { s.view = { ...v, side: v.side - s.t * 0.03 }; turned = true; s.hidden = -0.8; } // 切り替えてすぐには、離れない
+    }
+    // 動いて物の陰に入ったか、手前の物が画面をふさいだままか、見える向きが無い時は、無理に寄らず、全体に戻る
+    if (s.view) { const now = seen(); s.hidden = turned || (men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) && shut <= most) ? Math.min(0, s.hidden + dt) : s.hidden + dt; }
+    if (fresh && !s.near) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
     if (fresh && s.prey && s.view && s.view.a === s.view.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
-    if (!s.view || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
+    if (!s.view || (fresh && !s.prey && s.view.shut > 0.25) || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
     const g = seen(), [x, y, z] = g.eye; // 遠い時や、行く途中に物がある時は、通り抜けずに切り替える
-    return { ...g, quick: 3.8, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };
+    return { ...g, quick: 3.8, free: true, cut: turned || (fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0))) };
   }
   // どの向きからも一緒に見えない時は、真上に近い所から、全員が枠に入るまで引く
   above(men, aspect) {
