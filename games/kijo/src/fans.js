@@ -20,6 +20,7 @@ export class Fans {
     this.line = Promise.resolve(); // 観客席への頼みごとは、順番どおりに1つずつ
     this.likes = new Set(); // だれかの推しになっている兵士
     this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
+    this.left = new Set(); this.soon = null; // left: 片付けが、まだ届いていない投票や予想の番号 ／ soon: 勝つ方の予想を、もうすぐ開く待ち時間
   }
   run(work) { return (this.line = this.line.then(work).catch((e) => console.error("kijo_fans_error", e?.name))); }
   later(ms, work) { const id = setTimeout(() => { this.timers.delete(id); work(); }, ms); this.timers.add(id); return id; }
@@ -39,7 +40,7 @@ export class Fans {
   // 試合の途中で、勝つ方を予想してもらう。推しが倒れた人も、途中から来た人も答えられる。見ている人がいなければ、すぐ片付ける
   guess(no) {
     const id = `win-${no}`;
-    this.later(SEEN, () => { const poll = this.hold(id); this.run(async () => {
+    this.soon = this.later(SEEN, () => { const poll = this.hold(id); this.run(async () => {
       if (!poll.live()) return;
       const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: "当たったら1点", options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
       if (!poll.live()) return;
@@ -56,10 +57,12 @@ export class Fans {
   }
   // 途中で聞く投票と予想は、一度に1つだけ。put() で片付ける。片付けた後と、次へ進んだ後（settle）は live() が false になり、順番や返事を待っていた続きは、何もしない
   hold(id) {
-    const put = () => { if (this.voted === put) this.voted = null; return this.crowd.clear(id); };
+    const put = () => { if (this.voted === put) this.voted = null; this.left.add(id); return this.clean(id); };
     this.voted = put; return { put, live: () => this.voted === put };
   }
-  putAway() { const put = this.voted; this.voted = null; if (put) this.run(put); }
+  // 観客席は、届かなかった時に null を返す（例外にはしない）。届くまで番号を left に残し、次へ進む時に、もう一度片付ける
+  async clean(id) { if (this.left.has(id) && await this.crowd.clear(id)) this.left.delete(id); }
+  putAway() { const put = this.voted, again = [...this.left]; this.voted = null; for (const id of again) this.run(() => this.clean(id)); if (put) this.run(put); }
   // 机に落とす物の投票。見ている人がいなければ、すぐ done(null)。始まったら begin()、決まったら done(物)。done が true を返した（本当に落とした）時だけ、結果をスマホに出す。同じ票数なら抽選
   // 落ちる所は、だれも選べない。スマホにも「両軍の間に落ちる」とだけ書く
   // used は、この試合でもう落ちた物。次の投票では選べない
@@ -93,7 +96,7 @@ export class Fans {
   }
   // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ
   end(no, best, winner, wait, next) {
-    this.shut(); // まだ予想を受け付けていたら、勝ち負けが出る前に締め切る
+    clearTimeout(this.soon); this.shut(); // これから開くはずだった予想は、やめる。もう受け付けていたら、勝ち負けが出る前に締め切る
     const show = () => {
       this.rest = null;
       return this.run(async () => {
