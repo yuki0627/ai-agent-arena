@@ -48,6 +48,12 @@ export class Director {
     }
     return shut / 10;
   }
+  // p の兵士が、上の表示と下の字幕を除いた、見やすい枠に入るか
+  framed({ eye: [ex, ey, ez], at: [ax, ay, az], fov }, p, aspect) {
+    const fx = ax - ex, fy = ay - ey, fz = az - ez, long = Math.hypot(fx, fy, fz) || 1, flat = Math.hypot(fx, fz) || 1, dx = p.x - ex, dy = 0.07 - ey, dz = p.z - ez;
+    const deep = (dx * fx + dy * fy + dz * fz) / long, right = (dz * fx - dx * fz) / flat, up = (dy * flat - ((dx * fx + dz * fz) / flat) * fy) / long, tall = deep * Math.tan(fov / 2 / DEG);
+    return deep > 0 && Math.abs(right) < tall * aspect * 0.84 && up < tall * 0.52 && up > -tall * 0.62;
+  }
   // 目から p までの間に、煙幕があるか
   hazy([ex, ey, ez], p) {
     const dx = p.x - ex, dz = p.z - ez, long = dx * dx + dz * dz || 1;
@@ -59,8 +65,8 @@ export class Director {
     const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = Math.hypot(a.x - b.x, a.z - b.z) < 0.01;
     let best = null, least = 1e9;
     for (let i = 0; i < 24; i++) for (const tilt of [0.42, 0.7, 1.05]) {
-      const side = (i / 24) * Math.PI * 2, { eye, at } = this.stand(a, b, { side, tilt }, aspect, back), off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
-      let cost = off * 1.1 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 0.9;
+      const side = (i / 24) * Math.PI * 2, view = this.stand(a, b, { side, tilt }, aspect, back), { eye, at } = view, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
+      let cost = off * 1.1 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 0.9 + (this.framed(view, a, aspect) ? 0 : 5) + (this.framed(view, b, aspect) ? 0 : 4);
       if (cost >= least) continue;
       cost += (this.sees(eye, a) ? 0 : 12) + (this.sees(eye, b) ? 0 : 7) + (this.sees(eye, a, 0.015) ? 0 : 1.6) + (this.sees(eye, b, 0.015) ? 0 : 1.2) + (this.hazy(eye, a) ? 3 : 0);
       if (cost < least) cost += this.cover(eye, at, aspect) * 9;
@@ -139,7 +145,7 @@ export class Director {
     if (s.t > s.seconds) { this.shot = null; this.rest = s.weight > 1 ? 2.2 : 0; return w; }
     if (s.a) {
       const a = s.a(), b = s.b();
-      if (s.view) { const { eye, at } = this.stand(a, b, s.view, aspect); s.hidden = this.sees(eye, a) && this.sees(eye, b) && this.cover(eye, at, aspect) < 0.35 ? 0 : s.hidden + dt; }
+      if (s.view) { const now = this.stand(a, b, s.view, aspect), { eye, at } = now; s.hidden = this.framed(now, a, aspect) && this.framed(now, b, aspect) && this.sees(eye, a) && this.sees(eye, b) && this.cover(eye, at, aspect) < 0.35 ? 0 : s.hidden + dt; }
       const again = s.hidden > 0.5; // 動いて物の陰に入った。見える向きへ切り替える
       if (!s.view || again) { s.view = this.pick(a, b, aspect); s.hidden = again ? -1.5 : 0; }
       const g = this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect), far = this.eye.distanceTo(V.set(...g.eye)), cut = (again || (s.fresh && s.jump)) && far > 0.3; s.fresh = false;
