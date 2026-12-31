@@ -32,8 +32,8 @@ export function answerShow({ view, stage, done }) {
     if (over) return;
     step++;
     if (step === 0) {
-      const long = Math.max(...Object.values(view.answer.texts).map((t) => t.length)); // 読み終わる時間を、文の長さに合わせる
-      return put(Math.min(16, 5 + long / 14), h("h2", {}, "作戦の答え合わせ"), h("div", { class: "scripts" }, view.answer.need.map((s) => paperOf(view, s))));
+      const long = Math.max(...Object.values(view.answer.texts).map((t) => t.length)); // 動かない画面なので、長い文でも5秒まで。文は、後で結果の紙でも読める
+      return put(Math.min(5, 4 + long / 60),h("h2", {}, "作戦の答え合わせ"), h("div", { class: "scripts" }, view.answer.need.map((s) => paperOf(view, s))));
     }
     const s = scenes[step - 1];
     if (s) {
@@ -45,6 +45,7 @@ export function answerShow({ view, stage, done }) {
     if (step === scenes.length + 1 && best) { el.classList.add("scene"); return put(6, h("div", { class: `order best ${best.side}` }, h("small", {}, "いちばん多く倒した命令"), h("b", {}, `${best.when} → ${best.do}`), h("em", {}, `${view.sides[best.side].name}　合わせて${best.downs}人`))); }
     end();
   }
+  el.addEventListener("click", (e) => { if (step === 0 && !e.target.closest("button")) go(); }); // 文だけの間は、どこを押しても進む
   go();
   return { el, end };
 }

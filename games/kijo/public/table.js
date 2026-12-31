@@ -45,10 +45,10 @@ export async function loadTable(base, look) {
     shade.receiveShadow = true; shade.renderOrder = 1;
     root.add(mesh, shade);
   }
-  // 部屋の奥。背景の絵を、大きな筒の内側に貼る
-  const room = new T.Mesh(new T.CylinderGeometry(6, 6, 7, 48, 1, true), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: shared,
-    vertexShader: "varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-    fragmentShader: "uniform sampler2D night; uniform vec2 sky; uniform vec3 dim; varying vec2 u; void main(){ vec3 c = texture2D(night, vec2(u.x * 4., u.y), 2.).rgb; gl_FragColor = vec4(pow(c, vec3(sky.x)) * sky.y * smoothstep(.02, .4, u.y) + dim, 1.); }" }));
+  // 部屋の奥。背景の絵を、大きな筒の内側に貼る。筒の下のふたが、ぼけた床になる（無いと、机の端の外が真っ黒に抜ける）。床の色は、背景の絵を1色にならした物
+  const room = new T.Mesh(new T.CylinderGeometry(6, 6, 7, 48, 1), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: shared,
+    vertexShader: "varying vec2 u; varying vec3 p; void main(){ u = uv; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+    fragmentShader: "uniform sampler2D night; uniform vec2 sky; uniform vec3 dim; varying vec2 u; varying vec3 p; void main(){ float y = p.y / 7. + .5; vec3 c = pow(texture2D(night, vec2(u.x * 4., y), 2.).rgb, vec3(sky.x)), f = pow(textureLod(night, vec2(.5), 9.).rgb, vec3(sky.x)) * mix(.13, .3,smoothstep(1.5, 6., length(p.xz))); gl_FragColor = vec4(mix(f, c, smoothstep(.02, .4, y)) * sky.y + dim, 1.); }" }));
   room.position.set(0, 1.4, -1.2); room.renderOrder = -100; root.add(room);
   let next = 0;
   return {

@@ -88,10 +88,13 @@ test("勝敗を分けたこと: 戻った1人を足して、人数を数える",
   assert.equal(of(falls, { rescue }), "31秒、橙2番の銃撃で3対2に逆転", "青が5人から2人減り、1人戻って4対3とした後");
   assert.doesNotMatch(of(falls), /逆転/, "救助が無ければ、並んだだけ");
   const six = [1, 2, 3, 4, 5, 1].map((n, i) => down("blue", 5 + i * 5, n, 1 + (i % 5)));
-  assert.equal(of(six, { rescue: { t: 14, side: "blue", number: 1 } }), "のべ6人が、物の陰に入らずに撃たれた");
-  // 同じ事実を「のべ6人が」と「倒れた6人とも」のように、2回言わない
+  assert.equal(of(six, { rescue: { t: 14, side: "blue", number: 1 } }), "倒れた6回とも、物の陰に入らずに撃たれた");
+  // 5人の軍が「6人」と読めないように、2回倒れた兵士がいる時は、人数でなく回数で言う。同じ事実を2回言わない
   const last = { winner: "orange", reason: "wipeout", left: {}, hp: {}, sides: { blue: { used }, orange: { used } }, falls: six.map((f, i) => ({ ...f, ...(i < 3 && { cause: "frag", t: f.t + i }) })), rescue: { t: 14, side: "blue", number: 1 } };
-  for (const falls of [six, last.falls]) { const main = review({ ...last, falls }, "blue", "human").text, more = detailsOf({ ...last, falls }, "blue"); assert.match(main, /^のべ/); assert.ok(!more.some((x) => /^倒れた\d人/.test(x)), [main, ...more].join(" ／ ")); }
+  for (const falls of [six, last.falls]) { const main = review({ ...last, falls }, "blue", "human").text, more = detailsOf({ ...last, falls }, "blue"); assert.match(main, /^倒れた6回/); assert.ok(!more.some((x) => /^倒れた/.test(x)), [main, ...more].join(" ／ ")); }
+  assert.equal(review(last, "orange", "human").text, "手榴弾で3回倒した");
+  const early = { ...last, falls: [down("orange", 1, 1), down("orange", 2, 2), ...falls.filter((f) => f.side === "blue").slice(0, 2), ...[1, 3, 4, 5].map((n, i) => ({ ...down("blue", 40 + i, n, 1 + i), cause: "snipe" }))] };
+  const told = [review(early, "blue", "human").text, ...detailsOf(early, "blue")]; assert.match(told.join(" ／ "), /倒れた6回のうち4回は、狙い撃ちで倒れた/); assert.doesNotMatch(told.join(" ／ "), /6人/);
 });
 
 test("実況: 救助と復帰を読む。1人戻った後は、また残りひとりになった時にも読む", () => {

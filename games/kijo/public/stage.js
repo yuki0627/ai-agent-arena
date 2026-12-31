@@ -156,6 +156,8 @@ export class Stage {
     POINT.applyMatrix4(this.cam.projectionMatrix);
     return [((POINT.x + 1) / 2) * this.W, ((1 - POINT.y) / 2) * this.H, depth];
   }
+  // その兵士の体が、画面の中に写っているか
+  onscreen(u) { const p = this.screen(u.x, u.y + this.tall * 0.5, u.z); return !!p && p[0] > 0 && p[0] < this.W && p[1] > 0 && p[1] < this.H; }
   // 画面の点が指している、机の上の場所
   ground(px, py) {
     const from = this.cam.position, d = POINT.set((px / this.W) * 2 - 1, 1 - (py / this.H) * 2, 0.5).unproject(this.cam).sub(from).normalize();
