@@ -137,6 +137,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (action === "config") return this.configure(role, body);
     if (action === "start") return this.start(role);
     if (action === "move") return this.humanMove(role, body);
+    if (action === "standin") return this.standIn(role, body);
     if (action === "rematch") {
       if (role !== "spectator" && this.hosted()) throw new HttpError(409, "hosted", "次の試合は、会場の画面から始めます");
       return this.rematch(body);
@@ -227,12 +228,21 @@ export class LiarsDiceRoom extends DurableObject {
     await this.commit();
   }
 
+  // 手番の人が戻らない時に、観戦（ホスト）が、練習プログラムに1手だけ代わりをさせる。次の番までに戻れば、続きは本人が指せる
+  async standIn(role, { rev }) {
+    const r = this.room, side = r.game?.turn;
+    if (role !== "spectator") throw new HttpError(403, "forbidden", "代わりに進められるのは、観戦用のURLだけです");
+    if (r.game?.phase !== "bidding" || r.config.sides[side].kind !== "human" || rev !== r.rev) throw new HttpError(409, "stale", "もう次の場面に進んでいます");
+    this.apply(side, programMove(r.game, side, secureRandom), { fallback: true, reason: "席を外している" });
+    await this.commit();
+  }
+
   /* ---------- 進行 ---------- */
   apply(side, move, auto) {
     const r = this.room, st = r.stats, { state } = play(r.game, side, move);
     const said = move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge;
     if (auto) said.auto = auto;
-    if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
+    if (r.config.sides[side].kind === "human" && !auto) said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
     st.moves += 1; st.rounds = state.history.length;
     if (state.phase !== "bidding") r.openedAt = Date.now(); // 画面が、ダウトから判定までの順番を合わせるための時刻
     if (state.phase === "match_over") st.endedAt = Date.now();

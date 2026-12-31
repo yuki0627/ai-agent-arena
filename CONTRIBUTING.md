@@ -144,6 +144,7 @@ sfx.play("count", { rate: 1.2, delay: 0.3, pan: -0.5, volume: 0.6 }); // 高さ�
 sfx.stop();     // 鳴っている効果音を全部止める
 bgm.hush(2);    // 2秒だけ BGM を消す（見せ場の前の静けさ）
 bgm.level(0.6); // 場面に合わせて BGM を小さくする（0〜1）
+sound.close();  // createSound の返り値の close。自分の番や見せ場で、開いたままの「音」のパネルを閉じる（12秒触らない時は、自動で閉じる）
 if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
 ```
 

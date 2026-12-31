@@ -6,7 +6,7 @@ import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { QUOTA_ID } from "./quota.js";
 import { PRESETS } from "../public/presets.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|rematch|vote|voice\/[\w-]{1,24})$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|standin|rematch|vote|voice\/[\w-]{1,24})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 // 部屋を作る回数の上限。kind は "room"（対戦ルームを作る）か "watch"（いま1試合見る）。

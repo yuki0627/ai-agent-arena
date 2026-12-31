@@ -16,6 +16,7 @@ import { createSound } from "/sound.js";
 import { createTricks } from "/tricks.js";
 
 const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
+const AWAY_MS = 60000; // 人の番がこれだけ続いたら、会場の画面に「代わりに1手進める」を出す（画面を閉じた時は、すぐ出す）
 // ダウトの後に見せる順番: 0 ダウト！、1 サイコロを開ける、2 数える、3 判定と勝者、4 優勝。実況がその文を読み始めた時か、plan（reveal.js）の時刻に進む。「カップを1つずつ開ける」の時は、1 の間に1つずつ開く
 const STAGE = { open: 1, count: 2, verdict: 3, winner: 4 }, END = 4;
 const peekKey = "liars-dice:hide-answers"; // 観戦画面で、出目と本当・ウソを開けるまで隠すか
@@ -25,7 +26,7 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
@@ -37,8 +38,11 @@ export function enterRoom(root, roomId, role, token) {
   const audio = createSound({ audience: watching, sfx: { base: `${BASE}/sfx/` }, voice: { hello: HELLO, onoff: () => { if (reading) said(); }, onidle: () => said(), get: (line, signal) => sound(line.id, signal) } }), { voice, sfx, bgm } = audio;
   // 読み終わったことを部屋に知らせる（待つ設定の時だけ、部屋が使う）
   function said() { if (reading) tell({ type: "read", rev: reading }); reading = 0; }
-  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => { chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
-  function label() { if (peek) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
+  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => {
+    // 人が戦っている時は、押し間違いで両者の出目が会場に出ないよう、もう一度押してもらう
+    if (hidden && v && SIDES.some((s) => v.players[s].kind === "human") && !sure) { sure = setTimeout(() => { sure = 0; label(); }, 4000); peek.textContent = "👀 もう一度押すと、両者の出目が見えます"; return; }
+    clearTimeout(sure); sure = 0; chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
+  function label() { if (peek && !sure) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
   label();
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
@@ -50,6 +54,7 @@ export function enterRoom(root, roomId, role, token) {
   // 自動で進むはずの場面（AI・練習プログラムの番、公開中）で更新が途絶えたら、問い合わせる。サーバーは、その時に止まった進行も直す。
   function watchStall() {
     clearTimeout(stall);
+    if (watching && v.phase === "bidding" && v.players[v.game.turn].kind === "human") { const { rev } = v; stall = setTimeout(() => { slow = rev; if (v.rev === rev) drawPanel(); }, AWAY_MS); return; }
     if (v.phase !== "reveal" && !(v.phase === "bidding" && v.players[v.game.turn].kind !== "human")) return;
     stall = setTimeout(() => { nudge(); watchStall(); }, STALL_MS + (v.phase === "reveal" ? planOf().next - 6600 : 0));
   }
@@ -101,7 +106,7 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game; if (!prev || !g || prev.rev === v.rev) return;
     if (doubted) {
       const { by } = g.history.at(-1).challenge;
-      sfx.stop(); bgm.hush(3); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
+      audio.close(); sfx.stop(); bgm.hush(3); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
     }
     if (v.phase !== "bidding") return;
     if (prev.matchNo !== v.matchNo || prev.game?.round !== g.round) {
@@ -112,7 +117,7 @@ export function enterRoom(root, roomId, role, token) {
       const high = (b) => b.count * 2 >= g.total;
       sfx.play("bid"); if (high(g.bids.at(-1)) && !g.bids.slice(0, -1).some(high)) sfx.play("high", { delay: 0.15 });
     }
-    if (v.options && !prev.options) { sfx.play("turn", { delay: 0.4 }); buzz(60); }
+    if (v.options && !prev.options) { audio.close(); sfx.play("turn", { delay: 0.4 }); buzz(60); }
   }
   function reveal(step) {
     const g = v.game, r = g.history.at(-1), won = watching || r.winner === role;
@@ -192,9 +197,11 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game;
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
     const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
-    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
+    const away = watching && v.phase === "bidding" && v.players[g.turn].kind === "human" && (!v.players[g.turn].connected || slow === v.rev);
+    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
-    fill(panel, done ? summary() : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
+    const { rev } = v;
+    fill(panel, done ? summary() : away ? [h("p", { class: "note" }, `${nameOf(g.turn)}の手を待っています。同じURLを開き直せば、続きから遊べます。`), press("練習プログラムが代わりに1手進める", "small plain", () => post("standin", { rev }))] : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
   }
 
   // 試合前の観戦画面に出す、観客の予想の入口。スクリーンに映せば、スマホで読み取って参加できる

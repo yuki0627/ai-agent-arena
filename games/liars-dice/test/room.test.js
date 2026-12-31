@@ -255,6 +255,13 @@ t("仕掛け: 最初はオン。観戦者だけが変えられ、全員の画面
   await r.post("spectator", "start"); while (r.obj.room.game.phase === "bidding") await r.ring();
   const h = r.obj.room.game.history[0], plan = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks: on }); a.equal(r.ctx.alarmAt - Date.now(), plan.next); a.deepEqual((await r.send("GET", "state", "audience", null)).body.story.doubt.wait, plan.at.slice(2));
 });
+t("席を外した人の代わり: 観戦者だけが、いまの場面を1手だけ進められる。戻れば本人が続けられる", async () => {
+  const r = await makeRoom(makeServer(), { blue: human("A"), red: human("B") }), go = (role, rev) => r.post(role, "standin", { rev }); a.equal((await go("spectator", 1)).status, 409); await r.post("spectator", "start");
+  const { rev, game } = await r.state("spectator"), foe = other(game.turn); for (const role of ["blue", "red"]) a.equal((await go(role, rev)).status, 403); a.equal((await go("spectator", rev - 1)).status, 409);
+  const v = (await go("spectator", rev)).body; a.equal(v.game.bids.length, 1); a.equal(v.game.bids[0].auto.reason, "席を外している"); a.equal((await go("spectator", rev)).status, 409, "2度押しで2手進まない");
+  a.equal((await r.move(foe, { action: "doubt" })).status, 200);
+  const p = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }); await p.post("spectator", "start"); a.equal((await p.post("spectator", "standin", { rev: (await p.state("spectator")).rev })).status, 409);
+});
 t("設定: 観戦者と本人が別の項目を同時に変えても、両方が残る", async () => {
   const r = await makeRoom(makeServer(), { blue: ai("A", "元の作戦") });
   await Promise.all([r.post("spectator", "config", { blue: { kind: "human" } }), r.post("blue", "config", { strategy: "新しい作戦" }), r.post("spectator", "config", { mode: "dice" })]);

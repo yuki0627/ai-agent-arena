@@ -5,7 +5,7 @@ import { createVoice } from "./voice.js";
 
 // audience: 会場で映す画面なら true。最初から鳴るのは、この画面だけ
 // voice・sfx・bgm: それぞれの部品に渡す設定。voice を省くと、声なし
-// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品、end() = 部屋に入れなくなった時に全部止める
+// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品、close() = パネルを閉じる（見せ場や自分の番で、画面を隠さないため）、end() = 部屋に入れなくなった時に全部止める
 export function createSound({ audience = false, voice: voiceOptions = null, sfx: sfxOptions, bgm: bgmOptions = {} }) {
   if (!document.querySelector('link[href="/sound.css"]')) document.head?.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/sound.css" }));
   const voice = voiceOptions && createVoice({ audience, ...voiceOptions }), sfx = createSfx({ audience, ...sfxOptions }), bgm = createBgm({ audience, ...bgmOptions });
@@ -22,6 +22,9 @@ export function createSound({ audience = false, voice: voiceOptions = null, sfx:
   addEventListener("click", (e) => { if (el.open && !el.contains(e.target)) el.open = false; });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && el.open) { el.open = false; head.focus(); } });
   addEventListener("visibilitychange", () => setTimeout(draw, 300)); // スマホは、裏に回ると音の出口を閉じることがある
+  // 開いたまま忘れると、ゲームの画面を隠し続ける。しばらく触らなければ閉じる
+  let idle = 0; const close = () => { el.open = false; }, touch = () => { clearTimeout(idle); if (el.open) idle = setTimeout(close, 12000); };
+  for (const type of ["toggle", "input", "click", "keydown"]) el.addEventListener(type, touch);
   draw();
-  return { el, voice, sfx, bgm, end() { voice?.hush(); sfx.stop(); bgm.end(); } };
+  return { el, voice, sfx, bgm, close, end() { voice?.hush(); sfx.stop(); bgm.end(); } };
 }
