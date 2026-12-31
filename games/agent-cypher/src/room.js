@@ -1,0 +1,338 @@
+// 1部屋 = 1 Durable Object。参加者と作戦の保存、進行、戦闘の計算、配信を受け持つ。
+// 戦闘は始まりの合図の時に最後まで計算し、記録を配る。各画面は同じ記録を、同じ開始時刻に合わせて再生する。
+import { DurableObject } from "cloudflare:workers";
+import { STATS, simulate, validStats } from "../public/engine.js";
+import { STANDARD_LOADOUT, TYPES, practiceBot } from "../public/presets.js";
+import { MAX_TEXT, wordRules } from "../public/rules.js";
+import { showMs } from "../public/timeline.js";
+import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
+import { CUP_SIZE, EDIT_MS, advance, newCup, shuffle } from "./cup.js";
+import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
+import { buildView } from "./view.js";
+
+// 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
+export const QUOTA_ID = "__agent_cypher_quota__";
+export const KEEP_MS = 7 * 86400000; // 使われなくなってから、部屋を消すまで
+const LEAD_MS = 1200, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
+const secure = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+const no = (status, code, message) => new HttpError(status, code, message);
+
+const cleanName = (t) => t.normalize("NFC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
+export function readName(value) {
+  if (typeof value !== "string") throw no(400, "bad_name", "名前を入れてください");
+  const name = cleanName(value);
+  if (!name) throw no(400, "bad_name", "名前を入れてください");
+  if ([...name].length > 12) throw no(400, "bad_name", "名前は12字以内にしてください");
+  return name;
+}
+export function readText(value) {
+  if (typeof value !== "string" || !value.trim()) throw no(400, "bad_text", "作戦を書いてください");
+  const text = value.replace(/\r\n?/g, "\n");
+  if ([...text].length > MAX_TEXT) throw no(400, "bad_text", `作戦は空白と改行を含めて${MAX_TEXT}字以内にしてください`);
+  return text;
+}
+const presetOf = (text) => Object.values(TYPES).find((t) => t.text === text)?.rules ?? (text === STANDARD_LOADOUT.text ? STANDARD_LOADOUT.rules : null);
+
+export class AgentCypherRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.room = null; this.asking = new Set();
+    this.load();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /* ---------- 保存 ---------- */
+  // 表は部屋を作る時にだけ作る。でたらめな部屋番号で開かれても、保存領域を使わない
+  load() {
+    const sql = this.ctx.storage.sql;
+    if (!sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'room'").toArray().length) return;
+    const row = sql.exec("SELECT data FROM room WHERE id = 1").toArray()[0];
+    if (!row) return;
+    this.room = JSON.parse(row.data);
+    if (this.room.cup && this.room.match) this.room.match = this.room.cup.matches[this.room.cup.at]; // 保存で分かれた2つを、同じものに戻す
+  }
+  save() { this.ctx.storage.sql.exec("INSERT INTO room (id, data) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", JSON.stringify(this.room)); }
+
+  // Worker からだけ呼ばれる（外から届く経路はない）
+  async create({ mode, tokens, player }) {
+    if (this.room) throw new Error("room already exists");
+    this.ctx.storage.sql.exec("CREATE TABLE room (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)");
+    this.ctx.storage.sql.exec("CREATE TABLE record (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+    this.room = { mode, tokens, capacity: mode === "cup" ? CUP_SIZE : 4, phase: "lobby", step: 1, rev: 1, players: [], serial: 0, battles: 0, match: null, cup: null, editing: [], startsAt: null, nextAt: null, expiresAt: Date.now() + KEEP_MS, aiCalls: 0 };
+    if (player) this.addPlayer({ ...player, owner: true });
+    this.save(); await this.schedule();
+    return this.room.players[0]?.token ?? null;
+  }
+
+  // QUOTA_ID の部屋だけで使う。今日の分が残っていれば1回分を使って true を返す（日本時間の朝9時に0へ戻る）
+  async takeDailyCall() {
+    const sql = this.ctx.storage.sql, day = new Date().toISOString().slice(0, 10);
+    sql.exec("CREATE TABLE IF NOT EXISTS quota (day TEXT PRIMARY KEY, used INTEGER NOT NULL)");
+    const used = sql.exec("SELECT used FROM quota WHERE day = ?", day).toArray()[0]?.used ?? 0;
+    if (used >= dailyLimit(this.env)) return false;
+    if (!used) sql.exec("DELETE FROM quota WHERE day <> ?", day);
+    sql.exec("INSERT INTO quota (day, used) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = used + 1", day);
+    return true;
+  }
+
+  /* ---------- 受付 ---------- */
+  whoIs(token) {
+    const r = this.room;
+    for (const role of ["host", "watch", "join"]) if (sameToken(token, r.tokens[role])) return { role };
+    const player = r.players.find((p) => p.token && sameToken(token, p.token));
+    return player ? { role: "player", player } : null;
+  }
+  async fetch(request) {
+    try {
+      const { pathname } = new URL(request.url), [, area, , , action, arg] = pathname.split("/");
+      if (!this.room) throw no(404, "no_room", "この部屋は見つかりません。期限が切れたか、URLが途中で切れています");
+      if (area === "ws") return this.connect();
+      const who = this.whoIs(bearer(request));
+      if (!who) throw no(401, "bad_token", "このURLでは入れません。もらったURLを最後まで開いているか確かめてください");
+      await this.ensureAlarm();
+      if (action === "record") return this.record(who, arg);
+      if (action !== "state") { const extra = await this.act(action, who, await readBody(request)); return json({ ...extra, view: this.viewOf(this.fresh(who)) }); }
+      return json({ view: this.viewOf(who) });
+    } catch (e) {
+      if (e instanceof HttpError) return failure(e.status, e.code, e.message);
+      console.error("room_error", e?.name);
+      return failure(500, "internal", "サーバーで問題が起きました");
+    }
+  }
+  fresh(who) { return who.player ? { role: "player", player: this.room.players.find((p) => p.id === who.player.id) } : who; }
+
+  async act(action, who, body) {
+    if (action === "join") return this.join(who, body);
+    if (["compile", "save", "consent", "vote"].includes(action)) {
+      if (!who.player) throw no(403, "forbidden", "参加者だけができる操作です");
+      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote }[action].call(this, who.player, body);
+    }
+    const run = { start: this.start, next: this.next, skip: this.skip, redo: this.redo, dq: this.dq, again: this.again, remove: this.remove }[action];
+    if (!run) throw no(404, "not_found", "見つかりません");
+    if (who.role !== "host" && !who.player?.owner) throw no(403, "forbidden", "司会者だけができる操作です");
+    // 古い画面からの操作や、二度押しで場面を飛ばさない
+    if (body.step !== this.room.step) throw no(409, "stale", "画面が古くなっていました。いまの場面を見て、もう一度押してください");
+    return run.call(this, body);
+  }
+
+  addPlayer({ name, loadout, owner = false, bot = false }) {
+    const r = this.room, used = new Set(r.players.map((p) => p.name));
+    let n = 2, unique = name; while (used.has(unique)) unique = `${[...name].slice(0, 10).join("")}${n++}`;
+    const p = { id: `p${++r.serial}`, name: unique, token: bot ? null : newToken(), owner, bot, consent: false, loadout: loadout ?? null, draft: null, aiCalls: 0 };
+    r.players.push(p); return p;
+  }
+  async join(who, body) {
+    const r = this.room;
+    if (who.role !== "join" && who.role !== "host") throw no(403, "forbidden", "参加用のURLから入ってください");
+    const name = readName(body.name);
+    if (r.phase !== "lobby") throw no(409, "closed", "受付は締め切られました");
+    if (r.players.filter((p) => !p.bot).length >= r.capacity) throw no(409, "full", `定員の${r.capacity}人に達しました`);
+    const p = this.addPlayer({ name });
+    await this.commit();
+    return { token: p.token };
+  }
+  async remove(body) {
+    const r = this.room;
+    if (r.phase !== "lobby") throw no(409, "closed", "受付の間だけできます");
+    const p = r.players.find((x) => x.id === body.id && !x.owner);
+    if (!p) throw no(404, "no_player", "その参加者は見つかりません");
+    r.players = r.players.filter((x) => x !== p);
+    for (const ws of this.sockets((a) => a.id === p.id)) ws.close(4001, "removed");
+    await this.commit();
+  }
+
+  /* ---------- 作戦 ---------- */
+  canEdit(p) {
+    const r = this.room;
+    if (r.phase === "lobby") return true;
+    return r.phase === "edit" && r.editing.includes(p.id) && Date.now() <= r.nextAt + GRACE_MS;
+  }
+  mustEdit(p) { if (!this.canEdit(p)) throw no(409, "locked", "いまは作戦を変えられません。直せるのは、司会者が合図した60秒の間だけです"); }
+
+  async compile(p, body) {
+    this.mustEdit(p);
+    const text = readText(body.text);
+    const known = [p.draft, p.loadout].find((d) => d?.text === text && d.by !== "words") ?? (presetOf(text) ? { rules: presetOf(text), by: "preset" } : null);
+    if (known) { p.draft = { text, rules: known.rules, by: known.by ?? "preset", reason: null }; this.save(); return { draft: p.draft }; } // 同じ文なら、もう一度AIを呼ばない
+    if (this.asking.has(p.id)) throw no(409, "busy", "いま読み取っています。少し待ってください");
+    this.asking.add(p.id);
+    let draft;
+    try { draft = { text, rules: await this.askAi(p, text), by: "ai", reason: null }; } catch (e) {
+      const reason = e instanceof AiError ? e.reason : "内部エラー";
+      console.warn("compile_fallback", e instanceof AiError ? e.code : "unexpected");
+      draft = { text, rules: wordRules(text), by: "words", reason };
+    } finally { this.asking.delete(p.id); }
+    if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、条件と行動を書いてください");
+    if (!this.room.players.includes(p)) throw no(409, "gone", "参加が取り消されました");
+    p.draft = draft; this.save();
+    return { draft };
+  }
+  async askAi(p, text) {
+    const r = this.room;
+    if (!this.env.ANTHROPIC_API_KEY) throw new AiError("no_key", "AIにつながっていない");
+    if (p.aiCalls >= LIMITS.player) throw new AiError("player_limit", "1人あたりのAIの回数の上限");
+    if (r.aiCalls >= roomLimit(this.env, r.mode)) throw new AiError("room_limit", "この部屋のAIの回数の上限");
+    p.aiCalls++; r.aiCalls++; this.save(); // 途中で落ちても数え漏れないよう、呼ぶ前に保存する
+    let ok;
+    // 数える部屋につながらない時は呼ばない（費用の安全弁なので、止める側に倒す）
+    try { ok = await this.env.AGENT_CYPHER_ROOM.getByName(QUOTA_ID).takeDailyCall(); } catch { throw new AiError("quota", "AIの回数を確かめられない"); }
+    if (!ok) throw new AiError("daily_limit", "全体の1日のAIの回数の上限");
+    return askClaude(this.env, text);
+  }
+  async saveLoadout(p, body) {
+    this.mustEdit(p);
+    const text = readText(body.text), src = [p.draft, p.loadout].find((d) => d?.text === text) ?? (presetOf(text) ? { rules: presetOf(text), by: "preset" } : null);
+    if (!src) throw no(409, "not_read", "先に「作戦を読み取る」を押して、行動の順番を確かめてください");
+    let { type, stats } = p.loadout ?? STANDARD_LOADOUT;
+    if (this.room.phase === "lobby") {
+      if (!Object.hasOwn(TYPES, body.type)) throw no(400, "bad_type", "機体の型を選んでください");
+      if (!validStats(body.stats)) throw no(400, "bad_stats", "能力は1つ10〜30、合計100にしてください");
+      type = body.type; stats = Object.fromEntries(STATS.map((k) => [k, body.stats[k]]));
+    }
+    p.loadout = { type, stats, text, rules: src.rules, by: src.by ?? "preset" };
+    if (typeof body.consent === "boolean") p.consent = body.consent;
+    await this.commit();
+  }
+  async consent(p, body) { p.consent = body.consent === true; await this.commit(); }
+
+  /* ---------- 進行 ---------- */
+  go(phase, nextAt = null) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; if (phase !== "edit") r.editing = []; }
+  fillBots(total) { const r = this.room; for (let i = 0; r.players.length < total; i++) { const b = practiceBot(this.botFrom + i); this.addPlayer({ name: b.name, bot: true, loadout: { type: b.type, stats: b.stats, text: b.text, rules: b.rules, by: "preset" } }); } }
+  get botFrom() { return this.room.mode === "cup" ? 0 : this.room.battles * 3; }
+
+  // 司会者の「開始」。大会は最初に組み分け、2回目からは次の1戦
+  async start() {
+    const r = this.room;
+    if (r.phase === "lobby" && r.mode === "cup") {
+      if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
+      this.fillBots(CUP_SIZE);
+      r.cup = newCup(r.players.filter((p) => !p.bot).map((p) => p.id), r.players.filter((p) => p.bot).map((p) => p.id), secure);
+      this.go("draw"); return void (await this.commit());
+    }
+    if (r.phase === "lobby") {
+      if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
+      r.players = r.players.filter((p) => !p.bot); this.fillBots(4);
+      r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [] };
+      return this.fight();
+    }
+    if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません");
+    return this.fight();
+  }
+  async fight() {
+    const r = this.room, m = r.match, byId = new Map(r.players.map((p) => [p.id, p]));
+    const crew = m.players.map((id) => byId.get(id).loadout ?? STANDARD_LOADOUT);
+    m.no = ++r.battles; if (!r.cup) m.id = `b${m.no}`;
+    m.seed = Math.floor(secure() * 2 ** 32); m.dq = [];
+    const { used, bots, ranking, ...show } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed);
+    Object.assign(m, { ranking, stats: bots, used, rules: crew.map((l) => l.rules) });
+    const rec = { ...show, bots, ranking, players: m.players };
+    this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));
+    this.ctx.storage.sql.exec("DELETE FROM record WHERE CAST(id AS INTEGER) <= ?", m.no - 20);
+    r.startsAt = Date.now() + LEAD_MS;
+    this.go("battle", r.startsAt + showMs(rec));
+    await this.commit();
+  }
+  // 「次へ」。60秒の修正は、時間が来るか、司会者が締め切るまで
+  async next() {
+    const r = this.room;
+    if (!r.cup) throw no(409, "not_cup", "大会だけの操作です");
+    if (r.phase === "draw") { r.match = r.cup.matches[0]; this.go("ready"); }
+    else if (["result", "table", "edit"].includes(r.phase)) {
+      const to = advance(r.cup, r.phase, secure);
+      r.match = r.cup.matches[r.cup.at];
+      this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null);
+      if (to.phase === "edit") r.editing = to.who;
+    } else if (r.phase === "vote") this.go("champion");
+    else throw no(409, "wrong_phase", "いまは進めません");
+    await this.commit();
+  }
+  async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.go("result"); await this.commit(); }
+  // 記録が見られなかった時など。同じ位置・同じ作戦で、もう一度
+  async redo() { if (this.room.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます"); return this.fight(); }
+  async dq(body) {
+    const r = this.room, i = r.match?.players.indexOf(body.id) ?? -1;
+    if (r.phase !== "result" || !r.cup || i < 0) throw no(409, "wrong_phase", "大会の結果の画面でだけできます");
+    r.match.dq = r.match.dq.includes(i) ? r.match.dq.filter((x) => x !== i) : [...r.match.dq, i];
+    await this.commit();
+  }
+  // 大会ではない部屋の再戦。{edit:true} なら作戦を直す画面へ戻す
+  async again(body) {
+    const r = this.room;
+    if (r.cup || r.phase !== "result") throw no(409, "wrong_phase", "対戦が終わってからできます");
+    r.players = r.players.filter((p) => !p.bot); r.match = null; this.go("lobby");
+    if (body.edit === true) return void (await this.commit());
+    return this.start();
+  }
+  async vote(p, body) {
+    const r = this.room;
+    if (r.phase !== "vote") throw no(409, "wrong_phase", "投票の時間ではありません");
+    if (body.id === p.id) throw no(400, "self", "自分以外の機体を選んでください");
+    if (!r.players.some((x) => x.id === body.id)) throw no(404, "no_player", "その機体は見つかりません");
+    r.cup.votes[p.id] = body.id; await this.commit();
+  }
+
+  async commit() {
+    const r = this.room; r.rev++;
+    const now = Date.now(); if (r.expiresAt < now + KEEP_MS - 3600000) r.expiresAt = now + KEEP_MS; // 予約の書き直しを1時間に1回までにする
+    this.save(); const scheduled = this.schedule(); this.broadcast(); await scheduled;
+  }
+  async schedule() {
+    const at = Math.min(this.room.nextAt ?? Infinity, this.room.expiresAt);
+    if (this.alarmAt !== at) { this.alarmAt = at; await this.ctx.storage.setAlarm(at); }
+  }
+  // 予約が失われていた時の備え。画面からの問い合わせのたびに調べる
+  async ensureAlarm() { const { nextAt } = this.room; if (nextAt && Date.now() > nextAt + 2000) await this.alarm(); }
+  async alarm() {
+    const r = this.room; this.alarmAt = null;
+    if (!r) return;
+    if (r.nextAt && Date.now() >= r.nextAt) {
+      if (r.phase === "battle") { this.go("result"); return this.commit(); }
+      if (r.phase === "edit") return this.next();
+      r.nextAt = null;
+    }
+    if (Date.now() >= r.expiresAt) { for (const ws of this.ctx.getWebSockets()) ws.close(4004, "expired"); this.room = null; return this.ctx.storage.deleteAll(); }
+    await this.schedule();
+  }
+
+  /* ---------- 配信 ---------- */
+  record(who, no_) {
+    const r = this.room;
+    if (who.role === "join" || !/^\d+$/.test(no_ ?? "")) throw no(404, "no_record", "その記録は見つかりません");
+    const row = this.ctx.storage.sql.exec("SELECT data FROM record WHERE id = ?", no_).toArray()[0];
+    if (!row || Number(no_) > r.battles) throw no(404, "no_record", "その記録は見つかりません");
+    return new Response(row.data, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
+  // トークンは URL に載せず、つないだ後の最初のメッセージで受け取る
+  connect() {
+    const all = this.ctx.getWebSockets(), now = Date.now();
+    for (const ws of all) { const a = ws.deserializeAttachment(); if (!a?.role && now - (a?.at ?? 0) > AUTH_MS) ws.close(4000, "no token"); }
+    if (all.filter((ws) => ws.readyState < 2).length >= MAX_SOCKETS) throw no(503, "crowded", "つないでいる画面が多すぎます");
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server); server.serializeAttachment({ at: now });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  sockets(test) { return this.ctx.getWebSockets().filter((ws) => { const a = ws.readyState < 2 && ws.deserializeAttachment(); return a?.role && test(a); }); }
+  here() { return Object.fromEntries(this.sockets((a) => a.id).map((ws) => [ws.deserializeAttachment().id, true])); }
+  viewOf(who) { return buildView(this.room, who, { now: Date.now(), here: this.here(), aiReady: !!this.env.ANTHROPIC_API_KEY }); }
+  send(ws, cache = new Map()) {
+    const a = ws.deserializeAttachment(), key = a.id ?? a.role;
+    if (!cache.has(key)) { const player = a.id && this.room.players.find((p) => p.id === a.id); cache.set(key, a.id && !player ? null : JSON.stringify({ type: "view", view: this.viewOf({ role: a.role, player }) })); }
+    try { if (cache.get(key)) ws.send(cache.get(key)); } catch { /* 切れた相手には送れない */ }
+  }
+  broadcast() { const cache = new Map(); for (const ws of this.sockets(() => true)) this.send(ws, cache); }
+
+  async webSocketMessage(ws, message) {
+    if (!this.room || typeof message !== "string" || message.length > 200) return ws.close(4000, "bad message");
+    const a = ws.deserializeAttachment();
+    if (!a?.role) {
+      const who = message.startsWith("auth ") && this.whoIs(message.slice(5));
+      if (!who) return ws.close(4003, "bad token");
+      ws.serializeAttachment({ role: who.role, id: who.player?.id });
+      if (who.player) this.broadcast(); else this.send(ws); // 参加者が開いたことは、司会者の画面にも出す
+      return;
+    }
+    if (message === "sync") { await this.ensureAlarm(); if (this.room) this.send(ws); }
+  }
+  async webSocketClose(ws) { const a = ws.deserializeAttachment(); try { ws.close(1000); } catch { /* すでに閉じている */ } if (this.room && a?.id) this.broadcast(); }
+  async webSocketError(ws) { await this.webSocketClose(ws); }
+}

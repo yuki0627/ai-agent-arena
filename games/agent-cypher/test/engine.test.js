@@ -1,0 +1,92 @@
+import t from "node:test";
+import a from "node:assert/strict";
+import { RULE, SPAWNS, STATS, TICK, TUNE, derive, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
+import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
+import { INTRO_MS, fightMs, tickAt } from "../public/timeline.js";
+import { measure } from "../tools/balance.mjs";
+
+const four = () => [0, 1, 2, 3].map(practiceBot);
+const still = (x) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind: "always" }], do: "wait" }], ...x });
+const bot = (x) => ({ alive: false, outAt: 100, kills: 0, hp: 0, damage: 0, ...x });
+const order = (list, seed = 1) => rankBattle(list, random(seed)).map((r) => r.who);
+
+t("同じ出場機と同じ種なら、記録は1文字も変わらない。種が違えば変わる", () => {
+  a.equal(JSON.stringify(simulate(four(), 7)), JSON.stringify(simulate(four(), 7)));
+  a.notEqual(JSON.stringify(simulate(four(), 7).frames), JSON.stringify(simulate(four(), 8).frames));
+});
+t("能力は10〜30の整数・合計100。6つの型も標準機もこれを満たす", () => {
+  for (const x of [...Object.values(TYPES), STANDARD_LOADOUT]) a.ok(validStats(x.stats));
+  const ok = TYPES.gorilla.stats;
+  for (const bad of [null, {}, { ...ok, attack: 31, speed: 17 }, { ...ok, attack: 29 }, { ...ok, attack: 29.5, speed: 18.5 }, { ...ok, armor: "26" }]) a.equal(validStats(bad), false);
+});
+t("能力の働き: 攻撃・速度・装甲・索敵・電力が、それぞれ1つの性能だけを良くする", () => {
+  const base = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }, d = derive(base), key = { attack: "attack", speed: "speed", armor: "guard", sensor: "sight", power: "energy" };
+  for (const s of STATS) { const e = derive({ ...base, [s]: 30 }); for (const k of Object.keys(d)) if (k !== key[s]) a.equal(e[k], d[k]); a.ok(s === "armor" ? e.guard < d.guard : e[key[s]] > d[key[s]]); }
+});
+t("円: 30秒までは動かず、75秒で止まる", () => {
+  a.equal(zoneRadius(0), zoneRadius(30)); a.ok(zoneRadius(31) < zoneRadius(30)); a.ok(zoneRadius(74) > zoneRadius(75)); a.equal(zoneRadius(75), zoneRadius(90)); a.equal(zoneRadius(90), TUNE.zoneTo);
+});
+t("円の外にいる機体は毎秒5ずつ減る。動かなければ全機が場外で脱落し、撃破は誰にも付かない", () => {
+  const r = simulate([still(), still(), still(), still()], 3), out = r.events.filter((e) => e.type === "out");
+  a.equal(out.length, 4); a.ok(out.every((e) => e.by === null)); a.ok(r.bots.every((b) => b.kills === 0 && b.damage === 0));
+  const first = r.frames.findIndex((f) => f[0] && f[0][4] < 100), later = r.frames[first + 20][0][4];
+  a.ok(Math.abs(r.frames[first][0][4] - later - 2 * RULE.ZONE_DAMAGE) <= 1); // 2秒で10
+  a.equal(r.ranking.length, 4); a.ok(r.ranking.every((x) => x.drawn)); // 全部同じなら抽選
+});
+t("1戦は90秒以内に終わり、1機になったらその場で終わる", () => {
+  for (let i = 0; i < 40; i++) { const r = simulate([i, i + 1, i + 2, i + 3].map(practiceBot), i), live = r.bots.filter((b) => b.alive).length; a.ok(r.ticks <= 90 * TICK); if (r.ticks < 90 * TICK) a.ok(live <= 1); a.equal(r.frames.length, Math.ceil(r.ticks / 2) + 1); }
+});
+t("順位: 生存 → 撃破数 → 残りHP → 与ダメージ。脱落機は遅い順 → 撃破数 → 与ダメージ", () => {
+  const live = (x) => bot({ alive: true, outAt: null, ...x });
+  a.deepEqual(order([bot({ kills: 3, damage: 9999 }), live({ hp: 1 }), live({ hp: 1, kills: 1 }), bot({ outAt: 200 })]), [2, 1, 3, 0]);
+  a.deepEqual(order([live({ hp: 50, damage: 1 }), live({ hp: 60 }), live({ hp: 50, damage: 2 }), bot({})]), [1, 2, 0, 3]);
+  a.deepEqual(order([bot({ damage: 5 }), bot({ kills: 1 }), bot({ damage: 9 }), bot({ outAt: 101 })]), [3, 1, 2, 0]);
+  a.deepEqual(rankBattle([live({ hp: 9 }), bot({}), bot({ outAt: 99 }), bot({ outAt: 98 })], random(1)).map((r) => r.points), [5, 3, 2, 1]);
+});
+t("順位: すべて同じ機体だけで抽選し、抽選したことが分かる", () => {
+  const list = [bot({}), bot({}), bot({ outAt: 200 }), bot({ outAt: 50 })], seen = new Set();
+  for (let s = 0; s < 40; s++) { const r = rankBattle(list, random(s)); a.equal(r[0].who, 2); a.equal(r[3].who, 3); a.deepEqual(r.map((x) => x.drawn), [false, true, true, false]); seen.add(r[1].who); }
+  a.deepEqual([...seen].sort(), [0, 1]);
+});
+const body = (i, hp) => ({ i, hp, d: { guard: 1 }, kills: 0, damage: 0, outAt: null });
+t("同時攻撃: 残りHPを超えた分は数えず、威力に応じて分ける。撃破は一番大きい攻撃に1つだけ", () => {
+  const s = { bots: [body(0, 10000), body(1, 10000), body(2, 1000), body(3, 10000)] };
+  settle(s, [{ by: 0, to: 2, power: 10, kind: "gun" }, { by: 1, to: 2, power: 30, kind: "melee" }], 5, random(1));
+  a.deepEqual([s.bots[0].damage, s.bots[1].damage, s.bots[2].hp, s.bots[0].kills, s.bots[1].kills], [250, 750, 0, 0, 1]);
+});
+t("同時攻撃: 相打ちは両方に反映され、両方に撃破が付く", () => {
+  const s = { bots: [body(0, 500), body(1, 500)] };
+  settle(s, [{ by: 0, to: 1, power: 9, kind: "melee" }, { by: 1, to: 0, power: 9, kind: "melee" }], 5, random(1));
+  a.deepEqual(s.bots.map((b) => [b.hp, b.kills, b.damage]), [[0, 1, 500], [0, 1, 500]]);
+});
+t("同時攻撃: 同じ威力のとどめは抽選で、必ず1機だけに付く。与ダメージの合計は減ったHPと一致する", () => {
+  const got = new Set();
+  for (let k = 0; k < 40; k++) { const s = { bots: [body(0, 9), body(1, 9), body(2, 777)] }; settle(s, [{ by: 0, to: 2, power: 8, kind: "gun" }, { by: 1, to: 2, power: 8, kind: "gun" }], 1, random(k)); a.equal(s.bots[0].kills + s.bots[1].kills, 1); a.equal(s.bots[0].damage + s.bots[1].damage, 777); got.add(s.bots[0].kills); }
+  a.equal(got.size, 2);
+});
+t("戦闘全体: 与ダメージ・撃破数・ミサイルの数・過熱・回復が、決まりどおり", () => {
+  for (let i = 0; i < 60; i++) {
+    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 1000 + i), shots = r.events.filter((e) => e.type === "shot");
+    a.equal(r.bots.reduce((n, b) => n + b.kills, 0), r.events.filter((e) => e.type === "out" && e.by !== null).length);
+    for (let b = 0; b < 4; b++) a.ok(shots.filter((e) => e.shot.kind === "missile" && e.shot.by === b).length <= RULE.MISSILES);
+    for (const e of r.events) if (e.type === "overheat") a.ok(!shots.some((s) => s.shot.by === e.by && s.t > e.t && s.t < e.t + 3 * TICK), "過熱から3秒は撃てない");
+    const items = r.events.filter((e) => e.type === "item"); a.ok(items.every((e) => RULE.ITEM_AT.includes(e.t / TICK))); a.ok(r.events.filter((e) => e.type === "heal").every((e) => e.amount <= RULE.ITEM_HEAL));
+    a.ok(r.frames.every((f) => f.every((b) => !b || (b[4] >= 0 && b[4] <= 100))));
+  }
+});
+t("壁は弾をさえぎる。壁の向こうの敵は見えない", () => {
+  a.notEqual(wallHit(-15, -12.6, -5, -12.6), null); a.equal(wallHit(0, -20, 0, 20), null);
+  a.equal(new Set(SPAWNS.map((p) => `${p.x},${p.y}`)).size, 4);
+});
+t("見えていない敵の情報は、作戦の条件に使われない", () => {
+  // 索敵10の機体は、開始位置どうし（35以上離れている）では誰も見えない
+  const blind = { ...STANDARD_LOADOUT.stats, sensor: 10, attack: 30 }, r = simulate([{ stats: blind, rules: [{ when: [{ kind: "enemy_hp_below", value: 100 }], do: "go_center" }, { when: [{ kind: "always" }], do: "wait" }] }, still(), still(), still()], 1);
+  a.ok(r.frames.slice(1, 200).every((f) => f[0][7] === 1));
+});
+t("再生: 開始前は0、終わりは最後の刻み。時間は戻らない", () => {
+  const r = simulate(four(), 5); a.equal(tickAt(r, 0), 0); a.equal(tickAt(r, INTRO_MS), 0); a.ok(Math.abs(tickAt(r, INTRO_MS + fightMs(r)) - r.ticks) < 1e-6); a.equal(tickAt(r, 1e9), r.ticks);
+  let p = 0; for (let ms = 0; ms < 100000; ms += 97) { const n = tickAt(r, ms); a.ok(n >= p); p = n; }
+});
+t("釣り合い: 見本の作戦でも、型と作戦を混ぜても、勝率が1つの型に偏りすぎない", () => {
+  for (const plan of ["own", "mixed"]) { const m = measure(6, plan); for (const id of TYPE_IDS) { const w = m.stat[id].win / m.stat[id].n; a.ok(w > 0.08 && w < 0.5, `${plan} ${id} ${w}`); } }
+});

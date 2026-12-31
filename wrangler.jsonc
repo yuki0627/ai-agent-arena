@@ -13,7 +13,7 @@
   "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },
   // 無料プランで使えるのは SQLite の Durable Object だけなので、必ず new_sqlite_classes に足す。
   // 公開した後の migrations は書き換えず、新しい tag を末尾に足す
-  "durable_objects": { "bindings": [{ "name": "LIARS_DICE_ROOM", "class_name": "LiarsDiceRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiarsDiceRoom"] }],
+  "durable_objects": { "bindings": [{ "name": "LIARS_DICE_ROOM", "class_name": "LiarsDiceRoom" }, { "name": "AGENT_CYPHER_ROOM", "class_name": "AgentCypherRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiarsDiceRoom"] }, { "tag": "agent-cypher-v1", "new_sqlite_classes": ["AgentCypherRoom"] }],
   "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500" }
 }
