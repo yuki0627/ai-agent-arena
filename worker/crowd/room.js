@@ -74,10 +74,13 @@ export class CrowdRoom extends DurableObject {
   async status() { return this.meta && { here: this.here().size, total: this.people.size }; }
 
   // ゲームにもう名前のある人（大会の出場者など）を入れる。鍵を返すので、その人の画面だけに渡す。同じ who なら、同じ人の鍵を返す
-  async admit({ who, name }) {
-    if (!this.meta) return null;
-    let p = [...this.people.values()].find((x) => x.who === String(who));
-    if (!p) { if (this.people.size >= LIMITS.people) return null; p = this.add(newKey(), name, { who: String(who) }); } else if (name && p.asked !== cut(name, LIMITS.name)) this.rename(p, name);
+  // key: その人の端末の番号（site/crowd.js の deviceKey）。渡すと、もう観客として入っている端末も、点を残したまま出場者になる。同じ who の前の人は、観客に戻る
+  async admit({ who, name, key = null }) {
+    if (!this.meta || (key !== null && !KEY.test(key))) return null;
+    const people = [...this.people.values()], as = String(who); let p = people.find((x) => (key === null ? x.who === as : x.key === key));
+    if (key !== null) for (const old of people) if (old.who === as && old !== p) { old.who = null; this.savePerson(old); }
+    if (p && p.who !== as) { p.who = as; this.savePerson(p); }
+    if (!p) { if (this.people.size >= LIMITS.people) return null; p = this.add(key ?? newKey(), name, { who: String(who) }); } else if (name && p.asked !== cut(name, LIMITS.name)) this.rename(p, name);
     this.changed(); return { id: p.id, key: p.key };
   }
 

@@ -4,6 +4,7 @@ import a from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { BASE, addCrowd, human, makeRoom, makeServer, program } from "./helpers.js";
 import { TRICKS } from "../public/tricks.js";
+import { revealPlan } from "../public/reveal.js";
 import "../../../test/site-modules.js";
 
 const OFF = Object.fromEntries(TRICKS.map((x) => [x.id, false])), only = (...ids) => ({ ...OFF, ...Object.fromEntries(ids.map((id) => [id, true])) });
@@ -49,24 +50,27 @@ t("みんなで見破る: 会場の QR コードは1つ。スマホで予想し�
 }));
 
 t("みんなで見破る: 出番の人の端末で会場の QR コードを開くと、観客ではなく出番の人として入り、答えられない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, tick }) => {
-  const guest = await join("客"); store.clear(); const mine = await open("blue"); await r.post("spectator", "start"); await tick(200);
-  a.deepEqual(JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)), { key: r.obj.room.crowd.seats.blue, name: "ゆき" });
-  const phone = await open("vote"); a.equal(phone.querySelector("form"), null, "名前を聞かない"); a.equal(seats.obj.people.size, 3);
+  const guest = await join("客"); store.clear(); const early = await join("ゆうき"), mine = await open("blue"); await r.post("spectator", "start"); await tick(200);
+  a.equal(JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key, r.obj.room.crowd.seats.blue);
+  const phone = await open("vote"); a.equal(phone.querySelector("form"), null, "名前を聞かない"); a.equal(seats.obj.people.size, 2, "先に開いていた観客席と、同じ人");
   const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200);
-  a.match(phone.textContent, /今回は、ほかの人が答えます/); a.match(mine.querySelector(".center").textContent, /そろってから開けます/); a.doesNotMatch(mine.textContent, /ウソ！|本当！|あなたの勝ち|あなたの負け/);
-  await press(guest, "ウソ"); a.equal(seats.poll("doubt-1-1").picks.size, 1);
+  for (const el of [phone, early]) a.match(el.textContent, /今回は、ほかの人が答えます/); a.match(mine.querySelector(".center").textContent, /そろってから開けます/); a.doesNotMatch(mine.textContent, /ウソ！|本当！|あなたの勝ち|あなたの負け/);
+  await press(guest, "ウソ"); a.equal(seats.poll("doubt-1-1").picks.size, 1); a.equal(mine.querySelectorAll(".corner.red .die.secret").length, 3);
+  for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.match(mine.textContent, /あなたの勝ち|あなたの負け/, "選び終わると、手元にも答えが届いて、続きが動く");
 }));
 
-t("前の試合に出た人も、次に出番でなければ答えられる。名前を変えると、観客席の名札も変わる", () => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
+t("前の試合に出た人も、次に出番でなければ答えられる。名前を変えると名札も変わり、別の人と替わると観客に戻る", () => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
   const g = async () => { for (let i = 0; i < 200 && (r.obj.room.game.phase !== "match_over" || r.obj.room.cues?.length); i++) { const { game, rev } = r.obj.room; if (game.phase === "bidding" && game.turn === "blue") await r.post("spectator", "standin", { rev }); else await ring(); } };
-  await r.post("spectator", "start"); const { key } = (await r.state("blue")).crowd, me = await seats.phone(1, key); await g();
-  await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue: { name: "ゆきこ" } }); await r.post("spectator", "start"); a.equal((await r.state("blue")).crowd.key, key); a.equal(seats.view(me).me.name, "ゆきこ"); await g();
-  await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue: { kind: "program" } }); await r.post("spectator", "start"); a.equal((await r.state("blue")).crowd, undefined);
-  while (r.obj.room.game.phase === "bidding") await ring(); a.equal(r.obj.room.game.history.at(-1).asked, true); a.equal(seats.view(me).poll.can, true);
+  const sit = async (n) => { const key = String(n).repeat(22), ws = await seats.phone(n, key); await r.say(await r.socket("blue"), JSON.stringify({ type: "seat", key })); return ws; }, again = async (blue) => { await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue }); await r.post("spectator", "start"); };
+  const doubt = async () => { while (r.obj.room.game.phase === "bidding") { const { game, rev } = r.obj.room; if (game.turn === "blue" && r.obj.room.config.sides.blue.kind === "human") await r.post("spectator", "standin", { rev }); else await ring(); } }, can = (ws) => seats.view(ws).poll.can;
+  const me = await sit(1), other = await seats.phone(2, "2".repeat(22)); await r.post("spectator", "start"); await doubt(); a.deepEqual([can(me), can(other)], [false, true]); await g();
+  await again({ name: "ゆきこ" }); a.equal(seats.view(me).me.name, "ゆきこ"); await g();
+  await sit(2); await again({ name: "けん" }); await doubt(); a.deepEqual([can(me), can(other), seats.view(me).me.name, seats.view(other).me.name], [true, false, "ゆきこ", "けん"], "青を別の人に替えた"); await g();
+  await again({ kind: "program" }); await doubt(); a.equal(r.obj.room.game.history.at(-1).asked, true); a.deepEqual([can(me), can(other)], [true, true]);
 }));
 
 t("運命のサイコロ: 試合の前に全員へ知らせ、オンにすると準備完了を押し直してもらう。目は、最後に開けるまで会場にも出ない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("cups") }, async ({ r, open, press, join, tick, ring }) => {
-  const tv = await open("spectator"), mine = await open("blue"), phone = await join("客"), notice = (el) => el.querySelector(".tricks-rule")?.textContent ?? "";
+  const tv = await open("spectator"), phone = await join("客"), mine = await open("blue"), notice = (el) => el.querySelector(".tricks-rule")?.textContent ?? "";
   a.deepEqual([notice(tv), notice(mine)], ["", ""]); await press(mine, "準備完了"); a.equal(r.obj.room.ready.blue, true);
   const box = [...tv.querySelectorAll(".tricks label")].find((x) => x.textContent.includes("運命のサイコロ")).querySelector("input"); box.checked = true; box.dispatchEvent(new window.Event("change")); await tick(700); await tick(200);
   a.equal(r.obj.room.config.tricks.fate, true); a.equal(r.obj.room.ready.blue, false); for (const el of [tv, mine]) a.match(notice(el), /今日の特別ルール.*運命のサイコロ/); a.match(phone.textContent, /今日の特別ルール「運命のサイコロ」/);
@@ -75,6 +79,18 @@ t("運命のサイコロ: 試合の前に全員へ知らせ、オンにすると
   await r.move("blue", { action: "bid", count: 1, face: 4 }); await tick(200); const fate = (el) => el.querySelector(".fate .die"); for (const el of [tv, mine]) a.ok(fate(el).classList.contains("secret"));
   await r.move("red", { action: "doubt" }); await tick(6000); a.ok(fate(tv).classList.contains("secret"), "最後まで伏せる"); await tick(9000); for (const el of [tv, mine]) a.equal(fate(el).getAttribute("aria-label"), "4の目"); a.match(tv.querySelector(".center").textContent, /本当！/);
   for (let i = 0; i < 5 && r.obj.room.cues?.length; i++) await ring(); a.equal(r.obj.room.game.phase, "match_over");
+}));
+
+t("観客用のURL: 最初の通信に失敗しても、つながるまで待って、観客席に入る", () => play({ tricks: only("crowd") }, async ({ open, tick }) => {
+  const real = globalThis.fetch; let left = 1; globalThis.fetch = (path, init) => (/role=audience/.test(path) && left-- > 0 ? Promise.reject(new Error("x")) : real(path, init));
+  const el = await open("vote"); a.equal(el.querySelector("form"), null); a.match(el.textContent, /つなぎ直しています/); await tick(3000); a.ok(el.querySelector("form")); a.equal(el.querySelector(".picks"), null);
+}));
+
+t("見破るだけがオンで、観客席がない時も、会場には開けるまで答えを出さない。まとめて開ける時の運命のサイコロは、個数より先に見せる", () => play({ tricks: only("crowd", "fate") }, async ({ r, open, press, ring, tick }) => {
+  r.obj.room.crowd = undefined; const tv = await open("spectator"); await press(tv, "試合を始める"); a.ok([...tv.querySelectorAll(".corner .die")].every((x) => x.classList.contains("secret")));
+  Object.assign(r.obj.room.game, { score: { blue: 2, red: 2 }, fate: 4 }); while (r.obj.room.game.phase === "bidding") await ring();
+  const h = r.obj.room.game.history.at(-1), { fate, at } = revealPlan({ dice: { ...h.dice, fate: [4] }, bid: h.bids.at(-1), say: h.challenge.say, tricks: only("fate") }), since = () => Date.now() - r.obj.room.openedAt, die = () => tv.querySelector(".fate .die");
+  await tick(fate.at - since() - 100); a.ok(die().classList.contains("secret")); await tick(200); a.equal(die().getAttribute("aria-label"), "4の目"); a.ok(since() < at[1]); a.doesNotMatch(tv.querySelector(".center").textContent, /実際は/); await tick(at[1] - since() + 50); a.match(tv.querySelector(".center").textContent, /実際は/);
 }));
 
 t("全部オン・全部オフ: 会場とスマホの画面を開いたまま、最後まで進む。終わると、見破った人が会場に出る", async () => {

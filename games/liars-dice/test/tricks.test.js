@@ -119,28 +119,105 @@ t("見破る: ダウトで聞き、途中の割れ方は出さず、開ける直
   a.equal(h.asked, true); a.equal(h.bids.at(-1).asked, true); a.ok(plan.vote);
   a.deepEqual([seats.poll(id).state, seats.poll(id).ms, seats.poll(id).except], ["open", VOTE_MS, []], "人が出ていなければ、全員が答えられる");
   const lines = (await r.state("spectator")).lines; a.equal(lines.find((x) => x.id.endsWith("-open")).after, plan.at[0], "答えを、声が先に言わない");
-  const hidden = await audience(r); a.deepEqual([hidden.story.doubt.truth, hidden.story.doubt.actual, hidden.story.doubt.winner, hidden.result.winner, hidden.result.score], [null, null, null, null, { blue: 0, red: 0 }]);
-  const real = r.obj.room.game, others = [[[1, 1, 1], [1, 1, 1]], [[6, 6, 6], [6, 6, 6]], [[1, 2, 3], [4, 5, 6]]];
-  for (const [blue, red] of others) for (const truth of [true, false]) {
-    const g = structuredClone(real), x = g.history.at(-1), won = truth ? x.bids.at(-1).by : x.challenge.by;
-    Object.assign(x, { dice: { blue, red }, truth, actual: truth ? 6 : 0, winner: won }); g.dice = x.dice; g.score = { blue: 0, red: 0, [won]: 1 };
-    r.obj.room.game = g; a.deepEqual(await audience(r), hidden, "選んでいる間は、待ち時間からも答えが分からない");
-  }
-  r.obj.room.game = real;
   await seats.pick(phone, id, h.truth ? "true" : "lie"); a.equal(seats.view(phone).poll.counts, null);
   r.restart(); seats.restart();
   a.equal(r.ctx.alarmAt, at + plan.vote.flip); await r.ring(); a.equal(seats.poll(id).state, "flipped");
-  const shown = await audience(r); a.equal(shown.story.doubt.truth, h.truth);
   a.equal(r.ctx.alarmAt, at + plan.at[2]); r.restart(); await r.ring(); a.equal(seats.poll(id).state, "shown"); a.equal(seats.obj.people.get(1).score, 1);
   await r.ring(); a.equal(Date.now(), at + plan.next); a.equal(phaseOf(r), "bidding"); a.equal(seats.poll(id).on, false);
 });
 
-t("見破る: 優勝が決まるダウトでも、観客が選んでいる間は、鍵のない画面に試合の決着を出さない", async () => {
-  const { r, seats } = await stage(); await seats.phone(1); await r.post("spectator", "start");
-  r.obj.room.game.score = { blue: 2, red: 2 };
-  await toDoubt(r); a.equal(phaseOf(r), "match_over");
-  const hidden = await audience(r); a.deepEqual([hidden.phase, hidden.result.winner, hidden.result.score], ["reveal", null, { blue: 2, red: 2 }]);
-  await r.ring(); a.equal((await audience(r)).phase, "match_over");
+t("見破る: 観客が選んでいる間は、答えが何でも、手元・鍵のない画面・読み上げに届く物は同じ。選び終わると手元に届く", async () => {
+  for (const mode of ["rounds", "dice"]) for (const last of [false, true]) {
+    const { r, seats } = await stage({ blue: human("A"), red: human("B"), mode, tricks: only("cups", "crowd", "edge", "fate") }), phone = await seats.phone(1); await r.post("spectator", "start");
+    const g0 = r.obj.room.game, foe = L.other(g0.turn); g0.dice = { blue: [1, 2, 3], red: [4, 5, 6] };
+    if (last) { g0.fate = 5; if (mode === "rounds") g0.score = { blue: 2, red: 2 }; else { g0.count = { blue: 1, red: 1 }; g0.dice = { blue: [1], red: [4] }; } }
+    const hand = await r.socket(foe); await r.move(g0.turn, { action: "bid", count: 2, face: 5, say: "ある" }); await r.move(foe, { action: "doubt", say: "ない" });
+    const got = async (g) => { r.obj.room.game = g; const v = {}; for (const role of ["blue", "red", "audience"]) { v[role] = await (role === "audience" ? audience(r) : r.state(role)); } v.sound = await Promise.all(["count", "verdict", "winner"].map(async (x) => (await r.send("GET", `voice/1-1-${x}`, foe)).status)); return JSON.parse(JSON.stringify(v)); };
+    const real = r.obj.room.game, held = await got(real), h = real.history.at(-1), size = h.dice.blue.length;
+    a.equal(real.phase, last ? "match_over" : "round_over"); a.deepEqual(held.sound, [404, 404, 404]);
+    for (const role of ["blue", "red"]) {
+      const v = held[role]; a.deepEqual([v.phase, v.hold, v.game.winner, v.game.dice[L.other(role)], v.game.history.at(-1).winner, v.stats.matchEndedAt], ["reveal", true, null, null, null, null]);
+      a.deepEqual(v.game.dice[role], h.dice[role]); a.deepEqual(v.game.score, g0.score); a.deepEqual(v.game.count, { blue: size, red: size }); a.ok(v.lines.some((x) => x.id.endsWith("-open"))); a.ok(!v.lines.some((x) => /count|verdict|winner/.test(x.id)));
+    }
+    a.deepEqual(Object.keys(held.audience).sort(), ["crowd", "now", "rev", "roleId", "role", "roomId"].filter((k) => k !== "roleId").sort());
+    // 相手の出目・運命の目・勝ち負けを変えても、それぞれの手元へ送る物は変わらない
+    for (const side of ["blue", "red"]) for (const truth of [true, false]) {
+      const g = structuredClone(real), x = g.history.at(-1), won = truth ? x.bids.at(-1).by : x.challenge.by, dice = { ...x.dice, [L.other(side)]: Array(size).fill(truth ? 5 : 1) };
+      const score = { ...g0.score }, count = { blue: size, red: size }; if (mode === "rounds") score[won] += 1; else { score[won] = (g0.score[won] ?? 0) + 1; count[L.other(won)] -= 1; }
+      Object.assign(x, { dice, truth, actual: truth ? 3 : 0, winner: won, ...(x.fate && { fate: truth ? 5 : 2 }) }); Object.assign(g, { dice, score, count, winner: last ? won : null });
+      a.deepEqual((await got(g))[side], held[side], `${mode} ${last} ${side} ${truth}`);
+    }
+    r.obj.room.game = real; seats.view(phone);
+    const before = hand.received.length; await r.ring(); const v = hand.received.slice(before).filter((m) => m.type === "state").at(-1).view;
+    a.deepEqual([v.hold, v.phase, v.game.history.at(-1).truth], [undefined, last ? "match_over" : "reveal", h.truth], "めくる時刻に、部屋から届く");
+    a.deepEqual(Object.keys(await audience(r)).length, 5);
+  }
+});
+
+t("開ける順番: 運命の目が何でも、手元のサイコロの順番は同じ", () => {
+  for (let count = 1; count <= 7; count++) {
+    const order = (fate) => openOrder({ blue: [1, 2, 5], red: [3, 4, 6], fate: [fate] }, { count, face: 5 }).cups.map((x) => x.side + x.i);
+    for (let fate = 1; fate <= 6; fate++) a.deepEqual(order(fate), order(1));
+  }
+});
+
+t("まとめて開ける時: 運命のサイコロを見せるまで、個数を読まない", async () => {
+  const { r } = await stage({ tricks: only("fate") }, { crowd: false }); await r.post("spectator", "start"); r.obj.room.game.score = { blue: 2, red: 2 }; r.obj.room.game.fate = 3;
+  const h = await toDoubt(r), plan = revealPlan({ dice: { ...h.dice, fate: [3] }, bid: h.bids.at(-1), say: h.challenge.say, tricks: only("fate") });
+  a.equal(currentLines(r.obj.room).find((x) => x.id.endsWith("-count")).after, plan.fate.at);
+});
+
+t("読み上げ: どの目の、1〜7個の宣言も読める", () => {
+  for (let face = 1; face <= 6; face++) for (let count = 1; count <= 7; count++) {
+    const g = L.newMatch({ starter: "blue", target: 3 }).state; g.fate = 1; const room = { matchNo: 1, config: { tricks: only("fate"), sides: BOTS }, game: L.play(g, "blue", { action: "bid", count, face }).state };
+    a.match(currentLines(room)[0].text, /^\S+が、\S+。$/); a.doesNotMatch(currentLines(room)[0].text, /undefined/);
+  }
+});
+
+// 観客席の、決まった呼び出しだけを失敗させる
+const breakDesk = (s, fails) => { const real = s.env.CROWD_ROOM; s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...x) => (fails(m, x) ? Promise.reject(new Error("x")) : real.getByName(name)[m](...x)) }) }; };
+
+t("見破る: 正解の合図が届かなくても、送り直して点が入る。何度も届かなければあきらめ、試合は進む", async () => {
+  for (const times of [1, 2, Infinity]) {
+    const { s, r, seats } = await stage(), phone = await seats.phone(1); await r.post("spectator", "start");
+    let left = times; breakDesk(s, (m) => m === "show" && left-- > 0);
+    const h = await toDoubt(r); await seats.pick(phone, "doubt-1-1", h.truth ? "true" : "lie");
+    while (r.obj.room.game.history.length < 2) { await r.ring(); r.restart(); }
+    a.equal(seats.obj.people.get(1).score >= 1, times !== Infinity, String(times)); await finish(r); idle(r);
+  }
+});
+
+t("勝者予想: 締め切りの合図が届かなくても、送り直して締め切る", async () => {
+  const { s, r, seats } = await stage({ tricks: only("crowd") }), phone = await seats.phone(1); await seats.pick(phone, "win-1", "blue");
+  let left = 1; breakDesk(s, (m) => m === "close" && left-- > 0); await r.post("spectator", "start"); a.equal(seats.poll("win-1").state, "open");
+  await r.ring(); a.equal(seats.poll("win-1").state, "closed"); a.equal((await r.state("spectator")).votes.blue, 1);
+});
+
+t("再戦: カップを開け終わるまでは受け付けない。予約と重なっても、合図は1回ずつ送る", async () => {
+  const { s, r, desk, seats } = await stage(), phone = await seats.phone(1); await r.post("spectator", "start"); r.obj.room.game.score = { blue: 2, red: 2 };
+  const h = await toDoubt(r); a.equal(phaseOf(r), "match_over"); a.equal((await r.post("spectator", "rematch", {})).body.error.code, "not_over"); a.equal(seats.poll("doubt-1-1").state, "open");
+  await seats.pick(phone, "doubt-1-1", h.truth ? "true" : "lie"); await r.ring();
+  let open; const gate = new Promise((ok) => { open = ok; }), real = s.env.CROWD_ROOM; s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { const out = await real.getByName(name)[m](...x); if (m === "show") await gate; return out; } }) };
+  const ringing = r.ring(); while (!desk.calls.includes("show")) await new Promise((ok) => setImmediate(ok));
+  mock.timers.setTime(r.obj.room.openedAt + 40_000 - 1); const again = r.post("spectator", "rematch", { edit: true }); await new Promise((ok) => setImmediate(ok)); open(); await ringing; a.equal((await again).status, 200);
+  a.deepEqual([desk.calls.filter((m) => m === "show").length, seats.obj.people.get(1).score], [2, 1], "ダウトと勝者予想で1回ずつ");
+});
+
+t("次の日に「次の試合へ」を押しても、観客席を開き直して、予想を受け付ける", async () => {
+  const { r, seats } = await stage(); await r.post("spectator", "start"); await finish(r); const old = r.obj.room.crowd.screen;
+  mock.timers.tick(26 * 3_600_000); await seats.obj.alarm(); a.equal(seats.obj.meta, null);
+  await r.post("spectator", "rematch", { edit: true }); a.equal(seats.poll("win-2").state, "open"); a.notEqual((await r.state("spectator")).crowd.screen, old);
+});
+
+t("準備完了: 前のルールを見て押した物は受け付けない。同じルールを送り直しても、外れない。返事を待つ間に相手が抜けても始まる", async () => {
+  const { r } = await stage({ blue: human("A"), red: human("B") }); const seen = "rounds";
+  await r.post("spectator", "config", { tricks: { fate: true } }); const late = await r.post("blue", "start", { seen }); a.deepEqual([late.status, late.body.error.code, r.obj.room.ready.blue], [409, "rules_changed", false]);
+  await r.post("blue", "start", { seen: "rounds fate" }); a.equal(r.obj.room.ready.blue, true); await r.post("spectator", "config", { mode: "rounds" }); a.equal(r.obj.room.ready.blue, true); await r.post("spectator", "config", { mode: "dice" }); a.equal(r.obj.room.ready.blue, false);
+  const two = await stage({ blue: human("A"), red: program("B") }), blue = await two.r.socket("blue"), red = await two.r.socket("red"); a.ok(blue);
+  await two.r.post("blue", "start"); a.equal(two.r.obj.room.game, null, "赤の画面が開いている間は待つ");
+  let open; const gate = new Promise((ok) => { open = ok; }), real = two.s.env.CROWD_ROOM; two.s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "ask") await gate; return real.getByName(name)[m](...x); } }) };
+  const saving = two.r.post("red", "config", { name: "C" }); while (!two.r.obj.busy) await new Promise((ok) => setImmediate(ok));
+  red.close(1000); red.peer.readyState = 3; await two.r.obj.webSocketClose(red.peer); open(); await saving; a.ok(two.r.obj.room.game, "残った青だけで始まる");
 });
 
 t("見本の戦い: 作った時から観客席があり、最後まで進む", async () => {
@@ -179,13 +256,12 @@ t("見破る: 観客0人・観客席がエラー・返事がない・観客席�
   }
 });
 
-t("見破る: 出番の人は、ゲームが渡した鍵で入ると答えられない。鍵は本人の画面にだけ入る", async () => {
-  const { r, seats } = await stage({ blue: human("A"), red: human("B") });
-  await r.post("spectator", "start");
-  const blue = (await r.state("blue")).crowd, red = (await r.state("red")).crowd, spectator = (await r.state("spectator")).crowd;
-  a.match(blue.key, /^[\w-]{22}$/); a.notEqual(blue.key, red.key); a.deepEqual(Object.keys(spectator), ["screen"]); a.equal(spectator.screen, seats.obj.meta.screen);
-  a.ok(!("crowd" in (await audience(r))) || (await audience(r)).crowd === true);
-  const me = await seats.phone(1, blue.key), guest = await seats.phone(2);
+t("見破る: 手元から届いた番号の端末は、先に観客席を開いていても答えられない。会場の鍵は観戦の画面だけに入る", async () => {
+  const { r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "p".repeat(22), me = await seats.phone(1, key), guest = await seats.phone(2);
+  const hand = await r.socket("blue"); for (const bad of ["{", '{"type":"seat"}', '{"type":"seat","key":"短い"}']) await r.say(hand, bad); a.deepEqual(r.obj.room.crowd.seats, {});
+  await r.say(hand, JSON.stringify({ type: "seat", key })); r.restart(); await r.post("spectator", "start");
+  a.equal((await r.state("blue")).crowd, true); a.deepEqual((await r.state("spectator")).crowd, { screen: seats.obj.meta.screen }); a.ok(!JSON.stringify([await r.state("spectator"), await r.state("red"), await audience(r)]).includes(key), "端末の番号は、だれにも渡さない");
+  a.equal(seats.view(me).me.name, "A", "名札は、出場者の名前になる");
   const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
   a.equal(seats.view(me).poll.can, false); a.equal(seats.view(guest).poll.can, true);
   await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.view(guest).poll.total, 0);
@@ -210,10 +286,11 @@ t("勝者予想と見破る: 合図が残っているうちに次の試合を始
   const { r, seats } = await stage(), phone = await seats.phone(1);
   await seats.pick(phone, "win-1", "blue"); await r.post("spectator", "start");
   while (phaseOf(r) !== "match_over") await r.ring();
-  a.ok(r.obj.room.cues.length); const winner = r.obj.room.game.winner;
+  a.ok(r.obj.room.cues.length); const winner = r.obj.room.game.winner, h = r.obj.room.game.history.at(-1); await seats.pick(phone, `doubt-1-${h.round}`, h.truth ? "true" : "lie"); a.equal(seats.poll(`doubt-1-${h.round}`).picks.size, 1);
+  const { score } = seats.obj.people.get(1); mock.timers.tick(20_000);
   await r.post("spectator", "rematch", {});
   a.deepEqual([r.obj.room.matchNo, r.obj.room.cues?.length ?? 0, r.obj.room.best], [2, 0, null]);
-  a.equal(seats.obj.people.get(1).score >= 0, true); a.ok(winner);
+  a.equal(seats.obj.people.get(1).score, score + 1); a.ok(winner);
   await finish(r); idle(r);
 });
 

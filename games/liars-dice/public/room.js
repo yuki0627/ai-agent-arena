@@ -11,10 +11,10 @@ import { hitText, split } from "./vote.js";
 import { HELLO, LIMITS, TARGET } from "./presets.js";
 import { revealPlan } from "./reveal.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
-import { TRICKS } from "./tricks.js";
+import { TRICKS, rulesOf } from "./tricks.js";
 import { createSound } from "/sound.js";
 import { createTricks, ruleNotice } from "/tricks.js";
-import { crowdBoard, seatHere } from "/crowd.js";
+import { crowdBoard, deviceKey } from "/crowd.js";
 
 const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
 const AWAY_MS = 60000; // 人の番がこれだけ続いたら、会場の画面に「代わりに1手進める」を出す（画面を閉じた時は、すぐ出す）
@@ -27,7 +27,7 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "";
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
@@ -61,43 +61,47 @@ export function enterRoom(root, roomId, role, token) {
     stall = setTimeout(() => { nudge(); watchStall(); }, STALL_MS + (v.phase === "reveal" ? planOf().next - 6600 : 0));
   }
 
-  const planOf = () => { const r = v.game.history.at(-1); return revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: v.tricks }); };
+  // hold: 観客が選んでいる間。手元の画面には、まだ答えが届いていない（src/view.js）。選び終わると、続きが届く
+  const planOf = () => { if (v.hold) return { cups: [], key: -1, at: [], min: [], next: 6600 }; const r = v.game.history.at(-1); return revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: v.tricks }); };
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
-    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
+    if (v && v.hold !== next.hold && next.hold && next.rev === v.rev) return; // 答えが届いた後に、遅れて届いた伏せた状態
+    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
     // 選んでいなければ、人が戦う時だけ隠す。会場の画面は、戦っている人からも見えるため
     // 「カップを1つずつ開ける」と「みんなで見破る」の時は、開けるまで必ず隠す
-    if (watching) { const veil = !!(v.tricks?.cups || (v.tricks?.crowd && v.crowd)); hidden = veil || (chosen ?? SIDES.some((s) => v.players[s].kind === "human")); peek.hidden = veil; label(); }
+    if (watching) { const veil = !!(v.tricks?.cups || v.tricks?.crowd); hidden = veil || (chosen ?? SIDES.some((s) => v.players[s].kind === "human")); peek.hidden = veil; label(); }
     sit();
     // ダウトから判定までは、順番に見せる。途中から開いた時や、つなぎ直した時は、ダウトからの経過（v.since）の分だけ省いて続きから見せる
     const fresh = !prev || sceneOf(prev) !== sceneOf(v), opening = fresh && (v.phase === "reveal" || v.phase === "match_over");
     if (opening) plan = planOf(); else if (fresh) plan = null;
     const at = opening ? plan.at.map((ms) => ms - v.since) : [], passed = at.filter((ms) => ms <= 0).length, doubted = opening && prev?.phase === "bidding" && v.since < 1000;
-    if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; up = opening ? plan.cups.filter((x) => x.at <= v.since).length : 0; }
+    if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; up = opening ? plan.cups.filter((x) => x.at <= v.since).length : 0; fated = opening && plan.fate?.at <= v.since; }
     if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) { clearShow(); sfx.stop(); }
     render(prev); effects(prev, doubted);
     const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
-    if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean).concat(opening ? plan.cups.slice(up).map((x, i, rest) => setTimeout(() => lift(plan.cups.length - rest.length + i), x.at - v.since)) : []);
+    if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean).concat(opening ? plan.cups.slice(up).map((x, i, rest) => setTimeout(() => lift(plan.cups.length - rest.length + i), x.at - v.since)) : [])
+      .concat(opening && plan.fate && !plan.cups.length && !fated ? setTimeout(() => { fated = true; render(v); sfx.play("open"); }, plan.fate.at - v.since) : []); // まとめて開ける時も、運命のサイコロは後から開ける
     if (missed) voice.hush(); else speak(prev, doubted);
     if (!watching && prev?.game?.round !== v.game?.round) globalThis.scrollTo?.(0, 0); // スマホで下まで動かしていても、次のラウンドは上から見せる
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
 
-  // 観客席。会場の画面には名札を並べ、手元の端末は「出番の人」として覚えておく。鍵は、観客席を開き直すと変わる
+  // 観客席。会場の画面には名札を並べる。鍵は、観客席を開き直すと変わる。
+  // 手元の画面は、この端末の番号を部屋に知らせる。この端末で開いた観客席では、出番の間、「ウソ」「本当」を選べなくなる
   function sit() {
-    const key = (watching ? v.crowd?.screen : v.crowd?.key) ?? "", sign = watching ? key : `${key} ${nameOf(role)}`;
-    if (!key || sign === seat) return;
-    seat = sign;
-    if (!watching) return seatHere({ game: "liars-dice", room: roomId, key, name: nameOf(role) });
+    if (!v.crowd) return;
+    if (!watching) { if (!seat) { const key = deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }); if (tell({ type: "seat", key })) seat = key; } return; }
+    const key = v.crowd.screen; if (key === seat) return;
+    seat = key;
     board?.close(); board = crowdBoard({ game: "liars-dice", room: roomId, key, onview: () => lobby?.update() });
     fill(hall, board.el, board.seats); panelKey = ""; // 試合前の欄の QR コードも作り直す
   }
 
-  const sceneOf = (x, phase = x.phase) => `${x.matchNo}-${x.game?.round}-${phase}`;
+  const sceneOf = (x) => `${x.matchNo}-${x.game?.round}-${x.phase}-${!!x.hold}`;
   function show(next) {
     if (!v || next <= stage || v.phase === "bidding" || v.phase === "lobby") return;
     if (next === END && v.phase !== "match_over") return; // 優勝の画面は、試合が決まった時だけ
@@ -162,7 +166,7 @@ export function enterRoom(root, roomId, role, token) {
     const p = v.players[side], g = v.game, box = corner[side], last = g?.history.at(-1), over = g && v.phase !== "bidding", mine = role === side;
     const turn = g?.turn === side, bid = g?.bids.filter((b) => b.by === side).at(-1), act = over && last.challenge.by === side ? last.challenge : bid;
     const face = over ? g.bids.at(-1).face : 0, kids = [], told = stage >= 3, closed = !mine && (over ? stage === 0 && (!watching || hidden) : hidden);
-    const score = g && g.score[side] - (told || last.winner !== side ? 0 : 1), left = g && g.count[side] + (told || v.mode !== "dice" || last.winner === side ? 0 : 1); // 判定を言うまでは、数える前の点
+    const score = g && g.score[side] - (told || last.winner !== side ? 0 : 1), left = g && g.count[side] + (told || v.hold || v.mode !== "dice" || last.winner === side ? 0 : 1); // 判定を言うまでは、数える前の点
     const fell = over && told && v.mode === "dice" && last.winner !== side; // このラウンドで、サイコロを1個失った
     const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, Array.from({ length: TARGET }, (_, i) => h("i", { class: i < score ? "on" : "" }))));
     kids.push(h("header", {}, beast(side), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
@@ -184,7 +188,7 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game, last = g?.bids.at(-1); center.classList.toggle("slam", !!slam);
     if (!g) return fill(center,cupScene());
     // 運命のサイコロ。最後に開けるので、それまでは伏せておく
-    const shown = g.fate && v.phase !== "bidding" && (plan.cups.length ? up === plan.cups.length : stage > 1);
+    const shown = g.fate && v.phase !== "bidding" && (plan.cups.length ? up === plan.cups.length : stage > 1 || (stage === 1 && fated));
     const fate = g.fate && h("div", { class: "fate" }, h("span", {}, "運命のサイコロ"), shown ? die(g.fate.value, g.fate.value === last.face ? "hit" : "dim") : mystery());
     if (v.phase !== "bidding") {
       const r = g.history.at(-1), counted = stage > 1, hold = stage < 3, found = counted ? r.actual : plan.cups.slice(0, up).filter((x) => x.hit).length, left = last.count - found, slots = Array.from({ length: Math.max(last.count, found) }, (_, i) => (i < found ?die(last.face, i < last.count ? "hit" : "") : emptySlot()));
@@ -256,7 +260,7 @@ export function enterRoom(root, roomId, role, token) {
   function playerLobby() {
     const special = ruleBoard();
     const form = fighterForm(role, v.players[role], { title: "あなたの設定", onchange: () => save.touch() }), save = saver(form.take, form.settle);
-    const go = press("準備完了", "gold big", async () => { await save.flush(); await post("start"); }), note = h("p", { class: "note" });
+    const go = press("準備完了", "gold big", async () => { await save.flush(); await post("start", { seen: rulesOf(v.mode, v.tricks) }); }), note =h("p", { class: "note" });
     return {
       kids: [askSound(sfx), special.el, form.el, h("div", { class: "ready" }, go, note), howto()],
       update: () => { special.update(v.tricks); form.update(v.players[role]); const ready = v.players[role].ready; go.textContent = ready ? "準備完了しました" : "準備完了"; note.textContent = ready ? (v.hosted ? "会場の画面で、試合が始まるのを待っています。" : `${nameOf(other(role))}の準備を待っています。`) : `ルールは「${RULES.find(([m]) => m === v.mode)[1]}」。${RULE_NOTE[v.mode]}`; },

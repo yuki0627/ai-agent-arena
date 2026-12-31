@@ -3,7 +3,7 @@
 import { SIDES, other, total, lastBid, legalBids, minCount, probability, atEdge } from "./engine.js";
 import { PRESETS, STAGE_MS } from "../public/presets.js";
 import { currentLines } from "./lines.js";
-import { revealPlan } from "../public/reveal.js";
+import { VOTE_MS, revealPlan } from "../public/reveal.js";
 import { TRICKS } from "../public/tricks.js";
 import { mergeTricks } from "../../../site/tricks.js";
 
@@ -93,31 +93,38 @@ function votesView(votes, g) {
 const sinceDoubt = (room, now) => now - (room.openedAt ?? 0);
 // 終わったラウンドを、どの順番と時刻で見せるか。画面（public/room.js）も、届いた view から同じ計算をする
 export const planOf = (room, r) => revealPlan({ dice: diceOf(r), bid: r.bids.at(-1), say: r.challenge.say, tricks: mergeTricks(TRICKS, room.config.tricks) });
-// 観客が「ウソ」「本当」を選んでいる間。鍵のない画面には、まだ答えを渡さない
-const voting = (room, now) => !!room.game && room.game.phase !== "bidding" && !!room.game.history.at(-1).asked && sinceDoubt(room, now) < planOf(room, room.game.history.at(-1)).vote.flip;
 function storyView(g, room, now) {
-  const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null, hold = voting(room, now);
+  const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null;
   return {
     turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
-    doubt: r && { by: r.challenge.by, actual: hold ? null : r.actual, truth: hold ? null : r.truth, winner: hold ? null : r.winner, waits: hold ? null : planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)), wait: hold ? null : planOf(room, r).at[2] - STAGE_MS[2] - sinceDoubt(room, now) }, // wait は、更新する前から開いている画面のための、前の形。waits は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間。長さは出目で変わるので、選んでいる間は渡さない
+    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, waits: planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)), wait: planOf(room, r).at[2] - STAGE_MS[2] - sinceDoubt(room, now) }, // wait は、更新する前から開いている画面のための、前の形。waits は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間
   };
-}
-
-// 観客に答えを伏せている間の、ラウンドが始まる前の点
-function resultView(room, now) {
-  const g = room.game;
-  if (voting(room, now)) return { round: g.round, ...scoreBefore(g), winner: null };
-  return { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner };
 }
 
 // 観客（予想だけができる URL）。鍵なしで開けるので、対戦相手に見えてもよいものだけにする。出目・ひとこと・本音・作戦は入れない
 function audienceView(room, info) {
-  const g = room.game;
+  const g = room.game, base = { roomId: room.id, role: "audience", rev: room.rev, now: info.now ?? 0 };
+  if (room.crowd) return { ...base, crowd: true }; // 予想も「ウソ」「本当」も観客席で受け付ける（public/vote.js）。試合の途中経過は、カップを開ける前に答えが分かるので渡さない
   return {
-    roomId: room.id, role: "audience", rev: room.rev, now: info.now ?? 0, phase: g ? PHASE[voting(room, info.now ?? 0) ? "round_over" : g.phase] : "lobby", matchNo: room.matchNo, mode: room.config.mode, // 観客が選んでいる間は、試合が決まったことも分からないように
+    ...base, phase: g ? PHASE[g.phase] : "lobby", matchNo: room.matchNo, mode: room.config.mode,
     players: Object.fromEntries(SIDES.map((s) => { const a = room.config.sides[s]; return [s, { name: a.name, kind: a.kind, catch: catchOf(a) }]; })),
-    result: g ? resultView(room, info.now ?? 0) : null, story: g ? storyView(g, room, info.now ?? 0) : null, votes: votesView(info.votes, voting(room, info.now ?? 0) ? { ...g, phase: "round_over" } : g),
-    ...(room.crowd && { crowd: true }), // 予想は観客席で受け付ける（public/vote.js）
+    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, story: g ? storyView(g, room, info.now ?? 0) : null, votes: votesView(info.votes, g),
+  };
+}
+
+// 観客が「ウソ」「本当」を選んでいる間。戦っている人の画面には、まだ答えを渡さない（その人が、別の端末で答えられないように）
+const holding = (room, now) => room.game?.phase !== "bidding" && !!room.game?.history.at(-1).asked && sinceDoubt(room, now) < VOTE_MS;
+const isAnswer = ({ id }) => /-(count|verdict|winner)$/.test(id);
+// その間、戦っている人には渡さない読み上げの文
+export const answersIn = (room, now) => (holding(room, now) ? currentLines(room).filter(isAnswer).map((x) => x.id) : []);
+// その間に、戦っている人へ渡すもの。ダウトの前から見えていた物と、ダウトのひとことだけ
+function heldView(g, side) {
+  const r = g.history.at(-1), { score, count } = scoreBefore(g), shown = (b) => ({ ...spoken(b), ...thinkFor(side, b) }), bids = r.bids.map((b) => ({ ...shown(b), ...(b.asked && { asked: true }) }));
+  return {
+    round: r.round, starter: r.starter, turn: null, score, count, total: r.dice.blue.length + r.dice.red.length + (r.fate ? 1 : 0), winner: null, odds: null,
+    dice: { [side]: [...r.dice[side]], [other(side)]: null }, bids,
+    history: [...g.history.slice(0, -1).map((h) => finished(h, side)), { round: r.round, starter: r.starter, dice: null, bids, challenge: { by: r.challenge.by, say: r.challenge.say, ...thinkFor(side, r.challenge), auto: publicAuto(r.challenge.auto) }, actual: null, truth: null, winner: null, asked: true }],
+    ...(r.fate && { fate: { value: null } }),
   };
 }
 
@@ -125,7 +132,7 @@ function audienceView(room, info) {
 export function buildClientView(room, role, info = {}) {
   if (role === "audience") return audienceView(room, info);
   if (role !== "spectator" && !SIDES.includes(role)) throw new Error("unknown role");
-  const g = room.game, phase = g ? PHASE[g.phase] : "lobby", players = {};
+  const g = room.game, hold = role !== "spectator" && holding(room, info.now ?? 0), phase = hold ? "reveal" : g ? PHASE[g.phase] : "lobby", players = {}; // hold の間は、試合が決まったことも分からないように
   for (const s of SIDES) {
     const a = room.config.sides[s];
     players[s] = { name: a.name, kind: a.kind, catch: catchOf(a), ready: !!room.ready[s], connected: !!info.presence?.[s] };
@@ -134,8 +141,7 @@ export function buildClientView(room, role, info = {}) {
   }
   const view = {
     roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, tricks: mergeTricks(TRICKS, room.config.tricks), aiReady: !!info.aiReady, hosted: !!info.hosted, // hosted: 観戦画面（会場の進行役）が開いている
-   
-    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
+    players, game: g ? (hold ? heldView(g, role) : gameView(g, role)) : null, stats: statsView(room.stats && hold ? { ...room.stats, endedAt: null } : room.stats), options: null, lines: hold ? currentLines(room).filter((x) => !isAnswer(x)) : currentLines(room), ...(hold && { hold: true }),
   };
   if (phase === "reveal" || phase === "match_over") view.since = sinceDoubt(room, view.now); // ダウトからの経過（ミリ秒）。途中から見た画面が、続きから見せるために使う
   if (view.tricks.edge && g) view.edge = edgeOf(g);
@@ -146,7 +152,7 @@ export function buildClientView(room, role, info = {}) {
     // 運命のサイコロがあるラウンドは、本当かどうかが分からないので null
     if (phase === "bidding" && shadowOn(room.config, view.tricks)) view.shadow = { lie: g.bids.length && !g.fate ? !g.bids.at(-1).truth : null };
   } else {
-    if (players[role].kind === "human" && room.crowd?.seats?.[role]) view.crowd = { key: room.crowd.seats[role] }; // この端末を「出番の人」として観客席に入れる鍵
+    if (room.crowd) view.crowd = true; // 手元の画面は、これを見て、端末の番号を知らせる（public/room.js の sit）
     if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   }
   return view;

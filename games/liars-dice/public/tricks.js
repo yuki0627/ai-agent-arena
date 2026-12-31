@@ -5,5 +5,7 @@ export const TRICKS = [
   { id: "tower", name: "ウソの塔", note: "宣言のたびにブロックが1個積まれ、無理な宣言ほど大きく揺れます。ウソだと、ついた人の方へ崩れます。", on: true },
   { id: "edge", name: "崖っぷちの変身", note: "あと1回負けると終わりの側が、姿を変えます。両方なら最終決戦です。", on: true },
   { id: "shadow", name: "ウソをつくと影が笑う", note: "ウソの宣言をすると、影が笑います。AI か練習プログラムどうしの試合だけで働きます。", on: false, not: ["cups", "crowd"] },
-  { id: "fate", name: "運命のサイコロ", note: "両方があと1敗の最後のラウンドは、卓の真ん中に7個目のサイコロが入ります。開けるまで、だれにも見えません。", on: false, rule: true },
+  { id: "fate", name: "運命のサイコロ", note: "両方があと1敗の最後のラウンドは、卓の真ん中にサイコロがもう1個入ります。開けるまで、だれにも見えません。", on: false, rule: true },
 ];
+// いまのルールの印（方式と、ルールの変わる仕掛け）。画面で見たルールと、部屋のルールが同じかを比べるために使う
+export const rulesOf = (mode, tricks) => [mode, ...TRICKS.filter((x) => x.rule && tricks?.[x.id]).map((x) => x.id)].join(" ");

@@ -13,13 +13,12 @@ export const FATE_MS = 1000; // まとめて開ける時に、運命のサイコ
 
 // カップを開ける順番。最後の1個まで結果が決まらないように並べる。
 // 本当なら「当たり」の count 個目を、ウソなら「もう count 個に届かない」と決まる外れを、いちばん後ろへ回す。
-// 運命のサイコロがある時は、それが最後。手元の6個は、運命のサイコロの目の分を引いた数で並べる
+// 運命のサイコロがある時は、それが最後。手元のサイコロの順番には、運命の目を使わない（使うと、開ける前に、順番から目が分かる）
 // 返り値: cups = [{ side, i, hit }]、key = 長いためを入れる番号（結果が決まる1個か、運命のサイコロ）
 export function openOrder(dice, bid) {
   const all = Array.from({ length: Math.max(dice.blue.length, dice.red.length) }, (_, i) => SIDES.filter((s) => i < dice[s].length).map((side) => ({ side, i, hit: dice[side][i] === bid.face }))).flat();
   const fate = dice.fate?.length ? { side: "fate", i: 0, hit: dice.fate[0] === bid.face } : null;
-  const need = Math.max(1, bid.count - (fate?.hit ? 1 : 0));
-  const hits = all.filter((x) => x.hit), misses = all.filter((x) => !x.hit), truth = hits.length >= need;
+  const need = bid.count, hits = all.filter((x) => x.hit), misses = all.filter((x) => !x.hit), truth = hits.length >= need;
   const last = truth ? hits.slice(need - 1) : misses.slice(Math.max(0, all.length - need));
   const first = all.filter((x) => !last.includes(x));
   const cups = [...first, ...last, ...(fate ? [fate] : [])];

@@ -88,6 +88,13 @@ t("出場者: ゲームが渡した鍵で同じ人として入り、除かれた
   a.deepEqual([c.view(p).poll.can, c.view(p).poll.pick, c.view(tv).poll.cannot, c.view(p).me.fixed], [false, null, [me.id], true]); await c.say(p, { type: "name", name: "別名" }); a.equal(c.view(p).me.name, "出場者");
   await c.crowd.setup({ join: false }); a.equal((await c.phone(9)).code, CLOSED.key);
 });
+t("出場者の端末の番号を渡すと、先に入っていた観客が、点を残したまま出場者になる。人が替わると、前の人は観客に戻る", async () => {
+  const c = makeCrowd(), key = (n) => String(n).repeat(22); await c.crowd.setup(); const one = await c.open({ role: "phone", key: key(1), name: "一" }), two = await c.open({ role: "phone", key: key(2), name: "二" }), ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true, except: ["blue"] });
+  await ask("q1"); await c.pick(one, "q1", "lie"); await c.crowd.show("q1", "lie"); const { id } = await c.crowd.admit({ who: "blue", name: "青の人", key: key(1) }); c.restart(); await ask("q2");
+  a.deepEqual([c.view(one).me.id, c.view(one).me.name, c.view(one).me.score, c.view(one).poll.can, c.view(two).poll.can], [id, "青の人", 1, false, true]);
+  await c.crowd.admit({ who: "blue", name: "次の人", key: key(2) }); c.restart(); await ask("q3"); a.deepEqual([c.view(one).poll.can, c.view(two).poll.can, c.view(one).me.fixed, c.view(two).me.name], [true, false, false, "次の人"]);
+  const late = await c.crowd.admit({ who: "red", name: "三", key: key(3) }); a.equal(late.key, key(3)); a.equal((await c.crowd.status()).total, 3); a.equal(await c.crowd.admit({ who: "red", name: "三", key: "短い" }), null);
+});
 t("only: 書いた人だけが答えられる。here は答えられる人の数。except にもいる人は答えられない", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [m1, m2] = [await c.crowd.admit({ who: "p1", name: "一" }), await c.crowd.admit({ who: "p2", name: "二" })], p1 = await c.open({ role: "phone", key: m1.key }), p2 = await c.open({ role: "phone", key: m2.key }), guest = await c.phone(1), tv = await c.screen(), ask = (x) => c.crowd.ask({ id: "q", title: "?", options: YESNO, ...x });
   a.deepEqual(await ask({ only: ["p1"] }), { here: 1, total: 3 }); for (const p of [p1, p2, guest]) await c.pick(p, "q", "lie"); a.deepEqual([p1, p2, guest].map((p) => c.view(p).poll.can), [true, false, false]); a.deepEqual([c.view(tv).poll.total, c.view(tv).poll.cannot], [1, [2, 3]]);

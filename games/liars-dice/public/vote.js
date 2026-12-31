@@ -113,6 +113,7 @@ export function enterVote(root, roomId) {
     fill(choice.tally, v.votes.total > 0 && split(v.votes, nameOf), h("p", { class: "note" }, `いま${v.votes.total}人が予想しています`));
   }
 
-  // 観客席があるかを先に確かめる。あれば、ゲームの部屋にはつながない
-  api(`${BASE}/api/rooms/${roomId}/state?role=audience`).then((x) => (x.crowd ? sit() : net.connect()), () => net.connect());
+  // 観客席があるかを先に確かめる。あれば、ゲームの部屋にはつながない。確かめられるまでは、どちらの画面にも進まない
+  function look() { api(`${BASE}/api/rooms/${roomId}/state?role=audience`).then((x) => (x.crowd ? sit() : net.connect()), (e) => { if (e.status === 404) return net.connect(); status.textContent = "つながりません。つなぎ直しています…"; setTimeout(look, 3000); }); } // 部屋がない時は、つなぐと、その知らせが出る
+  look();
 }
