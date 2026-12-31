@@ -246,14 +246,14 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 観客席（推しの兵士） ---------- */
   get crew() {
-    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onfree = () => { if (this.room.messy) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
+    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onfree = () => { if (this.room.messy || this.fans.left.size) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
     return this.fans;
   }
 
   // 観客席の続きをする。順番は、いつも同じ: 終わった試合の点を付ける → 出したままの物を片付ける → 次の推しを聞く
   // 何度呼んでもよい。まだ早ければ、その時刻に自分を呼び直す。届かなければ、間をあけて left 回までやり直す。前が済むまで、次へは進まない。試合は、これを待たない
   // due: 点がまだ付いていない試合。推しを聞き直すと前の答えが消えるので、先に付ける。会場の画面に結果の紙が出る時刻（due.at）までは、次の試合が始まっていても待つ
-  // messy: サーバーが入れ替わる前の投票などが、片付かずに残っている。残したまま聞くと、前の投票が推しの画面を隠す
+  // messy: サーバーが入れ替わる前の投票などが、片付かずに残っている（crew.left は、片付けが届かなかった投票の番号）。残したまま聞くと、前の投票が推しの画面を隠す
   // asked: 推しを聞いた試合の番号。参加用のQRコードは観戦の画面にだけ出るので、観戦の画面が開いていない部屋（1人で遊ぶ勝ち抜きなど）では、何もしない
   openSeats(left = 5) {
     return this.crew.run(async () => {
@@ -273,10 +273,10 @@ export class KijoRoom extends DurableObject {
         r.due = null; this.save(); if (due.bet !== undefined) this.reading = Date.now() + READ;
       }
       if (r.phase === "over" && this.reading > Date.now()) return soon(this.reading - Date.now()); // 当たり・はずれを読む間は、待つ
-      if (r.messy) {
+      if (r.messy || this.crew.left.size) {
         if (this.crew.voted) return; // この試合の投票の途中。一緒に消さないよう、投票が片付いてから（onfree）続きをする。先に推しを聞くと、その推しまで片付けてしまう
-        if (!await this.crew.sweep()) return retry();
-        r.messy = false; this.save();
+        if (!await this.crew.tidy(r.messy)) return retry();
+        if (r.messy) { r.messy = false; this.save(); }
       }
       if (!this.tricks.fan || this.starting || (this.battle && !this.picking)) return; // 締め切った後の試合中は、待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;

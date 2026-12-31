@@ -42,7 +42,12 @@ export class Fans {
   wake(ms, work) { clearTimeout(this.waking); this.timers.delete(this.waking); this.waking = this.later(ms, work); } // 続きの予約は、いつも1つだけ
 
   async open() { return (await this.crowd.setup({ title: "机上作戦" }))?.screen ?? null; }
-  sweep() { return this.crowd.clear(); } // 出したままの投票・予想・声援を、全部片付ける
+  // 出したままの物を片付ける。all なら、投票・予想・声援の全部。そうでなければ、片付けが届かなかった投票と予想だけ。全部届いたら true
+  async tidy(all) {
+    if (all) { if (!await this.crowd.clear()) return false; this.left.clear(); }
+    for (const id of [...this.left]) await this.clean(id);
+    return !this.left.size;
+  }
   async ask(no) {
     this.likes.clear(); this.bet = null; this.padded = 0; await this.crowd.cheer(null);
     return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "いちばん多く倒せば1点。倒れたら別の兵士を応援できます（点は最初の推しで決まる）", options: SOLDIERS, stay: true, secret: false, points: true });
