@@ -64,5 +64,5 @@ t("大会: 次の組の紹介と優勝の文を、その場面より前に作り
   let v; for (v = await r.view(host); v.phase !== "champion"; v = await r.view(host)) { if (v.phase === "vote") { await settle(r); a.ok(desk.asked.some((x) => x.text.endsWith("！ おめでとうございます！"))); } await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host); }
   // 表彰は、時間を置いて発表する。最後が優勝
   const said = () => w.received.filter((m) => m.type === "say").map((m) => m.lines[0]), { award } = v.cup; a.ok(award.champion - Date.now() > 3000); a.ok(!said().some((x) => x.id === "cup-champion"));
-  while (Date.now() < award.champion) await r.tick(); a.equal(said().at(-1).id, "cup-champion"); a.equal(said().at(-2).id, "cup-drum");
+  while (Date.now() < award.champion) await r.tick(); a.equal(said().at(-1).id, "cup-champion"); a.equal(said().at(-2).id === "cup-drum", !!award.drum); // 2戦目までに優勝が決まっていた時は、溜めの文が無い
 }));

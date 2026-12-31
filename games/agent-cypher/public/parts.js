@@ -66,9 +66,9 @@ export function championView(first, now) {
   // 発表までは、決勝の4機を影だけで見せておく
   const four = first.cup.finalists?.length ? first.cup.finalists : first.match?.players ?? [], shades = h("div", { class: "shades", "aria-hidden": "true" }, four.map((id) => robot(who(first, id).type, COLORS[2], 2)));
   const teaser = h("p", { class: "teaser" }, "表彰"), prizes = h("div", { class: "prizes" }), el = h("div", { class: "champion" }, teaser, shades, prizes), shown = new Set();
-  const prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x), drum = (first.cup.award?.drum ?? 0) - now();
-  // 発表の直前（drum）からは「優勝は？」。途中から開いた画面では、もう過ぎた予約をせず、最初からそう出す
-  let final = drum <= 0; if (final) teaser.textContent = "優勝は？"; else setTimeout(() => { final = true; teaser.textContent = "優勝は？"; }, drum);
+  const prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x), drum = (first.cup.award?.drum ?? Infinity) - now();
+  // 発表の直前（drum）からは「優勝は？」。途中から開いた画面では、もう過ぎた予約をせず、最初からそう出す。優勝が先に決まっていた時は drum が無く、溜めない
+  let final = drum <= 0; if (final) teaser.textContent = "優勝は？"; else if (drum < Infinity) setTimeout(() => { final = true; teaser.textContent = "優勝は？"; }, drum);
   const tell = (v, key, make) => { if (!v.cup[key] || shown.has(key)) return; shown.add(key); for (const x of make(v, v.cup)) if (v !== first) x.classList.add("told"); if (v !== first) play(key === "champion" ? "champion" : "reveal"); };
   // 決勝の点を伏せていた時。2戦目までの点を積んだ棒に、3戦目の点を、下の順位から1人ずつ足す
   const board = h("ol", { class: "race" }), opened = new Set(); let race = false;

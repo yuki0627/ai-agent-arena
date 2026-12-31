@@ -58,9 +58,10 @@ export function totals(matches, lots) {
 }
 // 決勝の2戦目までの点で、もう優勝が決まっているか。1位が3戦目で最下位、2位が3戦目で1位でも追いつけない時。
 //   この時は、3戦目の点を伏せても先が読めるので、「優勝を最後に発表する」演出をしない
+//   反則は0点なので、1位の機体が3戦目で反則になったら逆転がある。その時は決まっていなかったことにする
 export function settled(cup) {
-  const two = stageMatches(cup, "final").slice(0, 2); if (two.length < 2 || !two.every((m) => m.ranking)) return false;
-  const [a, b] = totals(two, cup.lots); return a.points - b.points > RULE.POINTS[0] - RULE.POINTS.at(-1);
+  const [one, two, last] = stageMatches(cup, "final"); if (!one?.ranking || !two?.ranking) return false;
+  const [a, b] = totals([one, two], cup.lots); if (last?.dq.includes(last.players.indexOf(a.id))) return false; return a.points - b.points > RULE.POINTS[0] - RULE.POINTS.at(-1);
 }
 export const stageMatches =(cup, stage, group) => cup.matches.filter((m) => m.stage === stage && (group === undefined || m.group === group));
 

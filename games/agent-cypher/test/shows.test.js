@@ -90,9 +90,18 @@ function fixLead(cup, decided) {
 t("優勝を伏せる: 2戦目までの点差で優勝が決まっている時は、3戦目の点を伏せず、もったいぶらない", () => cup(async (r, host) => {
   await enter(r, "ア", false); await r.run("start", host); let seen = false;
   for (let k = 0; k < 60; k++) { const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "ready" && v.cup.matchNo === 3) fixLead(r.entry.obj.room.cup, true); if (v.phase === "result" && v.cup.matchNo === 3) { seen = true; a.ok(!v.match.sealed && v.match.rows.every((x) => x.points > 0)); } if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host); }
-  a.ok(seen); await r.run("next", host); a.equal(r.entry.obj.room.award.race, undefined);
+  a.ok(seen); await r.run("next", host); const { award } = r.entry.obj.room; a.equal(award.race, undefined); a.equal(award.drum, undefined); a.ok(award.champion > 0);
 }));
-t("優勝を伏せる: 3戦目の点は、4位・3位・優勝の発表の時刻まで、どの画面にも送らない", () => cup(async (r, host) => {
+t("優勝を伏せる: 決まっていたはずの1位が3戦目で反則になったら、伏せて発表する形に戻る", () => cup(async (r, host) => {
+  await enter(r, "ア", false); await r.run("start", host); let seen = false;
+  for (let k = 0; k < 60; k++) {
+    const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "ready" && v.cup.matchNo === 3) fixLead(r.entry.obj.room.cup, true);
+    if (v.phase === "result" && v.cup.matchNo === 3) { seen = true; const top = r.entry.obj.room.cup.matches.find((m) => m.stage === "final").players[0]; a.ok(!v.match.sealed); await r.run("dq", host, { id: top, dq: true }); a.ok((await r.view(host)).match.sealed); }
+    if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host);
+  }
+  a.ok(seen); await r.run("next", host); const { award } = r.entry.obj.room; a.ok(award.race && award.drum > award.race);
+}));
+t("優勝を伏せる: 3戦目の点は、4位・3位・優勝の発表の時刻まで、どの画面にも送らない",() => cup(async (r, host) => {
   const p = await enter(r, "ア", false); await r.run("start", host);
   for (let k = 0; k < 60; k++) { const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "ready" && v.cup.matchNo === 3) fixLead(r.entry.obj.room.cup, false); if (v.phase === "result" && v.cup.matchNo === 3) for (const who of [host, p, r.tokens.watch]) { const { match } = await r.view(who); a.ok(match.sealed && match.rows.every((x) => x.points === undefined)); } if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host); }
   await r.run("next", host); const { award } = r.entry.obj.room, open = async (who) => Object.values((await r.view(who)).cup.race.open).map((x) => x.place).sort();

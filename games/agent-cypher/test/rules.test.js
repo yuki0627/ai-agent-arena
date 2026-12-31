@@ -41,7 +41,7 @@ t("言葉の一致: くだけた言い方", () => {
     ["近いやつは殴る", "enemy_close>melee"], ["近くまで来たやつは殴る", "enemy_close>melee"], ["攻めてきたら隠れる", "under_fire>hide"],
     ["逃げなくちゃダメ", "always>retreat"], ["隠れなくてはだめ", "always>hide"], ["一番近いやつは撃つ", "always>shoot"], // 「しないとだめ」は、打ち消しではない
     ["逃げるやつは追う", "always>approach"], ["逃げる敵を追え", "always>approach"], ["円がせまくなってきたら中央へ", "zone_shrinks>go_center"], ["近い敵は殴る、遠い敵は撃つ", "enemy_close>melee", "enemy_far>shoot"], ["HPが半分以上減ったら逃げる", "hp_below50>retreat"], ["HPが半分以上削られたら隠れる", "hp_below50>hide"], ["体力が半分以上なくなった時に逃げる", "hp_below50>retreat"], ["HPが30以上減ったら逃げる", "hp_below70>retreat"], ["HPが半分以上残っていたら撃つ", "hp_above50>shoot"],
-    ["敵が見えなければ中央へ、離れた敵は撃つ。近い敵は殴る", "no_enemy>go_center", "enemy_far>shoot", "enemy_close>melee"], ["弱った敵は追う", "enemy_hp_below40>approach"], ["HPが半分以上なら攻める", "hp_above50>shoot"], ["HPが半分以下なら逃げる", "hp_below50>retreat"], ["体力が半分あるうちは撃つ", "hp_above50>shoot"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
+    ["敵が見えなければ中央へ、離れた敵は撃つ。近い敵は殴る", "no_enemy>go_center", "enemy_far>shoot", "enemy_close>melee"], ["HPが30減ったら逃げる、弱っている敵は撃つ", "hp_below70>retreat", "enemy_hp_below40>shoot@weak"], ["近い敵は殴る、瀕死の敵は追う", "enemy_close>melee", "enemy_hp_below40>approach@weak"], ["弱った敵は追う", "enemy_hp_below40>approach@weak"], ["HPが半分以上なら攻める", "hp_above50>shoot"], ["HPが半分以下なら逃げる", "hp_below50>retreat"], ["体力が半分あるうちは撃つ", "hp_above50>shoot"], ["元気なうちは攻める", "hp_above60>shoot"], ["狙われたら隠れる", "under_fire>hide"], ["ボコられたら逃げる", "under_fire>retreat"],
     ["近くのやつは殴る、遠くのやつは撃つ","enemy_close>melee","enemy_far>shoot"], ["一番近くにいる敵を撃つ", "always>shoot"], // 相手の選び方は、条件にしない
   ]) same(s, want);
   // 打ち消しと、言い換えられない条件は、行動にしない
@@ -79,7 +79,11 @@ t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () 
   const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
   a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
 });
-t("順番の間違い: 上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
+t("言葉の読み取り: 「弱った敵は」は、弱った敵を狙う。相手のHPが減った話を、自分のHPとして読まない", () => {
+  for (const x of ["弱った敵は追う", "瀕死の敵は撃つ", "弱ってる敵には格闘する"]) a.equal(readWords(x).rules[0].target, "weak", x);
+  for (const x of ["敵HPが30減ったら撃つ", "相手HPが30減ったら逃げる", "敵のHPが半分減ったら撃つ", "敵の残りHPが30減ったら撃つ"]) { const { rules, missed } = readWords(x); a.ok(!rules.some((r) => r.when.some((c) => c.kind === "hp_below")), x); a.ok(rules.length || missed.length, x); }
+});
+t("順番の間違い:上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
   const of = (text) => shadowed(readWords(text).rules);
   a.deepEqual(of("敵が見えたら撃つ。HPが40以下なら敵から離れる。敵が近ければ格闘する。"), [-1, -1, 0]); // 撃てない過熱中は、離れる行が使われる
   a.deepEqual(of("敵が見えたら撃つ。熱が50以下なら敵から離れる。"), [-1, 0]); // 過熱中の熱は100なので、離れる行は過熱中にも使われない

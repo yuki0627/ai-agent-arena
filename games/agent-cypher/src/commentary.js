@@ -111,13 +111,14 @@ const CEREMONY = ["お待たせしました。表彰です！"], DRUM = ["そし
 const some = (names) => `${names.slice(0, 2).join("と、")}${names.length > 2 ? "、ほか" : ""}`;
 // 表彰。予想の名人 → 人気賞 → 優勝の順に発表する。名前は、声に出す名前。show は、その時に画面へ出す物（parts.js）
 //   losers は、決勝の4位と3位の名前。渡した時は、伏せていた点を下の順位から1人ずつ開き、最後の2人は優勝の発表と一緒に開く
-export function awardCues({ champion, favorites = [], seers = [], losers = null }) {
+//   known は、優勝がもう決まっていた時。「そして、優勝は……」と溜めずに発表する
+export function awardCues({ champion, favorites = [], seers = [], losers = null, known = false }) {
   let at = 0; const cues = [], add = (id, says, show = null, gap = 900) => { cues.push({ at, cut: !cues.length || show === "champion", show, lines: [line(`cup-${id}`, says)] }); at += speakMs(says[0]) + gap; };
   add("ceremony", CEREMONY);
   if (seers.length) add("seers", [`予想の名人は、${some(seers)}！`], "seers");
   if (favorites.length) add("favorite", [`人気賞は、${some(favorites)}！`], "favorite");
   if (losers) { add("race", RACE, "race", 1000); add("place4", [`4位は、${losers[0]}。`], "place4", 1200); add("place3", [`3位は、${losers[1]}。`], "place3", 1400); }
-  add("drum", DRUM, "drum", losers ? 2200 : 1200);
+  if (!known) add("drum", DRUM, "drum", losers ? 2200 : 1200);
   add("champion", hot(`${champion}！ おめでとうございます！`), "champion");
   return cues;
 }
