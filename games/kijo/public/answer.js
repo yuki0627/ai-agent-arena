@@ -43,7 +43,7 @@ export function answerShow({ view, stage, done }) {
       el.classList.add("scene");
       return put(seconds, h("div", { class: `order ${s.side}` }, h("small", {}, `${Math.round(s.at)}秒　${view.sides[s.side].name}${s.when ? "の作戦" : "が、最後に倒した所"}`), h("b", {}, s.when ? `${s.when} → ${s.do}` : s.do), told));
     }
-    if (step === scenes.length + 1 && best) { el.classList.add("scene"); return put(6, h("div", { class: `order best ${best.side}` }, h("small", {}, "いちばん多く倒した命令"), h("b", {}, `${best.when} → ${best.do}`), h("em", {}, `${view.sides[best.side].name}　合わせて${best.downs}人`))); }
+    if (step === scenes.length + 1 && best) { el.classList.add("scene"); return put(4, h("div", { class: `order best ${best.side}` }, h("small", {}, "いちばん多く倒した命令"), h("b", {}, `${best.when} → ${best.do}`), h("em", {}, `${view.sides[best.side].name}　合わせて${best.downs}人`))); }
     end();
   }
   el.addEventListener("click", (e) => { if (step === 0 && !e.target.closest("button")) go(); }); // 文だけの間は、どこを押しても進む

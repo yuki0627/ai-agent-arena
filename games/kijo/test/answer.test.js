@@ -1,6 +1,7 @@
 // 作戦の答え合わせ。文だけの画面で待たせないか、押せば進むか。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 
 test("答え合わせ: 観戦の通信が切れて抜けた場面は選ばない。流せる場面が無くても、止まらずに次へ進む", async (t) => {
@@ -39,4 +40,12 @@ test("答え合わせ: 文だけの画面は、長い作戦でも5秒までで�
   b.el.querySelector(".btn.go").click(); assert.ok(b.el.querySelector(".order.best"), "ボタンを1回押して、2つ進まない"); b.end();
   const c = make("守る"); [...c.el.querySelectorAll(".btn")].find((x) => x.textContent === "結果へ").click(); assert.deepEqual(c.seen, { clips: 0, done: 1 });
   const d = make("守る"); d.el.querySelector(".btn.go").click(); assert.equal(d.seen.clips, 1); assert.ok(d.el.querySelector(".order:not(.best)"), "「次へ」を1回押して、2つ進まない"); d.end();
+  const e = make("守る"); for (let i = 0; i < 2; i++) e.el.querySelector(".btn.go").click();
+  t.mock.timers.tick(3900); assert.equal(e.seen.done, 0, "締めの文も、4秒は読める"); t.mock.timers.tick(200); assert.equal(e.seen.done, 1, "止まった絵で、4秒より長く待たせない");
+});
+
+test("答え合わせ: 締めの文の色は、紙のための濃い青・濃い橙にしない。暗い背景で読めなくなる", async () => {
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8"), dom = new JSDOM('<div class="reveal scene"><div class="order best blue"><b></b></div></div><div class="paper result"><p class="best"><b class="blue"></b></p></div>'), inky = [...css.replace(/\/\*.*?\*\//gs, "").matchAll(/([^{}]+)\{[^{}]*color: var\(--(?:side-ink|mute)\)/g)].map((m) => m[1].trim());
+  const hit = (sel) => inky.some((s) => dom.window.document.querySelector(sel).matches(s));
+  assert.equal(hit(".reveal b"), false); assert.equal(hit(".paper b"), true, "結果の紙の上では、濃い色のまま");
 });

@@ -310,7 +310,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .track .mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
 .track .mark.back { padding: 0 5px; border: 1px solid var(--side-ink); background: var(--paper, #f3eddc); color: var(--side-ink); font-size: .78rem; }
 .ends { display: flex; justify-content: space-between; margin: 0 24px; color: var(--mute); font-size: .82rem; }
-.best b { color: var(--side-ink); } .best small { display: block; color: var(--mute); }
+.result .best b { color: var(--side-ink); } .result .best small { display: block; color: var(--mute); }
 .fired { display: grid; } .fired li { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; padding: 5px 0; border-top: 1px solid var(--rule); font-size: .88rem; line-height: 1.45; } .fired em { font-style: normal; color: var(--side-ink); font-weight: 700; }
 .result .summary { font-size: .92rem; }
 .result table { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
