@@ -1,31 +1,25 @@
 // 観戦の画面の、推しの兵士。共通の観客席の部品（/crowd.js）をつなぎ、選んだ人の名前を兵士の上に、声援を兵士のまわりに出す。
-import { BASE } from "./base.js";
-import { SIDE_NAME, fill, h, svg } from "./util.js";
+import { SIDE_NAME, fill, h } from "./util.js";
 import { crowdBoard } from "/crowd.js";
-import { qrSvg } from "/qr.js";
 
-// 声援の相手の番号（m<試合の番号>-blue-1。src/fans.js の pad）から、兵士の番号（blue-1）を引く
-export const soldierOf = (id) => id.replace(/^m\d+-/, "");
 const split = (id) => { const [side, n] = id.split("-"); return { side, number: Number(n) }; };
 
-// 兵士 → その上に出す名前。最初の推しの上に出し、別の兵士へ声援を送った人（moved: 人の番号 → 兵士）は、その兵士へ移す
-export function namesOn({ people, stay }, moved) {
+// 兵士 → その上に出す名前。いま応援している兵士（to。声援のボタンが出ている間だけ届く）の上に出す。まだなら、最初の推しの上
+export function namesOn({ people, stay }) {
   const out = new Map(); if (!stay || stay.state === "shown") return out;
-  for (const p of people) { const id = moved.get(p.id) ?? stay.picks?.[p.id]; if (id) out.set(id, [...(out.get(id) ?? []), p.name]); }
+  for (const p of people) { const id = p.to ?? stay.picks?.[p.id]; if (id) out.set(id, [...(out.get(id) ?? []), p.name]); }
   return out;
 }
 
 export function seats({ room, key, stage }) {
-  let last = null, moved = new Map(); // だれがいまどの兵士を応援しているかは、届いた声援からしか分からない。画面を開き直すと、最初の推しに戻る
+  let last = null;
   const board = crowdBoard({
     game: "kijo", room, key,
     onview: (v) => {
-      if (v.stay?.id !== last?.stay?.id) moved = new Map(); // 次の試合
-      last = v; stage.fans = namesOn(v, moved); el.dataset.open = String(v.stay?.state === "open"); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、推しを選べる間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
+      last = v; stage.fans = namesOn(v); el.dataset.open = String(v.stay?.state === "open"); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、推しを選べる間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
-    oncheer: ({ option, word, id }) => { const to = soldierOf(option); moved.set(id, to); stage.fans = namesOn(last, moved); stage.cheer(split(to), word, last?.people.find((p) => p.id === id)?.name ?? ""); },
+    oncheer: ({ option, word, id }) => { stage.fans = namesOn(last); stage.cheer(split(option), word, last.people.find((p) => p.id === id)?.name ?? ""); }, // 送った人の to は、共通の部品がもう直している
   });
-  board.join.querySelector(".qr").replaceWith(svg(qrSvg(`${location.origin}${BASE}/seat#${room}`))); // 共通のページではなく、紙と机の見た目のページ（seat.html）を開いてもらう
   const el = h("section", { class: "seats" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
 
   // 結果の紙に出す、推しの成績。発表（一番の働きが決まる）の後に、点も出る

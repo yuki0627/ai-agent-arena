@@ -58,10 +58,10 @@ export class Fans {
   }
   // 声援のボタン。いま立っている兵士を1人選んで送る。倒れた兵士を応援していた人のスマホは、選び直しの画面になる（何度でも）。推しを選ばなかった人も、途中から来た人も送れる。
   // 選び直しは投票にしない。観客席に残せる投票は2つ（推しと、勝つ方の予想）だけで、3つ目を聞くと、どちらかの点が消える
-  // 相手の番号には、試合の番号を入れる。スマホは選んだ相手を番号で覚えているので、同じ番号だと、前の試合の相手が次の試合に残る。だれも立っていなければ（相打ち）、ボタンを片付ける
+  // start: この試合で選んだ推しから始める。前の試合の相手は残らない。だれも立っていなければ（相打ち）、ボタンを片付ける
   async pad(no) {
-    const options = SIDES.flatMap((s) => this.up.filter((x) => x.id.startsWith(s))).map((x) => ({ ...x, id: `m${no}-${x.id}` }));
-    this.padded = no; return this.crowd.cheer(!options.length ? null : { id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（1点は最初の推しで決まる）`, options, words: ["がんばれ！", "いけー！", "よけて！"] });
+    const options = SIDES.flatMap((s) => this.up.filter((x) => x.id.startsWith(s)));
+    this.padded = no; return this.crowd.cheer(!options.length ? null : { id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（1点は最初の推しで決まる）`, options, words: ["がんばれ！", "いけー！", "よけて！"], start: `fan-${no}` });
   }
   // 勝つ方の予想。見ている人がいなければ、すぐ片付ける
   async guess(no) {
@@ -99,17 +99,17 @@ export class Fans {
       begin();
       this.later(DROP.vote * 1000 + 200, () => this.run(async () => {
         if (!live()) return;
-        const top = (await this.crowd.close(id, { flip: true }))?.top ?? [], thing = top[Math.floor(Math.random() * top.length)] ?? null;
+        const top = (await this.crowd.close(id))?.top ?? [], thing = top[Math.floor(Math.random() * top.length)] ?? null;
         if (!live()) return;
         const fell = done(thing);
-        // 決まった物を知らせるのは、会場の画面に影が出る頃。読む間だけ残して、声援の画面へ戻す。多数決に当たり・はずれは無いので、show で答えを渡さない（渡すと、スマホに「当たり！」と出る）
-        this.later(SEEN, () => { if (fell) this.run(() => live() && this.crowd.tell(`${THINGS.find((t) => t.id === thing).label}が落ちてくる！`)); this.later(1800, () => this.run(() => live() && put())); });
+        // 決まった物を見せるのは、会場の画面に影が出た後。それまでは、割れ方から分からないよう、めくらずに締め切っておく。読む間だけ残して、声援の画面へ戻す
+        this.later(SEEN, () => { if (fell) this.run(() => live() && this.crowd.show(id, thing, { vote: true })); this.later(3000, () => this.run(() => live() && put())); });
       }));
     });
   }
   // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
   // 最初の1人が倒れた時は、まだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
-  // 知らせが届くのは、最初に選んだ兵士のことだけ。だれが応援先を替えたかは、共通の観客席からは分からない
+  // 知らせが届くのは、最初に選んだ兵士のことだけ
   saw(no, events, units) {
     const up = SOLDIERS.filter((x) => units.some((u) => !u.dead && fanId(u.side, u.number) === x.id)), known = up.map((x) => x.id).join();
     if (known !== this.known) { this.known = known; this.later(SEEN, () => { this.up = up; if (this.padded === no) this.run(() => this.padded === no && this.pad(no)); }); }
