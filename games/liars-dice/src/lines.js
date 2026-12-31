@@ -2,8 +2,9 @@
 // 入れるのは、声に出して言ったことと勝ち負けだけ。出目・本音・作戦は入れない（会場の全員に聞こえるため）
 import { HELLO } from "../public/presets.js";
 
-const NUMBER = "〇一二三四五六七八九十"; // 「3個」のような数字は、読み間違えることがある
-const kanji = (n) => NUMBER[n] ?? String(n);
+// 宣言の数字は、読みをひらがなで書く。実際に作って確かめると、「五が、三個」は「ものが参加」のように読まれた。
+// 「いっこ」だけは「ごこ」に聞こえるので「1個」と書く
+const FACE = [, "いち", "に", "さん", "よん", "ご", "ろく"], COUNT = [, "1個", "にこ", "さんこ", "よんこ", "ごこ", "ろっこ"];
 
 // 言ったことの文。人が書いたひとことは、有料の声で好きな文を読ませる入口になるので、分けて local を付ける。
 // local の文は、画面がブラウザの声で読み、サーバーは音声を作らない。
@@ -19,7 +20,7 @@ function scenes({ game: g, matchNo, config }) {
   if (!g) return [];
   const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids }] : [])];
   return rounds.flatMap((r, at) => {
-    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => spoken(`${id}-${i + 1}`, `${kanji(b.face)}が、${kanji(b.count)}個！`, b, config.sides));
+    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => spoken(`${id}-${i + 1}`, `${FACE[b.face]}が、${COUNT[b.count]}！`, b, config.sides));
     if (r.challenge) out.push([
       ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides),
       { id: `${id}-result`, voice: "host", text: `宣言は、${r.truth ? "本当" : "ウソ"}！ ${config.sides[r.winner].name}の${g.phase === "match_over" && at === rounds.length - 1 ? "優勝" : "勝ち"}！` },
