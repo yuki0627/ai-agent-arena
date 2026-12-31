@@ -34,8 +34,9 @@ function trace({ falls, winner, rescue }) {
 export function endingOf(last, matchNo) {
   const { winner, reason, left, hp } = last; if (!winner || !Array.isArray(last.falls)) return null;
   const flip = matchNo % 2 ? 1 : -1, n = left[winner], foe = other(winner), army = `${SIDE_NAME[winner]}軍`, both = (v) => SIDES.map((s) => `${SIDE_NAME[s]}軍${v[s]}`).join("・"); // 負けた人の画面にも出るので、どちらの軍のことかを必ず言う
-  if (reason !== "wipeout") return { look: "time", flip, line: `${last.early ? "にらみ合いの判定" : "時間切れ"}。${reason === "hp" ? `体力の合計は、${both(hp)}` : `残った人数は、${both(left)}`}` };
-  const end = last.falls.findLast((f) => f.side === foe), star = end?.by && !end.own ? end.by.number : undefined, { behind, up } = trace(last), made = (look, line, who = star) => ({ look, line, star: who, flip });
+  const { behind, up } = trace(last); // up: 勝って残った兵士の番号
+  if (reason !== "wipeout") return { look: "time", flip, up, line: `${last.early ? "にらみ合いの判定" : "時間切れ"}。${reason === "hp" ? `体力の合計は、${both(hp)}` : `残った人数は、${both(left)}`}` };
+  const end = last.falls.findLast((f) => f.side === foe), star = end?.by && !end.own ? end.by.number : undefined, made = (look, line, who = star) => ({ look, line, star: who, flip, up });
   if (n === 1) return made("alone", `最後まで残ったのは、${army}${up[0]}番だけ`, up[0]);
   if (behind > 1 || (behind && n === 2)) return made("comeback", `${army}が、${behind}人差を逆転した`);
   if (n === RULES.soldiers) return made("rout", last.falls.some((f) => f.side === winner) ? `${army}は${n}人とも、最後に立っていた` : `${army}は${n}人とも、倒れずに勝った`);

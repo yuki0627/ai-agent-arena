@@ -57,7 +57,9 @@ export function enterRoom(root, roomId, role, token) {
   cover(); inked(LETTERS); // 題字の字は、使う前に全部そろえる
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
-  stage.onlay = () => { laying.hidden = !(stage.waiting && view?.phase === "playing"); }; // 戦場の絵が届くまでは、幕を下ろして操作も止める
+  // 結果の画面で開き直した時は、戦場と兵士の絵が届いてから、結果の紙の後ろに旗と兵士を出す
+  const flagUp = () => { if (view?.phase === "over" && root.dataset.scene === "card" && stage.ready && !stage.waiting && !stage.units.size && screen?.winner) stage.show("end", { ...screen, short: true, say() {}, done() {} }); };
+  stage.onlay = () => { laying.hidden = !(stage.waiting && view?.phase === "playing"); flagUp(); }; // 戦場の絵が届くまでは、幕を下ろして操作も止める
   // 推しの名札と声援の吹き出しを重ねない所。測ると画面の組み直しが起きるので、0.2秒ごとにまとめて測る
   let covers = [], coversAt = -999; stage.covers = () => {
     const now = performance.now(); if (now - coversAt < 200) return covers; coversAt = now;
@@ -71,7 +73,7 @@ export function enterRoom(root, roomId, role, token) {
     H.frame(f, stage);
     root.classList.toggle("close", stage.director.reel.busy(f.t, 0.4)); // close: 倒れる所へ寄っている。作戦の札を引っこめる
   };
-  stage.load().catch(() => toast("戦場を読み込めませんでした。通信を確認して、開き直してください"));
+  stage.load().then(flagUp).catch(() => toast("戦場を読み込めませんでした。通信を確認して、開き直してください"));
 
   /* ---------- 接続 ---------- */
   function connect() {

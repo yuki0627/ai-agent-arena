@@ -8,7 +8,7 @@ import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Drops } from "./drops.js";
 import { Finale, REACH, blown } from "./finale.js";
-import { below, chooseCalls, liftTag, markOf } from "./labels.js";
+import { apart, below, chooseCalls, liftTag, markOf } from "./labels.js";
 import { Lens } from "./lens.js";
 import { lessonOf } from "./lesson.js";
 import { LIFE, Proof } from "./proof.js";
@@ -198,6 +198,10 @@ export class Stage {
     const end = this.tape.at(-1);
     this.reset(); this.marks = false; this.replaying = 0; this.rate = 1;
     if (end) { this.frames = [{ ...end, events: [] }]; this.last = end; this.now = end.t; this.settleAll(); }
+  }
+  // 結果の画面で開き直すと、兵士の場面はもう届かない。記録で分かる、勝って残った兵士だけを立たせる（置き場所は finale.js）
+  stand(side, numbers) {
+    for (const number of numbers) { const u = { id: `${side}-${number}`, side, team: TEAM[side], number, x: 0, y: 0, z: 0, yaw: 0, st: "hold", post: "stand", hp: RULES.hp, dead: 0, kick: 0, one: null, to: null }; this.units.set(u.id, u); this.fx.spawn(u); paint(u); }
   }
   // 残りの場面を全部進めて、最後の姿にする
   settleAll() {
@@ -480,11 +484,17 @@ export class Stage {
   drawMarks() {
     const g = this.pen, now = performance.now(), calls = [], tags = [], blocks = this.fans.size ? [...this.covers(), ...(this.mapAt ? [this.mapAt] : [])] : []; // blocks: 名札と吹き出しを重ねない所
     const state = { aim: this.aim, guide: this.guide, lost: this.lost };
+    const rows = [];
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
       const p = this.screen(u.x, u.y + this.high(u) * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
-      const own = u.side === this.me, mark = own || !this.me ? null : markOf(u.id, state), size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])) * (mark === "aim" || mark === "hit" ? 1.35 : 1), tip = own || !this.me ? 1.35 : mark === "aim" ? 2.3 : mark === "hit" ? 1.95 : 1, rise = size * (1 + tip) + 6, down = below(p[1] - rise, this.screen(u.x, u.y, u.z)?.[1] ?? p[1], this.brim), y = p[1] - size + down, c = this.cam.position; // rise: 印の先から、体力の目盛りの上まで
-      if (down === null) continue;
+      const own = u.side === this.me, mark = own || !this.me ? null : markOf(u.id, state), size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])) * (mark === "aim" || mark === "hit" ? 1.35 : 1), tip = own || !this.me ? 1.35 : mark === "aim" ? 2.3 : mark === "hit" ? 1.95 : 1, rise = size * (1 + tip) + 6, down = below(p[1] - rise, this.screen(u.x, u.y, u.z)?.[1] ?? p[1], this.brim), y = p[1] - size + down; // rise: 印の先から、体力の目盛りの上まで
+      if (down !== null) rows.push({ u, p, own, mark, size, tip, y });
+    }
+    const round = rows.filter((r) => r.own || !this.me), slides = apart(round.map((r) => ({ x: r.p[0], y: r.y, r: r.size }))); // 番号札どうしが重なる時は、横へずらす。急に飛ばないよう、少しずつ
+    round.forEach((r, i) => { const { u } = r; u.slide = (u.slide ?? slides[i]) + (slides[i] - (u.slide ?? slides[i])) * 0.25; r.p[0] += u.slide; });
+    for (const { u, p, own, mark, size, tip, y } of rows) {
+      const c = this.cam.position;
       if (mark === "aim" || mark === "hit") this.foeMark(mark, p[0], y - size * 0.35, size);
       g.globalAlpha = mark === "out" ? 0.4 : !mark && this.field.ray(c.x, c.y, c.z, u.x, u.y + SOLDIER.height * 0.5, u.z) < 0.98 ? (this.me ? 0.62 : 0.34) : 1; // 物の陰にいる兵士の印は、薄くする
       g.fillStyle = now - (u.hurtAt ?? 0) < 160 ? WHITE : COLOR[u.side]; g.strokeStyle = "#0b0f12"; g.lineWidth = 2;

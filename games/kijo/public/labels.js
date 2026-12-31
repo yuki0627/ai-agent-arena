@@ -6,6 +6,19 @@ export const hits = (a, b, gap = 2) => a[0] < b[0] + b[2] + gap && b[0] < a[0] +
 // 兵士の番号と体力を、上の点数の帯（brim = その下の端）に重ねない。head = 印のいちばん上、foot = 兵士の足。下げる長さを返す。兵士が丸ごと帯の裏にいる時は null（出さない）
 export const below = (head, foot, brim) => (foot <= brim ? null : Math.max(0, brim + 4 - head));
 
+// 番号札が重ならないように、横へどれだけずらすか。tags は { x, y, r }（丸の中心と半径）。兵士から離れすぎないよう、ずらすのは半径の2倍まで
+export function apart(tags) {
+  const at = tags.map((t) => t.x);
+  for (let k = 0; k < 12; k++) for (let i = 0; i < tags.length; i++) for (let j = i + 1; j < tags.length; j++) {
+    const a = tags[i], b = tags[j], need = (a.r + b.r) * 1.08, over = need - Math.abs(at[i] - at[j]);
+    if (over <= 0 || Math.abs(a.y - b.y) >= need * 1.25) continue; // 1.25: 丸の上に、体力の目盛りがある
+    const way = at[i] - at[j] || a.x - b.x || -1, push = (Math.sign(way) * over) / 2;
+    at[i] += push; at[j] -= push;
+    for (const n of [i, j]) at[n] = Math.max(tags[n].x - tags[n].r * 2, Math.min(tags[n].x + tags[n].r * 2, at[n]));
+  }
+  return at.map((x, i) => x - tags[i].x);
+}
+
 // 対戦する人の画面で、敵の印をどう描くか。aim = いま押せば狙える、hit = 引っぱっている先から撃てる、out = 撃てない、null = ふつう。
 // 引っぱっている間は、行き先から撃てるかだけを見せる。lost は、狙っている敵に隠れられた時
 export function markOf(id, { aim, guide, lost }) {

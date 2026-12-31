@@ -46,6 +46,11 @@ test("決着の後: 1つの手榴弾で両軍が倒れた時は、まとめて�
   assert.equal(back.line, "青軍が、2人差を逆転した", "倒れた後に1人戻っても、付いた差は変わらない");
 });
 
+test("決着の後: 結果の画面で開き直しても、勝って残った兵士の番号が、記録だけから分かる", () => {
+  const some = (more) => endingOf(won([down("blue", 2), down("blue", 5), ...all()], more), 1).up;
+  assert.deepEqual(some({ left: { blue: 3, orange: 0 } }), [1, 3, 4]); assert.deepEqual(some({ left: { blue: 3, orange: 2 }, reason: "time" }), [1, 3, 4]);
+});
+
 test("決着の後: 同じ勝ち方が続いても、偶数と奇数の試合で、カメラの回る側が替わる", () => {
   const [a, b] = [1, 2].map((n) => endingOf(won(all()), n)); assert.equal(a.look, b.look); assert.equal(a.flip, -b.flip);
 });
