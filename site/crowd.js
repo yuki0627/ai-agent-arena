@@ -5,7 +5,8 @@
 import { qrSvg } from "/qr.js";
 
 const CROWDED = 8; // 答えられる人がこれを超えたら、名札に加えて割合の帯も出す
-const CHEER_MS = 2000; // 声援を続けて押した時に、まとめて送る間隔（通信の数を増やさないため）
+// 声援を続けて押した時に、まとめて送る間隔。5人までは2秒、20人なら8秒、25人からは10秒。人数が増えても、会場全体の通信の数がほぼ変わらないようにする
+const bundleMs = (here) => 2000 * Math.min(5, Math.max(1, Math.ceil(here / 5)));
 const ENDED = { 4401: ["この席には入れません", "会場のQRコードを、もう一度読み取ってください。"], 4404: ["観客席は閉まりました", "しばらく使われなかった観客席は、自動で消えます。"], 4429: ["満席です", "会場の画面でお楽しみください。"] };
 
 /* ---------- 小さな道具 ---------- */
@@ -117,9 +118,9 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
       poll.counts && h("ul", { class: "counts" }, poll.options.map((x) => h("li", { style: `${tint(x)}; --w: ${poll.total ? (poll.counts[x.id] / poll.total) * 100 : 0}%` }, h("span", {}, x.label), h("b", {}, `${poll.counts[x.id]}人`)))));
   }
 
-  /* 応援する。1回目はすぐ、続きは2秒ぶんをまとめて送る */
+  /* 応援する。1回目はすぐ、続きはまとめて送る（bundleMs） */
   let hits = {}, hitsFor = null, waiting = 0; // hitsFor は、ためている声援の宛先（cheer の id）
-  function flush() { waiting = 0; const list = Object.entries(hits); hits = {}; if (!list.length || v?.cheer?.id !== hitsFor) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, option: to, hits: n }); waiting = setTimeout(flush, CHEER_MS); }
+  function flush() { waiting = 0; const list = Object.entries(hits); hits = {}; if (!list.length || v?.cheer?.id !== hitsFor) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, option: to, hits: n }); waiting = setTimeout(flush, bundleMs(v.here)); }
   function shout(pad, to, word) { if (hitsFor !== pad.id) { hits = {}; hitsFor = pad.id; } (hits[to.id] ??= {})[word] = (hits[to.id][word] ?? 0) + 1; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
   function cheering(pad) {
     const to = optionOf(pad.options, pad.of ? v.me.fan : option) ?? (pad.of || pad.options.length > 1 ? null : pad.options[0]);
@@ -181,8 +182,8 @@ export function crowdBoard({ game, room, key, onview = () => {}, oncheer = () =>
   }
   const net = link({ game, room, hello: () => ({ role: "screen", key }), on: {
     state: (m) => { v = m.view; draw(); onview(v); },
-    // まとめて届いた声援を、2秒の中に散らして見せる
-    cheer: (m) => { if (m.id !== v?.cheer?.id) return; for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, 6); for (let i = 0; i < n; i++) setTimeout(() => sets.seats.get(x.id)?.hop(word, to), (i * CHEER_MS * 0.9) / n); oncheer({ ...x, word }); } },
+    // まとめて届いた声援を、次が届くまでの間に散らして見せる。1人につき、1秒に3つまで
+    cheer: (m) => { if (m.id !== v?.cheer?.id) return; const span = bundleMs(v.here); for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, (span / 1000) * 3); for (let i = 0; i < n; i++) setTimeout(() => sets.seats.get(x.id)?.hop(word, to), (i * span * 0.9) / n); oncheer({ ...x, word }); } },
   } });
   return { el, seats, join, view: () => v, close: () => net.close() };
 }

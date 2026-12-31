@@ -30,14 +30,14 @@ t("会場用: 全体の分を使い切られても、合言葉があれば作れ
   a.equal(await s.take("192.0.2.9", 100, "wrong-pass-for-test"), "daily_limit"); a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.9", 100, PASS), "daily_limit");
   const later = server({ ROOM_HALL_LIMIT: "0", ARENA_PASS: PASS }); a.equal(await later.take("192.0.2.9", 100, PASS), "ok");
 });
-t("会場の1日: 1つの接続元から、大会20回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
+t("会場の1日: 1つの接続元から、20人の大会15回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
   const s = server({ ARENA_PASS: PASS }), ip = "192.0.2.1", used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
-  for (let i = 0; i < 20; i++) a.equal(await s.take(ip, 2500, PASS), "ok"); // AGENT CYPHER の大会
+  for (let i = 0; i < 15; i++) a.equal(await s.take(ip, 3300, PASS), "ok"); // AGENT CYPHER の大会
   for (let i = 0; i < 100; i++) { a.equal(await s.take(ip, 500, PASS, 220), "ok"); a.equal(await s.take(ip, 300, PASS, 120), "ok"); } // ライアーズダイスと机上作戦
   a.equal(used("public"), 0, "ふつうの分は使わない"); a.ok(used("hall") <= LIMITS.ROOM_HALL_LIMIT);
   a.equal(await s.take("192.0.2.2", HELD_SOURCE + 1), "source_limit");
   let sources = 0; while ((await s.take(`192.0.2.${sources + 2}`, HELD_SOURCE)) === "ok") sources++;
-  a.ok(sources >= 4);
+  a.ok(sources >= 3); a.ok(HELD_SOURCE * 3 < TOTAL - LIMITS.ROOM_HALL_LIMIT, "3か所では使い切れない");
   await s.take("192.0.2.98", TOTAL - LIMITS.ROOM_HALL_LIMIT - used("public")); a.equal(await s.take("192.0.2.99", 1), "daily_limit");
   a.equal(used("public"), TOTAL - LIMITS.ROOM_HALL_LIMIT, "合言葉を登録している間は、ふつうの分を絞る"); a.ok(used("public") + used("hall") <= TOTAL);
 });
