@@ -19,7 +19,8 @@ export const TRIES = 6, AGAIN = 2000; // 締め切り・声援のボタン・点
 const BET = 5000; // 勝つ方を予想できる長さ。この間は声援を送れないので、短くする
 export const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
-const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: COLOR[s] }))).flat();
+// 色の最後の1桁は、兵士の番号。見ても違いは分からない。スマホのボタンに付く目印は色だけなので、だれかが倒れても残りの兵士のボタンが動かないよう、public/seat.css がこの桁で列を決める
+const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: `${COLOR[s].slice(0, -1)}${i + 1}` }))).flat();
 const TINT = { eraser: "#3a5f9a", sugar: "#6b5a3d", pencil: "#b3261e" }, THINGS = Object.entries(DROP.things).map(([id, { name }]) => ({ id, label: name, color: TINT[id] }));
 const labelOf = (u) => `${NAME[u.side]}${u.number}番`;
 

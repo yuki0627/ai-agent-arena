@@ -322,10 +322,12 @@ test("声援のボタンが届かなかった時も、やり直す", async (t) =
   const { fans, asked, slow } = slowSeats(); slow.fail = "cheer cheer-1"; fans.run(() => fans.close(1)); await pass(1000); slow.fail = ""; const before = asked.length; await pass(5000); assert.deepEqual(asked.slice(before), ["cheer cheer-1"]);
 });
 
-test("観客のスマホは、共通のページに、机と紙の見た目（seat.css）を足して出す。青と橙の兵士を2行に分ける色は、渡す色と同じ", async () => {
+test("観客のスマホは、共通のページに、机と紙の見た目（seat.css）を足して出す。兵士ごとの置き場所は、渡す色で決まり、だれかが倒れても、残りの兵士は動かない", async () => {
   const { default: game } = await import("../game.js"); assert.deepEqual(game.crowd, { css: "seat.css", theme: "#0c1013" });
   const css = readFileSync(new URL("../public/seat.css", import.meta.url), "utf8"), pads = [], fans = new Fans({ CROWD_ROOM: { getByName: () => ({ cheer: async (x) => { pads.push(x); return {}; } }) } }, "x".repeat(22));
-  assert.doesNotMatch(css, /#seat/); await fans.pad(1); assert.equal(pads[0].options.length, 10); for (const { color } of pads[0].options) assert.ok(css.includes(`button[style*="${color}"]`), color);
+  assert.doesNotMatch(css, /#seat/); await fans.pad(1); assert.equal(pads[0].options.length, 10);
+  const places = [...css.matchAll(/\.targets button\[style([*$])="([^"]+)"\] \{ grid-(row|column): (\d); \}/g)], at = ({ color }) => places.filter(([, how, text]) => (how === "$" ? color.endsWith(text) : color.includes(text))).map(([, , , way, n]) => `${way}${n}`).join();
+  assert.deepEqual(pads[0].options.map((x) => [x.id, at(x)]), ["blue", "orange"].flatMap((s, i) => [1, 2, 3, 4, 5].map((n) => [`${s}-${n}`, `row${i + 1},column${n}`])));
 });
 
 test("相打ちで全員が倒れたら、声援のボタンを片付ける", async (t) => {
