@@ -31,6 +31,12 @@ test("決着の直後につないだ観戦の画面には、会場の画面に�
   const seen = late.last("state").view; assert.deepEqual([seen.phase, seen.last.winner, seen.wins.blue], ["over", "blue", 2]); assert.equal((await room.state("spectator")).phase, "over");
 });
 
+test("決着の直後に観戦の画面をいくつ開いても、公開の知らせは1回だけ", async (t) => {
+  clock(t);
+  const { room, venue } = await decided(), late = []; for (let i = 0; i < 4; i++) { late.push(await room.join("spectator")); await pass(300); } await late[0].leave(); await pass(200);
+  const from = views(venue).length; await pass(SEEN); assert.equal(views(venue).length - from, 1); for (const x of late.slice(1)) assert.equal(x.last("state").view.last.winner, "blue");
+});
+
 test("決着の直後にサーバーが入れ替わっても、つなぎ直した観戦の画面には、公開の時刻まで結果を渡さない", async (t) => {
   clock(t);
   const { room } = await decided(); room.restart(); const late = await room.join("spectator"); await settle(); hidden(late.last("state").view, "入れ替わった後");

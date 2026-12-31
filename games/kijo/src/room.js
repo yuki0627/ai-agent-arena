@@ -548,7 +548,7 @@ export class KijoRoom extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     const r = this.room, wait = role === "spectator" && r.fresh ? r.fresh.at - Date.now() : 0; // 公開までの残り（viewOf）
     this.ctx.acceptWebSocket(server, wait > 0 ? [role, `late-${r.fresh.no}`] : [role]);
-    if (wait > 0) setTimeout(() => this.broadcast(), wait + 20);
+    if (wait > 0) { clearTimeout(this.unveil); this.unveil = setTimeout(() => this.broadcast(), wait + 20); } // 何人開いても、公開の知らせは1回
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
     if (role === "spectator" && r.rounds) { r.rounds = 0; this.save(); if (!this.battle && this.unsettled()) this.ctx.storage.setAlarm(Date.now() + WATCH).catch(() => {}); } // やめていた見回りを、また始める
     if (role === "spectator") { this.warm(); this.ctx.waitUntil(this.openSeats()); } // 待たない。できていない声は、ブラウザの声で読む
