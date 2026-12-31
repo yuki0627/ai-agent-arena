@@ -258,15 +258,13 @@ export class KijoRoom extends DurableObject {
     });
   }
 
-  // 推しの締め切りと、勝つ方の予想。会場の画面で最初の1人が倒れるのを見た時に、推しを締め切る
+  // 推しの締め切りと、勝つ方の予想。会場の画面で最初の1人が倒れるのを見た時に、推しを締め切り、続けて予想を聞く（差が付く前に答えてもらうため）。
+  // もう決着していたら、聞かない。物を落とす投票もある試合でも、聞かない（同じ置き場を使うので、投票が始まると、予想の答えと点が消える）
   askFans(b) {
     const no = this.room.matchNo;
-    if (this.picking && (b.falls.length || b.result || b.time >= PICK_SECONDS)) {
-      this.picking = false;
-      this.crew.later(b.result ? 0 : SEEN, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no))));
-    }
-    // 3人倒れて、どちらも残っている時に1回だけ。物を落とす投票もある試合では、聞くことが増えすぎるので出さない
-    if (!this.guessed && this.tricks.fan && !this.tricks.drop && this.room.seat && !b.result && b.falls.length >= 3) { this.guessed = true; this.crew.guess(no); }
+    if (!this.picking || !(b.falls.length || b.result || b.time >= PICK_SECONDS)) return;
+    this.picking = false;
+    this.crew.later(b.result ? 0 : SEEN + 100, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
   }
 
   /* ---------- 作戦の答え合わせ ---------- */
@@ -354,7 +352,7 @@ export class KijoRoom extends DurableObject {
     this.timer = setInterval(() => this.tick(), TICK);
     this.broadcast();
     this.sendFrame();
-    this.picking = this.tricks.fan; this.guessed = false;
+    this.picking = this.tricks.fan;
     if (this.room.seat) this.crew.settle();
     this.ctx.waitUntil(this.openSeats()); // 続けて次の試合を始めた時は、まだ推しを聞いていない。始まってからも、しばらくは選べる
   }
