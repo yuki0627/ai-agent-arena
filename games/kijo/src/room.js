@@ -176,12 +176,13 @@ export class KijoRoom extends DurableObject {
   }
 
   // {edit:true} なら、作戦や種別を直せるように試合前の画面へ戻す
-  async rematch({ edit }) {
+  // {stay:true} なら、勝ち抜きの相手に勝った後も、同じ相手ともう一度戦う
+  async rematch({ edit, stay }) {
     if (this.room.phase !== "over") throw new HttpError(409, "not_over", "試合が終わってから再戦できます");
     if (edit !== true) this.needPlayers();
     // 勝ち抜きの相手に、人が勝った後は、次の相手に替わる。最後の相手の次は、1人目に戻る
     const r = this.room, won = r.last?.winner, lost = won && other(won), rival = lost && r.config[lost].rival;
-    const config = isRival(rival) && r.config[won].kind === "human" ? { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) } : r.config;
+    const config = stay !== true && isRival(rival) && r.config[won].kind === "human" ? { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) } : r.config;
     if (edit !== true) return this.begin(config);
     Object.assign(this.room, { config, phase: "lobby", ready: { blue: false, orange: false } });
     this.commit();

@@ -5,7 +5,7 @@ import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
 import { hud, leftOf } from "./hud.js";
-import { againLabel, rivalOf } from "./ladder.js";
+import { againLabel, rivalOf, wanted } from "./ladder.js";
 import { planCard } from "./plan-card.js";
 import { createSounds } from "./sounds.js";
 import { Stage } from "./stage.js";
@@ -65,8 +65,8 @@ export function enterRoom(root, roomId, role, token) {
     if (m.type === "frame" && m.t > 0) heard = performance.now(); else if (m.type === "state") { heard = 0; m.at = performance.now(); } // 試合が終わった後は、場面が届かなくても切れたとは言わない。at は、届いた時刻
     if (me || (!late.size && view?.phase !== "playing") || (m.type === "frame" && view?.phase === "playing" && !stage.last)) return receive(m); // 試合の最初の場面（紹介で写す兵士）は、すぐ出す
     if (m.type === "frame") stage.foresee(m);
-    const id = setTimeout(() => { late.delete(id); receive(m); }, AHEAD * 1000);
-    late.add(id);
+    const wait = { keep: m.type === "say" && !!m.cut, id: setTimeout(() => { late.delete(wait); receive(m); }, AHEAD * 1000) };
+    late.add(wait);
   }
   // 電波が悪い時は、切れたと分かるまで時間がかかる。試合の場面が届かなくなったら、先に知らせる
   // 相手の通信が切れた時も、急に動かなくなった理由が分かるように出す
@@ -78,7 +78,7 @@ export function enterRoom(root, roomId, role, token) {
     const tell = gone && performance.now() - goneAt < 5000; // 試合は続くので、戦場をずっとは隠さない
     link.textContent = !mine && tell ? "相手の通信が切れました。試合は続いています" : LOST; link.hidden = !mine && !tell;
   }, 500);
-  function lost() { cutOff(); gap = true; for (const id of late) clearTimeout(id); late.clear(); stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
+  function lost() { cutOff(); gap = true; for (const x of late) if (!x.keep) { clearTimeout(x.id); late.delete(x); } /* もう届いた決着の文は、切れても出す */ stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
     const s = ws, from = Date.now();
@@ -98,9 +98,9 @@ export function enterRoom(root, roomId, role, token) {
 
   // 絵は、届いた場面を少し遅らせて描いている。見出し・字幕・声は、その出来事が描かれた後に出す（先に出すと、倒れる前に結果が分かる）
   // drawn() は、その出来事を描き終えたか。keep は、場面を飛ばした時も出す物（決着の文）。ほかは、飛ばした場面と一緒に捨てる
-  function inStep(work, { keep = false, drawn } = {}) {
+  function inStep(work, { keep = false, drawn, t } = {}) {
     if (document.hidden) { if (keep) work(); return; }
-    const due = stage.last?.t ?? 0, until = performance.now() + 3000, wait = { id: 0, keep }, run = () => { steps.delete(wait); work(); };
+    const due = t ?? stage.last?.t ?? 0, until = performance.now() + 3000, wait = { id: 0, keep }, run = () => { steps.delete(wait); work(); };
     if (!keep && !drawn && due <= stage.skipped) return; // 飛ばした場面の出来事
     drawn ??= () => stage.at >= due;
     const look = () => {
@@ -125,7 +125,7 @@ export function enterRoom(root, roomId, role, token) {
   function receive(m) {
     if (m.type === "state") { cameAt = m.at; return show(m.view); }
     if (m.type === "frame") { gap = false; stage.push(m); return clockSound(Math.ceil(leftOf(m))); }
-    if (m.type === "say") return inStep(() => told(m), { keep: !!m.cut });
+    if (m.type === "say") return inStep(() => told(m), { keep: !!m.cut, t: m.t });
     if (m.type === "mine") { stage.aim = m.aim; stage.goals = new Map(m.goals.map(([id, x, z]) => [id, { x, z }])); H.mine(m); return; }
     if (m.type === "reply") {
       if (!m.ok) { sounds.play("ui-no"); H.say(m.reason, "warn"); }
@@ -182,7 +182,7 @@ export function enterRoom(root, roomId, role, token) {
       count.hidden = left <= 0;
       if (left > 0 && left === drawn) return;
       drawn = left;
-      if (left > 0) return fill(count, h("b", {}, String(Math.min(3, left))), h("p", {}, !me ? `第${view.matchNo}試合` : `あなたは${SIDE_NAME[me]}軍（${stage.W > stage.H ? (me === "blue" ? "左" : "右") : me === "blue" ? "手前" : "奥"}）`), foe && h("p", { class: "foe" }, h("b", {}, `${foe.number}人目 ${foe.name}`), foe.hint), me && !(foe && taught) && h("p", { class: "small" }, human ? "番号の付いた兵士を、引っぱって動かす" : "兵士は作戦のとおりに自分で動きます"));
+      if (left > 0) return fill(count, h("b", {}, String(Math.min(3, left))), h("p", {}, !me ? `第${view.matchNo}試合` : `あなたは${SIDE_NAME[me]}軍（${stage.W > stage.H ? (me === "blue" ? "左" : "右") : me === "blue" ? "手前" : "奥"}）`), foe && h("p", { class: "foe" }, h("b", {}, `${foe.number}人目 ${foe.name}`), wanted(foe) ?? foe.hint), me && !(foe && taught) && h("p", { class: "small" }, human ? "番号の付いた兵士を、引っぱって動かす" : "兵士は作戦のとおりに自分で動きます"));
       clearInterval(ticking); stage.show("play"); control?.enable(human);
       if (left <= -2) return; // 途中から開いた
       sounds.play("start"); H.big("開始！", { weight: 8, seconds: 0.9 });
@@ -277,7 +277,8 @@ export function enterRoom(root, roomId, role, token) {
     const { last } = view, won = last.winner, tone = won ?? "gold";
     const again = h("button", { type: "button", class: "btn go big", onclick: () => act(again, () => call("rematch")) }, againLabel(view, me));
     const edit = h("button", { type: "button", class: "btn big", onclick: () => act(edit, () => call("rematch", { edit: true })) }, !me ? "準備に戻る" : view.sides[me].kind === "ai" ? "作戦を変える" : "設定を変える");
-    const el = resultCard(view, me, { again, edit, roomId });
+    const stay = () => { const b = h("button", { type: "button", class: "btn small", onclick: () => act(b, () => call("rematch", { stay: true })) }, "この相手ともう一度"); return b; };
+    const el = resultCard(view, me, { again, edit, stay, roomId });
     const say = (scene) => {
       root.dataset.scene = scene;
       if (scene === "decided") { H.quiet(); setTimeout(() => { if (root.dataset.scene === "decided") H.big("決着！", { tone: "huge", weight: 20, seconds: 1.3 }); }, 1000); } // 倒れる所を見せてから出す

@@ -2,7 +2,7 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { makeRoom, makeServer } from "./helpers.js";
-import { beat, invite, progress } from "../public/ladder.js";
+import { beat, invite, mark, marks, progress, wanted } from "../public/ladder.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, LIMITS } from "../public/shared/plan.js";
@@ -34,7 +34,24 @@ test("部屋: 人が勝った後の再戦で、次の相手に替わる。負け
   for (let i = 0; i < 2; i++) assert.equal((await room.post("blue", "rematch")).status, 500);
   room.ctx.storage.setAlarm = setAlarm; assert.equal(now()[0], 4, "始められなければ、相手は替わらない");
   await room.post("blue", "rematch"); assert.deepEqual(now(), [5, RIVALS[5].name]); assert.equal(room.obj.commanders[0].skill, RIVALS[5].skill);
+  end("blue"); await room.post("blue", "rematch", { stay: true }); assert.deepEqual(now(), [5, RIVALS[5].name], "印を取り直す時は、同じ相手のまま");
   end("blue"); await room.post("blue", "rematch", { edit: true }); assert.deepEqual(now(), [0, RIVALS[0].name]);
+});
+
+test("進み具合: 同じ相手に別の2部屋で勝っても、次の周で、その結果を開き直しただけでは進まない", () => {
+  const s = store(); beat(0, "a", 1, s); beat(0, "b", 1, s); for (let i = 1; i < 6; i++) beat(i, "c", i, s);
+  assert.deepEqual(progress(s), { at: 0, best: 6 }); beat(0, "b", 1, s); assert.equal(progress(s).at, 0); beat(0, "d", 1, s); assert.equal(progress(s).at, 1);
+});
+
+test("印: 勝った試合だけで取れる。別々の試合で取っても足されて、2回目は新しい印と言わない", () => {
+  const s = { box: {}, getItem(k) { return this.box[k] ?? null; }, setItem(k, v) { this.box[k] = v; } }, last = (winner, time, left) => ({ winner, time, left: { blue: left, orange: 0 } });
+  assert.deepEqual(mark(2, last("orange", 20, 5), "blue", s).fresh, 0); assert.equal(mark(2, last(null, 20, 5), "blue", s).fresh, 0);
+  assert.equal(mark(2, last("blue", 40.1, 3), "blue", s).fresh, 1); assert.equal(mark(2, last("blue", 40, 3), "blue", s).fresh, 2);
+  assert.deepEqual([mark(2, last("blue", 90, 4), "blue", s), mark(2, last("blue", 30, 5), "blue", s).fresh], [{ all: [0, 0, 7, 0, 0, 0], fresh: 4, mine: 7 }, 0]);
+  mark(0, last("blue", 90, 1), "blue", s); assert.equal(wanted({ number: 1 }, s), null, "6人に勝つまでは、始まる前に印の話をしない");
+  for (let i = 0; i < 6; i++) beat(i, "a", i + 1, s); assert.equal(wanted({ number: 1 }, s), "残りの印: 40秒以内・4人以上残す"); assert.equal(wanted({ number: 3 }, s), null); assert.deepEqual(marks(s), [1, 0, 7, 0, 0, 0], "勝ち抜きが進んでも、印は消えない");
+  for (const text of ["{", "3", "null", '[99,"x",-1]']) assert.ok(marks(store(text)).every((n) => n >= 0 && n <= 7), text);
+  assert.equal(mark(0, last("blue", 10, 5), "blue", {}).mine, 7, "保存できなくても、今回の分は見せる");
 });
 
 test("部屋: 一覧に無い相手と、練習相手でない側への指定は断る", async () => {

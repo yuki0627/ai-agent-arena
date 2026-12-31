@@ -176,6 +176,12 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .count .foe { display: grid; margin-bottom: 4px; padding: 6px 18px; border-radius: 6px; background: #0b1014cc; font-size: clamp(.92rem, 1.7vw, 1.3rem); } .count .foe b { font: 400 clamp(1.3rem, 2.8vw, 2.4rem)/1.3 var(--display); color: var(--orange); } .blue .count .foe b { color: var(--orange); } .orange .count .foe b { color: var(--blue); }
 .ladder { display: grid; gap: 6px; } .ladder ol { display: flex; align-items: center; gap: 0; } .ladder li { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--rule); border-radius: 50%; color: var(--mute); font-weight: 900; }
 .ladder li + li { margin-left: 16px; position: relative; } .ladder li + li::before { content: ""; position: absolute; right: calc(100% + 3px); width: 16px; height: 3px; background: var(--rule); } .ladder .done { border-color: var(--ink); background: var(--ink); color: var(--paper); } .ladder .done + li::before { background: var(--ink); } .ladder .now { border-color: #e0560f; background: #ffe1c7; color: #8a3103; }
+/* 印は、紙に押した朱肉のはんこ。取っていない所は、鉛筆の点線の枠 */
+.marks { display: flex; flex-wrap: wrap; gap: 6px; } .marks i { padding: 1px 9px; border: 2px dashed #b3a88f; border-radius: 5px; color: #6f6654; font: 700 .84rem/1.5 var(--text); } .marks .got { border: 2px solid #b3261e; color: #b3261e; font-weight: 900; transform: rotate(-2.5deg); } .marks .got:nth-child(2) { transform: rotate(1.5deg); }
+.marks .fresh { animation: stamp .35s .5s cubic-bezier(.2, .9, .3, 1.2) backwards; } @keyframes stamp { from { opacity: 0; transform: scale(1.9) rotate(-9deg); } }
+.more { display: flex; flex-wrap: wrap; gap: 8px; }
+.rivals { width: min(900px, calc(100% - 24px)); margin: 0 auto; scroll-margin-top: 16px; } .rivals h2 { display: flex; justify-content: space-between; align-items: baseline; } .rivals ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 12px; padding: 0; list-style: none; }
+.rivals .way { display: grid; gap: 6px; width: 100%; padding: 12px 14px; border: 2px solid var(--rule); border-radius: 8px; background: #fffdf7; color: var(--ink); text-align: left; } .rivals .way:hover { background: #fff3d6; }
 .ladder p { line-height: 1.45; } .ladder p b { margin-right: 10px; font-weight: 900; } .ladder p span { display: inline-block; color: var(--mute); font-size: .92rem; }
 .shout.huge { top: 15%; } [data-scene="winner"] .shout.huge { top: auto; bottom: 9%; } [data-scene="winner"] .caption { visibility: hidden; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
 .shout.long:not(.huge) b { font-size: clamp(1.7rem, 3.8vw, 4.2rem); }
@@ -289,5 +295,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
   .room[data-phase="over"] .paper { margin-bottom: 0; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }
+.more .btn { padding: 8px 10px; }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room .ladder:has(.marks) { grid-template-columns: auto 1fr; align-items: center; gap: 6px 14px; } .room .ladder:has(.more) p span { display: none; } }
 @media (max-width: 380px) { .result footer .btn { padding: 8px 2px; font-size: .95rem; } .ladder li { width: 28px; height: 28px; border-width: 2px; } .ladder li + li { margin-left: 10px; } .ladder li + li::before { right: calc(100% + 2px); width: 10px; } }
 @media (prefers-reduced-motion: reduce) { *,*::before, *::after { transition: none !important; animation: none !important; } }

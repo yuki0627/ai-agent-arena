@@ -2,7 +2,7 @@
 import { BASE } from "./base.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
-import { invite, progress } from "./ladder.js";
+import { invite, progress, rivalList } from "./ladder.js";
 import { qrSvg } from "./qr.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
 import { passHeader } from "/pass.js";
@@ -37,23 +37,22 @@ export function home(root) {
   }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, warn, go);
 
   // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
-  const quick = (label, text, cls, role, sides) => {
-    const b = h("button", { type: "button", class: cls, onclick: async () => {
-      lock(true);
-      try {
-        const { roomId, urls } = await open({ ...sides, desk });
-        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
-        // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない
-        const to = new URL(urls[role], location.href);
-        if (to.origin !== location.origin) { location.href = to.href; return; }
-        const { enterRoom } = await import("./room.js");
-        history.pushState(null, "", to.href); scrollTo(0, 0); enterRoom(root, roomId, role, to.hash.slice(1));
-        root.click(); // 音の部品は「画面が押された時」に音を出し始める。部品ができる前に押されているので、もう一度知らせる
-      } catch (err) { toast(err.message); lock(false); }
-    } }, h("b", {}, label), h("small", {}, text));
-    return b;
+  const enter = async (role, sides) => {
+    lock(true);
+    try {
+      const { roomId, urls } = await open({ ...sides, desk });
+      try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
+      // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない
+      const to = new URL(urls[role], location.href);
+      if (to.origin !== location.origin) { location.href = to.href; return; }
+      const { enterRoom } = await import("./room.js");
+      history.pushState(null, "", to.href); scrollTo(0, 0); enterRoom(root, roomId, role, to.hash.slice(1));
+      root.click(); // 音の部品は「画面が押された時」に音を出し始める。部品ができる前に押されているので、もう一度知らせる
+    } catch (err) { toast(err.message); lock(false); }
   };
-  const ladder = progress(); // 勝ち抜きで、次に戦う相手
+  const quick = (label, text, cls, role, sides) => h("button", { type: "button", class: cls, onclick: () => enter(role, sides) }, h("b", {}, label), h("small", {}, text));
+  const versus = (rival) => ({ blue: { name: "あなた", kind: "human", strategy: "" }, orange: { kind: "program", rival, strategy: "" } });
+  const ladder = progress(), rivals = rivalList((rival) => enter("blue", versus(rival))); // ladder: 勝ち抜きで、次に戦う相手
   root.className = "home";
   fill(root,
     h("header", { class: "hero" },
@@ -62,8 +61,9 @@ export function home(root) {
       h("div", { class: "ways" },
         quick("試合を見る", "AI同士・約1分", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
         h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
-        quick("すぐ戦う", invite(ladder), "way go", "blue", { blue: { name: "あなた", kind: "human", strategy: "" }, orange: { kind: "program", rival: ladder.at, strategy: "" } }))),
-    h("main", {}, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));
+        quick("すぐ戦う", invite(ladder), "way go", "blue", versus(ladder.at)))),
+    h("main", {}, rivals, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));
+  if (rivals && location.hash === "#rivals") rivals.scrollIntoView(); // 結果の紙の「相手を選ぶ」から来た時
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { warn.textContent = "いまはAI（Claude）につながっていません。作戦文は、言葉の一致で読み取ります。"; warn.hidden = false; } }).catch(() => {});
 }
 

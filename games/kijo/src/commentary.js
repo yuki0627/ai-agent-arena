@@ -145,7 +145,7 @@ export class Commentator {
     if (w && (now - w.at > FRESH || (w.scene === "flip" && (!lead || ahead !== w.side)) || (w.scene === "rout" && (Math.abs(gap) < ROUT || ahead !== w.side)))) this.waiting = null;
     const busy = now < this.freeAt, quick = busy && !!this.waiting && level(SCENES[w.scene].rank) > level(this.saying);
     if (busy && !quick) return null;
-    if (this.waiting) { this.waiting = null; return this.say(w.scene, w.side, now, w, battle.field, quick); }
+    if (this.waiting) { this.waiting = null; return { ...this.say(w.scene, w.side, now, w, battle.field, quick), t: Math.round(w.at * 1000) / 1000 }; } // t: 起きた時刻（場面の時刻と同じ丸め方）。画面が、飛ばした場面の文を捨てるのに使う
     // 戦況。人数と時間を交互に読む。時間の文は、序盤と、後半戦の「残りわずか」の前だけ。
     // どちらかが残り2人以下になったら、読んでいる間に決着がつくことがあるので、何も言わない
     if (now - this.freeAt < QUIET || Math.min(left.blue, left.orange) < 3) return null;
