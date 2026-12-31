@@ -24,7 +24,7 @@ export function enterStage(root, room, token) {
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { arena?.stop(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
+  }, (why, hint) => { key = ""; arena?.stop(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));
@@ -53,7 +53,7 @@ export function enterStage(root, room, token) {
     draw(main, v) { main.append(h("h2", {}, "予選の組み分け"), groupsView(v), h("p", { class: "note" }, "各組2戦。1位の5人と、2位の上位3人が準決勝へ進みます。")); },
     ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。")); return (n) => crowd.replaceChildren(guessCount(n)); },
     battle(main, v) {
-      const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
+      const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
     },
     result(main, v) {
@@ -65,6 +65,6 @@ export function enterStage(root, room, token) {
     edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
     table(main, v) { main.append(...tableView(v)); },
     vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, "票")), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", {}, robot(e.type), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
-    champion(main, v) { main.append(championView(v, api.now)); },
+    champion(main, v) { const c = championView(v, api.now); main.append(c.el); return c.update; },
   };
 }

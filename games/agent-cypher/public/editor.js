@@ -3,9 +3,11 @@ import { createArena, robot } from "./arena.js";
 import { STATS, RULE, simulate, validStats } from "./engine.js";
 import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, typeName } from "./presets.js";
 import { MAX_TEXT, insertPlan, isAlways, ruleText } from "./rules.js";
+import { settle } from "./sound.js";
 import { button, h, store, toast } from "./util.js";
 
 const size = (t) => [...t].length;
+const CHANGED = "読み取っている間に、文が変わりました。もう一度押してください。";
 const BY = { ai: "AIが読み取った行動", preset: "見本の作戦の行動" };
 
 // last は、前の戦いで使った { rules, ticks }。同じ行には、使われた時間の割合を添える
@@ -24,7 +26,7 @@ let closeNow = null;
 export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
 export function practice(loadout, name) {
   const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed), from = performance.now();
-  let arena; const close = () => { arena.stop(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
+  let arena; const close = () => { arena.stop(); settle(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる
   arena = createArena({ rec, me: 0, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
@@ -46,9 +48,9 @@ export function createEditor({ api, me, locked, room = "", solo = false }) {
   const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
   text.value = locked ? me.draft?.text ?? me.loadout?.text ?? "" : base.text;
   // 書きかけは、この端末に残す。読み込み直しても消えない。保存した作戦が変わっていたら、古い書きかけは使わない
-  const base0 = me.loadout?.text ?? "", mine = `${room}:${me.id}`, kept = store.get("writing"), back = kept?.mine === mine && kept.base === base0 && kept.text !== text.value;
+  let base0 = me.loadout?.text ?? ""; const slot = `writing:${room}:${me.id}`, kept = store.get(slot), back = kept?.base === base0 && kept.text !== text.value;
   if (back) text.value = kept.text;
-  const keep = () => store.set("writing", { mine, base: base0, text: text.value });
+  const keep = () => store.set(slot, { base: base0, text: text.value });
   // 保存の時、サーバーは読み取ったばかりの下書きを先に使う。画面も同じものを見せる
   const unsaved = me.draft?.text === text.value && JSON.stringify(me.draft.rules) !== JSON.stringify(me.loadout?.rules);
   if (unsaved) { s.read = me.draft; status.textContent = "前に読み取った、まだ保存していない作戦です。使うなら保存してください。"; }
@@ -64,15 +66,18 @@ export function createEditor({ api, me, locked, room = "", solo = false }) {
     status.textContent = "上の順番で動きます。合っていたら保存してください。"; paint(); return true;
   };
   const show = () => out.scrollIntoView({ behavior: "smooth", block: "start" }), readBtn = button("作戦を読み取る", "", async () => { if (await read()) show(); });
-  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name); });
+  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!r) return void (status.textContent = CHANGED); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name); });
   let savedRules = me.loadout?.rules, saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
   const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify([saved, savedRules]) === JSON.stringify([now(), known()?.rules]);
   // 保存できたら true。書きかけのまま始めてしまわないよう、開始のボタンからも呼ぶ
   const save = async () => {
     if (!locked && !validStats(s.stats)) return void toast("能力を合計100にしてください");
     const fresh = !known(); if (fresh && !(await read())) return; // まだ読み取っていなければ、読み取ってから保存する
-    const r = known(), sent = now(); await api.post("save", sent); saved = sent; savedRules = r.rules; store.del("writing");
-    store.set("loadout", { type: s.type, stats: s.stats, text: text.value }); status.textContent = `保存しました。${fresh ? "上の順番で動きます。" : ""}${locked ? "時間まで" : "始まるまで"}、何度でも直せます。`; if (fresh) show(); return true;
+    const r = known(), sent = now(); if (!r) return void (status.textContent = CHANGED); // 読み取りを待つ間に書き直した
+    await api.post("save", sent); saved = sent; savedRules = r.rules; s.read = { ...r, text: sent.text }; base0 = api.view?.me?.loadout?.text ?? sent.text;
+    store.set("loadout", { type: sent.type, stats: sent.stats, text: sent.text });
+    if (text.value !== sent.text) { keep(); paint(); return void (status.textContent = "保存しました。そのあとに書いた分は、まだ保存していません。"); } // 返事を待つ間に書いた分は、書きかけのまま残す
+    store.del(slot); status.textContent = `保存しました。${fresh ? "上の順番で動きます。" : ""}${locked ? "時間まで" : "始まるまで"}、何度でも直せます。`; if (fresh) show(); return true;
   }, saveBtn = button("この内容で保存", "go", save);
   const paint = () => {
     const n = size(text.value), sum = STATS.reduce((a, k) => a + s.stats[k], 0), r = known();

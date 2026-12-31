@@ -94,7 +94,7 @@ const zen = (t) => t.replace(/^\s*[①-⑳]\s*/gm, "").normalize("NFKC").replace
 const num = (t, re, d) => { const m = t.match(re); return m ? Number(m[1]) : d; };
 const FOE = "(?:敵|相手)", NOT_FOE_HP = /(?:敵|相手)の?(?:HP|体力|残り体力)/i;
 
-// [言葉, 条件]。上にあるものほど優先し、当てはまった部分は消してから次を見る
+// [言葉, 条件, 打ち消しの形で1つの条件になる言葉なら true]。上にあるものほど優先し、当てはまった部分は消してから次を見る
 const COND_WORDS = [
   [/(?:安全な|安全)?(?:円|エリア|サークル|安全地帯)の?外/, () => ({ kind: "outside_zone" })],
   [/(?:円|エリア)の(?:端|はし|ふち|縁)/, () => ({ kind: "near_edge" })],
@@ -109,9 +109,9 @@ const COND_WORDS = [
   [/回復(?:アイテム)?が?(?:あれば|出たら|出ていれば|出てい?る|出現したら|ある)/, () => ({ kind: "item_ready" })],
   [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
   [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
-  [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "dash_short" })],
+  [/(?:電力|エネルギー)が?(?:足りな|少な|無|な|切れ)[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "dash_short" }), true],
   [/(?:電力|エネルギー)が?(?:あれば|ある|足り|残って|十分)[^、。]*/, () => ({ kind: "energy_above", value: 40 })],
-  [/(?:オーバーヒート|熱で(?:攻撃でき|撃て|止ま))[^、。]*/, () => ({ kind: "overheated" })],
+  [/オーバーヒート(?!しな)[^、。]*?(?:たら|れば|とき|時|なら|中は?|している間は?)|熱で(?:攻撃でき|撃て|止ま)[^、。]*/, () => ({ kind: "overheated" }), true],
   [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|超え)/, (m) => ({ kind: "heat_above", value: +m[1] })],
   [/熱(?:量)?[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "heat_below", value: +m[1] })],
   [/熱(?:くな|(?:量)?が(?:高|たま|溜ま|上が))[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "heat_above", value: 70 })],
@@ -125,9 +125,9 @@ const COND_WORDS = [
   [/(?:一騎打ち|1対1|タイマン)(?:に?なったら|なら|の時|のとき)?/, () => ({ kind: "alive_at_most", value: 2 })],
   [/(?:攻撃を受け|攻撃され|撃たれ|殴られ|ダメージを受け|被弾し)(?:たら|れば|た時|たとき|ると|た)/, () => ({ kind: "under_fire" })],
   [/(?:弾|ミサイル|攻撃)が(?:飛んで|来|き|迫)[^、。]*?(?:たら|れば|とき|時|なら|と)/, () => ({ kind: "incoming" })],
-  [new RegExp(`${FOE}が(?:見えな|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" })],
-  [new RegExp(`${FOE}が(?:近く)(?:に?い)?な[^、。]*?(?:ければ|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_far" })],
-  [new RegExp(`${FOE}が(?:遠く)(?:に?い)?な[^、。]*?(?:ければ|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_close" })],
+  [new RegExp(`${FOE}が(?:見え(?:てい?)?な|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" }), true],
+  [new RegExp(`${FOE}が(?:近く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_far" }), true],
+  [new RegExp(`${FOE}が(?:遠く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_close" }), true],
   [new RegExp(`(?:${FOE}[がと]?の?(?:すぐ)?(?:近|接近|そば|目の前|寄って)|(?:^|、| )(?:近け|近い|近く|近づ))[^、。]*?(?:たら|れば|とき|時|なら|と、|ときは|時は|けれ)`), () => ({ kind: "enemy_close" })],
   [new RegExp(`(?:${FOE}が?(?:遠|離れて)|(?:^|、| )(?:遠|離れてい))[^、。]*?(?:たら|れば|とき|時|なら|と、)`), () => ({ kind: "enemy_far" })],
   [/射程(?:内|に入)[^、。]*?(?:なら|たら|れば|時|とき|の)/, () => ({ kind: "in_range" })],
@@ -152,24 +152,29 @@ const ACT_WORDS = [
 ];
 const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 
-const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|ないで)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて)(?:よ|ね)?$/;
+const NOT_NEXT = /^(?:に出|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|ませ?ん)/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|ませ?ん/; // 条件のすぐ後ろ・条件の中の、打ち消し
+const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて)(?:よ|ね)?$/;
 const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
 function readClause(clause, prev) {
   let rest = clause; const when = [];
-  for (const [re, make] of COND_WORDS) {
+  for (const [re, make, not] of COND_WORDS) {
     const m = rest.match(re);
     if (!m) continue;
+    // 「残っていなければ」を「残っている」と読むと、書いた人の考えと逆に動く。言い換えられない打ち消しは、読まずに知らせる
+    if (NOT_NEXT.test(rest.slice(m.index + m[0].length)) || (!not && NOT_IN.test(m[0].replace(/少な|危な|あぶな/g, "")))) return null;
     const c = make(m);
     if (c.kind === "hp_below" && NOT_FOE_HP.test(m[0])) continue;
     if (!when.some((x) => x.kind === c.kind)) when.push(c);
     rest = `${rest.slice(0, m.index)}、${rest.slice(m.index + m[0].length)}`;
   }
-  if (/、(?:で|じゃ)な(?:ければ|い)/.test(rest)) return null; // 「50以下でなければ」は、逆の条件になるので読まない
+  // 「できなければ撃つ」は、前の文の続き。それ以外で「〜なければ」が残ったら、条件が分からない
+  const goesOn = prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause);
+  if (!goesOn && !/^[、\s]*(?:(?:敵|相手|誰|だれ)[もがは]?)?(?:見え|見つから|い)な/.test(rest) && /な(?:ければ|かったら)(?!なら|いけ|だめ|ダメ)|ない(?:とき|時|なら|間)/.test(rest)) return null;
   // 「格闘しない」を格闘と読むと、書いた人の考えと逆に動く。「攻撃せずに離れる」は、離れる方だけを読む
   rest = rest.replace(NOT_THEN, "、"); if (NEVER.test(rest) && !/(?:動か|うごか)ない$/.test(rest)) return null;
   const action = findAction(rest);
   if (!action) return null;  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
-  if (prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause) && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
+  if (goesOn && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
     for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
   }
   if (!when.length && UNKNOWN_COND.test(rest)) return null; // 条件が分からないまま「いつでも」にすると、書いた人の考えと逆に動く
@@ -195,7 +200,7 @@ function* sentences(text) {
     for (const line of s.split("\n").map((x) => x.trim()).filter(Boolean)) {
       if (now && !/(?:て|で|、|ながら|まま|つつ)$/.test(now) && readClause(line, null)?.when.length && readClause(now, null)) { yield now; now = ""; joined = 0; } // 次の行だけで「条件 → 行動」になっている
       now += line; // つなぐのは4行まで。長い文を何度も読み直して、時間がかかりすぎないようにする
-      if (++joined >= 4 || (!GOES_ON.test(now) && readClause(now, null))) { yield now; now = ""; joined = 0; }
+      if (++joined >= 4 || (!GOES_ON.test(now) && (NEVER.test(now) || readClause(now, null)))) { yield now; now = ""; joined = 0; } // 「格闘しない」は、次の行とつながない
     }
     if (now) yield now;
   }

@@ -19,20 +19,21 @@ export function createPreparer(env, room) {
   async function run() {
     let fails = 0;
     while (queue.length) {
-      const { voice, text, tone } = queue.shift(); let out;
-      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text, tone }); } catch { out = {}; } // tone まで同じでないと、作った音声を使い回せない
+      const { voice, text, tone, typed } = queue.shift(); let out;
+      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text, tone, typed: typed === true }); } catch { out = {}; } // tone まで同じでないと、作った音声を使い回せない
       if (out.audio) { fails = 0; continue; }
+      if (out.error === "typed_limit") { queue = queue.filter((q) => !q.typed); continue; } // 名前の入る文だけをやめて、決まった文は作り続ける
       if (STOP.includes(out.error) || ++fails >= GIVE_UP) { queue = []; return false; }
     }
     return true;
   }
-  // 返り値は、頼んだ文まで作り終えたら true
-  return (lines) => {
+  // 返り値は、頼んだ文まで作り終えたら true。drop は、無効にした試合の、まだ作っていない文を捨てる
+  return Object.assign((lines) => {
     const now = [], same = (p, q) => p.voice === q.voice && p.text === q.text && p.tone === q.tone;
     for (const l of lines) if (l && !l.local && !now.some((x) => same(x, l))) now.push(l);
     queue = [...now, ...queue.filter((q) => !now.some((x) => same(x, q)))];
     return (running ??= run().finally(() => { running = null; }));
-  };
+  }, { drop(prefix) { queue = queue.filter((q) => !q.id.startsWith(prefix)); } });
 }
 
 // 決まった文は、サーバーが起きている間に1回だけ作る。できている文は、もう一度作られない（worker/voice/desk.js）

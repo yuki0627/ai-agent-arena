@@ -59,11 +59,14 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
   };
   // 入れなくなった席は忘れる。残すと、QRコードを読み直しても古い席へ送られ、参加し直せない
   const forget = () => { if (store.get(`seat:${room}`) === token) store.del(`seat:${room}`); };
-  const fail = (e) => { if (["no_room", "bad_token"].includes(e.code)) { ended = true; ws?.close(); forget(); onEnd(e.message); } else throw e; };
+  // 部屋が終わったら、問い合わせも、つなぎ直しも止める
+  const over = (why, hint) => { if (ended) return; ended = true; timers.forEach(clearInterval); removeEventListener("visibilitychange", seen); ws?.close(); forget(); onEnd(why, hint); };
+  const seen = () => { if (!document.hidden) api.refresh().catch(() => {}); }, timers = [];
+  const fail = (e) => { if (["no_room", "bad_token"].includes(e.code)) over(e.message); else throw e; };
   const api = {
     now: () => Date.now() + skew,
     get view() { return view; },
-    async refresh() { const at = Date.now(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, Date.now() - at); } catch (e) { fail(e); } },
+    async refresh() { if (ended) return; const at = Date.now(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, Date.now() - at); } catch (e) { fail(e); } },
     async post(action, body = {}) { try { const d = await call("POST", `/api/rooms/${room}/${action}`, token, body); got(d.view); return d; } catch (e) { if (e.code === "stale") api.refresh().catch(() => {}); return fail(e); } },
     run: (action, body = {}) => api.post(action, { step: view.step, ...body }), // 進行の操作には、いま見ている場面の番号を付ける
     record: (no) => call("GET", `/api/rooms/${room}/record/${no}`, token),
@@ -74,17 +77,17 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
     ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else got(d.view, 80); };
     ws.onclose = (e) => {
-      if (e.code === 4001) { ended = true; forget(); return onEnd("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。"); }
-      if (e.code === 4004) { ended = true; forget(); return onEnd("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。"); }
+      if (e.code === 4001) return over("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。");
+      if (e.code === 4004) return over("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。");
       if (ended) return;
       document.body.classList.add("offline");
       setTimeout(() => { open(); api.refresh().catch(() => {}); }, Math.min(8000, 500 * 2 ** tries++));
     };
   };
-  setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 25000);
-  // 場面が変わる時刻を過ぎても知らせが来ない時は、自分から聞きに行く
-  setInterval(() => { const at = view?.match?.endsAt ?? view?.edit?.until; if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000);
-  addEventListener("visibilitychange", () => { if (!document.hidden) api.refresh().catch(() => {}); });
+  timers.push(setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 25000));
+  // 場面が変わる時刻や、優勝を発表する時刻を過ぎても知らせが来ない時は、自分から聞きに行く
+  timers.push(setInterval(() => { const c = view?.cup, at = view?.match?.endsAt ?? view?.edit?.until ?? (c?.award && !c.champion ? c.award.champion : null); if (at && api.now() > at + 2500) api.refresh().catch(() => {}); }, 3000));
+  addEventListener("visibilitychange", seen);
   api.refresh().then(open, (e) => { toast(e.message); open(); });
   return api;
 }

@@ -66,8 +66,9 @@ for (const { name, seconds, mix: [own, ...layers] } of list) {
   const d = (await c.startRendering()).getChannelData(0), step = ${RATE} / 20; let end = d.length, peak = 0, loud = 0;
   while (end > step && Math.abs(d[end - 1]) < 0.002) end--;
   for (let i = 0; i < end; i++) peak = Math.max(peak, Math.abs(d[i]));
-  for (let i = 0; i + step <= end; i += step / 2) { let n = 0; for (let k = 0; k < step; k++) n += d[i + k] ** 2; loud = Math.max(loud, Math.sqrt(n / step)); }
+  for (let i = 0; i + step <= end; i += step >> 1) { let n = 0; for (let k = 0; k < step; k++) n += d[i + k] ** 2; loud = Math.max(loud, Math.sqrt(n / step)); }
   const up = Math.min(${LOUD} / loud, ${PEAK} / peak), tail = Math.min(end, ${RATE} * 0.03), out = new Float32Array(end);
+  if (!(up > 0 && up < 1000)) throw new Error(name + " の大きさを測れません"); // 無音のまま書き出さない
   for (let i = 0; i < end; i++) out[i] = d[i] * up * Math.min(1, (end - i) / tail);
   const r = await fetch("/save/" + name, { method: "POST", body: out.buffer }); log.textContent += "\\n" + name + " " + (end / ${RATE}).toFixed(2) + "秒 " + (await r.text());
 }

@@ -25,7 +25,7 @@ export function enterPlayer(root, room, token) {
     key = k; arena?.stop(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
     const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, sounds.el));
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { closePractice(); arena?.stop(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
+  }, (why, hint) => { key = ""; closePractice(); arena?.stop(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t), sendGuess = (id) => api.post("guess", { id });
@@ -45,7 +45,7 @@ export function enterPlayer(root, room, token) {
     ready(main, v) { const guess = h("div", {}), drawGuess = (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? ""); const mine = v.match.players.includes(v.me.id); main.append(h("h2", {}, v.match.label), h("p", { class: `callout${mine ? " me" : ""}` }, mine ? "あなたの出番です！" : "この戦いは観戦です"), mine ? lineup(v) : guess, wait("司会者の合図で始まります。")); return drawGuess; },
     battle(main, v) {
       let gone = false; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);
-      const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
+      const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; arena = createArena({ rec, roster: crew, me, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); }).catch((e) => { if (!gone) box.replaceChildren(wait(e.message)); });
       if (me < 0) main.append(guessBox(v) ?? "");
       if (v.me.owner) main.append(h("div", { class: "row quit" }, button("結果へ進む", "ghost", () => { gone = true; return api.run("skip"); })));
@@ -73,6 +73,6 @@ export function enterPlayer(root, room, token) {
       const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。"), list);
       return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.append(robot(e.type), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
     },
-    champion(main, v) { main.append(championView(v, api.now), h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ"))); },
+    champion(main, v) { const c = championView(v, api.now); main.append(c.el, h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ"))); return c.update; },
   };
 }
