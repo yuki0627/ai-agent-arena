@@ -222,7 +222,8 @@ t("差し入れ: だれも選ばない時・切ってある時・観客席につ
 t("声援: 出番でない人は始まりから、出場した人は脱落した後から送れる。戦いが終わると片付く", () => party(async ({ r, host, idle, busy, desk, people, ids }) => {
   await r.run("start", host); await settled(r); const { room } = r.entry.obj, { match } = room, pad = desk().obj.meta.cheer; a.deepEqual(pad.options.map((x) => x.id), match.players); a.ok(pad.options.every((x) => x.color));
   for (const p of idle()) a.ok((await r.view(p)).crowd.key); const outs = busy().map((p) => [p, match.outs[ids[people.indexOf(p)]]]).sort((x, y) => (x[1] ?? 1e15) - (y[1] ?? 1e15)); a.ok(outs.some((x) => x[1]));
-  a.ok(!JSON.stringify(await r.view(host)).includes("outs")); for (const [p, at] of outs) { a.equal((await r.view(p)).crowd, undefined); if (at && at < room.nextAt) { mock.timers.tick(at - Date.now()); a.ok((await r.view(p)).crowd.key); } }
+  a.ok(!JSON.stringify(await r.view(host)).includes("outs")); for (const [p, at] of outs) { if (!at || Date.now() < at) a.equal((await r.view(p)).crowd, undefined); if (at && at < room.nextAt) { mock.timers.tick(Math.max(0, at - Date.now())); // 2機が同時に落ちることがある
+ a.ok((await r.view(p)).crowd.key); } }
   await r.run("skip", host); await settled(r); a.equal(desk().obj.meta.cheer, null); for (const p of people) a.equal((await r.view(p)).crowd, undefined);
 }, { gift: false }));
 t("差し入れの数字は、画面の説明と同じ。戦いは最後まで計算できる", () => {

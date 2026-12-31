@@ -27,7 +27,11 @@ t("言葉の一致: よくある書き方", () => {
   same("敵が射程内なら止まって\n敵が倒れるまで撃つ", ["in_range>shoot/stop"]);
   for (const x of ["中くらいの距離", "中距離", "ほどほどの距離"]) same(`敵が${x}ならミサイルを撃つ`, ["in_range>missile"]);
   same("敵が中距離にいる時は撃つ", ["in_range>shoot"]);
-  for (const x of ["でないなら", "以外なら", "より遠い時は", "より近ければ", "でなくなったら", "にいないなら", "にいなければ"]) for (const k of readWords(`敵が中距離${x}近づく`).rules) a.ok(k.when.every((c) => c.kind !== "in_range"), x);
+  same("敵が中距離に入った時のみミサイルを撃つ", ["in_range>missile"]);
+  // 打ち消しや比べる言い方は、逆に読んだり、条件を落として「いつでも」にしたりせず、読めなかったと知らせる
+  for (const d of ["中距離", "射程内"]) for (const x of ["でないなら", "以外なら", "の時以外は", "より遠い時は", "より近ければ", "でなくなったら", "にいないなら", "にいなければ"]) a.deepEqual(readWords(`敵が${d}${x}近づく`), { rules: [], missed: [`敵が${d}${x}近づく`] });
+  for (const x of ["敵が近い時以外は撃つ", "敵が近くなくなったら撃つ", "電力が30以下の時以外はダッシュする"]) a.deepEqual(readWords(x).rules, []);
+  same("敵が見えなくなったら探す。敵がいなくなったら中央へ向かう", ["no_enemy>search", "no_enemy>go_center"]);
   same("電力が80%以上なら横へダッシュ。電力が足りなければ殴る。HPが1000以下なら逃げる", ["energy_above80>dash_side", "dash_short>melee", "hp_below100>retreat"]);
   same("円の外なら\n戻る\n敵が見えたら撃つ", ["outside_zone>return_zone", "enemy_visible>shoot"]); // 文の途中の改行
 });
