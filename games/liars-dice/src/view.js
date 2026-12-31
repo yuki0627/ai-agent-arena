@@ -2,18 +2,14 @@
 // 「消す」のではなく「見せてよいものを1つずつ書き写す」。項目が増えても、ここに書かない限り外へ出ない。
 import { SIDES, other, total, lastBid, legalBids, minCount, probability } from "./engine.js";
 import { PRESETS } from "../public/presets.js";
+import { currentLines } from "./lines.js";
 
 const PHASE = { bidding: "bidding", round_over: "reveal", match_over: "match_over" };
 const KIND_CATCH = { human: "己の口先ひとつで勝負", ai: "オリジナル作戦で参戦", program: "確率だけを信じる練習相手" };
 
-// 相手にも見えるキャッチコピー。作戦の文章からは作らない（作戦の中身が推測できてしまうため）
-const catchOf = (a) => (a.kind === "human" ? null : PRESETS.find((p) => p.name === a.name)?.catch) || KIND_CATCH[a.kind];
-
-// 観戦者向けの、作戦の先頭の一言
-export function summaryOf(strategy) {
-  const first = [...(strategy.split(/[。\n]/).find((x) => x.trim()) || "").trim()];
-  return first.length > 24 ? first.slice(0, 23).join("") + "…" : first.join("");
-}
+// 相手にも会場にも見えるキャッチコピー。本人が書いた公開用の一言か、見本のもの。
+// 作戦の文章からは作らない（作戦の中身が推測できてしまうため）
+const catchOf = (a) => a.intro || (a.kind === "human" ? null : PRESETS.find((p) => p.name === a.name)?.catch) || KIND_CATCH[a.kind];
 
 const publicAuto = (a) => (a ? { fallback: !!a.fallback, replaced: !!a.replaced, reason: a.reason || "" } : null);
 const spoken = (b) => ({ by: b.by, count: b.count, face: b.face, say: b.say, auto: publicAuto(b.auto) });
@@ -62,21 +58,39 @@ export function statsView(s) {
   };
 }
 
-// room = { id, config, ready, matchNo, rev, game, stats, aiCalls }、info = { now, presence, aiReady, aiLimit }
+// 勝者予想。人数だけを渡し、だれが何に入れたかは渡さない。right は、試合が終わった時の当たった人数
+function votesView(votes, g) {
+  const { blue = 0, red = 0 } = votes ?? {};
+  return { open: !g, blue, red, total: blue + red, right: g?.phase === "match_over" ? { blue, red }[g.winner] : null };
+}
+
+// 観客（予想だけができる URL）。鍵なしで開けるので、対戦相手に見えてもよいものだけにする。出目・宣言・本音・作戦は入れない
+function audienceView(room, info) {
+  const g = room.game;
+  return {
+    roomId: room.id, role: "audience", rev: room.rev, now: info.now ?? 0, phase: g ? PHASE[g.phase] : "lobby", matchNo: room.matchNo, mode: room.config.mode,
+    players: Object.fromEntries(SIDES.map((s) => { const a = room.config.sides[s]; return [s, { name: a.name, kind: a.kind, catch: catchOf(a) }]; })),
+    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, votes: votesView(info.votes, g),
+  };
+}
+
+// room = { id, config, ready, matchNo, rev, game, stats, aiCalls }、info = { now, presence, votes, aiReady, aiLimit }
 export function buildClientView(room, role, info = {}) {
+  if (role === "audience") return audienceView(room, info);
   if (role !== "spectator" && !SIDES.includes(role)) throw new Error("unknown role");
   const g = room.game, phase = g ? PHASE[g.phase] : "lobby", players = {};
   for (const s of SIDES) {
     const a = room.config.sides[s];
     players[s] = { name: a.name, kind: a.kind, catch: catchOf(a), ready: !!room.ready[s], connected: !!info.presence?.[s] };
     if (role === s) players[s].strategy = a.strategy;
-    if (role === "spectator") players[s].summary = a.kind === "ai" ? summaryOf(a.strategy) : "";
+    if (role === s || role === "spectator") players[s].intro = a.intro ?? "";
   }
   const view = {
     roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
-    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null,
+    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
-  if (role === "spectator") view.aiUsage = { used: room.aiCalls, limit: info.aiLimit ?? null };
+  if (phase === "reveal") view.left = room.nextAt - view.now; // 次のラウンドまでの残り（ミリ秒）。途中から見た画面が、演出を省くために使う
+  if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g) });
   else if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   return view;
 }

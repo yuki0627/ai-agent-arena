@@ -11,7 +11,7 @@ const bad = (message) => new HttpError(400, "bad_config", message);
 const cleanName = (t) => t.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
 
 export function defaultConfig() {
-  const agent = (p) => ({ name: p.name, kind: "ai", strategy: p.strategy });
+  const agent = (p) => ({ name: p.name, kind: "ai", strategy: p.strategy, intro: "" });
   return { mode: "rounds", sides: { blue: agent(PRESETS[0]), red: agent(PRESETS[1]) } };
 }
 
@@ -23,6 +23,13 @@ export function patchAgent(agent, patch, side) {
     const name = cleanName(patch.name);
     if ([...name].length > LIMITS.name) throw bad(`名前は${LIMITS.name}字以内にしてください`);
     next.name = name || DEFAULT_NAME[side];
+  }
+  // みんなに見えるキャッチコピー。空なら、見本か種別のものを出す（view.js の catchOf）
+  if (patch.intro !== undefined) {
+    if (typeof patch.intro !== "string") throw bad("キャッチコピーは文字で入れてください");
+    const intro = cleanName(patch.intro);
+    if ([...intro].length > LIMITS.intro) throw bad(`キャッチコピーは${LIMITS.intro}字以内にしてください`);
+    next.intro = intro;
   }
   if (patch.kind !== undefined) {
     if (!KINDS.includes(patch.kind)) throw bad("種別は 人・AI・練習プログラム から選んでください");

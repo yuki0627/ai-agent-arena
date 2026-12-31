@@ -18,6 +18,31 @@ npm run dev      # 表示された URL（http://localhost:8787 など）を開�
 
 APIキーがなくても遊べます。AI を選んだ側は、確率と乱数で動く練習プログラムが代わりに戦います。手元で本物の AI と戦わせる時だけ、`.dev.vars.example` を `.dev.vars` という名前でコピーし、`ANTHROPIC_API_KEY` に自分のキーを書いてください。`.dev.vars` は git に入りません。
 
+## 読み上げ
+
+試合の台詞と実況は、ElevenLabs の声で読み上げられます。声は、青・赤のプレイヤーと、2人とは別の実況者の3役です。実況の文は決まった型から作り、AI は呼びません。`ELEVENLABS_API_KEY` がなければ、ブラウザの声で読みます。仕組みは `worker/voice/`（サーバー）と `site/voice.js`（画面）にあり、全部のゲームで共通です。つなぎ方は [CONTRIBUTING.md](CONTRIBUTING.md#声を付ける) にあります。
+
+- 音声を作るのは、部屋の鍵を持つ画面が、読む順番の来た文と、その次の1文を取りに来た時だけ（先に取る1文は、試合が進んで読まれないこともある）。同じ声・同じ文なら、部屋が違っても作り直さない（30日使われなければ消える）
+- 人が自分で書いた「ひとこと」は、いつもブラウザの声で読む。部屋はだれでも作れるので、有料の声で好きな文を読ませる入口にしないため。名前（短い）と AI のひとことは、有料の声で読む
+- 上限は、新しく作る分にかかる。`wrangler.jsonc` の `vars` で変えられる。届いた後は、作ってある音声とブラウザの声で試合が続く。1日の区切りは日本時間の朝9時
+- ElevenLabs の障害が続く時は、1分ずつ休んで文字数を使い切らないようにする
+- 以前の Worker（`wrangler.legacy.jsonc`）は、いつもブラウザの声
+
+| 変数 | 意味 | 既定 |
+|---|---|---|
+| `VOICE_LINE_LIMIT` | 1文の文字数 | 120 |
+| `VOICE_ROOM_LIMIT` | 1部屋の、1日の文字数 | 5000 |
+| `VOICE_DAILY_LIMIT` | 全部の部屋の合計の、1日の文字数。`0` なら ElevenLabs を使わない | 40000 |
+| `VOICE_CONCURRENCY` | 同時に作る数。ElevenLabs のプランの上限以下にする | 4 |
+| `ELEVENLABS_MODEL` | モデル | `eleven_flash_v2_5` |
+| `VOICE_CAST` | 声の名前と ElevenLabs の voice_id | 青・赤・実況 |
+
+モデルは、日本語に対応し、公称の遅れが約100ミリ秒と短く、文字単価が Multilingual v2 の半分の Flash v2.5 にしています（2026-12-31 に[公式の一覧](https://elevenlabs.io/docs/overview/models)で確認）。同じ速さの Eleven v4 Turbo は、WebSocket 専用の入口なので使っていません。
+
+声は、日本語話者の声を Voice Library から選んでいます（青 = Masataka、赤 = Ren、実況 = Ryusei）。**初めて使う声は、最初の1回を作るのに15秒ほどかかる**ことがあり（しばらく使わなかった後にも起きるかは確かめていません）、その間の文はブラウザの声になります。イベントの当日は、始める前に観戦画面で練習試合を1つ流してください。
+
+キーは、ElevenLabs の画面で **Text to Speech だけを許可し、クレジットの上限を付けて**作ることを勧めます。無料プランは商用に使えず、既定にしている Voice Library の声を API で呼べないため、有料プラン（Starter 以上）が必要です。
+
 ## テスト
 
 ```bash
@@ -50,6 +75,7 @@ wrangler.jsonc       公開の設定
 ```bash
 npx wrangler login
 npx wrangler secret put ANTHROPIC_API_KEY   # 初回だけ。登録しない間は練習プログラムが代打ち
+npx wrangler secret put ELEVENLABS_API_KEY  # 初回だけ。登録しない間はブラウザの声
 npm run deploy                              # Worker「ai-agent-arena」に公開
 ```
 

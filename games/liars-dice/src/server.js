@@ -4,16 +4,18 @@ import { DEFAULT_MODEL } from "./ai.js";
 import { defaultConfig, patchAll } from "./config.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|rematch)$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|rematch|vote|voice\/[\w-]{1,24})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 async function createRoom(request, env, base) {
   const config = patchAll(defaultConfig(), await readBody(request));
   const roomId = newToken(), tokens = { spectator: newToken(), blue: newToken(), red: newToken() };
   await env.LIARS_DICE_ROOM.getByName(roomId).create({ roomId, tokens, config });
-  // トークンは # の後ろに置く。ページを開く時にサーバーへ送られず、参照元としても漏れない
+  // トークンは # の後ろに置く。ページを開く時にサーバーへ送られず、参照元としても漏れない。
+  // その後の受け渡しも、URL は使わない（public/live.js）
+  // 観客の予想（vote）は、だれに見られても困らないものしか出さないので、鍵を付けない
   const link = (role) => `${new URL(request.url).origin}${base}/r/${roomId}/${role}#${tokens[role]}`;
-  return json({ roomId, tokens, urls: { spectator: link("spectator"), blue: link("blue"), red: link("red") } }, 201);
+  return json({ roomId, tokens, urls: { spectator: link("spectator"), blue: link("blue"), red: link("red"), vote: `${new URL(request.url).origin}${base}/r/${roomId}/vote` } }, 201);
 }
 
 async function route(request, env, { base, page }) {
@@ -22,7 +24,7 @@ async function route(request, env, { base, page }) {
   if (pathname === "/api/meta") { only("GET"); return json({ aiReady: !!env.ANTHROPIC_API_KEY, model: env.ANTHROPIC_MODEL || DEFAULT_MODEL }); }
   if (pathname === "/api/rooms") { only("POST"); return createRoom(request, env, base); }
   const api = pathname.match(API), ws = pathname.match(WS);
-  if (api) { only(api[2] === "state" ? "GET" : "POST"); return env.LIARS_DICE_ROOM.getByName(api[1]).fetch(request); }
+  if (api) { only(/^(state|voice\/)/.test(api[2]) ? "GET" : "POST"); return env.LIARS_DICE_ROOM.getByName(api[1]).fetch(request); }
   if (ws) {
     only("GET");
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "upgrade", "WebSocketで接続してください");

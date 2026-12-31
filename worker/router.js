@@ -30,7 +30,8 @@ export async function route(request, env) {
 
 // liars-dice-online という名前で単独公開していた頃の URL。その Worker を更新する時だけ使う（worker/legacy.js）。
 // ページは新しい場所へ転送する。# の後ろのトークンは、転送先へブラウザが引き継ぐ。
-// API と WebSocket は、更新の瞬間に開いていた古い画面が使い続けるので、転送せずそのまま受ける。
+// API と WebSocket は、更新の瞬間に開いていた古い画面から届く。転送せずそのまま受け、
+// 鍵を URL に載せて送ってきたものには、開き直すよう伝える 401 を返す（games/liars-dice/src/room.js）。
 export async function routeLegacy(request, env) {
   const url = new URL(request.url), game = GAMES.find((g) => g.id === "liars-dice");
   if (url.pathname.startsWith("/r/")) return new Response(null, { status: 302, headers: { location: `${baseOf(game)}${url.pathname}${url.search}`, "referrer-policy": "no-referrer" } });

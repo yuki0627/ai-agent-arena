@@ -2,8 +2,8 @@
 import t from "node:test";
 import a from "node:assert/strict";
 import * as L from "../src/engine.js";
-import { programMove } from "../src/players.js";
-import { buildClientView, summaryOf } from "../src/view.js";
+import { PRESETS, programMove } from "../src/players.js";
+import { buildClientView } from "../src/view.js";
 
 const SECRET = { blue: "青だけの極秘作戦を最後まで貫く", red: "赤だけの極秘作戦を最後まで貫く" };
 const makeRoom = (game, kinds = { blue: "ai", red: "ai" }) => ({
@@ -25,7 +25,7 @@ for (const me of L.SIDES) {
     a.ok(!text.includes(JSON.stringify(g.dice[foe]))); a.ok(!text.includes(`${foe}の本音`)); a.ok(!text.includes(SECRET[foe]));
     a.ok(text.includes(`${foe}の発言`)); a.ok(text.includes(`${me}の本音`)); a.ok(text.includes(SECRET[me]));
     const keys = keysOf(v); for (const k of ["truth", "actual", "tokens"]) a.ok(!keys.has(k), k);
-    a.ok(!("think" in v.game.bids[0]) && !("strategy" in v.players[foe]) && !("summary" in v.players[foe]) && !("aiUsage" in v));
+    a.ok(!("think" in v.game.bids[0]) && !("strategy" in v.players[foe]) && !("intro" in v.players[foe]) && !("aiUsage" in v) && !("votes" in v));
   });
   t(`${me} への表示は、相手の出目・本音・作戦を何に変えても1文字も変わらない`, () => {
     const at = (foeDice, thought, plan) => {
@@ -68,13 +68,41 @@ t("公開中・次のラウンド・試合終了・history のどこでも、相
   }
   a.deepEqual([...seen].sort(), ["bidding", "match_over", "round_over"]); a.deepEqual(new Set(g.history.map((h) => h.challenge.by)), new Set(L.SIDES));
 });
-t("観戦者: 両方の出目・本音・本当かどうかが見え、作戦の全文とトークンは届かない", () => {
-  const long = "最初の一言。ここから先は秘密の手順";
-  const room = makeRoom(L.play(game([1, 2, 3], [4, 5, 6]), "blue", say("blue", 2, 1)).state); room.config.sides.red.strategy = long;
+t("観戦者: 両方の出目・本音・本当かどうかが見え、作戦とトークンと作り話用の手は届かない", () => {
+  const room = makeRoom(L.play(game([1, 2, 3], [4, 5, 6]), "blue", say("blue", 2, 1)).state); room.covers = { at: "1-1", blue: [2, 2, 5], red: [3, 3, 3] };
   const v = buildClientView(room, "spectator"), text = JSON.stringify(v);
   a.deepEqual(v.game.dice, { blue: [1, 2, 3], red: [4, 5, 6] }); a.deepEqual([v.game.bids[0].truth, v.game.bids[0].actual, v.game.bids[0].think], [false, 1, "blueの本音"]);
-  a.equal(v.players.red.summary, "最初の一言"); a.ok(!text.includes("秘密の手順") && !text.includes("TOKEN-")); a.equal(v.stats.aiStats.avgLatencyMs, 150); a.deepEqual(v.aiUsage.used, 2);
-  a.equal([...summaryOf("あ".repeat(500))].length, 24); a.equal(summaryOf(""), "");
+  a.ok(!text.includes("極秘") && !text.includes("TOKEN-") && !text.includes("covers") && !text.includes("[2,2,5]") && !text.includes("[3,3,3]")); a.equal(v.stats.aiStats.avgLatencyMs, 150); a.deepEqual(v.aiUsage.used, 2);
+});
+t("作戦の中身: 本人以外のどの役割の表示も、作戦を何に変えても1文字も変わらない（冒頭も出さない）", () => {
+  for (const g of [null, L.play(game([1, 2, 3], [4, 5, 6]), "blue", say("blue", 2, 1)).state]) for (const role of ["spectator", "audience", "red"]) {
+    const at = (plan) => { const r = makeRoom(g); r.config.sides.blue.strategy = plan; return JSON.stringify(buildClientView(r, role)); };
+    a.equal(at("短い作戦"), at("まったく別の、長い作戦。".repeat(20)), role);
+  }
+});
+t("キャッチコピー: 本人が書いたもの、なければ見本のもの、どちらもなければ種別のもの。全員に見える", () => {
+  const at = (side, role = "red") => { const r = makeRoom(null); Object.assign(r.config.sides.blue, side); return buildClientView(r, role).players.blue; };
+  for (const role of ["spectator", "red", "blue", "audience"]) a.equal(at({ intro: "口だけ番長" }, role).catch, "口だけ番長");
+  const [p] = PRESETS; a.equal(at({ name: p.name }).catch, p.catch); a.equal(at({ name: p.name, intro: "自作" }).catch, "自作");
+  const own = at({ name: "自作の名前" }).catch; a.ok(own && own !== p.catch); a.notEqual(at({ name: p.name, kind: "human" }).catch, p.catch);
+  a.equal(at({}, "spectator").intro, ""); a.equal(at({ intro: "x" }, "blue").intro, "x"); // 前からある部屋には intro がない。入力欄の値は本人とホストにだけ渡す
+});
+t("観客: 出目・宣言・ひとこと・本音は、いつの場面でも届かない。届くのは名前・勝ち数・予想だけ", () => {
+  const at = (dice, bid, thought) => JSON.stringify(buildClientView(makeRoom(L.play(game(dice, [4, 5, 6]), "blue", { ...say("blue", ...bid), think: thought }).state), "audience", { votes: { blue: 2, red: 1 } }));
+  a.equal(at([1, 2, 3], [1, 2], "A"), at([6, 6, 6], [2, 5], "B"));
+  for (let i = 0; i < 40; i++) {
+    let s = L.newMatch({ mode: i % 2 ? "dice" : "rounds" }).state;
+    while (s.phase !== "match_over") {
+      s = s.phase === "round_over" ? L.nextRound(s).state : L.play(s, s.turn, programMove(s, s.turn)).state;
+      const v = buildClientView(makeRoom(s), "audience", { votes: { blue: 2, red: 1 } }), keys = keysOf(v); for (const k of ["dice", "bids", "history", "think", "say", "strategy", "intro", "turn", "tokens", "game", "stats"]) a.ok(!keys.has(k), k);
+      a.equal(v.votes.open, false); a.equal(v.votes.right, s.phase === "match_over" ? { blue: 2, red: 1 }[s.winner] : null); a.equal(v.result.winner, s.winner);
+    }
+  }
+});
+t("予想の数: 観戦者と観客にだけ渡し、対戦する2人には渡さない", () => {
+  const info = { votes: { blue: 3, red: 1 } }, room = makeRoom(null);
+  for (const role of ["spectator", "audience"]) a.deepEqual(buildClientView(room, role, info).votes, { open: true, blue: 3, red: 1, total: 4, right: null });
+  for (const role of L.SIDES) a.ok(!("votes" in buildClientView(room, role, info)));
 });
 t("試合前: 相手の作戦は届かない。知らない役割は断る", () => {
   const v = buildClientView(makeRoom(null), "blue"); a.equal(v.phase, "lobby"); a.equal(v.game, null); a.ok(!JSON.stringify(v).includes(SECRET.red));

@@ -6,4 +6,8 @@ export const PRESETS = [
   { name: "おしゃべり詐欺師", strategy: "最初は正直に宣言して信用させ、勝負どころで1回だけ大きなウソをつく。口調は調子のいい営業マン。", catch: "ウソなんて、つくわけないでしょ？" },
   { name: "疑り深い刑事", strategy: "相手の前のラウンドの癖を見て、ウソをつく型を読む。怪しいと思ったら早めにダウト。口調は取り調べ中のベテラン刑事。", catch: "そろそろ、吐いたらどうだ" },
 ];
-export const LIMITS = { name: 16, strategy: 1000 };
+// 読み上げを入れた時に、音の大きさを確かめるための文
+export const HELLO = { id: "hello", voice: "host", text: "読み上げを始めます" };
+// ダウトのひとことを読み終えるまでに足す時間（ミリ秒）。公開中の長さ（src/room.js）と、画面の演出（room.js）の両方で使う
+export const talkMs = (say) => Math.min(60, [...(say ?? "")].length) * 110;
+export const LIMITS = { name: 16, intro: 24, strategy: 1000 };
