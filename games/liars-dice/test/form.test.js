@@ -2,7 +2,9 @@
 import t, { mock } from "node:test";
 import a from "node:assert/strict";
 import { element } from "./dom.js";
-import { enterRoom } from "../public/room.js";
+import "../../../test/site-modules.js";
+
+const { enterRoom } = await import("../public/room.js");
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const settle = async () => { mock.timers.tick(1); await new Promise((ok) => setImmediate(ok)); };

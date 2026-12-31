@@ -16,6 +16,7 @@
 | `src/view.js` | 役割ごとに見せてよいものだけを組み立てる。**秘密を守る境目はここ** |
 | `src/ai.js` / `src/players.js` | Claude の呼び出し / 指示文、反則の扱い、練習プログラム |
 | `src/say.js` | AI の「ひとこと」から、作戦と出目がこぼれるのを減らす |
+| `src/lines.js` | 観戦画面で読み上げる文と、だれの声で読むか。画面が送るのは文の `id` だけ |
 | `src/engine.js` / `src/config.js` / `src/http.js` | 判定 / 設定の検査 / 応答とトークン |
 | `public/` | 画面。`base.js` が置き場所、`presets.js`（作戦の見本）はサーバーも読む。`live.js` が部屋との通信、`vote.js` が観客の予想の画面、`qr.js` が予想用URLのQRコード |
 | `classic/` | 元になった claude.ai 版。公開はせず、同じルールで動くことの照合（`test/parity.test.js`）に使う |

@@ -2,6 +2,7 @@
 // 「消す」のではなく「見せてよいものを1つずつ書き写す」。項目が増えても、ここに書かない限り外へ出ない。
 import { SIDES, other, total, lastBid, legalBids, minCount, probability } from "./engine.js";
 import { PRESETS } from "../public/presets.js";
+import { currentLines } from "./lines.js";
 
 const PHASE = { bidding: "bidding", round_over: "reveal", match_over: "match_over" };
 const KIND_CATCH = { human: "己の口先ひとつで勝負", ai: "オリジナル作戦で参戦", program: "確率だけを信じる練習相手" };
@@ -86,7 +87,7 @@ export function buildClientView(room, role, info = {}) {
   }
   const view = {
     roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
-    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null,
+    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
   if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g) });
   else if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);

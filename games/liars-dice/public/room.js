@@ -8,16 +8,17 @@ import { RULES, RULE_NOTE } from "./home.js";
 import { live } from "./live.js";
 import { qrSvg } from "./qr.js";
 import { hitText, split } from "./vote.js";
+import { HELLO } from "./presets.js";
+import { createVoice } from "/voice.js";
 
 const STALL_MS = 5000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
-const canSpeak = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
 const SIDES = ["blue", "red"], other = (s) => (s === "blue" ? "red" : "blue");
 const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "🔴 赤の手元" };
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, voiceOn = false, cut = false, stall = 0;
-  const { connect, post, refresh, nudge } = live({
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0;
+  const { connect, post, refresh, nudge, sound } = live({
     root, roomId, role, token, apply, onended: () => clearTimeout(stall),
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
@@ -25,10 +26,10 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 骨組み ---------- */
   const status = h("p", { class: "status", role: "status" }, "接続しています…"), corner = { blue: h("section", { class: "corner blue" }), red: h("section", { class: "corner red" }) };
   const center = h("section", { class: "center" }), panel = h("section", { class: "panel" }), log = h("section", { class: "log" });
-  const voice = h("button", { type: "button", class: "btn small plain", "aria-pressed": "false", onclick: toggleVoice }, "🔊 読み上げ OFF");
+  const voice = createVoice({ audience: watching, hello: HELLO, get: (line, signal) => sound(line.id, signal) });
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
-  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, canSpeak && voice, copyButton("URLをコピー", location.href, "btn small plain"))), ring);
+  root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, voice.el,copyButton("URLをコピー", location.href, "btn small plain"))), ring);
   // フォーカスのある欄に届いた変更だけは、その欄から離れた時に反映する（移った先が決まってから調べる）
   panel.addEventListener("focusout", () => setTimeout(() => lobby?.update(), 0));
 
@@ -208,24 +209,10 @@ export function enterRoom(root, roomId, role, token) {
     document.body.append(box); setTimeout(() => box.remove(), 2200);
   }
 
-  /* ---------- 読み上げ（Web Speech API） ---------- */
-  function toggleVoice() { voiceOn = !voiceOn; voice.textContent = `🔊 読み上げ ${voiceOn ? "ON" : "OFF"}`; voice.setAttribute("aria-pressed", String(voiceOn)); if (voiceOn) utter("読み上げを始めます"); else hush(); }
-  // 読み上げは飾りなので、使えない環境や途中の失敗で、画面の更新を止めない
-  function hush() { if (canSpeak) try { speechSynthesis.cancel(); } catch { /* 止めるものがない */ } }
-  function utter(text, pitch = 1) {
-    if (!canSpeak) return;
-    try {
-      const u = new SpeechSynthesisUtterance(text); u.lang = "ja-JP"; u.rate = 1.15; u.pitch = pitch;
-      if (speechSynthesis.pending) speechSynthesis.cancel(); // 試合に遅れないよう、たまった分は捨てる
-      speechSynthesis.speak(u);
-    } catch { /* 声が出ないだけ */ }
-  }
-  for (const leaving of ["pagehide", "beforeunload"]) addEventListener(leaving, hush);
+  /* ---------- 読み上げ（共通の部品 /voice.js） ---------- */
+  // 読む文はサーバーが決める（src/lines.js）。新しい場面になった時だけ読み、途中から開いた時に、前の場面は読まない
   function speak(prev) {
-    if (!voiceOn || !prev?.game || !v.game) return;
-    const g = v.game, pitch = { blue: 1.25, red: 0.75 };
-    if (v.phase !== "bidding" && prev.phase === "bidding") { const r = g.history.at(-1); utter(`ダウト！ ${r.challenge.say}。宣言は、${r.truth ? "本当" : "ウソ"}！ ${nameOf(r.winner)}の${v.phase === "match_over" ? "優勝" : "勝ち"}！`, pitch[r.challenge.by]); }
-    else if (v.phase === "bidding" && g.bids.length && (prev.game.round !== g.round || prev.game.bids.length !== g.bids.length)) { const b = g.bids.at(-1); utter(`${b.face}が、${b.count}個！ ${b.say}`, pitch[b.by]); }
+    if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) voice.play(v.lines);
   }
 
   connect();

@@ -6,6 +6,8 @@ import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.j
 import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js";
 import { patchAgent, patchAll } from "./config.js";
 import { buildClientView } from "./view.js";
+import { findLine } from "./lines.js";
+import { voiceResponse } from "../../../worker/voice/index.js";
 
 const KEYED = ["spectator", ...SIDES]; // 鍵（トークン）がいる役割
 const ROLES = [...KEYED, "audience"]; // audience は勝者予想だけの観客。鍵なしで入れ、見せるのは公開してよいものだけ
@@ -90,7 +92,7 @@ export class LiarsDiceRoom extends DurableObject {
   /* ---------- 受付 ---------- */
   async fetch(request) {
     try {
-      const url = new URL(request.url), [, area, , , action] = url.pathname.split("/");
+      const url = new URL(request.url), [, area, , , action, item] = url.pathname.split("/");
       const role = url.searchParams.get("role");
       if (!this.room) throw new HttpError(404, "no_room", "この部屋は見つかりません");
       if (area === "ws") return this.connect(); // だれなのかは、つながった後の最初のメッセージで確かめる（greet）
@@ -99,6 +101,7 @@ export class LiarsDiceRoom extends DurableObject {
         if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
         throw new HttpError(401, "bad_token", "このURLでは入れません");
       }
+      if (action === "voice") return await this.voice(role, item);
       await this.ensureAlarm();
       if (action !== "state") await this.act(action, role, await readBody(request));
       return json(this.viewOf(role));
@@ -111,6 +114,14 @@ export class LiarsDiceRoom extends DurableObject {
   }
 
   admits(role, token) { return role === "audience" || (KEYED.includes(role) && sameToken(token, this.room.tokens[role])); }
+
+  // 読み上げの音声。画面から受け取るのは文の番号だけで、文はここで組み立てる。鍵のない観客には作らない（費用がかかるため）
+  voice(role, id) {
+    if (role === "audience") throw new HttpError(403, "forbidden", "このURLでできるのは予想だけです");
+    const line = findLine(this.room, id);
+    if (!line) throw new HttpError(404, "no_line", "この文はありません");
+    return voiceResponse(this.env, { game: "liars-dice", room: this.room.id, line });
+  }
 
   async act(action, role, body) {
     if ((role === "audience") !== (action === "vote")) throw new HttpError(403, "forbidden", role === "audience" ? "このURLでできるのは予想だけです" : "予想は、観客用のURLから入れてください");
