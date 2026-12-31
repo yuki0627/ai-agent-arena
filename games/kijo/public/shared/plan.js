@@ -82,6 +82,12 @@ export function checkPlan(raw, text = "") {
   };
 }
 
+// 全員に見せる、作戦のひとこと。Claude が書いた summary には本人の作戦文が混ざることがあるので、選択肢だけから組み立てる
+export function outline(plan) {
+  const tools = Object.keys(TOOLS).filter((k) => plan.rules.some((r) => r.do === k)).map((k) => TOOLS[k]);
+  return `${STANCE[plan.stance]}作戦${tools.length ? `。${tools.join("・")}を使う` : ""}`;
+}
+
 // 作戦を、本人に見せる日本語の行にする
 export function describe(plan) {
   const times = (n) => (n > 1 ? `（${n}回まで）` : "");
@@ -366,8 +372,7 @@ export function planFromWords(text) {
   // 使わないと書かれた道具と、本人が使いどころを書いた道具には、自動の決まりを足さない
   plan.rules = plan.rules.filter((r, i, all) => !r.auto || (!banned.has(r.do) && !all.some((o, j) => o.do === r.do && (!o.auto || j < i)))).slice(0, LIMITS.rules);
   plan.stance = stance?.act ?? guess ?? "balanced";
-  const tools = Object.keys(TOOLS).filter((k) => plan.rules.some((r) => r.do === k)).map((k) => TOOLS[k]);
-  plan.summary = `${STANCE[plan.stance]}作戦${tools.length ? `。${tools.join("・")}を使う` : ""}`;
+  plan.summary = outline(plan);
   return checkPlan(plan, text);
 }
 

@@ -17,7 +17,7 @@ import { RULES, SIDES, other } from "./shared/rules.js";
 export function enterRoom(root, roomId, role, token) {
   const me = role === "spectator" ? null : role, call = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}`, { body, token });
   const act = async (button, work) => { button.disabled = true; try { await work(); } catch (e) { toast(e.message); } button.disabled = false; };
-  let view = null, screen = null, ws = null, retry = 0, waiting = 0, checking = 0, over = false, ending = 0, second = 99, taught = false; // taught: 一度でも兵士を動かした（手本はもう出さない）
+  let view = null, screen = null, ws = null, retry = 0, waiting = 0, checking = 0, over = false, ending = 0, second = 99, gap = false, taught = false; // gap: 切れてから、まだ試合の場面が届いていない。 taught: 一度でも兵士を動かした（手本はもう出さない）
   const sfx = createSfx({ base: `${BASE}/sfx/`, audience: !me }), sounds = createSounds(sfx);
 
   const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, "つなぎ直しています…");
@@ -44,7 +44,7 @@ export function enterRoom(root, roomId, role, token) {
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else receive(JSON.parse(e.data)); };
     s.onclose = () => { if (s === ws) lost(); };
   }
-  function lost() { hush(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
+  function lost() { hush(); gap = true; if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
     const s = ws, from = Date.now();
@@ -64,7 +64,7 @@ export function enterRoom(root, roomId, role, token) {
 
   function receive(m) {
     if (m.type === "state") return show(m.view);
-    if (m.type === "frame") { stage.push(m); H.frame(m, stage); return clockSound(Math.ceil(RULES.timeLimit - m.t)); }
+    if (m.type === "frame") { gap = false; stage.push(m); H.frame(m, stage); return clockSound(Math.ceil(RULES.timeLimit - m.t)); }
     if (m.type === "say") {
       const speak = () => { voice.play(m.lines); H.caption(m.lines[0]); };
       if (/-(last|duel|flip)-/.test(m.lines[0].id)) sounds.play("alert");
@@ -97,11 +97,15 @@ export function enterRoom(root, roomId, role, token) {
     view = next; root.dataset.phase = view.phase;
     H.state(view);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
-      if (view.phase !== "over") hush(); // 決着の文だけは、結果の画面でも最後まで読む
+      if (view.phase !== "over") { hush(); sfx.stop(); } // 決着の文だけは、結果の画面でも最後まで読む。予約した勝ち負けの音は、次の試合に残さない
       screen = null; control?.enable(false); clearInterval(ticking); count.hidden = true; stage.lesson = null; root.dataset.scene = "";
       if (view.phase === "lobby") { stage.show("lobby"); screen = lobby(); }
-      else if (view.phase === "over") screen = result(before?.phase !== "playing");
-      else startMatch();
+      else if (view.phase === "over") {
+        // 決着を見ていない時（途中で切れた・開き直した・3Dの用意が間に合わない）は、場面を飛ばして結果の紙を出す
+        const unseen = !stage.ready || gap || before?.phase !== "playing" || before.matchNo !== view.matchNo;
+        if (unseen) stage.reset();
+        screen = result(unseen);
+      } else startMatch();
       fill(panel, screen?.el); panel.hidden = !screen || view.phase === "over"; panel.scrollTop = 0;
       if (view.phase === "over") stage.show("end", screen);
       document.getElementById("toast").classList.remove("show");
@@ -138,7 +142,9 @@ export function enterRoom(root, roomId, role, token) {
     const status = Object.fromEntries(SIDES.map((s) => [s, h("p", { class: "seat", role: "status" })])), names = Object.fromEntries(SIDES.map((s) => [s, h("h3", {})]));
     const kinds = Object.fromEntries(SIDES.map((s) => [s, h("div", {})])), shown = {};
     const why = h("p", { class: "note" }), start = h("button", { type: "button", class: "btn go big", onclick: () => act(start, () => call("start")) }, "試合を始める");
-    const test = h("button", { type: "button", class: "btn small", onclick: () => { sounds.boom(); test.textContent = "鳴らしました。聞こえなければ、端末の音量を上げてください"; } }, "音を鳴らして確かめる");
+    const test = h("button", { type: "button", class: "btn small", onclick: () => setTimeout(() => { // 最初の1回は、押された後に音の出口が開くので、少し待ってから鳴らす
+      test.textContent = sounds.boom() ? "鳴らしました。聞こえなければ、端末の音量を上げてください" : "鳴りませんでした。「効果音」をONにして、もう一度押してください";
+    }, 400) }, "音を鳴らして確かめる");
     const copy = {}, el = h("div", { class: "paper wide host" }, h("h1", {}, "机上作戦"), h("div", { class: "versus" }, SIDES.map((s) => h("section", { class: `side ${s}` }, names[s], status[s], kinds[s], (copy[s] = h("div", {}, links?.[s] && copyButton(`${SIDE_NAME[s]}軍のURLをコピー`, links[s], "btn small")))))),
       h("div", { class: "launch" }, start, why), h("p", { class: "note check" }, test, "この画面を、会場の大きな画面に映します。"), h("details", {}, h("summary", {}, "遊び方を見せる"), guide()));
     // 入口の「試合を見る」から来た時は、そのまま始める（1回だけ）

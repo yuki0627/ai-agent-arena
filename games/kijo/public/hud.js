@@ -23,7 +23,7 @@ export function hud({ me, voice, sfx, sounds, onarm }) {
   }));
   const bar = h("div", { class: "tools" }, Object.values(tools).map((t) => t.b)), charge = h("i", {}), aimText = h("span", {}), aim = h("p", { class: "aim" }, charge, aimText), orders = h("ol", { class: "orders" });
   const bottom = h("footer", { class: "bottom" }, words, feed, aim, bar, orders, h("div", { class: "sounds" }, voice, sfx));
-  let human = false, readyAt = 0, plan = null, last = null, cooling = false, fired = 0, cause = "shot", fallen = { at: -9999, count: 0, side: null }, rank = 0; // cooling: 狙い撃ちを待っている。fired: 動いた決まりの数
+  let human = false, readyAt = 0, plan = null, last = null, cooling = false, fired = 0, synced = false, cause = "shot", fallen = { at: -9999, count: 0, side: null }, rank = 0; // cooling: 狙い撃ちを待っている。fired: 動いた決まりの数
   const timers = {}, keys = {};
   const after = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(work, ms); };
   const restart = (e, cls) => { e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); };
@@ -85,17 +85,17 @@ export function hud({ me, voice, sfx, sounds, onarm }) {
       readyAt = 0; cooling = false; last = null; fallen = { at: -9999, count: 0, side: null }; feed.className = "feed"; words.hidden = true; quiet(); kills.replaceChildren();
       share.style.width = "50%"; lead.textContent = "互角"; time.textContent = clock(RULES.timeLimit); time.classList.remove("hurry"); // 前の試合の数字を残さない
       for (const s of SIDES) { keys[s] = ""; camp[s].left.textContent = RULES.soldiers; }
-      this.mine({ aim: { readyAt: 0 }, log: [] });
+      this.mine({ aim: { readyAt: 0 }, log: [] }); synced = false;
     },
 
     // 本人にだけ届く、狙い撃ちの準備と、動いた条件
     mine({ aim: a, log }) {
       readyAt = a.readyAt;
-      if (last && log.length > fired) { // 画面を開き直した直後は、それまでの分がまとめて届くので知らせない
+      if (last && log.length > fired && (synced || last.t < 1.5)) { // 途中から開いた時の最初の1回は、それまでの分がまとめて届くので知らせない
         const r = plan?.rules[log.at(-1).rule];
         sounds.rule(); if (r) say(`作戦どおり「${r.do}」`, "good");
       }
-      fired = log.length;
+      fired = log.length; synced = true;
       if (plan) fill(orders, plan.rules.map((r, i) => { const hits = log.filter((l) => l.rule === i); return h("li", { class: hits.length ? "done" : "" }, h("span", {}, r.when), h("b", {}, r.do), hits.length > 0 && h("em", {}, `${hits.at(-1).at}秒`)); }));
     },
 

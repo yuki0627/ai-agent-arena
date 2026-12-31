@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hashOf } from "../../../scripts/sfx.js";
 
 const RATE = 44100, HERE = path.dirname(fileURLToPath(import.meta.url)), GAME = path.join(HERE, ".."), OUT = path.join(GAME, "public", "sfx"), LIST = path.join(GAME, "sfx.json");
 const SOURCE = process.argv[2];
@@ -204,4 +205,6 @@ for (const [i, name] of names.entries()) {
   console.log(`| ${name} | ${(out.length / RATE).toFixed(2)} | ${m.peak.toFixed(1)} | ${m.rms.toFixed(1)} | ${m.loud.toFixed(1)} | ${volume.toFixed(3)} | ${(m.loud + db(volume)).toFixed(1)} |`);
 }
 writeFileSync(LIST, `{\n${Object.entries(list).map(([name, x]) => `  ${JSON.stringify(name)}: ${JSON.stringify(x)}`).join(",\n")}\n}\n`);
+// 共通の scripts/make-sfx.js に「もう作ってある」と伝える。無いと、ElevenLabs の音で上書きする対象になる
+writeFileSync(path.join(path.dirname(LIST), "sfx-made.json"), `${JSON.stringify(Object.fromEntries(Object.entries(list).map(([name, x]) => [name, hashOf(x)])), null, 2)}\n`);
 console.log(`${names.length}個、合計 ${bytes} バイト`);

@@ -45,8 +45,13 @@ export class Director {
   // 操作する画面。戦場の横幅（スマホの 9:16 の画面）がいつも入るよう、細長い画面では縦の画角を広げる。横長の画面では、上下の表示に兵士が隠れないよう少し引く
   home(aspect) { return { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
 
+  // 戦場の全体が入る、動かない位置
+  still(aspect) { const tall = aspect < 1 ? 1.45 : 1; return { eye: [Math.cos(0.3) * 1.35 * tall, 0.7 * tall, -1.1 + Math.sin(0.3) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40 }; }
+
   goal(units, dt, aspect) {
-    const t = this.t;
+    const t = this.calm ? 0 : this.t;
+    // 端末で「視差効果を減らす」を選んだ人には、カメラを動かさない。勝ち名乗りだけは、別の固定した位置から見せる
+    if (this.calm && this.mode !== "cheer") return this.live || this.mode === "orbit" ? this.still(aspect) : this.home(aspect);
     if (this.mode === "intro") { // 青 → 橙 → 全体
       const own = (s) => { const l = units.filter((u) => u.side === s), n = l.length || 1; return { x: l.reduce((v, u) => v + u.x, 0) / n, z: l.reduce((v, u) => v + u.z, 0) / n }; };
       const b = own("blue"), o = own("orange"), k = t / (this.info?.seconds ?? 4);
@@ -101,12 +106,12 @@ export class Director {
 
   update(cam, dt, units, aspect, shake) {
     this.t += dt; this.rest = Math.max(0, (this.rest ?? 0) - dt);
-    const g = this.goal(units, dt, aspect), k = g.cut || (this.mode === "home") ? 1 : 1 - Math.exp(-dt * (g.quick ?? 1.8));
-    if (this.mode !== "home" && this.mode !== "cheer") g.eye[1] += this.lift(g.eye, g.at);
+    const g = this.goal(units, dt, aspect), k = g.cut || this.calm || this.mode === "home" ? 1 : 1 - Math.exp(-dt * (g.quick ?? 1.8));
+    if (!this.calm && this.mode !== "home" && this.mode !== "cheer") g.eye[1] += this.lift(g.eye, g.at);
     this.eye.lerp(V.set(...g.eye), k); this.at.lerp(V.set(...g.at), k); this.fov = mix(this.fov, g.fov, k);
     cam.position.copy(this.eye);
     if (shake > 0.01 && !this.calm) { const n = performance.now() / 1000, s = shake * 0.012 * this.eye.distanceTo(this.at); cam.position.x += Math.sin(n * 71) * s; cam.position.y += Math.sin(n * 83 + 1) * s; cam.position.z += Math.sin(n * 67 + 2) * s; }
-    this.kick = Math.max(0, (this.kick ?? 0) - dt * 3); // 狙い撃ちが当たった瞬間の寄り
+    this.kick = this.calm ? 0 : Math.max(0, (this.kick ?? 0) - dt * 3); // 狙い撃ちが当たった瞬間の寄り
     cam.up.set(0, 1, 0); cam.lookAt(this.at); cam.fov = this.fov * (1 - ease(this.kick) * 0.06); cam.aspect = aspect; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     return this.eye.distanceTo(this.at);
   }

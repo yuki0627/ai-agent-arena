@@ -57,7 +57,7 @@ export class Stage {
   async load() {
     [this.table] = await Promise.all([loadTable(`${BASE}/table/`, this.scene), loadSoldier(ASSETS)]);
     this.scene.add(tapeEdge(this.field, { CELL, NX, NZ, X0, Z0 }));
-    this.resize(); this.before = performance.now();
+    this.resize(); this.before = performance.now(); this.ready = true;
     const loop = (t) => { if (this.closed) return; const dt = (t - this.before) / 1000; this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); this.before = t; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
@@ -102,6 +102,8 @@ export class Stage {
   // lobby = 準備の間、intro = 始まりの紹介、play = 試合、end = 決着（flow は finale.js に渡す { winner, say, done }）
   show(name, info) {
     this.finale?.dispose(); this.finale = null; this.replaying = 0; this.rate = 1; this.marks = name === "play";
+    if (name !== "play") { this.aim = null; this.guide = null; this.locked = false; this.hush = 0; } // 狙ったまま時間切れになることがある
+    if (name === "lobby") this.reset();
     if (name === "end") this.finale = new Finale(this, info);
     else this.director.set(name === "play" ? (this.me ? "home" : "wide") : name === "lobby" ? "orbit" : name, info);
   }
@@ -117,17 +119,20 @@ export class Stage {
     this.replaying = 0; this.quietly = true;
     while (this.frames.length) this.apply(this.frames.shift());
     this.quietly = false;
-    for (const g of this.nades.values()) this.fx.gone(g);
+    for (const g of this.nades.values()) this.gone(g);
     this.nades.clear(); this.fx.em = [];
+    for (const w of this.field.walls) w.busy = false; // 積みかけの土のうの音と砂ぼこりを止める
     for (const u of this.units.values()) if (u.dead) u.skin.t = 9;
   }
   inside(p) { return this.field.play[cellIndex(p.x, p.z)] === 1; }
   list(side) { return [...this.units.values()].filter((u) => !u.dead && (!side || u.side === side)); }
 
+  gone(g) { g.ring?.material.dispose(); this.fx.gone(g); } // 警告の輪の色は、1つごとに作られている
+
   /* ---------- サーバーから届いた場面 ---------- */
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
-    for (const g of this.nades.values()) this.fx.gone(g);
+    for (const g of this.nades.values()) this.gone(g);
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
@@ -167,7 +172,7 @@ export class Stage {
       this.nades.set(id, { id, kind, side, team: danger ? "o" : "b", x0, z0, y0: SOLDIER.height, x, z, t, fl, by: this.units.get(by), m: null });
       if (kind === "frag") this.director.cue({ x, z }, 2, 2.2); // 落ちる所へ、先に寄る
     }
-    for (const [id, g] of this.nades) if (!seen.has(id)) { this.fx.gone(g); this.nades.delete(id); }
+    for (const [id, g] of this.nades) if (!seen.has(id)) { this.gone(g); this.nades.delete(id); }
     if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
     for (const e of f.events) this.play(e);
     // 見ていない間に倒れた兵士は、演出なしで倒れた姿にする
@@ -259,7 +264,7 @@ export class Stage {
     this.hush = Math.max(0, Math.min(1, (this.hush ?? 0) + (at ? real * 5 : -real * 6))); if (at) this.spot = at;
     this.lens.render(this.scene, this.cam, { focus, blur: this.director.mode === "home" ? 0.25 : 0.75, punch: this.director.calm ? 0 : Math.max(0, this.fx.shake - 0.4), fade: this.dark, spot: this.hush > 0 && this.spot ? [this.spot[0] / this.W, 1 - this.spot[1] / this.H, this.hush * 0.72] : null });
     this.pen.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.pen.clearRect(0, 0, this.W, this.H);
-    if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawLesson(); } this.drawGuide(); this.drawAim();
+    if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawLesson(); this.drawGuide(); this.drawAim(); }
   }
 
   /* ---------- 兵士の印・下見・照準 ---------- */
@@ -390,6 +395,7 @@ export class Stage {
     const a = this.aimState(), foe = a && this.units.get(a.foe), by = a && this.units.get(a.by);
     if (!foe || foe.dead) return;
     const p = this.screen(foe.x, foe.y + SOLDIER.height * 0.5, foe.z), q = by && this.screen(by.x, by.y + SOLDIER.height * 0.6, by.z), g = this.pen, r = Math.max(26, this.H * 0.04), color = a.perfect ? GOLD : WHITE;
+    if (!p) return;
     if (q) { g.strokeStyle = "#ffffff88"; g.lineWidth = 2; g.setLineDash([4, 6]); g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(p[0], p[1]); g.stroke(); g.setLineDash([]); }
     for (const [radius, width] of [[r, a.perfect ? 7 : 3], [r * (1 + 1.9 * (1 - a.close)), 4]]) {
       g.beginPath(); g.arc(p[0], p[1], radius, 0, 7); g.strokeStyle = "#0b0f12"; g.lineWidth = width + 4; g.stroke(); g.strokeStyle = color; g.lineWidth = width; g.stroke();

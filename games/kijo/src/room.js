@@ -7,7 +7,7 @@ import { patchBoth, patchSide } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
-import { DEFAULT_PLAN, PROGRAM_PLAN, describe, planFromWords } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
 import { RULES, SIDES, STEP } from "../public/shared/rules.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
@@ -284,7 +284,7 @@ export class KijoRoom extends DurableObject {
       if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [] });
       orders.get(rule).at.push(at);
     }
-    return { summary: c.plan.summary, orders: [...orders.values()] };
+    return { summary: outline(c.plan), orders: [...orders.values()] };
   }
 
   stop(change) {
@@ -371,7 +371,7 @@ export class KijoRoom extends DurableObject {
     const r = this.room, here = this.presence();
     const view = {
       role, phase: r.phase, matchNo: r.matchNo, wins: r.wins, last: r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
-      countdown: this.battle ? Math.max(0, this.startsAt - Date.now()) : 0, timeLimit: RULES.timeLimit,
+      countdown: this.battle ? this.startsAt - Date.now() : 0, timeLimit: RULES.timeLimit,
       sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
     };
     if (role === "spectator") return view;

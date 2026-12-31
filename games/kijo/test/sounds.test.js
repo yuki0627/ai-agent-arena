@@ -78,8 +78,8 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
   H.caption({ text: "決着！" }); assert.equal(words.textContent, "決着！"); assert.equal(words.hidden, false); t.mock.timers.tick(1000); assert.equal(words.hidden, false); t.mock.timers.tick(1000); assert.equal(words.hidden, true);
 
   const A = make("blue", "ai"), log = [{ rule: 0, at: 3 }];
-  A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, [], "開き直した直後の、まとめて届いた分では鳴らさない");
-  A.frame(frame(4), stage); A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, []);
+  A.frame(frame(4), stage); A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, [], "開き直した直後の、まとめて届いた分では鳴らさない（場面が先に届く）");
+  A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, []);
   A.mine({ aim: { readyAt: 0 }, log: [...log, { rule: 0, at: 5 }] }); assert.deepEqual(rung.splice(0), ["rule"]);
   const S = make(null, "human"); S.frame(frame(5, [3, 1]), stage); assert.deepEqual(rung, ["heart"], "観戦では、どちらの側でも");
 });

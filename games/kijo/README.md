@@ -46,7 +46,7 @@ AI に任せる側では、日本語の作戦文を、試合の前に1回だけ 
 - 音は `tools/make-sounds.mjs` が作る。Kenney の CC0 の効果音を ffmpeg で切り出し、計算で作った合成音と重ねる。場面ごとの大きさを測り、撃ち合い、命中、倒れる、爆発・決着の順に大きくなるように、`sfx.json` の `volume` を書き直す。だから `volume` は手で直さず、スクリプトの中の目標の大きさを直す
 - 銃声・着弾・命中・足音などは2〜4種類を順番に使い、高さも少し揺らす
 - うるさくならないように、音ごとに最短の間隔と同時に鳴る数を決めている（`public/sounds.js` の `MIX`）。撃ち合いが激しいほど、銃声1発を小さくする
-- `scripts/make-sfx.js` は、このゲームには `--go` を付けて動かさない。ElevenLabs の音で、ここの音を上書きしてしまう
+- 共通の `scripts/make-sfx.js`（ElevenLabs で音を作る）は、このゲームの音を作らない。`sfx-made.json` に「もう作ってある」と記録してあるため。`sfx.json` の `prompt` か `seconds` を変えた時は、`tools/make-sounds.mjs` を動かして記録も直す。`--only` で名前を指定すると上書きされるので、使わない
 
 作り直す時は、下の「作者と出典」の音源を1つのフォルダに `impact-sounds`・`sci-fi-sounds`・`casino-audio` の名前で展開し、そのフォルダを渡す。
 

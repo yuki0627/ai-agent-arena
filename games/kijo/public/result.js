@@ -23,7 +23,7 @@ function camp(view, s) {
   const side = view.last.sides[s], { orders = [], summary } = side;
   return h("section", { class: `side ${s}` }, h("h3", {}, view.sides[s].name, h("small", {}, KIND[view.sides[s].kind])),
     summary && h("p", { class: "summary" }, summary),
-    orders.length > 0 && h("ul", { class: "fired" }, orders.slice(0, 6).map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`)))),
+    orders.length > 0 && h("ul", { class: "fired" }, orders.map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`)))),
     orders.length === 0 && view.sides[s].kind !== "human" && h("p", { class: "note" }, "動いた決まりは、ありませんでした。"));
 }
 

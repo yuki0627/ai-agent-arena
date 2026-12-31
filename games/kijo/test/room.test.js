@@ -49,6 +49,21 @@ test("作戦文と変換結果は、書いた本人にだけ見える", async (t
   for (const role of ["orange", "spectator"]) assert.equal((await room.post(role, "config", { blue: { strategy: "x" } })).status, 403);
 });
 
+test("AI が作戦文をそのまま summary に書いて返しても、ほかの人には届かない", async (t) => {
+  clock(t);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ content: [{ type: "text", text: JSON.stringify({ ...DEFAULT_PLAN, summary: SECRET, unread: [SECRET] }) }] }));
+  const room = await makeRoom(makeServer({ ANTHROPIC_API_KEY: "test-key" }), { blue: ai(), orange: human }), blue = await room.join("blue"), orange = await room.join("orange"), host = await room.join("spectator");
+  await room.post("blue", "ready"); await room.post("blue", "ready"); await room.post("orange", "ready"); play(room, RULES.timeLimit + 10);
+  assert.match(JSON.stringify(blue.last("state").view.mine.plan), /ひみつ/);
+  for (const other of [orange, host]) { assert.equal(other.last("state").view.phase, "over"); assert.match(other.last("state").view.last.sides.blue.summary, /作戦/); assert.doesNotMatch(JSON.stringify(other.received), /ひみつ/); }
+});
+
+test("途中から開いた画面には、始まってから何秒たったかが届く", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: program, orange: program }); await room.join("spectator"); await room.post("spectator", "start"); play(room, 12);
+  assert.ok((await room.state("spectator")).countdown < -2000);
+});
+
 test("次の試合が始まると、前の試合の作戦のまとめは消える。前の形で保存された結果でも、部屋は開ける", async (t) => {
   clock(t);
   const room = await makeRoom(makeServer(), { blue: program, orange: program }), host = await room.join("spectator");
