@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
 import "../../../test/site-modules.js";
-import { CHOOSE, Fans, SEEN } from "../src/fans.js";
+import { CHOOSE, Fans, READ, SEEN } from "../src/fans.js";
 import { DROP } from "../public/shared/rules.js";
 
 const { inviting, namesOn } = await import("../public/seats.js"), { COUNTDOWN } = await import("../src/room.js");
@@ -243,10 +243,38 @@ test("本物の観客席を通して: 試合の途中や結果の発表中にサ
     await pass(COUNTDOWN + 1000); if (when === "声援") await pass(8000); if (when === "落とす物") for (let i = 0; i < 400 && !/^drop/.test(now()); i++) await pass(100);
     if (when === "結果") { b.hurt = hurt; for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(2000); assert.equal(room.obj.room.phase, "over"); }
     assert.match(now(), { 予想: /^win-1$/, 声援: /^cheer-1$/, 落とす物: /^drop-1-1$/, 結果: /^(win|cheer)-1$/ }[when], `${when}: ${now()} ${room.obj.battle?.time}秒`);
-    crash(room); await room.obj.alarm(); await settle(); await pass(300);
+    crash(room); await room.obj.alarm(); await settle(); await pass(when === "結果" ? 9000 + READ : 300); // 結果の時は、点を付けて、読み終わるのを待ってから片付ける
     assert.equal(yuki.view.poll, null, `${when}: 前の試合の投票が残っている`); assert.equal(yuki.view.cheer, null, `${when}: 前の試合の声援が残っている`); assert.equal(yuki.view.stay.id, "fan-2", when); assert.equal(yuki.view.stay.state, "open");
     await yuki.say({ type: "pick", poll: "fan-2", option: "blue-3" }); crash(room); await room.join("spectator"); await pass(300); assert.equal(yuki.view.stay.pick, "blue-3", `${when}: 準備中にもう一度入れ替わっても、選んだ推しは消さない`);
   }
+});
+
+// 観客が2人いる部屋で、決着させる。ゆきは推しも予想も当たり、はるは両方はずれ
+async function decided(env = (seat) => seat.env) {
+  const seat = await realSeats(), room = await makeRoom(makeServer(env(seat)), sides); await room.join("spectator"); await settle();
+  const [yuki, haru] = [await seat.phone("ゆき"), await seat.phone("はる")]; await pass(300); await yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); await haru.say({ type: "pick", poll: "fan-1", option: "orange-1" });
+  await pass(CHOOSE); await room.post("spectator", "start"); const b = room.obj.battle, hurt = b.hurt.bind(b); b.hurt = () => {}; await pass(COUNTDOWN + 1000);
+  await yuki.say({ type: "pick", poll: "win-1", option: "blue" }); await haru.say({ type: "pick", poll: "win-1", option: "orange" }); await pass(6000);
+  const by = b.units.find((u) => u.side === "blue" && u.number === 1); for (const u of b.alive("orange")) hurt(u, 9, by, 0, 1, "shot"); await pass(2000); assert.equal(room.obj.room.phase, "over");
+  return { seat, room, yuki, haru, scores: () => [yuki, haru].map((p) => p.view.me.score) };
+}
+
+test("本物の観客席を通して: 決着してから点を付けるまでの間にサーバーが入れ替わっても、当たった人の点は消えない。会場の画面より先には付けず、二重にも付けない", async (t) => {
+  clock(t);
+  for (const again of [false, true]) {
+    const { room, yuki, scores } = await decided(); assert.deepEqual(scores(), [0, 0]);
+    crash(room); await room.join("spectator"); await pass(1000); assert.deepEqual(scores(), [0, 0], "会場の画面に結果が出る前に、点で分かる");
+    if (again) { await room.post("spectator", "rematch"); await pass(500); } else await pass(8000); // 待たずに次の試合を始めても、点は消えない
+    assert.deepEqual(scores(), [2, 0]); crash(room); await room.join("spectator"); await pass(30000); assert.deepEqual(scores(), [2, 0], "二重に付けている");
+    assert.equal(yuki.view.stay.id, again ? "fan-3" : "fan-2"); assert.equal(room.obj.room.due, null); // again: 中断した2試合目の次
+  }
+});
+
+test("本物の観客席を通して: 点を付ける知らせが観客席に届かなかった時は、届いてから、次の推しを聞く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const state = { down: false }, env = (seat) => ({ CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { if (state.down) throw new Error("down"); return seat.crowd[m](...a); } }) } });
+  const { yuki, scores } = await decided(env); state.down = true; await pass(20000); assert.deepEqual(scores(), [0, 0]); state.down = false; await pass(20000);
+  assert.deepEqual(scores(), [2, 0]); assert.equal(yuki.view.stay.id, "fan-2");
 });
 
 test("サーバーが入れ替わった後の片付けが失敗しても、部屋は止まらない。片付けは、届くまでやり直し、その前に次の推しは聞かない", async (t) => {

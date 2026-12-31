@@ -17,7 +17,7 @@ export const FIRST = 25; // だれも倒れなくても、試合が始まって�
 export const SEEN = 3600;
 const TRIES = 6; export const AGAIN = 2000; // 締め切りと声援のボタンが観客席に届かなかった時に、やり直す回数と間
 const BET = 5000; // 勝つ方を予想できる長さ。この間は声援を送れないので、短くする
-const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
+export const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
 const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: COLOR[s] }))).flat();
 const TINT = { eraser: "#3a5f9a", sugar: "#6b5a3d", pencil: "#b3261e" }, THINGS = Object.entries(DROP.things).map(([id, { name }]) => ({ id, label: name, color: TINT[id] }));
@@ -30,6 +30,7 @@ export class Fans {
     this.likes = new Set(); // だれかの推しになっている兵士
     this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
+    this.guessed = 0; // 勝つ方の予想を、最後に聞いた試合の番号
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
     this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
     this.fell = 0; // この試合で、最初の1人が倒れた時刻
@@ -74,10 +75,10 @@ export class Fans {
   }
   // 勝つ方の予想。見ている人がいなければ、すぐ片付ける
   async guess(no) {
-    const id = `win-${no}`, poll = this.hold(id);
+    const id = `win-${no}`, poll = this.hold(id); this.guessed = no;
     const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: "当たったら1点", options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
     if (!poll.live()) return;
-    if (!seen?.here) return void (await poll.put());
+    if (!seen?.here) { if (seen) this.guessed = 0; return void (await poll.put()); }
     this.bet = { id, open: true, poll }; this.later(Math.min(BET + 200, this.fell ? Math.max(0, this.fell + BLIND - Date.now()) : Infinity), () => this.shut()); // 返事を待つ間に、だれかが倒れることもある
   }
   shut() {
@@ -134,20 +135,25 @@ export class Fans {
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
   }
-  // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ
-  end(no, best, winner, wait, next) {
+  // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ。paid は、点が観客席に届いた時に呼ぶ
+  end(no, best, winner, wait, next, paid = () => {}) {
     this.shut(); // 予想をまだ受け付けていたら、すぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えられる。スマホに出るのは、時間切れと同じ「締め切り」だけ
     const show = () => {
       this.rest = null; this.padded = 0; this.closing = null;
-      return this.run(async () => {
-        await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number)); await this.crowd.cheer(null);
-        const bet = this.bet; this.bet = null; if (!bet) return;
-        await this.crowd.show(bet.id, winner);
-        for (const s of winner ? SIDES : []) await this.crowd.tell(s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: bet.id, pick: s });
-      });
+      return this.run(async () => { const bet = this.guessed === no; this.bet = null; if (await this.award({ no, best, winner, bet })) paid(); });
     };
     this.rest = show; this.later(wait, () => { show(); this.later(READ, next); });
   }
+  // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。届いたら true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
+  async award({ no, best, winner, bet }) {
+    if (!await this.shown(`fan-${no}`, best && fanId(best.side, best.number))) return false;
+    await this.crowd.cheer(null); if (!bet) return true;
+    const id = `win-${no}`; if (!await this.shown(id, winner)) return false;
+    for (const s of winner ? SIDES : []) await this.crowd.tell(s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s });
+    return true;
+  }
+  // 観客席は、届かなかった時も、聞いた物がもう無い時も null を返す。つながっているのに2回続けて null なら、もう無いとみなして先へ進む
+  async shown(id, answer) { return !!(await this.crowd.show(id, answer) || (await this.crowd.status() && (await this.crowd.show(id, answer), true))); }
   // 次へ進む時に、残っている知らせをやめる。まだ発表していない結果だけは、点が消えないよう、先に済ませる
   settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
   off() { this.settle(); this.likes.clear(); this.bet = null; return this.run(() => this.crowd.clear()); }
