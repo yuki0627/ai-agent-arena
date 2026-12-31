@@ -1,0 +1,123 @@
+// 戦場の地形と戦闘の計算。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Battle } from "../public/shared/battle.js";
+import { Battlefield, dist } from "../public/shared/battlefield.js";
+import { Commander, SKILL } from "../public/shared/commander.js";
+import { DEFAULT_PLAN, PROGRAM_PLAN, SAMPLES, planFromWords } from "../public/shared/plan.js";
+import { RULES, SIDES, SNIPE, STEP, WALL } from "../public/shared/rules.js";
+import { onScreen } from "../public/shared/view.js";
+
+const run = (b, seconds) => { for (let i = 0; i < seconds / STEP && !b.result; i++) b.step(); };
+const fight = (seed, a, b, sa = SKILL.ai, sb = SKILL.ai) => {
+  const battle = new Battle({ seed }), sides = [new Commander(battle, "blue", a, sa), new Commander(battle, "orange", b, sb)], events = [];
+  while (!battle.result) { for (const c of sides) c.step(); battle.step(); events.push(...battle.takeEvents()); }
+  return { battle, events };
+};
+
+test("戦場: 両軍とも、画面の中の歩ける場所から始まり、敵の所まで道がある", () => {
+  const b = new Battle();
+  assert.equal(b.units.length, RULES.soldiers * 2);
+  for (const u of b.units) { const p = onScreen(u.x, 0, u.z); assert.ok(p.u > 0 && p.u < 1 && p.v > 0 && p.v < 1); assert.ok(b.field.ok(u.x, u.z)); }
+  const [mine] = b.alive("blue"), [foe] = b.alive("orange");
+  assert.ok(b.field.path(mine, foe)?.length > 0);
+  assert.ok(b.field.spots.length > 20, "物陰がある");
+});
+
+test("土のう: 積み終わると通れない升が増え、取り除くと元に戻る。物の上には置けない", () => {
+  const f = new Battlefield(), p = new Battle().alive("blue")[2], spot = f.near(p.x, p.z - 0.15, 0.2), a = { x: spot.x - 0.08, z: spot.z }, b = { x: spot.x + 0.08, z: spot.z };
+  const free = () => f.walk.reduce((n, v) => n + (v ? 1 : 0), 0), before = free(), wall = f.addWall(a, b, "blue");
+  assert.ok(wall);
+  wall.hp = 100; f.remap(); assert.ok(free() < before, "積み終わると通れない");
+  f.removeWall(wall); assert.equal(free(), before);
+  assert.equal(f.wallCells({ x: 50, z: 50 }, { x: 50.1, z: 50 }), null);
+});
+
+test("同じ種なら、同じ試合になる", () => {
+  const end = () => { const { battle } = fight(42, DEFAULT_PLAN, DEFAULT_PLAN); return { ...battle.result, last: battle.snapshot() }; };
+  assert.deepEqual(end(), end());
+});
+
+test("移動: 行き先まで走って止まる。敵の兵士や、机の外は動かせない", () => {
+  const b = new Battle(), u = b.alive("blue")[2], to = b.field.near(u.x, u.z - 0.2, 0.2);
+  assert.equal(b.order("orange", { type: "move", id: u.id, ...to }).ok, false);
+  assert.equal(b.order("blue", { type: "move", id: u.id, x: 9, z: 9 }).ok, false);
+  assert.equal(b.order("blue", { type: "move", id: u.id, x: to.x, z: to.z }).ok, true);
+  assert.equal(u.state, "move");
+  run(b, 3);
+  assert.ok(u.dead || dist(u, to) < 0.12);
+});
+
+test("道具: 使うと減り、なくなると断る。遠すぎる所には投げられず、減りもしない", () => {
+  const b = new Battle(), u = b.alive("blue")[2], foe = b.alive("orange")[2], near = b.field.near(u.x, u.z - 0.4, 0.3);
+  assert.match(b.order("blue", { type: "frag", x: foe.x, z: foe.z }).reason, /届きません/);
+  assert.equal(b.team.blue.items.frag, RULES.items.frag);
+  for (let i = 0; i < RULES.items.smoke; i++) assert.equal(b.order("blue", { type: "smoke", ...near }).ok, true);
+  assert.match(b.order("blue", { type: "smoke", ...near }).reason, /もうありません/);
+  assert.equal(b.team.blue.items.smoke, 0); assert.equal(b.team.orange.items.smoke, RULES.items.smoke);
+  run(b, 2.5);
+  assert.ok(b.takeEvents().some(([name]) => name === "smoke"));
+});
+
+test("手榴弾: 近くにいた兵士を、敵味方の区別なく傷つける", () => {
+  const b = new Battle(), [thrower, , target] = b.alive("blue");
+  assert.equal(b.order("blue", { type: "frag", x: target.x, z: target.z }).ok, true);
+  run(b, 3);
+  assert.ok(b.takeEvents().some(([name]) => name === "boom"));
+  assert.ok(target.hp < RULES.hp || target.dead); assert.ok(thrower);
+});
+
+test("土のう: 兵士が積み上げる。長すぎる物は断る", () => {
+  const b = new Battle(), u = b.alive("blue")[2], c = b.field.near(u.x, u.z - 0.12, 0.2);
+  assert.match(b.order("blue", { type: "wall", ax: c.x - WALL.max, az: c.z, bx: c.x + WALL.max, bz: c.z }).reason, /長さ/);
+  const out = b.order("blue", { type: "wall", ax: c.x - 0.08, az: c.z, bx: c.x + 0.08, bz: c.z });
+  assert.equal(out.ok, true, out.reason);
+  const [w] = b.field.walls, before = w.hp;
+  run(b, 6);
+  assert.ok(w.hp > before);
+});
+
+test("狙い撃ち: 輪が閉じた時は大ダメージ、早すぎれば外れ、撃った後は待つ", () => {
+  const at = (held) => {
+    const b = new Battle({ seed: 5 });
+    b.random = () => 0.99; // ふだんの撃ち合いは全部外れる
+    const foe = b.alive("orange").find((f) => b.order("blue", { type: "aim", id: f.id }).ok);
+    assert.ok(foe, "始まった位置から狙える敵がいる");
+    run(b, held);
+    return { b, foe, out: b.order("blue", { type: "fire" }) };
+  };
+  const good = at(SNIPE.close + 0.1), early = at(0.15);
+  assert.equal(good.out.perfect, true); assert.equal(good.foe.hp, RULES.hp - SNIPE.perfectDamage);
+  assert.equal(early.out.perfect, false);
+  assert.match(good.b.order("blue", { type: "aim", id: good.b.alive("orange")[1].id }).reason, /あと\d+秒/);
+  assert.equal(good.b.order("blue", { type: "fire" }).ok, false);
+});
+
+test("勝敗: 全滅、時間切れの人数差、体力差、引き分け", () => {
+  const done = (hurt, time = RULES.timeLimit) => { const b = new Battle(); hurt(b); b.random = () => 0.99; b.time = time; b.step(); return b.result; };
+  const kill = (u) => Object.assign(u, { hp: 0, dead: true });
+  assert.deepEqual([done((b) => b.alive("orange").forEach(kill), 10)].map((r) => [r.winner, r.reason])[0], ["blue", "wipeout"]);
+  let r = done((b) => kill(b.alive("blue")[0])); assert.deepEqual([r.winner, r.reason], ["orange", "soldiers"]);
+  r = done((b) => { b.alive("blue")[0].hp = 1; }); assert.deepEqual([r.winner, r.reason], ["orange", "hp"]);
+  r = done(() => {}); assert.deepEqual([r.winner, r.reason], [null, "draw"]);
+  const b = new Battle(); b.time = RULES.timeLimit; b.random = () => 0.99; b.step();
+  assert.equal(b.order("blue", { type: "cancel" }).ok, false, "終わった後の操作は受け付けない");
+});
+
+test("AI どうし・練習プログラムどうしが、どの作戦でも時間内に終わり、作戦の道具を使う", () => {
+  const [rush, hold, flank] = SAMPLES.map((s) => planFromWords(s.text));
+  for (const [i, [a, b]] of [[rush, hold], [hold, flank], [flank, rush], [DEFAULT_PLAN, DEFAULT_PLAN]].entries()) {
+    const { battle, events } = fight(i + 1, a, b);
+    assert.ok(battle.result.time <= RULES.timeLimit + STEP * 2);
+    assert.ok(events.some(([name]) => name === "throw" || name === "wall"));
+    for (const s of SIDES) for (const n of Object.values(battle.team[s].items)) assert.ok(n >= 0);
+  }
+  assert.ok(fight(9, PROGRAM_PLAN, PROGRAM_PLAN, SKILL.program, SKILL.program).battle.result);
+});
+
+test("AI: 作戦に無い道具は使わず、動いた条件と時刻を残す", () => {
+  const plan = { ...DEFAULT_PLAN, rules: [{ when: "start", value: 0, do: "wall", times: 1 }] }, battle = new Battle({ seed: 3 }), c = new Commander(battle, "blue", plan, SKILL.ai);
+  while (!battle.result) { c.step(); battle.step(); }
+  assert.deepEqual(battle.team.blue.used, { frag: 0, smoke: 0, wall: 1 });
+  assert.equal(c.log[0].rule, 0); assert.ok(c.log[0].at < 10);
+});

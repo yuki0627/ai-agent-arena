@@ -3,5 +3,6 @@ import { route, serve } from "./router.js";
 
 // Durable Object を使うゲームは、クラスをここから公開する
 export { LiarsDiceRoom } from "../games/liars-dice/src/room.js";
+export { KijoRoom } from "../games/kijo/src/room.js";
 
 export default serve(route);
