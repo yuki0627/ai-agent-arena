@@ -132,8 +132,8 @@ export function hud({ me, sounds, onarm }) {
       lead.textContent = gap === 0 ? "互角" : `${SIDE_NAME[gap > 0 ? "blue" : "orange"]}が${ahead > 2 ? "圧倒" : ahead === 2 ? "大きく優勢" : ahead ? "優勢" : "少し優勢"}`;
       if (human) {
         for (const [k, t] of Object.entries(tools)) { t.n.textContent = f.items[me][k]; t.b.disabled = !f.items[me][k]; }
-        const wait = Math.ceil(readyAt - f.t), seen = stage.aim?.foe || stage.anySight(); // 見える敵がいる時だけ、黄色くして勧める
-        aimText.textContent = stage.aim?.foe ? "輪が重なったら、もう一度押す" : wait > 0 ? `狙い撃ちまで ${wait}秒` : seen ? "敵を押すと、狙い撃ち" : "見える敵がいない。兵士を動かそう"; aim.classList.toggle("ready", wait <= 0 && !!seen);
+        const wait = Math.ceil(readyAt - f.t), seen = stage.aim?.foe || stage.aim?.can.length; // 狙える敵がいる時だけ、黄色くして勧める
+        aimText.textContent = stage.aim?.foe ? "輪が重なったら、もう一度押す" : wait > 0 ? `狙い撃ちまで ${wait}秒` : seen ? "照準の付いた敵を押すと、狙い撃ち" : "狙える敵がいない。兵士を動かそう"; aim.classList.toggle("ready", wait <= 0 && !!seen);
         charge.style.width = `${Math.max(0, Math.min(1, 1 - (readyAt - f.t) / SNIPE.cooldown)) * 100}%`;
         if (cooling && wait <= 0) sounds.ready();
         cooling = wait > 0;
