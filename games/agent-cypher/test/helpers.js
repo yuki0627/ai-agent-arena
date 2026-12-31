@@ -32,6 +32,7 @@ class FakeContext {
   acceptWebSocket(ws) { this.sockets.push(ws); }
   getWebSockets() { return this.sockets.filter((w) => w.readyState < 3); }
   setWebSocketAutoResponse() {}
+  waits = []; waitUntil(p) { this.waits.push(p); }
 }
 
 const { default: worker, AgentCypherRoom } = await import("../../../worker/index.js");

@@ -5,7 +5,8 @@ import { TYPES, TYPE_IDS } from "./presets.js";
 import { button, call, h, pageUrl, store } from "./util.js";
 import { lost } from "./stage.js";
 
-const nameBox = () => h("input", { type: "text", id: "name", maxlength: "12", autocomplete: "nickname", placeholder: "名前（12字まで）", value: store.get("name") ?? "" });
+const SPOKEN = "名前は、実況の読み上げのため、音声サービス（ElevenLabs）へ送ります。";
+const nameBox =() => h("input", { type: "text", id: "name", maxlength: "12", autocomplete: "nickname", placeholder: "名前（12字まで）", value: store.get("name") ?? "" });
 const read = (box) => { const n = box.value.trim(); if (n) store.set("name", n); return n || "プレイヤー"; };
 
 export function home(root) {
@@ -20,7 +21,7 @@ export function home(root) {
     h("header", { class: "hero" }, h("a", { class: "back", href: "/" }, "ゲーム一覧"), h("div", {}, h("h1", { class: "logo" }, "AGENT CYPHER"), h("p", { class: "lead" }, "お前のAI、どこまで戦える？"))),
     h("main", { class: "home" },
       h("section", { class: "start" }, h("h2", {}, "機体を選んで出撃"), h("div", { class: "types" }, TYPE_IDS.map((id) => (cards[id] = h("button", { type: "button", onclick: () => pick(id) }, robot(id), h("b", {}, TYPES[id].name))))), note,
-        h("label", { class: "field", for: "name" }, "あなたの名前"), name, h("div", { class: "stack" }, quick, write), h("p", { class: "note" }, "「すぐ遊ぶ」は、見本の作戦でコンピューターが動かす練習機3機と戦います。作戦は1戦のあとに直せます。友達は「作戦を書いてから遊ぶ」から呼べます。")),
+        h("label", { class: "field", for: "name" }, "あなたの名前"), name, h("div", { class: "stack" }, quick, write), h("p", { class: "note" }, SPOKEN, "「すぐ遊ぶ」は、見本の作戦でコンピューターが動かす練習機3機と戦います。作戦は1戦のあとに直せます。友達は「作戦を書いてから遊ぶ」から呼べます。")),
       h("section", {}, h("h2", {}, "30秒で分かる遊び方"), howto()),
       h("section", { class: "cupbox" }, h("h2", {}, "20人の大会"), h("p", {}, "予選、準決勝、決勝を、司会者の画面から順番に進めます。人が足りない席には練習機が入るので、少ない人数でも最後まで遊べます。"), cup)),
     h("footer", { class: "credit" }, "企画・ルール: creator uesugi"));
@@ -37,6 +38,6 @@ export async function enterJoin(root, room, token) {
   call("GET", `/api/rooms/${room}/state`, token).then(({ view: v }) => {
     const main = root.querySelector("main"); main.lastChild.remove();
     if (!v.open || v.full) return main.append(h("p", { class: "waiting" }, v.full ? "定員に達しました。" : v.mode === "cup" ? "受付は終わりました。観戦は会場の画面でどうぞ。" : "いまは対戦中です。作戦を直す時間になると、また参加できます。"));
-    main.append(h("p", { class: "lead" }, v.mode === "cup" ? `大会に参加（${v.count} / ${v.capacity}人）` : `対戦に参加（${v.count} / ${v.capacity}人）`), h("label", { class: "field", for: "name" }, "あなたの名前"), name, go, howto());
+    main.append(h("p", { class: "lead" }, v.mode === "cup" ? `大会に参加（${v.count} / ${v.capacity}人）` : `対戦に参加（${v.count} / ${v.capacity}人）`), h("label", { class: "field", for: "name" }, "あなたの名前"), name, h("p", { class: "note" }, SPOKEN), go, howto());
   }, (e) => root.replaceChildren(lost(e.message)));
 }

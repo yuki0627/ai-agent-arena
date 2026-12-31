@@ -10,14 +10,14 @@ export const RULE = {
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
-  speedBase: 4, speedPer: 0.1, attackBase: 0.74, attackPer: 0.013, armorBase: 1.2, armorPer: 0.01,
+  speedBase: 4, speedPer: 0.1, attackBase: 0.78, attackPer: 0.011, armorBase: 1.16, armorPer: 0.008,
   sightBase: 13, sightPer: 0.5, energyBase: 30, energyPer: 3, energyBack: 6, energyRest: 0.8,
   close: 7.5, far: 13, edge: 3,
   gun: { range: 17, damage: 1.9, every: 0.35, speed: 30, heat: 8.5, spread: 0.085, reach: 1.25 },
   melee: { range: 3.4, damage: 6.5, every: 1.2, windup: 0.15, push: 5 },
   missile: { damage: 15, every: 1.6, speed: 14, heat: 24, turn: 0.14, life: 4, reach: 1.4 },
   dash: { cost: 32, seconds: 0.3, speed: 19, every: 0.75 },
-  reverse: 0.62, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
+  reverse: 0.42, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
   cool: 13, coolRest: 0.45,
 };
 // 灰色の壁4つ。中心と、幅・高さの半分（ルールブック3ページの図と同じ配置）
@@ -195,7 +195,8 @@ const PLAN = {
   return_zone: (b, v) => (v.r > v.zone - 2.5 ? { go: go(b, STOP) } : null),
   go_center: (b) => ({ go: len(b.x, b.y) > 2.2 ? go(b, STOP) : STOP }),
   get_item: (b, v) => (v.item ? { go: go(b, STOP) } : null),
-  shoot: (b, v, e, r) => (e && !b.jam ? { go: keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: PACE[r.move], fire: e.d <= TUNE.gun.range ? "gun" : null, at: e } : null),
+  // 弾が届かない間は、どんな撃ち方でもまず近づく。届かない所でにらみ合ったまま、試合が止まらないようにする
+  shoot: (b, v, e, r) => (e && !b.jam ? { go: e.d > TUNE.gun.range ? go(b, e) : keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: e.d > TUNE.gun.range ? undefined : PACE[r.move], fire: e.d <= TUNE.gun.range ? "gun" : null, at: e } : null),
   missile: (b, v, e, r) => (e && !b.jam && b.ammo > 0 && v.tick >= b.missileAt ? { go: keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: PACE[r.move], fire: "missile", at: e } : null),
   melee: (b, v, e) => (e && !b.jam ? { go: e.d > 2.4 ? go(b, e) : STOP, fire: e.d <= TUNE.melee.range ? "melee" : null, at: e } : null),
   dash_side: (b, v, e) => (canDash(b, v) ? { dash: e ? sideways(b, e, v) : unit(-b.fy * b.side, b.fx * b.side), at: e } : null),
@@ -333,7 +334,7 @@ export function simulate(fighters, seed) {
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko ?? null }); }
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row }); }
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
@@ -366,7 +367,7 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
     for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10 }); }
-    if (b.hp <= 0) { b.ko = winner.by; s.bots[winner.by].kills++; }
+    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind }; s.bots[winner.by].kills++; }
   }
 }
 

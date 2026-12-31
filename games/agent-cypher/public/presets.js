@@ -16,23 +16,25 @@ export const TYPES = {
     text: "円の外なら最優先で中へ戻る。HPが40以下で回復があれば取りに行く。敵が近ければダッシュで離れる。敵が見えたら離れながら撃つ。それ以外は敵を探す。",
     rules: [zone("円の外なら最優先で中へ戻る"), { when: [w("hp_below", 40), w("item_ready")], do: "get_item", source: "HPが40以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "dash_away", source: "敵が近ければダッシュで離れる" }, { when: [w("enemy_visible")], do: "shoot", move: "away", source: "敵が見えたら離れながら撃つ" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
   turtle: { name: "タートル", plan: "中央で攻撃に耐える", stats: s(18, 12, 30, 16, 24),
-    text: "円の外なら中へ戻る。HPが75以下で回復があれば取りに行く。弾が飛んできたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら止まって撃つ。最初の10秒は壁に隠れる。それ以外は中央へ向かう。",
-    rules: [zone("円の外なら中へ戻る"), { when: [w("hp_below", 75), w("item_ready")], do: "get_item", source: "HPが75以下で回復があれば取りに行く" }, { when: [w("incoming")], do: "dash_side", source: "弾が飛んできたら横へダッシュする" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("in_range")], do: "shoot", move: "stop", source: "敵が射程内なら止まって撃つ" }, { when: [w("time_before", 10)], do: "hide", source: "最初の10秒は壁に隠れる" }, { when: [w("always")], do: "go_center", source: "それ以外は中央へ向かう" }] },
+    text: "円の外なら中へ戻る。HPが75以下で回復があれば取りに行く。弾が飛んできたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら止まって撃つ。最初の8秒は壁に隠れる。それ以外は中央へ向かう。",
+    rules: [zone("円の外なら中へ戻る"), { when: [w("hp_below", 75), w("item_ready")], do: "get_item", source: "HPが75以下で回復があれば取りに行く" }, { when: [w("incoming")], do: "dash_side", source: "弾が飛んできたら横へダッシュする" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("in_range")], do: "shoot", move: "stop", source: "敵が射程内なら止まって撃つ" }, { when: [w("time_before", 8)], do: "hide", source: "最初の8秒は壁に隠れる" }, { when: [w("always")], do: "go_center", source: "それ以外は中央へ向かう" }] },
   eagle: { name: "イーグル", plan: "遠くから先に見つける", stats: s(25, 15, 14, 30, 16),
-    text: "円の外なら中へ戻る。HPが50以下で回復があれば取りに行く。敵が近ければダッシュで離れる。敵が遠ければミサイルを撃つ。敵が見えたら離れながら撃つ。それ以外は敵を探す。",
-    rules: [zone("円の外なら中へ戻る"), { when: [w("hp_below", 50), w("item_ready")], do: "get_item", source: "HPが50以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "dash_away", source: "敵が近ければダッシュで離れる" }, { when: [w("enemy_far")], do: "missile", source: "敵が遠ければミサイルを撃つ" }, { when: [w("enemy_visible")], do: "shoot", move: "away", source: "敵が見えたら離れながら撃つ" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
+    text: "円の外なら中へ戻る。HPが50以下で回復があれば取りに行く。敵が近ければダッシュで離れる。敵が遠ければミサイルを撃つ。敵が見えたら横に動きながら撃つ。それ以外は敵を探す。",
+    rules: [zone("円の外なら中へ戻る"), { when: [w("hp_below", 50), w("item_ready")], do: "get_item", source: "HPが50以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "dash_away", source: "敵が近ければダッシュで離れる" }, { when: [w("enemy_far")], do: "missile", source: "敵が遠ければミサイルを撃つ" }, { when: [w("enemy_visible")], do: "shoot", move: "side", source: "敵が見えたら横に動きながら撃つ" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
   snake: { name: "スネーク", plan: "壁の横から奇襲する", stats: s(24, 20, 14, 24, 18),
-    text: "円の外なら中へ戻る。攻撃されたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら一番弱った敵を撃つ。最初の20秒は壁に隠れる。それ以外は敵を探す。",
-    rules: [zone("円の外なら中へ戻る"), { when: [w("under_fire")], do: "dash_side", source: "攻撃されたら横へダッシュする" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("in_range")], do: "shoot", target: "weak", source: "敵が射程内なら一番弱った敵を撃つ" }, { when: [w("time_before", 20)], do: "hide", source: "最初の20秒は壁に隠れる" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
+    text: "円の外なら中へ戻る。攻撃されたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら一番弱った敵を撃つ。最初の15秒は壁に隠れる。それ以外は敵を探す。",
+    rules: [zone("円の外なら中へ戻る"), { when: [w("under_fire")], do: "dash_side", source: "攻撃されたら横へダッシュする" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("in_range")], do: "shoot", target: "weak", source: "敵が射程内なら一番弱った敵を撃つ" }, { when: [w("time_before", 15)], do: "hide", source: "最初の15秒は壁に隠れる" }, { when: [w("always")], do: "search", source: "それ以外は敵を探す" }] },
   fox: { name: "フォックス", plan: "回避して反撃する", stats: s(16, 24, 14, 20, 26),
-    text: "円の外なら中へ戻る。弾が飛んできたら横へダッシュする。HPが50以下で回復があれば取りに行く。敵が近ければ格闘する。撃ってきた敵を横に動きながら撃つ。いなければ敵を探す。",
-    rules: [zone("円の外なら中へ戻る"), { when: [w("incoming")], do: "dash_side", source: "弾が飛んできたら横へダッシュする" }, { when: [w("hp_below", 50), w("item_ready")], do: "get_item", source: "HPが50以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "melee", source: "敵が近ければ格闘する" }, { when: [w("enemy_visible")], do: "shoot", move: "side", target: "attacker", source: "撃ってきた敵を横に動きながら撃つ" }, { when: [w("always")], do: "search", source: "いなければ敵を探す" }] },
+    text: "円の外なら中へ戻る。弾が飛んできたら横へダッシュする。HPが50以下で回復があれば取りに行く。敵が近ければダッシュで離れる。電力が足りなければ格闘する。撃ってきた敵を横に動きながら撃つ。いなければ敵を探す。",
+    rules: [zone("円の外なら中へ戻る"), { when: [w("incoming")], do: "dash_side", source: "弾が飛んできたら横へダッシュする" }, { when: [w("hp_below", 50), w("item_ready")], do: "get_item", source: "HPが50以下で回復があれば取りに行く" }, { when: [w("enemy_close")], do: "dash_away", source: "敵が近ければダッシュで離れる" }, { when: [w("dash_short"), w("enemy_close")], do: "melee", source: "電力が足りなければ格闘する" }, { when: [w("enemy_visible")], do: "shoot", move: "side", target: "attacker", source: "撃ってきた敵を横に動きながら撃つ" }, { when: [w("always")], do: "search", source: "いなければ敵を探す" }] },
 };
 for (const t of Object.values(TYPES)) t.rules = cleanRules(t.rules);
 export const TYPE_IDS = Object.keys(TYPES);
 
 // 作戦を保存しなかった人は、この機体で出場する
 export const STANDARD_LOADOUT = { type: "standard", stats: s(20, 20, 20, 20, 20), text: "円の外なら中へ戻る。近い敵を攻撃する。敵がいなければ中央へ向かう。", rules: STANDARD };
+// 人気賞の候補。参加した人が2人以上いれば、人だけ。1人だけの大会では、その人が選べる練習機
+export const candidates = (players) => { const people = players.filter((p) => !p.bot); return people.length > 1 ? people : players.filter((p) => p.bot); };
 export const typeName = (id) => (id === "standard" ? "標準機" : TYPES[id].name);
 export const presetLoadout = (id) => ({ type: id, stats: { ...TYPES[id].stats }, text: TYPES[id].text, rules: TYPES[id].rules });
 

@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { mock } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
-import { POOL, battleCues, resultCue, speakMs } from "../src/commentary.js";
+import { POOL, battleCues, resultCue, speakMs, spoken } from "../src/commentary.js";
 import { simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { INTRO_MS, fightMs, msAt, showMs, tickAt } from "../public/timeline.js";
@@ -18,19 +18,21 @@ t("実況: 100戦のどれでも、開始・決着・勝者があり、時刻の
   const kinds = new Set(); let total = 0;
   for (let i = 0; i < 100; i++) {
     const r = fight(i), cues = battleCues(r, i + 1, NAMES), end = INTRO_MS + fightMs(r); total += cues.length;
-    for (const c of cues) for (const l of c.lines) { a.equal(l.voice, "host"); a.ok([...l.text].length <= 40); a.equal(l.local === true, NAMES.some((n) => l.text.includes(n))); kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); }
+    for (const c of cues) for (const l of c.lines) { a.equal(l.voice, "host"); a.ok([...l.text].length <= 40); a.ok(!l.local); kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); }
     for (let k = 1; k < cues.length; k++) a.ok(cues[k].at >= cues[k - 1].at + cues[k - 1].lines.reduce((n, l) => n + speakMs(l.text), 0) - 1, `${i}: ${JSON.stringify(cues.slice(k - 1, k + 1))}`);
     a.ok(cues.at(-1).at >= end); a.ok(cues.at(-1).at < showMs(r)); a.ok(cues.at(-1).lines[0].text.endsWith(` 勝者、${NAMES[r.ranking[0].who]}！`));
-    a.ok(!texts(cues.slice(0, -1)).some((x) => NAMES.some((n) => x.includes(n)))); a.equal(new Set(cues.flatMap((c) => c.lines.map((l) => l.id))).size, texts(cues).length);
+    a.ok(!texts(cues.slice(0, -1)).some((x) => x.includes("勝者"))); a.ok(texts(cues).filter((x) => x.includes("あとがない")).length <= 2); a.equal(new Set(cues.flatMap((c) => c.lines.map((l) => l.id))).size, texts(cues).length);
     for (const c of cues) { const m = c.lines[0].id.match(/-out(\d+)$/); if (m) a.ok(c.at >= msAt(r, +m[1]) - 1); }
   }
-  for (const k of ["open", "go", "first", "big", "out", "zone", "finish"]) a.ok(kinds.has(k), k); a.ok(total / 100 >= 7);
+  const calm = { ...practiceBot(1), rules: [{ when: [{ kind: "near_edge" }], do: "return_zone" }, { when: [{ kind: "always" }], do: "wait" }] }; for (const c of battleCues(simulate([calm, calm, calm, calm], 3), 1, NAMES)) for (const l of c.lines) kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); // 90秒まで続く試合
+  for (const k of ["open", "go", "first", "big", "out", "soon", "zone", "low", "hurry", "finish"]) a.ok(kinds.has(k), k); a.ok(total / 100 >= 7);
 });
-t("実況: 同じ戦いなら同じ文。残り2機の時は一騎打ちを伝える。順位は色で読む", () => {
+t("実況: 1文字が何文字にも伸びる名前でも、読む長さは増えない", () => { a.ok([...spoken("㍿".repeat(12))].length <= 16); a.equal(spoken("アオイ"), "アオイ"); a.equal(spoken("!!!", "fox"), "フォックス"); });
+t("実況: 同じ戦いなら同じ文。残り2機の時は一騎打ちを伝える。1位と2位は名前で読む", () => {
   const r = fight(1); a.deepEqual(battleCues(r, 1, NAMES), battleCues(r, 1, NAMES));
   let duel = 0; for (let i = 0; i < 60; i++) duel += texts(battleCues(fight(i), i, NAMES)).some((x) => POOL.duel.includes(x)); a.ok(duel >= 30, `${duel}`);
-  a.equal(resultCue(1, [2, 0, 1, 3].map((who) => ({ who })), false).lines[0].text, "いちい、黄色。にい、赤。さんい、青。よんい、緑。");
-  a.match(resultCue(1, [0, 1, 3, 2].map((who) => ({ who, dq: who === 2 })), true).lines[0].text, /さんい、緑。黄色は、反則。$/);
+  a.equal(resultCue(1, [2, 0, 1, 3].map((who) => ({ who })), false, NAMES).lines[0].text, "1位、ハルカ。2位、アオイ。");
+  a.match(resultCue(1, [0, 1, 3, 2].map((who) => ({ who, dq: who === 2 })), true, NAMES).lines[0].text, /2位、ミナト。ハルカは、反則。$/);
 });
 t("実況の配り方: 時刻が来るまで、どの画面にも、どの問い合わせにも文が出ない。後からつないだ画面には済んだ分が届かない", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
@@ -44,8 +46,8 @@ t("実況の配り方: 時刻が来るまで、どの画面にも、どの問い
       for (const key of [me, r.tokens.host, r.tokens.watch]) a.ok(!JSON.stringify(await r.view(key)).includes("host\",\"text"));
     }
     const late = await r.socket(`auth ${r.tokens.watch}`); a.ok(!late.received.some((m) => m.type === "say"));
-    await r.ring(); a.equal((await r.view(me)).phase, "result"); a.match(said().at(-1).lines[0].text, /^いちい、/); a.ok(!join.received.some((m) => m.type === "say"));
-    await r.run("again", me); await r.run("skip", me); a.equal(said().at(-1).cut, true); a.match(said().at(-1).lines[0].text, /^いちい、/); // 早送りしたら、残りの実況は出ない
+    await r.ring(); a.equal((await r.view(me)).phase, "result"); a.match(said().at(-1).lines[0].text, /^1位、/); a.ok(!join.received.some((m) => m.type === "say"));
+    await r.run("again", me); await r.run("skip", me); a.equal(said().at(-1).cut, true); a.match(said().at(-1).lines[0].text, /^1位、/); // 早送りしたら、残りの実況は出ない
     a.equal(r.entry.obj.nextCueAt(), Infinity);
   } finally { mock.timers.reset(); }
 });

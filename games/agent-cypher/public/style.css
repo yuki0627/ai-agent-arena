@@ -138,7 +138,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .units { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; padding: .4rem; }
 .unit { display: grid; grid-template-columns: 1fr; background: var(--panel); border-left: 6px solid var(--c); min-width: 0; transition: opacity .3s; } .unit .face { display: none; } .unit .info { padding: .35rem .5rem; display: grid; gap: .2rem; min-width: 0; }
 .unit header { display: flex; align-items: baseline; gap: .4rem; line-height: 1.2; min-width: 0; } .unit strong { font-weight: 900; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .unit header small { font-size: .65rem; white-space: nowrap; } .kills { margin-left: auto; font-size: .7rem; font-weight: 900; color: var(--go); white-space: nowrap; }
-.hp { display: grid; grid-template-columns: 1fr 2.2rem; align-items: center; gap: .3rem; } .hpnum { font: 800 1.35rem/1 var(--num); text-align: right; } .unit .bar { all: unset; position: relative; display: block; height: 12px; background: var(--deep); } .unit .bar i { position: absolute; inset: 0 auto 0 0; } .lag { background: #fff; transition: width .7s .2s; } .hp .fill { background: var(--c); } .low .hp .fill { background: var(--hot); } .low .hpnum { color: var(--hot); }
+.hp { display: grid; grid-template-columns: 1fr 2.2rem; align-items: center; gap: .3rem; } .hpnum { font: 800 1.35rem/1 var(--num); text-align: right; white-space: nowrap; } .unit .bar { all: unset; position: relative; display: block; height: 12px; background: var(--deep); } .unit .bar i { position: absolute; inset: 0 auto 0 0; } .lag { background: #fff; transition: width .7s .2s; } .hp .fill { background: var(--c); } .low .hp .fill { background: var(--hot); } .low .hpnum { color: var(--hot); }
 .sub { display: grid; grid-template-columns: auto 1fr auto 1fr auto; gap: .25rem; align-items: center; font-size: .65rem; font-weight: 700; color: var(--dim); } .unit .sub .bar { height: 5px; } .heat .fill { background: #ff8a3c; } .power .fill { background: #8fd8ff; } .ammo { white-space: nowrap; }
 .now { display: flex; gap: .4rem; align-items: center; font-size: .78rem; line-height: 1.3; white-space: nowrap; overflow: hidden; } .rowno { background: var(--c); color: var(--deep); padding: 0 .35rem; font-weight: 900; } .acting { font-weight: 700; overflow: hidden; text-overflow: ellipsis; } .unit.jam { box-shadow: inset 0 0 0 2px #ff8a3c; } .unit.out { opacity: .45; filter: grayscale(1); } .unit.mine { outline: 2px solid var(--go); }
 .myplan { padding: .6rem; display: grid; gap: .4rem; } .myplan ol { display: grid; gap: .25rem; } .myplan li { display: grid; grid-template-columns: 2rem 1fr; align-items: center; padding: .3rem .5rem; background: var(--panel); font-size: .9rem; line-height: 1.4; } .myplan li b { font: italic 900 1.4rem/1 var(--num); color: var(--dim); } .myplan li.on { background: var(--go); color: var(--deep); font-weight: 900; } .myplan li.on b { color: var(--deep); }
@@ -177,4 +177,38 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .hall.lobby { gap: .8em; } .hall.lobby .qr { width: min(18.5em, 70vw); } .editbar ~ .editor .reading { scroll-margin-top: 125px; }
 .cut strong, .cut span { white-space: nowrap; } .stage .cut { flex-direction: column; gap: 0; } .stage .cut strong { font-size: 1.7em; line-height: 1; } .cut span { font-size: .8em; }
 @media (max-width: 899px) { .cut { flex-direction: column; gap: 0; } }
-.sound.voice { min-width: 6.6em; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; } .bar { gap: .5rem; }
+.voice { display: flex; align-items: center; gap: .5rem; } .voice .btn { min-height: 44px; padding: 0 .8rem; background: transparent; color: inherit; border: 2px solid var(--line); box-shadow: none; font-weight: 700; font-size: .85rem; } .voice .btn[aria-pressed="true"] { border-color: var(--go); color: var(--go); } .voice input { width: 5.5rem; min-height: 44px; accent-color: var(--go); } .voice input[hidden] { display: none; }
+.desk .voice .btn { font-size: 14px; } .bar { gap: .5rem; flex-wrap: wrap; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; }
+
+/* 撃破の帯は、戦いを隠さないよう一番下に出す。同じ内容の1行は、その間だけ消す。名前は、型と別の行にして全部見せる */
+@media (min-width: 900px) { .stage .cut { inset-block-end: .4em; } .stage:has(.cut.on) .feed { visibility: hidden; } .stage .cut strong { font-size: 1.35em; } .stage .unit header { flex-wrap: wrap; gap: 0 .4em; } .stage .unit header strong { flex: 1 0 100%; font-size: 1.4em; } }
+
+/* 声・効果音・曲の操作 */
+.audio { display: flex; align-items: center; gap: .4rem; margin-left: auto; } .bar .audio .voice, .overlay .audio .voice { margin: 0; } .audio .btn, .desk .sounds .btn { white-space: nowrap; }
+@media (max-width: 599px) { .bar > span { display: none; } .audio { flex-wrap: wrap; justify-content: flex-end; } .audio .voice input { display: none; } .audio .btn { min-height: 40px; font-size: .75rem; padding: 0 .5rem; } }
+.asksound { position: fixed; z-index: 70; left: 50%; bottom: 5rem; transform: translateX(-50%); display: grid; gap: .2em; justify-items: center; padding: 1em 2em; background: var(--go); color: var(--deep); border: 5px solid var(--deep); box-shadow: 10px 10px 0 rgba(0, 0, 0, .6); font-size: 1.6em; max-width: 92vw; } .asksound b { font: 400 1.5em/1.3 var(--shout); } .asksound small { color: var(--deep); } [data-phase="battle"] .asksound { font-size: 1em; }
+
+/* 作戦の読み取りで、使われなかった文 */
+.missed { padding: .7rem .9rem; background: #ffd9cc; color: #5a1500; border-left: 8px solid var(--hot); font-weight: 700; } .missed ul { margin: .2rem 0; padding-left: 1.2em; list-style: disc; } .missed li { display: list-item !important; border: 0 !important; padding: 0 !important; } .missed li::before { content: none !important; } .missed small { color: #5a1500 !important; font-weight: 500; }
+.read li em { font-style: normal; font-size: .75rem; margin-left: .6em; padding: .1em .5em; background: var(--deep); color: var(--bone); white-space: nowrap; }
+
+/* 自分の脱落、次の一手、予想 */
+.fell { display: none; } .fell.on { display: flex; flex-wrap: wrap; gap: 0 .8em; align-items: baseline; justify-content: center; padding: .4rem .8rem; background: var(--hot); color: var(--deep); font-weight: 700; } .fell b { font: 400 1.5rem/1.3 var(--shout); }
+.myplan ol { max-height: 11.5rem; overflow-y: auto; }
+.replay { margin: 0; border: 3px solid var(--line); } .replay .view { height: min(62vw, 34dvh, 420px); } .replay :is(.units, .top, .feed, .cut, .intro, .finish) { display: none; } .replay figcaption { display: flex; justify-content: space-between; align-items: center; padding: .2rem .3rem .2rem .8rem; background: var(--deep); font-weight: 700; } .replay .mini { min-height: 44px; }
+.story { display: grid; gap: .2rem; padding: .2rem 0 .2rem .9rem; border-left: 6px solid var(--go); font-weight: 700; line-height: 1.6; } .story:empty { display: none; }
+.tip { padding: .8rem 1rem; background: var(--bone); color: var(--deep); font-weight: 700; } .tip b { display: block; font-size: .85rem; color: #8a3a12; } .tip[hidden] { display: none; }
+.dock.fixed { position: sticky; bottom: 0; z-index: 10; margin: 0 -1rem; padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); background: var(--deep); border-top: 3px solid var(--line); }
+.guess { display: grid; gap: .7rem; } .callout small { display: block; font-size: 1rem; }
+.crowd { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6em; font-size: 1.3em; font-weight: 700; } .crowd b { padding: .1em .7em; border-left: .4em solid var(--c); background: var(--panel); }
+.foul summary { color: var(--dim); font-size: .9em; } .foul .row { padding: .4rem 0; }
+.pos small { display: block; font-size: 13px; }
+
+/* 表彰 */
+.champion { position: relative; } .champion > :not(.confetti) { position: relative; z-index: 2; } .prizes { display: grid; gap: .5em; justify-items: center; } .champion .fav { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .8em; } .champion .fav span { color: var(--dim); font: 700 .8em "Zen Kaku Gothic New", sans-serif; } .finals { width: min(46em, 94vw); }
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; } .confetti i { position: absolute; top: -5vh; left: var(--x); width: .7em; height: 1.1em; background: var(--c); animation: fall var(--s) var(--d) linear infinite; } @keyframes fall { to { transform: translateY(112vh) rotate(720deg); } }
+
+/* 会場の後ろからも読めるように、観戦画面では名前・HP・いまの行動だけを大きく出す */
+@media (min-width: 900px) { .stage .sub { display: none; } .stage .unit:not(.out) .rowno { display: none; } .stage .now { font-size: 1.7em; } .stage .unit strong { font-size: 1.6em; } .stage .hpnum { font-size: 2.7em; white-space: nowrap; } .stage .hp { grid-template-columns: 1fr auto; } .hall .champion .robot { width: min(24em, 38dvh); } .hall .champion p { line-height: 1.3; } }
+/* スマホの入口では、名前と「すぐ遊ぶ」までを早く見せる */
+@media (max-width: 599px) { .hero { min-height: 210px; padding-top: 3.2rem; padding-bottom: 1rem; } .hero .lead { font-size: 1rem; } .home { padding-top: .8rem; gap: 2rem; } .start { gap: .6rem !important; } .start h2 { font-size: 1.2rem; } .start .types { grid-template-columns: repeat(6, 1fr); gap: .25rem; } .start .types button { font-size: .6rem; padding-bottom: .2rem; white-space: nowrap; } }

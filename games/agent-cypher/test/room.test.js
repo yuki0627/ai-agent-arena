@@ -126,6 +126,36 @@ t("人気賞: 1人1票、選び直せる。自分には入れられない", asyn
   const { me, entrants } = await r.view(p), [x, y] = entrants.filter((e) => e.id !== me.id); a.equal((await r.post("vote", p, { id: me.id })).status, 400); await r.post("vote", p, { id: x.id }); await r.post("vote", p, { id: y.id });
   await r.run("next", host); a.deepEqual((await r.view(host)).cup.favorites, { count: { [y.id]: 1 }, winners: [y.id] });
 });
+t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰が選んだかは出ず、対戦中は変えられず、当たり数が残る", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, ps = {}; for (let i = 0; i < 5; i++) { const k = await r.join(`参加${i}`); ps[(await r.view(k)).me.id] = k; }
+  await r.run("start", host); a.equal((await r.post("guess", Object.values(ps)[0], { id: "x" })).status, 409); await r.run("next", host); // 組み分けの間は、まだ選べない
+  const v = await r.view(host), four = v.match.players, inside = Object.keys(ps).find((id) => four.includes(id)), out = Object.keys(ps).filter((id) => !four.includes(id));
+  if (inside) a.equal((await r.post("guess", ps[inside], { id: four[0] })).status, 400);
+  a.equal((await r.post("guess", ps[out[0]], { id: out[0] })).status, 404); a.equal((await r.post("guess", host, { id: four[0] })).status, 403);
+  await r.post("guess", ps[out[0]], { id: four[1] }); for (const id of out) await r.post("guess", ps[id], { id: four[0] });
+  a.equal((await r.view(host)).cup.guess.count[four[0]], out.length); a.equal((await r.view(host)).cup.guess.count[four[1]], 0); a.equal((await r.view(ps[out[0]])).me.guess, four[0]);
+  for (const id of out) a.ok(!JSON.stringify((await r.view(host)).cup.guess).includes(`"${id}"`)); // 誰が選んだかは出さない
+  await r.run("start", host); a.equal((await r.post("guess", ps[out[0]], { id: four[1] })).status, 409); a.equal((await r.view(ps[out[0]])).me.hits, null);
+  await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
+});
+t("決勝の最後の戦いから投票が終わるまで、優勝者も合計も、誰の画面にも出ない。決勝の紹介は、修正の間に決まっている", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; await r.run("start", host); let checked = 0;
+  for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
+    if (v.phase === "result" && v.match.id === "final-0-2") { checked++; for (const k of [host, p, r.tokens.watch]) a.deepEqual((await r.view(k)).cup.final, []); }
+    const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
+    if (cup.at === 9) a.deepEqual(v.cup.semi.map((x) => x.players), [[], []]); // 準決勝の組と位置は、紹介まで分からない
+    if (v.phase === "edit" && cup.at === 9) { const q = v.edit.who; a.deepEqual(q.slice(0, 5), v.cup.qual.map((g) => g[0].id)); }
+    if (v.phase === "edit" && cup.at === 11) { a.deepEqual(v.edit.who, v.cup.finalists); a.deepEqual((await r.view(r.tokens.watch)).cup.guess.players, v.cup.finalists); }
+    v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
+  }
+  a.equal(checked, 1);
+  for (const k of [host, p, r.tokens.watch]) { const { cup } = await r.view(k); a.equal(cup.champion, undefined); a.deepEqual(cup.final, []); }
+  await r.run("next", host); const { cup } = await r.view(r.tokens.watch); a.ok(cup.champion); a.equal(cup.final.length, 4);
+});
+t("前の戦いで使われた時間は、本人の画面にだけ出る", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), me = r.tokens.player, pal = await r.join("イ"); await r.run("start", me); await r.run("skip", me); await r.run("again", me, { edit: true });
+  const v = await r.view(me); a.equal(v.me.last.ticks.length, v.me.last.rules.length + 1); a.notDeepEqual((await r.view(pal)).me.last, undefined); a.ok(!JSON.stringify(v.entrants).includes("ticks"));
+});
 t("片付け: 7日使わない部屋は消える。使えば延びる", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }); mock.timers.tick(KEEP_MS / 2); await r.join("ア"); await r.ring(); a.equal((await s.call("GET", `/api/rooms/${r.roomId}/state`, r.tokens.host)).status, 404);
   a.ok(Date.now() >= Date.UTC(2027, 0, 9) + KEEP_MS * 1.5 - 1000); r.restart(); a.equal((await s.call("GET", `/api/rooms/${r.roomId}/state`, r.tokens.host)).status, 404);
