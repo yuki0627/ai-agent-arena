@@ -170,7 +170,7 @@ const TEST = {
   zone_shrinks: (b, v) => v.shrinks,
   time_after: (b, v, n) => v.t > n, time_before: (b, v, n) => v.t <= n,
   alive_at_most: (b, v, n) => v.alive <= n,
-  duel: (b, v) => v.duel, super_ready: (b) => !!b.charged,
+  duel: (b, v) => v.duel, super_ready: (b, v) => b.charged && v.tick >= b.superAt, // ためている0.8秒の間は、まだ使えない
 };
 
 function choose(b, v, target) {
@@ -230,7 +230,7 @@ const PLAN = {
   dash_side: (b, v, e) => (canDash(b, v) ? { dash: e ? sideways(b, e, v) : unit(-b.fy * b.side, b.fx * b.side), at: e } : null),
   dash_away: (b, v, e) => (e && canDash(b, v) ? { dash: backward(b, e, v), at: e } : null),
   dash_in: (b, v, e) => (e && e.d > 3 && canDash(b, v) ? { dash: go(b, e), at: e } : null),
-  approach: (b, v, e) => (e ? { go: e.d > 2.6 ? go(b, e) : STOP, at: e } : null),
+  approach: (b, v, e) => (e && e.d > 2.6 ? { go: go(b, e), at: e } : null), // 近づき終わったら、次の行へ。その場で立ち止まると、下の「近ければ格闘する」に進まず、何もしないまま倒される
   retreat: (b, v, e) => (e ? { go: backward(b, e, v), at: e } : null),
   // 隠れられるのは、1戦で合計 HIDE_SECONDS 秒まで。上限が無いと、隠れ続けて弱った最後の1機だけを倒す作戦が、4機の戦いで8割以上勝ってしまう
   hide: (b, v, e) => { if ((b.hid ?? 0) >= RULE.HIDE_SECONDS * TICK) return null; const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
@@ -328,7 +328,7 @@ function run(fighters, seed, gift, arena) {
     for (const b of alive()) {
       const p = plans[b.i];
       if (p.act === "hide") b.hid = (b.hid ?? 0) + 1;
-      b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
+      b.row = p.row; b.act = p.act; b.hot = b.jam > 0; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
       if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
         add("dash", { by: b.i, row: b.row });
@@ -429,7 +429,7 @@ function run(fighters, seed, gift, arena) {
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK, s.rule)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null, ...(b.jam > 0 && { jam: true }) }); } // row は倒れた側の行、how は倒した側が攻撃を始めた時の行
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null, ...(b.hot && { jam: true }) }); } // jam は、行動を選んだ時に過熱していて攻撃できなかった印。row は倒れた側の行、how は倒した側が攻撃を始めた時の行
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {

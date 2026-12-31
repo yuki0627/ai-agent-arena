@@ -64,6 +64,16 @@ t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だ
     const r = simulate([0, 1, 2, 3].map(() => ({ stats: STANDARD_LOADOUT.stats, rules: plan })), i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity, shots = r.events.filter((e) => e.type === "shot" && e.shot.kind === "missile"); fired += shots.length; a.ok(shots.every((e) => e.t > duo));
   }
   a.ok(fired > 30, `${fired}`);
+  // 反対の意味や相手の大技は、読まずに知らせる。「大技を撃て」は行動
+  for (const x of ["一騎打ちになるまで逃げる", "最終対決になる前は離れる", "大技が使えないうちは撃つ", "大技が使えるまで待つ", "相手の大技がたまったら逃げる", "大技がなければ離れる"]) { const r = readWords(x); a.equal(r.rules.length, 0, x); a.ok(r.missed.length, x); }
+  for (const [x, kind, act] of [["一騎打ちになったら大技を撃て", "duel", "shoot"], ["大技が使えるならよける", "super_ready", "dash_side"], ["大技がたまったら近づきながら撃つ", "super_ready", "shoot"], ["大技を撃て", "always", "shoot"], ["大技がたまっている時は格闘する", "super_ready", "melee"]]) { const [r] = readWords(x).rules; a.deepEqual([r?.when[0].kind, r?.do], [kind, act], x); }
+  // ためている間は「大技が使えるなら」は働かない。「近づく」は、近づき終わったら次の行へ進む
+  let ready = 0, near = 0; for (let i = 0; i < 80; i++) {
+    const r = simulate([{ ...practiceBot(0), rules: readWords("大技が使えるならダッシュで離れる。").rules.concat(practiceBot(0).rules) }, ...[1, 2, 3].map(practiceBot)], i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity;
+    for (const e of r.events) if (e.type === "dash" && e.by === 0 && e.row === 0) { ready++; const from = Math.max(duo, ...r.events.filter((c) => c.type === "charge" && c.by === 0 && c.t < e.t).map((c) => c.t)); a.ok(e.t - from >= TUNE.super.ready * TICK - 1, `種${i}`); }
+    const n = simulate([{ ...practiceBot(0), rules: readWords("敵が見えたら近づく。敵が近ければ格闘する。").rules }, ...[1, 2, 3].map(practiceBot)], i); near += n.events.some((e) => e.type === "hit" && e.by === 0 && e.kind === "melee");
+  }
+  a.ok(ready > 10 && near > 40, `${ready} ${near}`);
   for (let i = 0; i < 400; i++) { const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 3600 + i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; a.ok(r.events.every((e) => e.type !== "overheat" || e.t < duo), `種${3600 + i}`); }
 });
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {

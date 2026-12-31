@@ -26,15 +26,15 @@ export function rulesView(d, last = null) {
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
 let closeNow = null;
 export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
-//   field は戦場。決勝の修正中は、次の戦場で練習する
-export function practice(loadout, name, field) {
-  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? null), from = performance.now();
+//   where は戦場か、戦場を返す関数。決勝の修正中は、次の戦場で練習する。友達が入って戦場が変わることがあるので、始めるたびに聞く
+export function practice(loadout, name, where) {
+  const field = typeof where === "function" ? where() : where, seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? null), from = performance.now();
   let arena; const close = () => { arena.stop(); settle(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる
   arena = createArena({ rec, me: 0, final: !!field, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
     const blow = lastBlow(rec, 0), crew = [{ name, type: loadout.type }, ...foes.map((f) => ({ name: f.name, type: f.type }))], r = rec.ranking.find((x) => x.who === 0), tip = advice({ ...r, damage: Math.round(rec.bots[0].damage / 100), outAt: rec.bots[0].outAt }, { rules: loadout.rules, ticks: rec.used[0], shade: rec.shade[0] });
-    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), blow ? createReplay({ rec, roster: crew, me: 0, blow, final: !!field }) : "", h("div", { class: "story" }, howItWent(rec, 0, crew.map((x) => x.name), loadout.rules.map(ruleText)).map((x) => h("p", {}, x))), h("p", { class: "tip" }, h("b", {}, "次に試すなら"), tip), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name, field); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), blow ? createReplay({ rec, roster: crew, me: 0, blow, final: !!field }) : "", h("div", { class: "story" }, howItWent(rec, 0, crew.map((x) => x.name), loadout.rules.map(ruleText)).map((x) => h("p", {}, x))), h("p", { class: "tip" }, h("b", {}, "次に試すなら"), tip), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name, where); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } });
   box.append(arena.root, after, h("div", { class: "row quit" }, button("練習をやめる", "ghost", close))); document.body.append(box); document.body.classList.add("locked"); closeNow = close;
 }
@@ -74,7 +74,7 @@ export function createEditor({ api, me, locked, room = "", start = null, field =
     status.textContent = "上の順番で動きます。合っていたら保存してください。"; paint(); return true;
   };
   const show = () => out.scrollIntoView({ behavior: "smooth", block: "start" }), readBtn = button("作戦を読み取る", "", async () => { if (await read()) show(); });
-  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!r) return void (status.textContent = CHANGED); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name, typeof field === "function" ? field() : field); });
+  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!r) return void (status.textContent = CHANGED); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name, field); });
   let savedRules = me.loadout?.rules, saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
   const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify([saved, savedRules]) === JSON.stringify([now(), known()?.rules]);
   // 保存できたら true。書きかけのまま始めてしまわないよう、開始のボタンからも呼ぶ
