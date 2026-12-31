@@ -50,8 +50,8 @@ export function enterRoom(root, roomId, role, token) {
     if (v && !cut && next.rev === v.rev && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
-    // 順番に見せるのは、次のラウンドまでに判定を出せる時だけ。つなぎ直して遅れて届いた時は、すぐ全部見せる
-    const late = v.phase === "reveal" && v.left < STAGE_MS.voice[2] + talkMs(v.game.history.at(-1).challenge.say);
+    // 順番に見せるのは、次のラウンドまでに判定を出せる時だけ。つなぎ直して遅れて届いた時は、すぐ全部見せる（500 は、届いて描くまでの余裕）
+    const late = v.phase === "reveal" && v.left < STAGE_MS.voice[2] + 500 + talkMs(v.game.history.at(-1).challenge.say);
     const doubted = !late && prev?.phase === "bidding" && sceneOf(prev, "") === sceneOf(v, "") && (v.phase === "reveal" || v.phase === "match_over");
     if (!prev || sceneOf(prev) !== sceneOf(v)) { stageTimers.forEach(clearTimeout); stage = doubted ? 0 : 3; }
     render(prev); const loud = speak(prev, doubted);

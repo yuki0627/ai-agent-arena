@@ -47,7 +47,7 @@ t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ
   const live = (round) => ({ ...base, round, turn: "blue", winner: null, score: { blue: round - 1, red: 0 }, dice: { ...dice, red: null }, history: Array.from({ length: round - 1 }, (_, i) => ({ ...last, round: i + 1 })) });
   const over = (round, winner = null) => ({ ...base, round, winner, score: { blue: round, red: 0 }, history: Array.from({ length: round }, (_, i) => ({ ...last, round: i + 1 })) });
   const p = await open("blue"), text = () => p.root.textContent; p.push({}, { phase: "bidding", matchNo: 1, game: live(1), lines, stats });
-  await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), left: 4000 }); a.match(text(), /ウソ！/);
+  await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), left: 4900 }); a.match(text(), /ウソ！/);
   p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), left: 5600 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3) }); a.match(text(), /ウソ！/);
   const q = await open("blue"); q.push({}, { phase: "bidding", matchNo: 1, game: live(2), lines, stats }); q.push({}, { phase: "match_over", game: over(2, "blue"), stats: { ...stats, aiStats: { calls: 0, fallbacks: 0 } } });
   a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(1500); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
