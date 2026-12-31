@@ -73,8 +73,7 @@ export function breaksCover(sentence, cover, bids = []) {
   const text = sentence.normalize("NFKC"), mine = MINE.test(text);
   if (!mine && YOURS.test(text) && ASKING.test(text)) return false;
   const echo = (c) => !mine && !HELD.test(text) && bids.some((b) => b && b.face === c.face && b.count === c.count);
-  const claims = handClaims(text);
-  return !claims.some(echo) && claims.some((c) => !c.fits(cover));
+  return handClaims(text).some((c) => !echo(c) && !c.fits(cover)); // 繰り返しと一緒に言った別の話は、通さない
 }
 
 // strategy は作戦文、cover は作り話用の手、bids はこの手の宣言と、直前の相手の宣言。当てはまる文を丸ごと「…」にする
