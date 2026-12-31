@@ -26,9 +26,18 @@ export class VoiceDesk extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.jobs = new Map(); // いま作っている音声。同じ文を頼まれたら、できあがりを分け合う
-    this.running = 0; this.waiting = []; this.restUntil = 0; this.fails = 0;
+    this.running = 0; this.waiting = [];
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS clips (key TEXT PRIMARY KEY, audio BLOB NOT NULL, used_at INTEGER NOT NULL)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, room TEXT NOT NULL, chars INTEGER NOT NULL, PRIMARY KEY (day, room))");
+    // 続けて失敗した回数と、休む期限。この受付が休止や再起動をしても忘れないように保存する
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS health (id INTEGER PRIMARY KEY, fails INTEGER NOT NULL, rest_until INTEGER NOT NULL)");
+    const saved = ctx.storage.sql.exec("SELECT fails, rest_until FROM health WHERE id = 1").toArray()[0];
+    this.fails = saved?.fails ?? 0; this.restUntil = saved?.rest_until ?? 0;
+  }
+  remember(fails, restUntil = this.restUntil) {
+    if (fails === this.fails && restUntil === this.restUntil) return;
+    this.fails = fails; this.restUntil = restUntil;
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO health (id, fails, rest_until) VALUES (1, ?, ?)", fails, restUntil);
   }
 
   // 返り値は { audio } か { error }。どんな失敗でも例外にせず、ゲームを止めない
@@ -59,6 +68,7 @@ export class VoiceDesk extends DurableObject {
         this.spend(room, chars);
         const audio = await this.call(order);
         this.keep(key, audio);
+        await this.tidyLater(); // 作っている間に片付けが動いて、予約がなくなっていることがある
         return { audio };
       } finally { this.leave(); }
     } catch (e) {
@@ -72,11 +82,10 @@ export class VoiceDesk extends DurableObject {
     try {
       await this.tidyLater();
       const audio = await synthesize(this.env.ELEVENLABS_API_KEY, order);
-      this.fails = 0;
+      this.remember(0);
       return audio;
     } catch (e) {
-      this.fails += 1;
-      if (e.rest || this.fails >= FAILS) { this.fails = 0; this.restUntil = Date.now() + REST_MS; }
+      if (e.rest || this.fails + 1 >= FAILS) this.remember(0, Date.now() + REST_MS); else this.remember(this.fails + 1);
       throw e;
     }
   }

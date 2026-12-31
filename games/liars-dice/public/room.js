@@ -213,6 +213,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 読み上げ（共通の部品 /voice.js） ---------- */
   // 読む文はサーバーが決める（src/lines.js）。新しい場面になった時だけ読み、途中から開いた時に、前の場面は読まない
   function speak(prev) {
+    if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) voice.hush(); // 前の試合の声を、次の試合や設定の画面に残さない
     if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) voice.play(v.lines);
   }
 

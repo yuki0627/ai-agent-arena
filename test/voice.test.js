@@ -81,11 +81,20 @@ t("失敗: ほかの失敗は3回続いたら1分休み、障害の間に1日の
   for (const [x, code] of [["一", "http_500"], ["一", "http_500"], ["一", undefined], ["二", "http_500"], ["二", "http_500"], ["二", "http_500"], ["二", "resting"], ["三", "resting"]]) a.equal((await b.say(x)).error, code);
   a.equal(calls.length, 6); a.equal(used(), 6); a.ok(b.alarm, "1つも作れなくても、記録の片付けを予約する");
 });
+t("失敗: 受付が再起動しても、続けて失敗した回数と、休んでいることを忘れない", async () => {
+  quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const calls = eleven((n) => (n <= 3 ? new Response("{}", { status: 500 }) : mp3())), b = makeDesk();
+  for (let i = 0; i < 3; i++) { a.equal((await b.say("一")).error, "http_500"); b.restart(); }
+  a.equal((await b.say("一")).error, "resting"); a.equal(calls.length, 3); mock.timers.tick(60001); b.restart(); a.ok((await b.say("一")).audio);
+});
+t("片付け: 音声を作っている間に片付けが動いても、次の予約がなくならない", async () => {
+  let ok; eleven(() => new Promise((r) => { ok = () => r(mp3()); })); const b = makeDesk(), job = b.say("一"); for (let i = 0; i < 20; i++) await tick();
+  b.alarm = null; ok(); a.ok((await job).audio); a.ok(b.alarm);
+});
 t("失敗: 時間切れ・通信の失敗・音声でない応答でも例外にせず、壊れたものを取っておかない", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout"] });
   const replies = [(init) => new Promise((_, ng) => init.signal.addEventListener("abort", () => ng(new Error("aborted")))), () => Promise.reject(new TypeError("net")), () => Response.json({}), () => mp3([]), () => mp3()];
   eleven((n, init) => replies[n - 1](init)); const b = makeDesk(), slow = b.say("一"); for (let i = 0; i < 20; i++) await tick(); mock.timers.tick(TIMEOUT_MS);
-  a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.fails = 0; a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
+  a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.remember(0);a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
 });
 t("文: タグと制御文字を除く。空の文と、知らない声は断る", async () => {
   const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5");

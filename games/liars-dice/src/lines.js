@@ -6,10 +6,11 @@ const NUMBER = "〇一二三四五六七八九十"; // 「3個」のような数
 const kanji = (n) => NUMBER[n] ?? String(n);
 
 // 言ったことの文。人が書いたひとことは、有料の声で好きな文を読ませる入口になるので、分けて local を付ける。
-// local の文は、画面がブラウザの声で読み、サーバーは音声を作らない
-function spoken(id, call, x) {
+// local の文は、画面がブラウザの声で読み、サーバーは音声を作らない。
+// typed の印が付く前に保存された試合もあるので、いまの種別が人の時も分ける
+function spoken(id, call, x, sides) {
   if (!x.say) return [{ id, voice: x.by, text: call }];
-  if (x.typed) return [{ id, voice: x.by, text: call }, { id: `${id}-say`, voice: x.by, text: x.say, local: true }];
+  if (x.typed || sides[x.by].kind === "human") return [{ id, voice: x.by, text: call }, { id: `${id}-say`, voice: x.by, text: x.say, local: true }];
   return [{ id, voice: x.by, text: `${call} ${x.say}` }];
 }
 
@@ -18,9 +19,9 @@ function scenes({ game: g, matchNo, config }) {
   if (!g) return [];
   const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids }] : [])];
   return rounds.flatMap((r, at) => {
-    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => spoken(`${id}-${i + 1}`, `${kanji(b.face)}が、${kanji(b.count)}個！`, b));
+    const id = `${matchNo}-${r.round}`, out = r.bids.map((b, i) => spoken(`${id}-${i + 1}`, `${kanji(b.face)}が、${kanji(b.count)}個！`, b, config.sides));
     if (r.challenge) out.push([
-      ...spoken(`${id}-doubt`, "ダウト！", r.challenge),
+      ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides),
       { id: `${id}-result`, voice: "host", text: `宣言は、${r.truth ? "本当" : "ウソ"}！ ${config.sides[r.winner].name}の${g.phase === "match_over" && at === rounds.length - 1 ? "優勝" : "勝ち"}！` },
     ]);
     return out;

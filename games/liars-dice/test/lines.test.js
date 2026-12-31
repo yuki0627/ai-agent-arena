@@ -19,6 +19,14 @@ t("宣言・ダウト・判定の文: 数字は漢数字で、言った人の声
   a.deepEqual(currentLines(room(s)), [{ id: "2-1-doubt", voice: first, text: "ダウト！ ウソだね" }, { id: "2-1-result", voice: "host", text: `宣言は、${h.truth ? "本当" : "ウソ"}！ ${sides[h.winner].name}の勝ち！` }]);
   a.equal(findLine(room(s), "2-1-1").text, "三が、二個！ どうだ"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
 });
+t("人が書いたひとことは、印のない古い試合でも、種別を変えた後でも、サーバーの声で読む文に入らない", () => {
+  const as = (game, kind) => ({ ...room(game), config: { sides: { blue: { name: "あお", kind }, red: { name: "あか", kind } } } });
+  let s = bid(L.newMatch({ mode: "rounds" }).state, 3, 2, "じゆうな文"); s = L.play(s, s.turn, { action: "doubt", say: "じゆうな文", think: "" }).state;
+  const served = (r) => ["2-1-1", "2-1-1-say", "2-1-doubt", "2-1-doubt-say", "2-1-result"].map((id) => findLine(r, id)?.text ?? null);
+  const safe = ["三が、二個！", null, "ダウト！", null]; a.deepEqual(served(as(s, "human")).slice(0, 4), safe);
+  s.history[0].bids[0].typed = s.history[0].challenge.typed = true; a.deepEqual(served(as(s, "ai")).slice(0, 4), safe);
+  a.deepEqual(currentLines(as(s, "ai")).map((x) => [x.id, !!x.local]), [["2-1-doubt", false], ["2-1-doubt-say", true], ["2-1-result", false]]);
+});
 t("100試合: 番号は重ならず、優勝は最後の1回だけ。本音は1文字も入らない", () => {
   for (let i = 0; i < 100; i++) {
     let s = L.newMatch({ mode: i % 2 ? "dice" : "rounds" }).state; const seen = new Map();
