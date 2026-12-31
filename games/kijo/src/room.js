@@ -277,6 +277,7 @@ export class KijoRoom extends DurableObject {
           due.tries = (due.tries ?? 0) + 1; this.save(); if (due.tries < TRIES) return retry();
           console.warn("kijo_award_lost");
         }
+        if (due.bet === undefined && !await this.crew.hush()) { await this.reach(); return retry(); } // 点の付かない試合は、声援のボタンだけを片付ける
         if (r.due !== due) return soon(0); // 付けている間に、次の試合が決着した
         r.due = null; this.save(); if (due.bet !== undefined) this.reading = Date.now() + READ;
       }

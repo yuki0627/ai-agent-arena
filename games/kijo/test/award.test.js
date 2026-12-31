@@ -30,6 +30,15 @@ test("待たずに次の試合を始めたら、前の試合の声援のボタ�
   await pass(wait); assert.deepEqual(scores(), [2, 0]); assert.equal(yuki.view.cheer?.id, "cheer-2"); assert.equal(yuki.view.cheer.options.length, 9); assert.match(yuki.view.cheer.title, /点は付きません/); assert.notEqual(yuki.view.stay?.id, "fan-2", "差が付いた後に、推しを聞いている");
 });
 
+test("声援だけの試合（点の付かない試合）でも、決着の発表の時刻に、声援のボタンを片付ける。会場の画面が閉じていても、1回届かなくても", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const lost of [false, true]) {
+    const { seat, room, venue, yuki } = await decided(), wait = left(room); await room.join("blue"); await room.post("spectator", "rematch"); await pass(4500); const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.alive("blue")[0]; b.hurt = () => {}; hurt(b.alive("orange")[0], 9, by, 0, 1, "shot");
+    await pass(wait); assert.match(yuki.view.cheer.title, /点は付きません/); await venue.leave(); for (const u of b.alive("orange")) hurt(u, 9, by, 0, 1, "shot"); await pass(500); assert.equal(room.obj.room.phase, "over"); let n = lost ? 1 : 0; seat.fault = (m, x) => (m === "cheer" && x === null && n-- > 0 ? "lost" : null);
+    await pass(left(room) - 300); assert.ok(yuki.view.cheer, "会場の画面より先に、決着が分かる"); await pass(3000); assert.equal(yuki.view.cheer, null, `届かない${lost}: 終わった試合のボタンが残っている`); assert.equal(room.obj.room.due, null);
+  }
+});
+
 test("推しを聞いてから1日たっても、観客席が残っていれば、聞き直さない（集まった推しを消さない）", async (t) => {
   clock(t);
   const { seat, room, yuki } = await decided(); await pass(left(room) + READ + 500); await yuki.say({ type: "pick", poll: "fan-2", option: "blue-3" }); mock.timers.tick(25 * 3_600_000);

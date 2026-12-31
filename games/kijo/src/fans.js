@@ -151,6 +151,7 @@ export class Fans {
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
   }
+  hush() { this.padded = 0; return this.crowd.cheer(null); } // 声援のボタンを片付ける
   // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。両方の返事があった時だけ true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
   async award({ no, best, winner, bet }) {
     this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
