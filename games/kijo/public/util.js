@@ -25,9 +25,9 @@ export function toast(text) {
   clearTimeout(timer); timer = setTimeout(() => box.classList.remove("show"), 4500);
 }
 
-export async function api(path, { body, token } = {}) {
+export async function api(path, { body, token, extra } = {}) { // extra: 足すヘッダー（部屋を作る時の、会場用の合言葉）
   let res;
-  const headers = { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) };
+  const headers = { ...extra, ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) };
   try { res = await fetch(path, { cache: "no-store", headers, ...(body && { method: "POST", body: JSON.stringify(body) }) }); }
   catch { throw new Error("通信できませんでした。電波の状態を確かめて、もう一度押してください"); }
   const data = await res.json().catch(() => null);

@@ -3,12 +3,20 @@
 import { DEFAULT_MODEL } from "./ai.js";
 import { defaultConfig, patchBoth } from "./config.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
+import { SIDES } from "../public/shared/rules.js";
+import { takeRoom } from "../../../worker/rooms/index.js";
+
+// 1つの部屋が使う Durable Object の呼び出しの見積もり。3つの画面で1試合を見て数えた（2026-12-31、手元）。
+// AI どうしは1試合に約40回（実況13文の声が、部屋と受付で2回ずつ）。人どうしは、2人が1秒に1回ずつ押し続けて2分で約90回。どちらも3試合分に、余りを足してある
+const COST = { human: 300, watch: 150 }, MATCH = 120; // MATCH: 1試合の分。会場用の合言葉がある人の部屋は、こちらで数える
 
 const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|ready|start|rematch|voice\/[\w-]{1,40})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 async function createRoom(request, env, base) {
   const config = patchBoth(defaultConfig(), await readBody(request));
+  const full = await takeRoom(env, request, { cost: SIDES.some((s) => config[s].kind === "human") ? COST.human : COST.watch, match: MATCH });
+  if (full) throw new HttpError(429, full.code, full.message);
   const roomId = newToken(), tokens = { spectator: newToken(), blue: newToken(), orange: newToken() };
   await env.KIJO_ROOM.getByName(roomId).create({ roomId, tokens, config });
   // 鍵は # の後ろに置く。ページを開く時にサーバーへ送られず、参照元としても漏れない

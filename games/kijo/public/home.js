@@ -5,10 +5,13 @@ import { guide } from "./guide.js";
 import { invite, progress } from "./ladder.js";
 import { qrSvg } from "./qr.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
+import { passHeader } from "/pass.js";
 import { SAMPLES } from "./shared/plan.js";
 import { SIDES } from "./shared/rules.js";
 
-const sideForm = (side, title, start) => {
+const open = (body) => api(`${BASE}/api/rooms`, { body, extra: passHeader() }); // 部屋を作る
+
+const sideForm =(side, title, start) => {
   const value = { ...start }, brain = strategyField(value.strategy, (v) => { value.strategy = v; });
   const hint = h("p", { class: "note" }), show = () => {
     brain.hidden = value.kind !== "ai";
@@ -26,7 +29,7 @@ export function home(root) {
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
       e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
-      try { made(form, await api(`${BASE}/api/rooms`, { body: { blue: blue.value, orange: orange.value, desk } }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
+      try { made(form, await open({ blue: blue.value, orange: orange.value, desk }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
       go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
   }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, warn, go);
@@ -36,7 +39,7 @@ export function home(root) {
     const b = h("button", { type: "button", class: cls, onclick: async () => {
       b.disabled = true;
       try {
-        const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: { ...sides, desk } });
+        const { roomId, urls } = await open({ ...sides, desk });
         try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
         // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない
         const to = new URL(urls[role], location.href);

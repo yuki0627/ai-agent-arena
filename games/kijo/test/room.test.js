@@ -304,3 +304,15 @@ test("実況の音声: 番号から組み立てた文だけを、鍵のある人
   await broken.join("spectator"); await wait(1);
   assert.equal(asked.length, 1, "作れなければ、続けて頼まない");
 });
+
+test("部屋を作る回数: 共通の受付に、使う量の見積もりを渡す。いっぱいなら429で、部屋を作らない。受付が動かない時は作る", async () => {
+  const asked = []; let full = null; const pass = "for-the-test-hall";
+  const server = makeServer({ ARENA_PASS: pass, ROOM_DESK: { getByName: () => ({ take: async (x) => { if (full === "down") throw new Error("down"); asked.push(x); return full; } }) } });
+  const make = (body, headers) => server.call("POST", "/api/rooms", { body, headers });
+  assert.equal((await make({ blue: human, orange: program })).status, 201); assert.equal((await make({ blue: { kind: "ai" }, orange: program })).status, 201);
+  assert.ok(asked[0].cost > asked[1].cost, "人が操作する部屋は、多めに数える"); assert.equal(asked[0].hall, 0);
+  assert.equal((await make({ blue: human }, { "x-arena-pass": pass })).status, 201); assert.equal(asked[2].hall, 120, "会場用の合言葉があれば、1試合の分で数える");
+  assert.equal((await make({ blue: { kind: "cat" } })).status, 400); assert.equal(asked.length, 3, "形の違う依頼は数えない");
+  full = "source"; const no = await make({}); assert.equal(no.status, 429); assert.equal(no.body.error.code, "source_limit"); assert.match(no.body.error.message, /会場用のURL/);
+  full = "down"; assert.equal((await make({})).status, 201);
+});
