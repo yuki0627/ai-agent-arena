@@ -33,8 +33,8 @@ const turn = (list) => list.flatMap(({ x, y, w, h }) => [{ x, y, w, h }, { x: -y
 export const ARENAS = {
   cross: { walls: WALLS, spawns: SPAWNS },
   duel: { walls: [{ x: 0, y: -8, w: 1.2, h: 6 }, { x: 0, y: 8, w: 1.2, h: 6 }], spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
-  core: { walls: turn([{ x: 6.5, y: -14.5, w: 1.6, h: 1.6 }, { x: -6.5, y: -14.5, w: 1.6, h: 1.6 }]), spawns: [{ x: -5, y: -5 }, { x: 5, y: 5 }, { x: 5, y: -5 }, { x: -5, y: 5 }] },
-}; // A B C D の順。cross は時計回り。ほかの2つは、前の戦いで向かい側だった相手が隣に来る順にしてある（隣が同じだと、毎回同じ2機から始まる）
+  core: { walls: turn([{ x: 6.5, y: -14.5, w: 1.6, h: 1.6 }, { x: -6.5, y: -14.5, w: 1.6, h: 1.6 }]), spawns: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: -5, y: 5 }, { x: 5, y: 5 }] },
+}; // A B C D の順。決勝では1戦ごとに A→B→C→D と1つずつ移る。一番遠い相手が3戦とも変わる順にしてある（近い相手が同じだと、毎回同じ2機から始まる）
 export const arenaOf = (id) => ARENAS[Object.hasOwn(ARENAS, id ?? "") ? id : "cross"];
 let walls = WALLS; // いま計算している戦いの壁。simulate が始めに入れ、終わったら戻す
 export const STATS = ["attack", "speed", "armor", "sensor", "power"];
@@ -129,7 +129,9 @@ function look(s, b) {
     const d = gap(b, e);
     if (d <= b.d.sight && clear(b, e)) { foes.push({ i: e.i, x: e.x, y: e.y, vx: e.vx, vy: e.vy, hp: Math.ceil(e.hp / 100), d }); b.seen[e.i] = { x: e.x, y: e.y, at: s.tick }; }
   }
-  foes.sort((p, q) => p.d - q.d || p.hp - q.hp || p.i - q.i);
+  // 距離もHPも同じ時は、右回りか左回りで先にいる方。番号で選ぶと、並びの早い機体だけが全員から狙われる。回る向きは、戦いの種で決める
+  const round = (p, q) => s.hand * Math.sign((p.x - b.x) * (q.y - b.y) - (p.y - b.y) * (q.x - b.x));
+  foes.sort((p, q) => p.d - q.d || p.hp - q.hp || round(p, q) || p.i - q.i);
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
@@ -272,7 +274,7 @@ export function simulate(fighters, seed, gift = null, arena = "cross") {
   try { return run(fighters, seed, gift, arena); } finally { walls = WALLS; }
 }
 function run(fighters, seed, gift, arena) {
-  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift) };
+  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift), hand: seed % 2 ? 1 : -1 };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
   let nextId = 1;
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];

@@ -301,7 +301,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .hall .fieldcard { font-size: 1.3em; padding-block: .2em; } .hall .fieldcard canvas { width: 4.6em; height: 4.6em; } .hall.ready .note, .hall.edit .note { font-size: 1.35em; } .headrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 3em; justify-self: center; }
 /* 熱と電力の説明 */
 .lesson { position: absolute; inset: .7rem 0 auto; margin-inline: auto; width: fit-content; max-width: 94%; display: none; z-index: 4; background: var(--deep); color: var(--bone); border-left: .5em solid var(--c); padding: .25em .9em .35em; line-height: 1.35; } .lesson.on { display: grid; } .lesson b { font-weight: 900; } .lesson span { font-weight: 700; }
-.hand .lesson { inset-block: auto .5rem; font-size: .85rem; } .replay .lesson, .arena:has(.cut.on, .finish.on, .again.on) .lesson { display: none; }
+.hand .lesson { inset-block: auto .5rem; font-size: .85rem; } .hand:has(.lesson.on) .phrase { bottom: 4.6rem; } @media (max-width: 899px) { .stage .lesson { top: 4.6rem; } } .replay .lesson, .arena:has(.cut.on, .finish.on, .again.on) .lesson { display: none; }
 @media (min-width: 900px) {
   .stage .lesson { font-size: 1.7em; } .stage .lesson b { font-size: 1.15em; }
   /* 会場の札にも、熱と電力の棒を出す */

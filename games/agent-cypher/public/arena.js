@@ -112,9 +112,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const phrase = h("div", { class: "phrase", "aria-live": "polite" }), again = h("div", { class: "again" }, h("span", { class: "tag" }, "決まり手をもう一度"), h("div", { class: "move" }, h("small", {}, "決まり手"), h("strong", {}, finishName(rec) ?? ""), h("q", {})));
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
-  // 熱と電力の説明。その戦いで初めて過熱した時と、その後の初めてのダッシュの時に、1回ずつ出す。過熱は1戦に10回ほど起きるので、毎回は出さない
-  const hot1 = focus ? null : jams[0], dash1 = hot1 && dashes.find((e) => e.t >= hot1.t + LESSON + 30), lessons = [hot1 && { e: hot1, words: ["が過熱！", `撃つと熱がたまり、いっぱいになると${RULE.OVERHEAT_SECONDS}秒間、攻撃できない`] }, dash1 && { e: dash1, words: ["がダッシュ！", "電力を使って速く動く。その間は、攻撃が当たらない"] }].filter(Boolean);
+  // 熱と電力の説明。その戦いで初めて過熱した時と、それと重ならない最初のダッシュの時に、1回ずつ出す。過熱は1戦に10回ほど起きるので、毎回は出さない
+  const hot1 = focus ? null : jams[0], dash1 = focus ? null : dashes.find((e) => e.t >= 60 && (!hot1 || Math.abs(e.t - hot1.t) >= LESSON + 30)), lessons = [hot1 && { e: hot1, words: ["が過熱！", `撃つと熱がたまり、いっぱいになると${RULE.OVERHEAT_SECONDS}秒間、攻撃できない`] }, dash1 && { e: dash1, words: ["がダッシュ！", "電力を使って速く動く。その間は、攻撃が当たらない"] }].filter(Boolean);
   const lesson = h("div", { class: "lesson" }); let lessonBox = { w: 0, h: 0 }; root.firstChild.append(lesson);
+  new ResizeObserver(() => { lessonBox = { w: lesson.offsetWidth, h: lesson.offsetTop + lesson.offsetHeight }; }).observe(lesson); // 隠れている間は0になる。撃破の知らせの後で見えた時も、画面の大きさが変わった時も、測り直す
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "書いた行がどれも使えない時の、標準の動き"));
   const fell = h("p", { class: "fell" }, ""); if (me >= 0) root.firstChild.after(fell); // 中身は、脱落した時に初めて書く
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
@@ -126,13 +127,14 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
 
   // 会場の画面だけ、殴り合いの所へ寄る。pair は、決まり手の見せ直しで追う2機
   const scenes = stage && rec.show?.focus && !quiet && !focus ? brawls(rec) : [], last = finisher(rec), pair = last && [last.by, last.who];
+  let zoomed = 0; // 見せ直しも含めて、カメラが実際に寄っている割合
   let replaying = false, close = 0; // close は、いま、どれだけ寄っているか（0〜1）。寄っている間は、全体の小さな地図を出す
   function camera(t) {
-    const base = wide(t), shot = replaying ? !quiet && { who: pair, k: 1 } : closeUp(scenes, t); close = 0; if (!shot) return base;
+    const base = wide(t), shot = replaying ? !quiet && { who: pair, k: 1 } : closeUp(scenes, t); close = zoomed = 0; if (!shot) return base;
     const n = 6, at = shot.who.flatMap((i) => Array.from({ length: n }, (_, j) => read.bot(i, clamp(t - 9 + j * 4, 0, rec.ticks)))); if (!fits(at)) return base;
     const xs = at.map((p) => p.x), ys = at.map((p) => p.y), mid = (list) => list.reduce((a, b) => a + b, 0) / list.length, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     // これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。ゆっくりの見せ直しでも同じ
-    const room = stage && W > 900 ? W * 0.6 : W, least = replaying ? 34 : 45, k = Math.max(base.k, Math.min(room / Math.max(least, x1 - x0 + (replaying ? 16 : 24)), H / (Math.max(least, y1 - y0 + (replaying ? 25 : 33)) * TILT))); if (!replaying) close = shot.k;
+    const room = stage && W > 900 ? W * 0.6 : W, least = replaying ? 34 : 45, k = Math.max(base.k, Math.min(room / Math.max(least, x1 - x0 + (replaying ? 16 : 24)), H / (Math.max(least, y1 - y0 + (replaying ? 25 : 33)) * TILT))); zoomed = shot.k; if (!replaying) close = shot.k;
     return { x: lerp(base.x, mid(xs), shot.k), y: lerp(base.y, mid(ys) + (replaying ? (stage && W > 900 ? -2 : 5) : -1), shot.k), k: lerp(base.k, k, shot.k) };
   }
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
@@ -183,7 +185,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
 
   const eased = { ms: -1e9, up: [], y: undefined };
   function draw(t, ms) {
-    const cam = camera(t); if (stage) BIG = lerp(1.25, 1.1, replaying ? 1 : close); // 寄った場面で大きいままだと、強い点滅になる（README の「点滅」）
+    const cam = camera(t); if (stage) BIG = lerp(1.25, 1.1, zoomed); // 寄った場面で大きいままだと、強い点滅になる（README の「点滅」）
     const w =Math.max(54, cam.k * 6), fs = Math.max(11, cam.k * 1.02);
     x.font = `700 ${fs}px "Zen Kaku Gothic New", sans-serif`;
     const wides = roster.map((_, i) => Math.max(w + 4, x.measureText(label(i)).width + fs * 1.6)), up = lifts(t, cam.k, wides, fs * 1.4 + Math.max(6, cam.k * 0.5) + 6), level = cam.y;
@@ -195,7 +197,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
     // 会場の大きな画面では、時計は絵の上の帯にあるので、よけなくてよい（clockSize は0）
     //   熱と電力の説明が出ている間は、その札もよける
-    const told = stage && lesson.classList.contains("on"), under = 8 + (told ? lessonBox.h : clockSize * (zoneNote.textContent ? 1.4 : 1)), half = told ? lessonBox.w / 2 : clockSize * 0.62, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
+    const told = stage && lessonBox.w > 0, under = 8 + (told ? lessonBox.h : clockSize * (zoneNote.textContent ? 1.4 : 1)), half = told ? lessonBox.w / 2 : clockSize * 0.62, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
     const press = Math.max(0, ...here.map((p) => clamp((half + wides[p.i] / 2 - Math.abs(p.x)) / (cam.k * 2) + 1, 0, 1) * Math.max(0, under - (p.y - cam.k * 7.4 * BIG - up[p.i] - fs * 1.4))));
     cam.y = level + (eased.y = ease(eased.y, cam.y - Math.min(room, press) / (cam.k * TILT) - level, 700));
     const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
@@ -291,7 +293,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     for (const e of near(ends, 12)) { const f = (t - e.t) / 12, px = X(e.x), py = Y(e.y) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (big) shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
     for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1 || (stage && !big)) continue; /* 銃の細かい数字は、会場の画面では出さない。HPの棒で分かる */ x.globalAlpha = 1 - f * f; text(`${v}`, X(b.x) + K * (((e.t * 7) % 5) - 2) * 0.6, Y(b.y) - K * (6.4 + f * 2.2), K * (e.blow ? 3.8 : big ? 2.6 : 1.05), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
     for (const e of near(heals, 24)) { const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
-    for (const e of near(jams, 18)) { const b = state[e.by], f = (t - e.t) / 18; if (!b.dead && (!stage || lessons[0]?.e === e)) shout("過熱！", X(b.x), Y(b.y) - K * (7 + f), K * 1.7, "#ff8a3c", 1 - f * f, 0.05); }
+    for (const e of near(jams, 18)) { const b = state[e.by], f = (t - e.t) / 18; if (!b.dead && (!stage || hot1 === e)) shout("過熱！", X(b.x), Y(b.y) - K * (7 + f), K * 1.7, "#ff8a3c", 1 - f * f, 0.05); }
     for (const e of near(outs, 30)) { const b = state[e.who], f = (t - e.t) / 30, px = X(b.x), py = Y(b.y) - K * 1.6; x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 13), BONE); if (f < 0.2) { burst(px, py, K * (3 + f * 24), 16, "#ff5a2c", e.t); burst(px, py, K * (2 + f * 13), 12, "#ffe27a", e.t + 5); } for (let j = 0; j < 12; j++) { const a = j * 0.53 + e.who, r = K * (1 + f * (5 + (j * 37) % 5)); x.fillStyle = j % 3 ? COLORS[e.who] : "#8d8a86"; x.save(); x.translate(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.7 + f * f * K * 6); x.rotate(f * 9 + j); x.fillRect(-K * 0.35, -K * 0.2, K * 0.7, K * 0.4); x.restore(); } x.globalAlpha = 1; }
     /* 名札 */
     state.forEach((b, i) => {
@@ -348,7 +350,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); const box = std.parentNode, li = planRows[v] ?? std; if (v !== -9) box.scrollTop = li.offsetTop - box.offsetTop - (box.clientHeight - li.offsetHeight) / 2; });
     // 自分が脱落した時。見続けるだけの時間に、何が起きたかを画面に残す
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
-    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); lessonBox = { w: lesson.offsetWidth, h: lesson.offsetTop + lesson.offsetHeight }; });
+    put("lesson", lessons.findIndex(({ e }) => t >= e.t && t < e.t + LESSON), (v) => { lesson.classList.toggle("on", v >= 0); if (v < 0) return; const { e, words } = lessons[v]; lesson.style.setProperty("--c", COLORS[e.by]); lesson.replaceChildren(h("b", {}, label(e.by) + words[0]), h("span", {}, words[1])); phrase.classList.remove("high"); }); // 上に出ていた作戦の文は、下へ移す
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
     put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { dodge(cut); cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
@@ -388,7 +390,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 会場の画面の札は、ふだんは下に出す。生きている機体が下の方に多い時は、上に出して、機体を隠さない
   function dodge(el) {
     if (!stage || !view.k || !H) return; const t = clamp(tickAt(rec, elapsed()), 0, rec.ticks), at = roster.map((_, i) => read.bot(i, t)).filter((b) => !b.dead).map((b) => 0.5 + ((b.y - view.y) * view.k * TILT) / H);
-    el.classList.toggle("high", at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
+    el.classList.toggle("high", !(el === phrase && lesson.classList.contains("on")) && at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
   }
   let hush; const speak =({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
