@@ -1,5 +1,5 @@
-// 効果音の合成。音のファイルがない時に鳴らす。素材は使わず、その場で作る。どんな音かの説明は ../sfx.json にある。
-// 1つの音は (ctx, out) => void。out につなぐだけで、音量・左右・入切は共通の部品（/sfx.js）が受け持つ
+// 効果音のうち、機体の声・旋律・警告の合成。make-sounds.mjs が mp3 を作る時にだけ使う。どんな音かの説明は ../sfx.json にある。
+// 1つの音は (ctx, out) => void
 const buffers = new WeakMap();
 function noise(ctx) {
   let b = buffers.get(ctx);

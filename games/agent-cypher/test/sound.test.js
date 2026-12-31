@@ -4,14 +4,15 @@ import fs from "node:fs";
 import { simulate } from "../public/engine.js";
 import { TYPE_IDS, practiceBot } from "../public/presets.js";
 import { soundTrack } from "../public/track.js";
-import { SYNTH } from "../public/synth.js";
+import { SYNTH } from "../tools/synth.js";
 import { showMs } from "../public/timeline.js";
 
 const list = JSON.parse(fs.readFileSync(new URL("../sfx.json", import.meta.url))), names = Object.keys(list), SCENES = ["result", "reveal", "bell", "join", "champion", "tock", "you-out"];
 
-t("効果音の一覧: 全部に、機体や場面に合わせた合成音がある。合計は50秒まで", () => {
+t("効果音の一覧: 全部に音のファイルと、作り直すための合成音がある。合計は1MBまで。余ったファイルはない", () => {
+  const dir = new URL("../public/sfx/", import.meta.url), files = fs.readdirSync(dir).sort();
   for (const name of names) a.equal(typeof SYNTH[name], "function", name);
-  a.ok(Object.values(list).reduce((n, x) => n + x.seconds, 0) <= 50); // 作る時のクレジットと、mp3 の大きさ
+  a.deepEqual(files, names.map((n) => `${n}.mp3`).sort()); a.ok(files.reduce((n, f) => n + fs.statSync(new URL(f, dir)).size, 0) < 1e6);
   for (const id of [...TYPE_IDS, "standard"]) for (const k of ["melee", "hurt", "down"]) a.ok(names.includes(`${k}-${id}`), `${k}-${id}`);
   a.deepEqual(Object.keys(SYNTH).filter((n) => !names.includes(n)), []);
 });

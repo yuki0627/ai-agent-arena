@@ -1,9 +1,8 @@
-// 効果音と曲。音の一覧は ../sfx.json、音のファイルがない時の合成は synth.js、対戦中にいつ鳴らすかは track.js、曲は music.js。
+// 効果音と曲。音の一覧は ../sfx.json、音のファイルは sfx/、対戦中にいつ鳴らすかは track.js、曲は music.js。
 // 鳴らす・音量・入切は、3つのゲーム共通の部品（/sfx.js）が受け持つ。声の間に下げるのも、共通の部品がする。
 import { createSfx } from "/sfx.js";
 import { BASE } from "./base.js";
 import { createMusic } from "./music.js";
-import { SYNTH } from "./synth.js";
 import { h } from "./util.js";
 
 // 名前: [続けて鳴らす最短の間隔（ミリ秒）, 同時に鳴る数, 長さ（ミリ秒）]。書いていない音は OTHER。撃ち合いで音が埋まらないようにする
@@ -27,7 +26,7 @@ export const silent = () => !navigator.userActivation?.hasBeenActive;
 
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
 export function soundPanel(loud) {
-  sfx = createSfx({ base: `${BASE}/sfx/`, audience: loud, synth: SYNTH });
+  sfx = createSfx({ base: `${BASE}/sfx/`, audience: loud });
   music = createMusic(); const state = () => { const on = sfx.el.querySelector("button")?.getAttribute("aria-pressed") === "true"; return on ? Number(sfx.el.querySelector("input")?.value ?? 70) / 100 : 0; };
   let step = null, count = 0, song = "lobby"; const sync = () => music.set(loud ? song : null, state());
   for (const type of ["click", "keydown", "input"]) addEventListener(type, () => setTimeout(sync)); // 入切と音量を、曲にも合わせる

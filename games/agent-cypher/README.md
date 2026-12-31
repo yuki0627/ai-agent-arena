@@ -27,8 +27,9 @@
 | `public/presets.js` | 6つの型の能力、見本の作戦、練習機 |
 | `public/arena.js` / `timeline.js` / `labels.js` | 対戦の描画 / 再生の速さ / 機体と名札が重ならない置き方 |
 | `public/story.js` | 結果の画面に出す、勝った・負けた理由の文。記録に残っていることだけを言う |
-| `sfx.json` | 効果音の一覧。鳴る場面・長さ・生成用の文・音量。**音を替えたい時はここ** |
-| `public/track.js` / `sound.js` / `synth.js` / `music.js` | 対戦中にいつ鳴らすか / 場面の音と、鳴らし過ぎを防ぐ間隔 / 音のファイルがない時の合成音 / 曲 |
+| `sfx.json` / `public/sfx/` | 効果音の一覧（鳴る場面・どんな音か・音量） / 音のファイル。**同じ名前の mp3 に差し替えれば、音が替わる** |
+| `public/track.js` / `sound.js` / `music.js` | 対戦中にいつ鳴らすか / 場面の音と、鳴らし過ぎを防ぐ間隔 / 曲 |
+| `tools/make-sounds.mjs` / `synth.js` | 音のファイルを作り直す道具（素材の重ね方） / 機体の声と旋律の合成 |
 | `public/editor.js` / `player.js` / `stage.js` / `home.js` / `parts.js` | 作戦を書く所 / 参加者 / 観戦と司会 / 入口 / 共通の部品 |
 | `src/room.js` | 部屋（Durable Object）。保存、進行、配信 |
 | `src/view.js` | 役割ごとに見せてよいものだけを組み立てる。**作戦の秘密を守る境目はここ** |
@@ -91,4 +92,6 @@
 - 与えたダメージは、同時に当たった攻撃の威力に応じて分ける。残りHPを超えた分は数えない。
 - 最後の一撃の前後だけ、再生をゆっくりにする。
 
-機体、入口、床の絵は、このゲームのために画像生成AI（OpenAI の画像生成）で作った。曲はブラウザがその場で合成する。効果音は、`public/sfx/` に音のファイルがあればそれを、なければブラウザの合成音を鳴らす。ファイルは ElevenLabs で `sfx.json` の文から作る。
+機体、入口、床の絵は、このゲームのために画像生成AI（OpenAI の画像生成）で作った。曲はブラウザがその場で合成する。
+
+効果音は、このゲームのために合成した音（機体の声・旋律・警告）に、[Kenney](https://kenney.nl) の素材を重ねて作った。使ったのは [Sci-Fi Sounds](https://kenney.nl/assets/sci-fi-sounds) と [Impact Sounds](https://kenney.nl/assets/impact-sounds) で、どちらも CC0。どの素材をどう重ねたかは `tools/make-sounds.mjs` にある。
