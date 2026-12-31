@@ -8,7 +8,7 @@ import { dist } from "../public/shared/battlefield.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DESKS } from "../public/shared/desks.js";
 import { DEFAULT_PLAN, SAMPLES, planFromWords } from "../public/shared/plan.js";
-import { review } from "../public/shared/review.js";
+import { detailsOf, review } from "../public/shared/review.js";
 import { LINE, RESCUE, RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { TRICKS } from "../public/tricks.js";
 import { Commentator } from "../src/commentary.js";
@@ -89,6 +89,9 @@ test("勝敗を分けたこと: 戻った1人を足して、人数を数える",
   assert.doesNotMatch(of(falls), /逆転/, "救助が無ければ、並んだだけ");
   const six = [1, 2, 3, 4, 5, 1].map((n, i) => down("blue", 5 + i * 5, n, 1 + (i % 5)));
   assert.equal(of(six, { rescue: { t: 14, side: "blue", number: 1 } }), "のべ6人が、物の陰に入らずに撃たれた");
+  // 同じ事実を「のべ6人が」と「倒れた6人とも」のように、2回言わない
+  const last = { winner: "orange", reason: "wipeout", left: {}, hp: {}, sides: { blue: { used }, orange: { used } }, falls: six.map((f, i) => ({ ...f, ...(i < 3 && { cause: "frag", t: f.t + i }) })), rescue: { t: 14, side: "blue", number: 1 } };
+  for (const falls of [six, last.falls]) { const main = review({ ...last, falls }, "blue", "human").text, more = detailsOf({ ...last, falls }, "blue"); assert.match(main, /^のべ/); assert.ok(!more.some((x) => /^倒れた\d人/.test(x)), [main, ...more].join(" ／ ")); }
 });
 
 test("実況: 救助と復帰を読む。1人戻った後は、また残りひとりになった時にも読む", () => {

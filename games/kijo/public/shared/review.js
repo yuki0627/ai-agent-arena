@@ -118,7 +118,7 @@ export function detailsOf(last, side) {
   if (!Array.isArray(last?.falls)) return [];
   const main = review(last, side, "program").text, won = last.winner === side, down = won ? other(side) : side, lost = last.falls.filter((f) => f.side === down), [way, n] = count(lost), blast = biggestBlast(lost), out = [];
   if (blast > 1 && !main.includes("手榴弾1つで")) { const f = lost.find((a) => a.cause === "frag" && !a.own && lost.filter((b) => b.t === a.t && b.cause === "frag" && !b.own && b.by?.number === a.by?.number).length === blast); out.push(`${Math.round(f.t)}秒、${NAME[other(down)]}${f.by.number}番の手榴弾1つで、${blast}人が倒れた`); }
-  if (n > 1 && !/人のうち|人とも|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
+  if (n > 1 && !/人のうち|人とも|^のべ|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
   // 最後の1発の直前に、両軍とも1人だった時だけ「1対1」と言う
   const groups = groupsOf(last.falls), at = last.winner ? groups.findLastIndex((g) => g.some((f) => f.side !== last.winner)) : -1, end = groups[at]?.find((f) => f.side !== last.winner), before = groups.slice(0, Math.max(0, at)).flat();
   if (last.reason === "wipeout" && end?.by && !end.own && ["blue", "orange"].every((s) => before.filter((f) => f.side === s).length - (last.rescue?.side === s && last.rescue.t <= end.t ? 1 : 0) === RULES.soldiers - 1)) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
