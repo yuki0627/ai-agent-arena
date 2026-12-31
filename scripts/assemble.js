@@ -9,17 +9,22 @@ import { GAMES, baseOf } from "../games/registry.js";
 import { manifest } from "./sounds.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MARK = /<!-- GAMES:.*?-->/;
+const MARK = /<!-- GAMES:.*?-->/, WATCH = /<!-- WATCH:.*?-->/;
 const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export const card = (g) => `<li class="card open">
-        <div class="art"><img src="${esc(`${baseOf(g)}/${g.art}`)}" alt="" width="1200" height="750"></div>
+// clip は試合の映像（音なし・短く繰り返す）。画面に入った時に hub.js が再生する。それまでと、動きを減らす設定の人には art を見せる
+const picture = (g) => { const art = esc(`${baseOf(g)}/${g.art}`); return g.clip ? `<video src="${esc(`${baseOf(g)}/${g.clip}`)}" poster="${art}" width="1200" height="750" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>` : `<img src="${art}" alt="" width="1200" height="750">`; };
+// watch は、開くとすぐに見本の試合が始まる場所（例: "?watch"）
+const watch = (g, cls, text) => `<a class="${cls}" href="${esc(`${baseOf(g)}/${g.watch}`)}" aria-label="${esc(g.title)}の試合を見る">${text}</a>`;
+
+export const card = (g) => `<li class="card">
+        <div class="art">${picture(g)}</div>
         <div class="body">
           <h3>${esc(g.title)}</h3>
           <p class="catch">${esc(g.catch)}</p>
           <p>${esc(g.description)}</p>
           <ul class="facts">${g.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-          <a class="btn gold" href="${esc(baseOf(g))}/" aria-label="${esc(g.title)}で遊ぶ">遊ぶ</a>
+          <div class="go"><a class="btn gold play" href="${esc(baseOf(g))}/" aria-label="${esc(g.title)}で遊ぶ">遊ぶ</a>${g.watch ? watch(g, "btn plain", "見るだけ") : ""}</div>
         </div>
       </li>`;
 
@@ -41,8 +46,9 @@ export function assemble(out, games = GAMES) {
     if (sounds) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "sounds.json"), JSON.stringify(sounds)); }
   }
   const index = path.join(out, "index.html"), html = fs.readFileSync(index, "utf8");
-  if (!MARK.test(html)) throw new Error("site/index.html に GAMES の印がありません");
-  fs.writeFileSync(index, html.replace(MARK, () => games.map(card).join("\n      ")));
+  for (const mark of [MARK, WATCH]) if (!mark.test(html)) throw new Error(`site/index.html に印がありません: ${mark}`);
+  const first = games.find((g) => g.watch); // 入口の大きいボタンは、見本の試合がある最初のゲームへ
+  fs.writeFileSync(index, html.replace(MARK, () => games.map(card).join("\n      ")).replace(WATCH, () => (first ? watch(first, "btn gold big", "いま1試合見る") : "")));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

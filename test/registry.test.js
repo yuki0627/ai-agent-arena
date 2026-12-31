@@ -21,7 +21,7 @@ t("登録: id は重複せず、フォルダ・画面・絵がそろい、一覧
     a.match(g.id, /^[a-z0-9]+(-[a-z0-9]+)*$/);
     for (const k of ["title", "catch", "description", "art"]) a.ok(typeof g[k] === "string" && g[k], `${g.id}: ${k} がない`);
     a.ok(Array.isArray(g.facts) && g.facts.length, `${g.id}: facts がない`);
-    for (const f of ["index.html", g.art]) a.ok(fs.existsSync(at("games", g.id, "public", f)), `games/${g.id}/public/${f} がない`);
+    for (const f of ["index.html", g.art, ...(g.clip ? [g.clip] : [])]) a.ok(fs.existsSync(at("games", g.id, "public", f)), `games/${g.id}/public/${f} がない`);
   }
 });
 t("登録: games/ にあるフォルダは、すべて registry.js に載っている", () => {
