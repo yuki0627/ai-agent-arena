@@ -14,9 +14,12 @@ export function countAfter(log, falls, side) {
   return out;
 }
 
+// 場面に添える文。数えていない時（勝ち抜きの部屋）は、何も言わない
+export const after = (n) => (n === undefined ? "" : n ? `その後、${n}人倒した` : "その後、だれも倒れなかった");
+
 // 答え合わせで見せる場面。倒した人数の多い順に選び、起きた順に並べる。orders は { when, do, at: [], downs: [] }
 export function scenesOf(sides, limit = 4) {
-  const all = Object.entries(sides).flatMap(([side, { orders = [] }]) => orders.flatMap((o) => o.at.map((at, i) => ({ side, when: o.when, do: o.do, at, downs: o.downs?.[i] ?? 0 }))));
+  const all = Object.entries(sides).flatMap(([side, { orders = [] }]) => orders.flatMap((o) => o.at.map((at, i) => ({ side, when: o.when, do: o.do, at, downs: o.downs?.[i] }))));
   const hits = all.filter((s) => s.downs).sort((a, b) => b.downs - a.downs || a.at - b.at).slice(0, limit); // 倒した場面があれば、それだけを見せる。無ければ、最初に動いた命令を1つ
   return (hits.length ? hits : all.sort((a, b) => a.at - b.at).slice(0, 1)).sort((a, b) => a.at - b.at);
 }

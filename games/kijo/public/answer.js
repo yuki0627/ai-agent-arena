@@ -1,9 +1,8 @@
 // 作戦の答え合わせ。結果の紙の中の「見せる」の欄と、観戦の画面で流す場面。
 // 作戦の文は、作戦を書いた人が全員「見せる」を押した後にだけ、サーバーから届く（view.answer.texts）。
 import { SIDE_NAME, fill, h } from "./util.js";
-import { bestOrder, scenesOf } from "./shared/answer.js";
+import { after, bestOrder, scenesOf } from "./shared/answer.js";
 
-const after = (n) => (n ? `その後、${n}人倒した` : "その後、だれも倒れなかった");
 const paperOf = (view, s) => h("section", { class: `side ${s}` }, h("h3", {}, view.sides[s].name, h("small", {}, "が書いた作戦")), h("p", { class: "words" }, view.answer.texts[s] || "（何も書かずに、AIに任せた）"));
 
 // 結果の紙の中の欄。press は「見せる」、watch は場面を流す（観戦の画面だけ）

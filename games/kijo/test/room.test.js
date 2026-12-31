@@ -110,11 +110,14 @@ test("答え合わせがオフの時と、勝ち抜きの部屋では、命令�
 });
 
 test("命令の後に倒した人数は、直前の命令1つだけに付ける", async () => {
-  const { bestOrder, countAfter, scenesOf } = await import("../public/shared/answer.js"), by = { side: "blue", number: 1 }, fall = (t, cause = "shot", more = {}) => ({ t, side: "orange", by, cause, ...more });
+  const { after, bestOrder, countAfter, scenesOf } = await import("../public/shared/answer.js"), by = { side: "blue", number: 1 }, fall = (t, cause = "shot", more = {}) => ({ t, side: "orange", by, cause, ...more });
   const log = [{ do: "wall", at: 1 }, { do: "frag", at: 10 }, { do: "attack", at: 11 }, { do: "frag", at: 30 }];
   assert.deepEqual(countAfter(log, [fall(3), fall(12.1, "frag"), fall(12.1, "frag"), fall(13), fall(25), fall(31, "frag", { own: true }), fall(32, "frag", { by: { side: "orange", number: 2 } })], "blue"), [1, 2, 1, 0]);
   const sides = { blue: { orders: [{ when: "a", do: "b", at: [1, 9], downs: [0, 2] }] }, orange: {} };
   assert.deepEqual(scenesOf(sides, 1), [{ side: "blue", when: "a", do: "b", at: 9, downs: 2 }]); assert.equal(bestOrder(sides).downs, 2); assert.equal(bestOrder({ blue: {}, orange: {} }), null);
+  // 人数を数えていない試合（勝ち抜き）では、「だれも倒れなかった」とも言わない
+  const plain = { blue: { orders: [{ when: "a", do: "b", at: [1, 9] }] }, orange: {} }, [scene] = scenesOf(plain); assert.equal(scene.at, 1); assert.equal(after(scene.downs), ""); assert.equal(bestOrder(plain), null);
+  assert.equal(after(0), "その後、だれも倒れなかった"); assert.equal(after(2), "その後、2人倒した");
 });
 
 test("動いた決まりは、動いた後に、行動の名前だけを観戦の画面へ知らせる。条件と、本人の書いた文は出さない。相手の端末には何も送らない", async (t) => {
