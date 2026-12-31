@@ -247,6 +247,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const packed = (t) => { let sum = 0; for (let d = -30; d <= 30; d += 6) sum += pack(t + d); return sum / 11; };
   function draw(t, ms) {
     const cam = camera(t); if (stage) { const p = packed(t); cam.k *= 1 - 0.12 * p; BIG = lerp(1.25, 1.1, zoomed) * (1 - 0.16 * p); } // 寄った場面や、3機以上が固まった場面で大きいままだと、強い点滅になる（README の「点滅」）
+    if (ground) { const side = Math.max(0, ((TUNE.zoneFrom + 0.6) * 2 * 0.44) / look.disc - W / 2 / cam.k); cam.x = clamp(cam.x, -side, side); } // 決勝の競技場の絵が途切れる所までは、横へ動かさない
     const fs = Math.max(11, cam.k * 1.02), level = cam.y, past = ms - eased.ms, ease = (was, to, ms) => (past < 0 || past > 500 || was === undefined ? to : was + (to - was) * (1 - Math.exp(-past / ms))); eased.ms = ms;
     // 機体が上の時計にかかる時は、一番下の機体が切れない所まで下げる。時計に近づくほど効くので、急には動かない
     const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
