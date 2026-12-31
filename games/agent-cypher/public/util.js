@@ -50,7 +50,7 @@ export function button(label, cls, run) {
 }
 
 // 部屋とのつながり。様子が変わるたびに onView を呼ぶ。切れたら自分でつなぎ直す
-export function joinRoom(room, token, onView, onEnd) {
+export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
   let ws, tries = 0, view = null, ended = false, skew = 0, best = Infinity;
   const got = (v, delay = 0) => {
     if (ended || (view && v.rev < view.rev)) return;
@@ -72,7 +72,7 @@ export function joinRoom(room, token, onView, onEnd) {
     if (ended) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${room}`);
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
-    ws.onmessage = (e) => { if (e.data !== "pong") got(JSON.parse(e.data).view, 80); };
+    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else got(d.view, 80); };
     ws.onclose = (e) => {
       if (e.code === 4001) { ended = true; forget(); return onEnd("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。"); }
       if (e.code === 4004) { ended = true; forget(); return onEnd("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。"); }

@@ -61,7 +61,9 @@ export async function makeRoom(server, body) {
     async run(action, token, data = {}) { return room.post(action, token, { step: (await room.view(token)).step, ...data }); }, // いまの場面を見てから進める
     join: async (name) => (await room.post("join", tokens.join, { name })).body.token,
     record: (no, token) => server.call("GET", `/api/rooms/${roomId}/record/${no}`, token),
-    async ring() { const at = entry.ctx.alarmAt; if (at > Date.now()) mock.timers.tick(at - Date.now()); entry.ctx.alarmAt = null; await entry.obj.alarm(); },
+    // 予約を1つ鳴らす。時刻の決まった場面（対戦・修正）では、途中の実況を全部済ませて、次の場面まで進む
+    async ring() { const from = entry.obj.room.step, timed = !!entry.obj.room.nextAt; do await room.tick(); while (timed && entry.obj.room.step === from); },
+    async tick() { const at = entry.ctx.alarmAt; if (at > Date.now()) mock.timers.tick(at - Date.now()); entry.ctx.alarmAt = null; await entry.obj.alarm(); },
     async socket(first) { const res = await server.call("GET", `/ws/rooms/${roomId}`, null, undefined, { upgrade: "websocket" }), ws = res.webSocket; if (first) await entry.obj.webSocketMessage(ws.peer, first); return ws; },
   };
   return room;

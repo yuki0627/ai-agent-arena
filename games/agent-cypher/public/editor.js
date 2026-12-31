@@ -50,13 +50,13 @@ export function createEditor({ api, me, locked }) {
 
   const readBtn = button("作戦を読み取る", "", async () => { status.textContent = "読み取っています…"; try { s.read = (await api.post("compile", { text: text.value })).draft; status.textContent = "下の順番で動きます。合っていたら保存してください。"; } catch (e) { status.textContent = ""; throw e; } paint(); out.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const tryBtn = button("練習する", "", () => { const r = known(); if (!r) return toast("先に「作戦を読み取る」を押してください"); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name); });
-  let saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
-  const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify(saved) === JSON.stringify(now());
+  let savedRules = me.loadout?.rules, saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
+  const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify([saved, savedRules]) === JSON.stringify([now(), known()?.rules]);
   // 保存できたら true。書きかけのまま始めてしまわないよう、開始のボタンからも呼ぶ
   const save = async () => {
     const r = known(); if (!r) return toast("先に「作戦を読み取る」を押して、行動の順番を確かめてください");
     if (!locked && !validStats(s.stats)) return toast("能力を合計100にしてください");
-    const sent = now(); await api.post("save", sent); saved = sent;
+    const sent = now(); await api.post("save", sent); saved = sent; savedRules = r.rules;
     store.set("loadout", { type: s.type, stats: s.stats, text: text.value }); status.textContent = `保存しました。${locked ? "時間まで" : "始まるまで"}、何度でも直せます。`; return true;
   }, saveBtn = button("この内容で保存", "go", save);
   const paint = () => {

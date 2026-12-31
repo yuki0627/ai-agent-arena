@@ -6,14 +6,15 @@ import { STANDARD_LOADOUT, TYPES, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, wordRules } from "../public/rules.js";
 import { showMs } from "../public/timeline.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
-import { CUP_SIZE, EDIT_MS, advance, newCup, shuffle } from "./cup.js";
+import { CUP_SIZE, EDIT_MS, advance, newCup, scored, shuffle } from "./cup.js";
+import { battleCues, championCue, introCue, resultCue, tableCue } from "./commentary.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
 import { buildView } from "./view.js";
 
 // 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__agent_cypher_quota__";
 export const KEEP_MS = 7 * 86400000; // 使われなくなってから、部屋を消すまで
-const LEAD_MS = 1200, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
+const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
 const secure = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const no = (status, code, message) => new HttpError(status, code, message);
 
@@ -200,7 +201,8 @@ export class AgentCypherRoom extends DurableObject {
   async consent(p, body) { p.consent = body.consent === true; await this.commit(); }
 
   /* ---------- 進行 ---------- */
-  go(phase, nextAt = null) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; if (phase !== "edit") r.editing = []; }
+  // cues は、この場面で読む実況（commentary.js）。from からの時刻が来るまで、部屋の中にだけ持つ
+  go(phase, nextAt = null, cues = [], from = Date.now()) { const r = this.room; r.phase = phase; r.step++; r.nextAt = nextAt; r.say = { from, next: 0, cues: cues.filter(Boolean) }; if (phase !== "edit") r.editing = []; }
   fillBots(total) { const r = this.room; for (let i = 0; r.players.length < total; i++) { const b = practiceBot(this.botFrom + i); this.addPlayer({ name: b.name, bot: true, loadout: { type: b.type, stats: b.stats, text: b.text, rules: b.rules, by: "preset" } }); } }
   get botFrom() { return this.room.mode === "cup" ? 0 : this.room.battles * 3; }
 
@@ -233,24 +235,26 @@ export class AgentCypherRoom extends DurableObject {
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));
     this.ctx.storage.sql.exec("DELETE FROM record WHERE CAST(id AS INTEGER) <= ?", m.no - 20);
     r.startsAt = Date.now() + LEAD_MS;
-    this.go("battle", r.startsAt + showMs(rec));
+    this.go("battle", r.startsAt + showMs(rec), battleCues(rec, m.no, m.players.map((id) => byId.get(id).name)), r.startsAt);
     await this.commit();
   }
   // 「次へ」。60秒の修正は、時間が来るか、司会者が締め切るまで
   async next() {
     const r = this.room;
     if (!r.cup) throw no(409, "not_cup", "大会だけの操作です");
-    if (r.phase === "draw") { r.match = r.cup.matches[0]; this.go("ready"); }
+    if (r.phase === "draw") { r.match = r.cup.matches[0]; this.go("ready", null, [this.intro()]); }
     else if (["result", "table", "edit"].includes(r.phase)) {
       const to = advance(r.cup, r.phase, secure);
       r.match = r.cup.matches[r.cup.at];
-      this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null);
+      this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null, [to.phase === "ready" ? this.intro() : to.phase === "table" ? tableCue(r.cup.table.kind) : null]);
       if (to.phase === "edit") r.editing = to.who;
-    } else if (r.phase === "vote") this.go("champion");
+    } else if (r.phase === "vote") this.go("champion", null, [championCue(r.players.find((p) => p.id === r.cup.champion).name)]);
     else throw no(409, "wrong_phase", "いまは進めません。ページを読み込み直して、いまの場面を確かめてください");
     await this.commit();
   }
-  async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.go("result"); await this.commit(); }
+  async skip() { if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.showResult(true); await this.commit(); }
+  showResult(cut) { const m = this.room.match; this.go("result", null, [resultCue(m.no, scored(m), cut)]); }
+  intro() { const { match, players } = this.room; return introCue(match, match.players.map((id) => { const p = players.find((x) => x.id === id); return { name: p.name, type: p.loadout?.type ?? "standard" }; })); }
   // 記録が見られなかった時など。同じ位置・同じ作戦で、もう一度
   async redo() { if (this.room.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます"); return this.fight(); }
   // 反則にする・取り消すを、はっきり指定して受け取る。二重に届いても結果は変わらない
@@ -258,7 +262,9 @@ export class AgentCypherRoom extends DurableObject {
     const r = this.room, i = r.match?.players.indexOf(body.id) ?? -1;
     if (r.phase !== "result" || !r.cup || i < 0) throw no(409, "wrong_phase", "大会の結果の画面でだけできます");
     if (typeof body.dq !== "boolean") throw no(400, "bad_dq", "反則にするか、取り消すかを選んでください");
+    if (r.match.dq.includes(i) === body.dq) return;
     r.match.dq = r.match.dq.filter((x) => x !== i); if (body.dq) r.match.dq.push(i);
+    r.say = { from: Date.now(), next: 0, cues: [resultCue(r.match.no, scored(r.match), true)] }; // 直した順位を読み直す
     await this.commit();
   }
   // 大会ではない部屋の再戦。{edit:true} なら作戦を直す画面へ戻す
@@ -280,10 +286,22 @@ export class AgentCypherRoom extends DurableObject {
   async commit() {
     const r = this.room; r.rev++;
     const now = Date.now(); if (r.expiresAt < now + KEEP_MS - 3600000) r.expiresAt = now + KEEP_MS; // 予約の書き直しを1時間に1回までにする
-    this.save(); const scheduled = this.schedule(); this.broadcast(); await scheduled;
+    const cues = this.takeCues();
+    this.save(); const scheduled = this.schedule(); this.broadcast(); this.tell(cues); await scheduled;
   }
+  // 時刻が来た実況を取り出す。止まっていて遅れた分は、場面と合わないので捨てる
+  takeCues() {
+    const { say } = this.room, now = Date.now(), out = []; if (!say) return out;
+    while (say.next < say.cues.length && say.from + say.cues[say.next].at <= now) { const c = say.cues[say.next++]; if (now - say.from - c.at <= STALE_MS) out.push(c); }
+    return out;
+  }
+  // 聞く画面が1つもない時は、実況のために起きない
+  nextCueAt() { const { say } = this.room, c = say?.cues[say.next]; return c && this.listeners().length ? say.from + c.at : Infinity; }
+  listeners() { return this.sockets((a) => a.role !== "join"); }
+  // 場面の知らせ（view）には入れない。後からつないだ画面に、済んだ実況を読ませないため
+  tell(cues) { for (const { lines, cut } of cues) { const text = JSON.stringify({ type: "say", step: this.room.step, lines, cut }); for (const ws of this.listeners()) try { ws.send(text); } catch { /* 切れた相手には送れない */ } } }
   async schedule() {
-    const at = Math.min(this.dueAt() ?? Infinity, this.room.expiresAt);
+    const at = Math.min(this.dueAt() ?? Infinity, this.nextCueAt(), this.room.expiresAt);
     if (this.alarmAt !== at) { this.alarmAt = at; await this.ctx.storage.setAlarm(at); }
   }
   // 予約が失われていた時の備え。画面からの問い合わせのたびに調べる
@@ -292,11 +310,12 @@ export class AgentCypherRoom extends DurableObject {
     const r = this.room; this.alarmAt = null;
     if (!r) return;
     if (r.nextAt && Date.now() >= this.dueAt()) {
-      if (r.phase === "battle") { this.go("result"); return this.commit(); }
+      if (r.phase === "battle") { this.showResult(false); return this.commit(); }
       if (r.phase === "edit") return this.next();
       r.nextAt = null;
     }
     if (Date.now() >= r.expiresAt) { for (const ws of this.ctx.getWebSockets()) ws.close(4004, "expired"); this.room = null; return this.ctx.storage.deleteAll(); }
+    const cues = this.takeCues(); if (cues.length) { this.save(); this.tell(cues); }
     await this.schedule();
   }
 
@@ -335,7 +354,7 @@ export class AgentCypherRoom extends DurableObject {
       if (!who) return ws.close(4003, "bad token");
       ws.serializeAttachment({ role: who.role, id: who.player?.id });
       if (who.player) this.broadcast(); else this.send(ws); // 参加者が開いたことは、司会者の画面にも出す
-      return;
+      return this.schedule(); // 聞く画面ができたので、次の実況を予約する
     }
     if (message === "sync") { await this.ensureAlarm(); if (this.room) this.send(ws); }
   }

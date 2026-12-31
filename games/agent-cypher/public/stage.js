@@ -4,19 +4,21 @@ import { BASE } from "./base.js";
 import { championView, countdown, groupsView, howto, lineup, resultTable, tableView, who } from "./parts.js";
 import { qrCanvas } from "./qr.js";
 import { soundButton } from "./sound.js";
+import { createVoice } from "./voice.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 
 export const lost = (why, hint = "もらったURLを最後まで開いているか確かめてください。") => h("main", { class: "lost" }, h("h1", {}, why), h("p", {}, hint), h("a", { class: "btn go", href: `${BASE}/` }, "ゲームの入口へ"));
 
 export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
-  let key = "", update = null, arena = null;
+  let key = "", update = null, arena = null; const voice = createVoice({ audience: location.pathname.startsWith(`${BASE}/watch/`) });
   const api = joinRoom(room, token, (v) => {
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
+    if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
-    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : ""), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), soundButton()));
+    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : ""), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), voice.el, soundButton()));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { arena?.stop(); root.replaceChildren(lost(why, hint)); });
+  }, (why, hint) => { arena?.stop(); voice.hush(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));

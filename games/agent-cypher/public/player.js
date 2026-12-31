@@ -6,20 +6,22 @@ import { ruleText } from "./rules.js";
 import { soundButton } from "./sound.js";
 import { qrCanvas } from "./qr.js";
 import { BASE } from "./base.js";
+import { createVoice } from "./voice.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 import { lost } from "./stage.js";
 
 export const roster = (v) => v.match.players.map((id) => who(v, id));
 
 export function enterPlayer(root, room, token) {
-  let key = "", update = null, arena = null;
+  let key = "", update = null, arena = null; const voice = createVoice({ audience: false });
   const api = joinRoom(room, token, (v) => {
     const k = `${v.phase}|${v.step}`; document.body.classList.toggle("cupday", v.mode === "cup");
     if (k === key) return update?.(v);
+    if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush();
     key = k; arena?.stop(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
-    const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), soundButton());
+    const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), voice.el, soundButton());
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { closePractice(); arena?.stop(); root.replaceChildren(lost(why, hint)); });
+  }, (why, hint) => { closePractice(); arena?.stop(); voice.hush(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t);
