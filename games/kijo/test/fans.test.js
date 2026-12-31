@@ -10,7 +10,7 @@ import { DROP } from "../public/shared/rules.js";
 
 const { inviting, namesOn } = await import("../public/seats.js"), { COUNTDOWN } = await import("../src/room.js");
 
-const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
+const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); };
 const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
 const ai = (strategy) => ({ kind: "ai", strategy }), sides = { blue: ai("横から回り込む"), orange: ai("守る") };
 // picks は、観客が選んだ兵士。down なら、どの頼みごとも失敗する
@@ -273,7 +273,7 @@ test("本物の観客席を通して: 決着してから点を付けるまでの
 // 予約された見回り（アラーム）だけで進める。だれも操作せず、開き直しもしない。返り値は、起きた回数
 async function sleep(room, ms) {
   let woke = 0;
-  for (let i = 0; i < ms / 100; i++) { await pass(100); if (room.ctx.alarmAt !== null && room.ctx.alarmAt <= Date.now()) { room.ctx.alarmAt = null; woke++; await room.obj.alarm(); await settle(); } }
+  for (let i = 0; i < ms / 1000; i++) { mock.timers.tick(1000); await settle(); if (room.ctx.alarmAt !== null && room.ctx.alarmAt <= Date.now()) { room.ctx.alarmAt = null; woke++; await room.obj.alarm(); await settle(); } }
   return woke;
 }
 
