@@ -326,7 +326,9 @@ test("観客のスマホは、共通のページに、机と紙の見た目（se
   const { default: game } = await import("../game.js"); assert.deepEqual(game.crowd, { css: "seat.css", theme: "#0c1013" });
   const css = readFileSync(new URL("../public/seat.css", import.meta.url), "utf8"), pads = [], fans = new Fans({ CROWD_ROOM: { getByName: () => ({ cheer: async (x) => { pads.push(x); return {}; } }) } }, "x".repeat(22));
   assert.doesNotMatch(css, /#seat/); await fans.pad(1); assert.equal(pads[0].options.length, 10);
-  const places = [...css.matchAll(/\.targets button\[style([*$])="([^"]+)"\] \{ grid-(row|column): (\d); \}/g)], at = ({ color }) => places.filter(([, how, text]) => (how === "$" ? color.endsWith(text) : color.includes(text))).map(([, , , way, n]) => `${way}${n}`).join();
+  // ブラウザは style を書き直して、最後に ; を付ける（crowd.js は cssText で渡す）
+  const places = [...css.matchAll(/\.targets button([^{}]+) \{ grid-(row|column): (\d); \}/g)], hit = (text, color) => [...text.matchAll(/\[style([*$])="([^"]+)"\]/g)].some(([, how, x]) => (how === "$" ? `--c: ${color};`.endsWith(x) : `--c: ${color};`.includes(x)));
+  const at = ({ color }) => places.filter(([, text]) => hit(text, color)).map(([, , way, n]) => `${way}${n}`).join();
   assert.deepEqual(pads[0].options.map((x) => [x.id, at(x)]), ["blue", "orange"].flatMap((s, i) => [1, 2, 3, 4, 5].map((n) => [`${s}-${n}`, `row${i + 1},column${n}`])));
 });
 
