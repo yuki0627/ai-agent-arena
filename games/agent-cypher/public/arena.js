@@ -70,7 +70,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   roster.forEach((r, i) => [0, 1, 2, 3].forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
   load("floor").then((f) => { floor = f; });
 
-  const track = soundTrack(rec, roster);
+  const track = soundTrack(rec, roster), label = (i) => (i === me ? "あなた" : roster[i].name), myEnd = outs.find((e) => e.who === me); // 色は毎回変わるので、自分の機体は「あなた」と出す
 
   /* 画面の外側の表示（HP・作戦・時間・知らせ） */
   const cards = roster.map((r, i) => {
@@ -87,6 +87,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote), feed, cut, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "どの行にも当てはまらない時の、標準の動き"));
+  const fell = h("p", { class: "fell" }, h("b", {}, "あなたは脱落"), myEnd && (myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`)); if (myEnd) root.firstChild.after(fell);
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
 
   const size = () => { const b = cv.getBoundingClientRect(); D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
@@ -116,7 +117,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   function draw(t, ms) {
     const cam = camera(t), w = Math.max(54, cam.k * 6), fs = Math.max(11, cam.k * 1.02);
     x.font = `700 ${fs}px "Zen Kaku Gothic New", sans-serif`;
-    const up = lifts(t, cam.k, roster.map((r) => Math.max(w + 4, x.measureText(r.name).width + fs * 1.6)), fs * 1.4 + Math.max(6, cam.k * 0.5) + 6);
+    const up = lifts(t, cam.k, roster.map((_, i) => Math.max(w + 4, x.measureText(label(i)).width + fs * 1.6)), fs * 1.4 + Math.max(6, cam.k * 0.5) + 6);
     cam.y -= (Math.max(...up) * 0.7) / (cam.k * TILT); // 積み上がった名札が、上の時計に隠れないだけ下げる
     const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
     let sx = 0, sy = 0;
@@ -187,9 +188,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     /* 名札 */
     state.forEach((b, i) => {
       if (b.dead) return; const px = X(b.x), py = Y(b.y) - K * 7.4 - up[i];
-      text(roster[i].name, px, py - fs * 0.75, fs, "#fff", "700 ", '"Zen Kaku Gothic New", sans-serif');
+      text(label(i), px, py - fs * 0.75, fs, i === me ? "#ffcf24" : "#fff", i === me ? "900 " : "700 ", '"Zen Kaku Gothic New", sans-serif');
       // HP が減ると棒は赤くなるので、機体の色は名前の横の印で示す
-      const tag = px - x.measureText(roster[i].name).width / 2 - fs * 0.62; x.fillStyle = INK; x.fillRect(tag - 2, py - fs * 1.2 - 2, fs * 0.36 + 4, fs * 0.9 + 4); x.fillStyle = COLORS[i]; x.fillRect(tag, py - fs * 1.2, fs * 0.36, fs * 0.9);
+      const tag = px - x.measureText(label(i)).width / 2 - fs * 0.62; x.fillStyle = INK; x.fillRect(tag - 2, py - fs * 1.2 - 2, fs * 0.36 + 4, fs * 0.9 + 4); x.fillStyle = COLORS[i]; x.fillRect(tag, py - fs * 1.2, fs * 0.36, fs * 0.9);
       x.fillStyle = INK; x.fillRect(px - w / 2 - 2, py - 2, w + 4, Math.max(6, K * 0.5) + 4); x.fillStyle = "#4a4a50"; x.fillRect(px - w / 2, py, w, Math.max(6, K * 0.5)); x.fillStyle = b.hp > 30 ? COLORS[i] : Math.floor(t / 4) % 2 ? "#fff" : "#ff3b1f"; x.fillRect(px - w / 2, py, (w * b.hp) / 100, Math.max(6, K * 0.5));
     });
     if (!quiet) for (const e of near(outs, 3)) { x.fillStyle = `rgba(255,255,255,${0.6 * (1 - (t - e.t) / 3)})`; x.fillRect(0, 0, W, H); }
@@ -215,7 +216,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
       put(`out${i}`, b.dead, (v) => c.root.classList.toggle("out", v));
       put(`row${i}`, b.dead ? "x" : `${b.row}|${b.act}|${!!b.jam}`, () => { c.row.textContent = b.dead ? "脱落" : b.row < 0 ? "標準" : `${b.row + 1}行目`; c.act.textContent = b.dead ? `${(b.out / TICK).toFixed(1)}秒` : b.jam && b.act === "wait" ? "過熱で攻撃できない" : ACTIONS[b.act]; });
     });
-    if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); });
+    if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); const box = std.parentNode, li = planRows[v] ?? std; if (v !== -9) box.scrollTop = li.offsetTop - box.offsetTop - (box.clientHeight - li.offsetHeight) / 2; });
+    // 自分が脱落した時。見続けるだけの時間に、何が起きたかを画面に残す
+    if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v && prev > 0) play("you-out"); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
     put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });

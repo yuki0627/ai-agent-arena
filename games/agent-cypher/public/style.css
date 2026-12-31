@@ -179,3 +179,31 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 @media (max-width: 899px) { .cut { flex-direction: column; gap: 0; } }
 .voice { display: flex; align-items: center; gap: .5rem; } .voice .btn { min-height: 44px; padding: 0 .8rem; background: transparent; color: inherit; border: 2px solid var(--line); box-shadow: none; font-weight: 700; font-size: .85rem; } .voice .btn[aria-pressed="true"] { border-color: var(--go); color: var(--go); } .voice input { width: 5.5rem; min-height: 44px; accent-color: var(--go); } .voice input[hidden] { display: none; }
 .desk .voice .btn { font-size: 14px; } .bar { gap: .5rem; flex-wrap: wrap; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; }
+
+/* 声・効果音・曲の操作 */
+.audio { display: flex; align-items: center; gap: .4rem; margin-left: auto; } .bar .audio .voice, .overlay .audio .voice { margin: 0; } .audio .btn, .desk .sounds .btn { white-space: nowrap; }
+@media (max-width: 599px) { .bar > span { display: none; } .audio { flex-wrap: wrap; justify-content: flex-end; } .audio .voice input { display: none; } .audio .btn { min-height: 40px; font-size: .75rem; padding: 0 .5rem; } }
+.asksound { position: fixed; z-index: 70; left: 50%; bottom: 5rem; transform: translateX(-50%); display: grid; gap: .2em; justify-items: center; padding: 1em 2em; background: var(--go); color: var(--deep); border: 5px solid var(--deep); box-shadow: 10px 10px 0 rgba(0, 0, 0, .6); font-size: 1.6em; max-width: 92vw; } .asksound b { font: 400 1.5em/1.3 var(--shout); } .asksound small { color: var(--deep); } [data-phase="battle"] .asksound { font-size: 1em; }
+
+/* 作戦の読み取りで、使われなかった文 */
+.missed { padding: .7rem .9rem; background: #ffd9cc; color: #5a1500; border-left: 8px solid var(--hot); font-weight: 700; } .missed ul { margin: .2rem 0; padding-left: 1.2em; list-style: disc; } .missed li { display: list-item !important; border: 0 !important; padding: 0 !important; } .missed li::before { content: none !important; } .missed small { color: #5a1500 !important; font-weight: 500; }
+.read li em { font-style: normal; font-size: .75rem; margin-left: .6em; padding: .1em .5em; background: var(--deep); color: var(--bone); white-space: nowrap; }
+
+/* 自分の脱落、次の一手、予想 */
+.fell { display: none; } .fell.on { display: flex; flex-wrap: wrap; gap: 0 .8em; align-items: baseline; justify-content: center; padding: .4rem .8rem; background: var(--hot); color: var(--deep); font-weight: 700; } .fell b { font: 400 1.5rem/1.3 var(--shout); }
+.myplan ol { max-height: 11.5rem; overflow-y: auto; }
+.tip { padding: .8rem 1rem; background: var(--bone); color: var(--deep); font-weight: 700; } .tip b { display: block; font-size: .85rem; color: #8a3a12; } .tip[hidden] { display: none; }
+.dock.fixed { position: sticky; bottom: 0; z-index: 10; margin: 0 -1rem; padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); background: var(--deep); border-top: 3px solid var(--line); }
+.guess { display: grid; gap: .7rem; } .callout small { display: block; font-size: 1rem; }
+.crowd { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6em; font-size: 1.3em; font-weight: 700; } .crowd b { padding: .1em .7em; border-left: .4em solid var(--c); background: var(--panel); }
+.foul summary { color: var(--dim); font-size: .9em; } .foul .row { padding: .4rem 0; }
+.pos small { display: block; font-size: 13px; }
+
+/* 表彰 */
+.champion { position: relative; } .champion > :not(.confetti) { position: relative; z-index: 2; } .prizes { display: grid; gap: .5em; justify-items: center; } .champion .fav { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .8em; } .champion .fav span { color: var(--dim); font: 700 .8em "Zen Kaku Gothic New", sans-serif; } .finals { width: min(46em, 94vw); }
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; } .confetti i { position: absolute; top: -5vh; left: var(--x); width: .7em; height: 1.1em; background: var(--c); animation: fall var(--s) var(--d) linear infinite; } @keyframes fall { to { transform: translateY(112vh) rotate(720deg); } }
+
+/* 会場の後ろからも読めるように、観戦画面では名前・HP・いまの行動だけを大きく出す */
+@media (min-width: 900px) { .stage .sub { display: none; } .stage .unit:not(.out) .rowno { display: none; } .stage .now { font-size: 1.7em; } .stage .unit strong { font-size: 1.6em; } .stage .hpnum { font-size: 2.7em; white-space: nowrap; } .stage .hp { grid-template-columns: 1fr auto; } .hall .champion .robot { width: min(24em, 38dvh); } .hall .champion p { line-height: 1.3; } }
+/* スマホの入口では、名前と「すぐ遊ぶ」までを早く見せる */
+@media (max-width: 599px) { .hero { min-height: 210px; padding-top: 3.2rem; padding-bottom: 1rem; } .hero .lead { font-size: 1rem; } .home { padding-top: .8rem; gap: 2rem; } .start { gap: .6rem !important; } .start h2 { font-size: 1.2rem; } .start .types { grid-template-columns: repeat(6, 1fr); gap: .25rem; } .start .types button { font-size: .6rem; padding-bottom: .2rem; white-space: nowrap; } }

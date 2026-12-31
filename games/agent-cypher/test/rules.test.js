@@ -1,6 +1,6 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, ruleText, wordRules } from "../public/rules.js";
+import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, readWords, ruleText, wordRules } from "../public/rules.js";
 import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
 import { ACT } from "../public/engine.js";
 
@@ -31,6 +31,11 @@ t("見本の作戦は300字以内で、すべての行が検査を通る", () =>
   for (const x of [...Object.values(TYPES), STANDARD_LOADOUT]) { a.ok([...x.text].length <= MAX_TEXT); a.deepEqual(cleanRules(x.rules), x.rules); }
 });
 t("行動を読み取れない文は、空になる", () => { for (const x of ["", "こんにちは", "。。。", null]) a.deepEqual(wordRules(x), []); });
+t("言葉の一致: 条件を読み取れない文は「いつでも」にせず、使われない文として返す", () => {
+  const { rules, missed } = readWords("気分が乗ったらミサイルを撃つ。敵が近ければ格闘する。やばくなったら逃げる");
+  a.deepEqual(rules.map((r) => r.do), ["melee", "retreat"]); a.equal(rules[1].when[0].kind, "hp_below"); a.equal(missed.length, 1); a.match(missed[0], /気分が乗ったら/);
+  a.deepEqual(readWords("敵が近ければ格闘する。無理なら撃つ").missed, []);
+});
 t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、余計な項目は残さない", () => {
   const got = cleanRules([
     { when: [{ kind: "hp_below", value: 999 }], do: "shoot", move: "away", target: "weak", evil: 1 }, { when: [{ kind: "always" }], do: "delete_all" }, { when: [{ kind: "god_mode" }], do: "shoot" },

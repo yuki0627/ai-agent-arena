@@ -1,5 +1,5 @@
 // 効果音の合成。音のファイルがない時に鳴らす。素材は使わず、その場で作る。どんな音かの説明は ../sfx.json にある。
-// 1つの音は (ctx, out) => void。out につなぐだけで、音量・左右・入切は sound.js が受け持つ
+// 1つの音は (ctx, out) => void。out につなぐだけで、音量・左右・入切は共通の部品（/sfx.js）が受け持つ
 const buffers = new WeakMap();
 function noise(ctx) {
   let b = buffers.get(ctx);
@@ -55,6 +55,7 @@ export const SYNTH = {
   ...Object.fromEntries(Object.entries(CALL).map(([k, f]) => [`down-${k}`, (c, o) => { f(c, o, 2.4); metal(c, o, 150, 0.4, 0.3, 0.7); tone(c, o, "sine", 110, 32, 0.3, 0.6, 0.7); }])),
   out: (c, o) => { tone(c, o, "sine", 100, 22, 1.4, 1); hiss(c, o, "lowpass", 3600, 60, 1.3, 0.95); tone(c, o, "sawtooth", 300, 36, 0.7, 0.2, 0.05); for (const w of [0.3, 0.46, 0.7]) metal(c, o, 320 + w * 500, 0.16, 0.16, w); },
   overheat: (c, o) => { hiss(c, o, "highpass", 5400, 2200, 1, 0.6); tone(c, o, "sawtooth", 420, 80, 0.45, 0.3); },
+  "you-out": (c, o) => { notes(c, o, [330, 262, 196], 0.17, 0.4, { last: 0.7, type: "sawtooth" }); tone(c, o, "sine", 180, 32, 1, 0.8, 0.3); },
   low: (c, o) => { for (const w of [0, 0.17]) tone(c, o, "square", 620, 540, 0.1, 0.4, w); },
   burn: (c, o) => { hiss(c, o, "bandpass", 3000, 1300, 0.2, 0.8, 0, 4); tone(c, o, "sawtooth", 140, 95, 0.16, 0.3); },
   item: (c, o) => notes(c, o, [784, 988, 1319], 0.09, 0.32, { last: 0.6 }),

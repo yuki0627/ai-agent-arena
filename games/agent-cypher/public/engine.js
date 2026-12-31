@@ -10,14 +10,14 @@ export const RULE = {
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
-  speedBase: 4, speedPer: 0.1, attackBase: 0.74, attackPer: 0.013, armorBase: 1.2, armorPer: 0.01,
+  speedBase: 4, speedPer: 0.1, attackBase: 0.74, attackPer: 0.013, armorBase: 1.16, armorPer: 0.008,
   sightBase: 13, sightPer: 0.5, energyBase: 30, energyPer: 3, energyBack: 6, energyRest: 0.8,
   close: 7.5, far: 13, edge: 3,
   gun: { range: 17, damage: 1.9, every: 0.35, speed: 30, heat: 8.5, spread: 0.085, reach: 1.25 },
   melee: { range: 3.4, damage: 6.5, every: 1.2, windup: 0.15, push: 5 },
   missile: { damage: 15, every: 1.6, speed: 14, heat: 24, turn: 0.14, life: 4, reach: 1.4 },
   dash: { cost: 32, seconds: 0.3, speed: 19, every: 0.75 },
-  reverse: 0.62, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
+  reverse: 0.45, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
   cool: 13, coolRest: 0.45,
 };
 // 灰色の壁4つ。中心と、幅・高さの半分（ルールブック3ページの図と同じ配置）

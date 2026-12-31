@@ -14,16 +14,16 @@ const NOW = { battle: "対戦中。終わると、結果の画面に自動で変
 
 export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
-  const audience = location.pathname.startsWith(`${BASE}/watch/`), voice = createVoice({ room, token, audience }), sounds = soundPanel(audience ? "watch" : "host");
+  const audience = location.pathname.startsWith(`${BASE}/watch/`), voice = createVoice({ room, token, audience }), sounds = soundPanel(audience);
   let key = "", update = null, arena = null;
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
   const api = joinRoom(room, token, (v) => {
+    sounds.scene(v); document.body.dataset.phase = v.phase;
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), voice.el, sounds.el));
-    sounds.scene(v); document.body.dataset.phase = v.phase;
     update = screens[v.phase](main, v) ?? null; update?.(v);
   }, (why, hint) => { arena?.stop(); voice.hush(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
 

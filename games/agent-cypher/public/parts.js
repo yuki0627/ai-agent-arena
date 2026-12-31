@@ -2,6 +2,7 @@
 import { robot } from "./arena.js";
 import { RULE } from "./engine.js";
 import { typeName } from "./presets.js";
+import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
 export const who = (v, id) => v.entrants.find((e) => e.id === id) ?? { id, name: "？", type: "standard" };
@@ -42,7 +43,7 @@ export function championView(v) {
   return h("div", { class: "champion" }, !calm() && h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
     robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text),
     h("div", { class: "prizes" }, best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)), prize("人気賞", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"),
-      c.seers && prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.count}戦的中`)),
+      c.seers && prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.ids.length > 3 ? `ほか${c.seers.ids.length - 3}人　` : ""}${c.seers.count}戦的中`)),
     h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, c.final, 1)));
 }
 function bestPerson(v) {
@@ -72,13 +73,13 @@ export function advice(row, used) {
 export function guessBox(v, send) {
   const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
   const mine = v.me.guess;
-  if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine ? `予想が当たり！　これまで${v.me.hits}戦的中` : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
+  if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
   return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));
 }
 // みんなで見る画面に出す、会場の予想の数
 export const guessCount = (v) => { const g = v.cup?.guess, n = g ? Object.values(g.count).reduce((a, b) => a + b, 0) : 0; return n ? h("p", { class: "crowd" }, h("span", {}, "会場の予想"), g.players.map((id, i) => h("b", { vars: { c: COLORS[i] } }, `${who(v, id).name} ${g.count[id]}`))) : ""; };
 export function countdown(until, now) {
-  const el = h("b", { class: "timer" }), tick = () => { if (!el.isConnected && el.dataset.seen) return; if (el.isConnected) el.dataset.seen = 1; const n = Math.max(0, Math.ceil((until - now()) / 1000)); el.textContent = n; el.classList.toggle("hurry", n <= 10); setTimeout(tick, 250); };
+  const el = h("b", { class: "timer" }), tick = () => { if (!el.isConnected && el.dataset.seen) return; if (el.isConnected) el.dataset.seen = 1; const n = Math.max(0, Math.ceil((until - now()) / 1000)); if (n !== Number(el.textContent) && n > 0 && n <= 10) play("tock"); el.textContent = n; el.classList.toggle("hurry", n <= 10); setTimeout(tick, 250); };
   tick(); return el;
 }
 

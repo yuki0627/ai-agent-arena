@@ -4,7 +4,7 @@ import { TYPES, presetLoadout } from "../public/presets.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { readName } from "./room.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|start|next|skip|redo|dq|again|remove)$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|guess|start|next|skip|redo|dq|again|remove)$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
 
 // { mode: "battle" | "cup", name?, type? }。battle は作った人が1人目の参加者になる
