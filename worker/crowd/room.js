@@ -108,11 +108,12 @@ export class CrowdRoom extends DurableObject {
   }
 
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
-  async show(id, answer = null) {
+  // vote: true なら、答え合わせではなく「投票で決まった物」として見せる。当たり・はずれと言わず、点も、続けて当てた数も動かさない
+  async show(id, answer = null, { vote = false } = {}) {
     const poll = this.polls.get(id); if (!poll) return null;
     if (poll.state !== "shown") {
-      Object.assign(poll, { state: "shown", answer }); this.savePoll(poll);
-      if (poll.points && answer !== null) for (const [n, pick] of poll.picks) {
+      Object.assign(poll, { state: "shown", answer, ...(vote && { vote: true }) }); this.savePoll(poll);
+      if (poll.points && !vote && answer !== null) for (const [n, pick] of poll.picks) {
         const p = this.people.get(n); if (!p) continue;
         if (pick === answer) { p.score += 1; p.streak += 1; p.best = Math.max(p.best, p.streak); } else p.streak = 0;
         this.savePerson(p);
@@ -130,14 +131,24 @@ export class CrowdRoom extends DurableObject {
   }
 
   // 声援のボタンを出す。null で片付ける。options は応援する相手、words は送れる言葉。of に ask の id を書くと、その時に選んだ相手だけを応援できる。except は送れない人（admit に渡した who）
+  // start に ask の id を書くと、その時に選んだ相手から始まり、後で替えられる。carry: false なら、前の声援の相手を次へ持ち越さない（start を書いた時も同じ）
   async cheer(pad) {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
+    if (pad && this.meta.cheer?.id !== shown.id) this.meta.turn = (this.meta.turn ?? 0) + 1; // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
     this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
   // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため
   dropCheers() { clearTimeout(this.cheering); this.cheering = 0; this.cheers.clear(); }
+
+  // その人が、いまの声援でだれを応援しているか。最後に声援を送った相手。まだ送っていなければ、start の時に選んだ相手。
+  // もう options にいない相手（倒れた選手など）も、そのまま返す。会場で名前をどう動かすかは、ゲームが決める
+  aimOf(p) {
+    const { of, start } = this.meta.cheer, picked = (id) => (id && this.polls.get(id)?.picks.get(p.id)) || null;
+    if (of) return picked(of);
+    return p.aim && p.aim.turn === this.meta.turn ? p.aim.to : picked(start);
+  }
 
   // スマホに短い知らせを出す。poll と pick を書くと、その答えを選んだ人だけに出す。buzz: true なら振動もする
   async tell(text, { poll = null, pick = null, buzz = false } = {}) {
@@ -242,9 +253,10 @@ export class CrowdRoom extends DurableObject {
   shout(p, { id, option, hits }) {
     const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
     if (this.meta.mute?.includes(p.who)) return;
-    if (pad.of && (!this.canCheer() || this.polls.get(pad.of).picks.get(p.id) !== option)) return;
+    if (!this.canCheer() || (pad.of && this.aimOf(p) !== option)) return;
     pad.words.forEach((_, word) => {
       const n = Number.isInteger(hits[word]) && hits[word] > 0 ? this.allow(`cheer ${p.id}`, CHEERS, hits[word]) : 0; if (!n) return;
+      if (!pad.of && (p.aim?.turn !== this.meta.turn || p.aim.to !== option)) { p.aim = { turn: this.meta.turn, to: option }; this.savePerson(p); } // 会場の画面を開き直しても戻らないよう、相手が替わった時だけ書く
       const key = `${p.id} ${option} ${word}`; this.cheers.set(key, { id: p.id, option, word, n: (this.cheers.get(key)?.n ?? 0) + n });
     });
     if (this.cheers.size) this.cheering ||= setTimeout(() => {
@@ -272,12 +284,13 @@ export class CrowdRoom extends DurableObject {
   // 答えの割れ方と、だれが何を選んだかは、めくった後（secret: false なら受付中から）だけに出す
   isOpen(poll) { return !poll.secret || poll.state === "flipped" || poll.state === "shown"; }
   // 声援は、だれがどの相手に送ったかが会場に出る。of の答えがまだ伏せられている間は、そこから漏れないよう、ボタンを出さず、届いても捨てる
-  canCheer() { const { of } = this.meta.cheer, poll = of && this.polls.get(of); return !of || (!!poll && this.isOpen(poll)); }
+  // start も同じ。ただし、その質問がもう無い時は、相手を選ぶ所から始めればよいので、ボタンを出す
+  canCheer() { const { of, start } = this.meta.cheer, poll = this.polls.get(of ?? start); return poll ? this.isOpen(poll) : !of; }
   pollView(slot, me) {
     const poll = [...this.polls.values()].find((x) => x.slot === slot && x.on); if (!poll) return null;
     return {
       id: poll.id, title: poll.title, note: poll.note, options: poll.options, state: this.stateOf(poll), points: poll.points, ms: poll.ms, left: poll.until && Math.max(0, poll.until - Date.now()),
-      total: poll.picks.size, counts: this.isOpen(poll) ? this.tally(poll).counts : null, answer: poll.state === "shown" ? poll.answer : null,
+      total: poll.picks.size, counts: this.isOpen(poll) ? this.tally(poll).counts : null, answer: poll.state === "shown" ? poll.answer : null, ...(poll.vote && { vote: true }),
       ...(me ? { can: this.canPick(poll, me), pick: poll.picks.get(me.id) ?? null } : { done: [...poll.picks.keys()], cannot: [...this.people.values()].filter((p) => !this.canPick(poll, p)).map((p) => p.id), picks: this.isOpen(poll) ? Object.fromEntries(poll.picks) : null }),
     };
   }
@@ -285,10 +298,10 @@ export class CrowdRoom extends DurableObject {
   viewOf(me) {
     const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? this.meta.cheer : null; // 送れない人には、ボタンを出さない
     const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
-    if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.polls.get(cheer.of)?.picks.get(me.id) ?? null : null } };
+    if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.aimOf(me) : null, ...(cheer?.carry === false && { to: this.aimOf(me) }) } };
     // 名札。いま見ている人と、もう答えた人
     const done = new Set([...(view.poll?.done ?? []), ...(view.stay?.done ?? [])]);
-    return { ...view, people: [...this.people.values()].filter((p) => here.has(p.id) || done.has(p.id)).slice(0, 60).map((p) => ({ id: p.id, who: p.who, name: p.name, here: here.has(p.id), score: p.score, streak: p.streak })) };
+    return { ...view, people: [...this.people.values()].filter((p) => here.has(p.id) || done.has(p.id)).slice(0, 60).map((p) => ({ id: p.id, who: p.who, name: p.name, here: here.has(p.id), score: p.score, streak: p.streak, ...(cheer && { to: this.aimOf(p) }) })) };
   }
 
   async webSocketClose(ws) { hangUp(ws, 1000); const { role, line } = noteOf(ws); this.taps.delete(line); if (this.meta && role === "phone") this.changed(); }
