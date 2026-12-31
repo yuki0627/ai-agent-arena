@@ -45,7 +45,7 @@ export const BASE = "/games/kijo";
 export function makeServer(vars = {}) {
   const rooms = new Map(), env = { ASSETS: { fetch: async () => new Response("page") }, ...vars };
   const open = (name) => { if (!rooms.has(name)) { const ctx = new FakeContext(); rooms.set(name, { ctx, obj: new KijoRoom(ctx, env) }); } return rooms.get(name); };
-  env.KIJO_ROOM = { getByName: (name) => ({ fetch: (r) => open(name).obj.fetch(r), create: (x) => open(name).obj.create(x), takeDailyCall: () => open(name).obj.takeDailyCall() }) };
+  env.KIJO_ROOM = { getByName: (name) => ({ fetch: (r) => open(name).obj.fetch(r), create: (x) => open(name).obj.create(x), takeDailyCall: () => open(name).obj.takeDailyCall(), voicesMade: (...x) => open(name).obj.voicesMade(...x) }) };
   const call = async (method, path, { body, headers = {} } = {}) => {
     const res = await worker.fetch(new Request("https://kijo.test" + BASE + path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env);
     return res.status === 101 ? res : { status: res.status, body: await res.clone().json().catch(() => null), text: await res.text() };
