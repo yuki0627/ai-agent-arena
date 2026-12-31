@@ -1,6 +1,7 @@
 // 結果の紙。いちばん上に勝敗と「勝負を分けたこと」、その下に倒れた順番、両軍の作戦と効いた決まり、数字の表（たたんである）。
 import { ITEM, KIND, SIDE_NAME, count, h, icon, shelf } from "./util.js";
 import { ladderRow, rivalOf } from "./ladder.js";
+import { earned } from "./shared/answer.js";
 import { detailsOf, review } from "./shared/review.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
@@ -35,7 +36,7 @@ function camp(view, s) {
   const side = view.last.sides[s], { orders = [], summary } = side;
   return h("section", { class: `side ${s}` }, h("h3", {}, view.sides[s].name, h("small", {}, KIND[view.sides[s].kind])),
     summary && h("p", { class: "summary" }, summary),
-    orders.length > 0 && h("ul", { class: "fired" }, orders.map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`), kills(o) > 0 && h("strong", {}, `その後 ${kills(o)}人倒した`)))),
+    orders.length > 0 && h("ul", { class: "fired" }, orders.map((o) => h("li", {}, h("span", {}, o.when), h("b", {}, o.do), h("em", {}, `${o.at.slice(0, 3).join("・")}秒`), earned(o.do) && kills(o) > 0 && h("strong", {}, `その後 ${kills(o)}人倒した`)))),
     orders.length === 0 && view.sides[s].kind !== "human" && h("p", { class: "note" }, "動いた決まりは、ありませんでした。"));
 }
 

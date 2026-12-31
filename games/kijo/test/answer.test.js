@@ -44,6 +44,14 @@ test("答え合わせ: 文だけの画面は、長い作戦でも5秒までで�
   t.mock.timers.tick(3900); assert.equal(e.seen.done, 0, "締めの文も、4秒は読める"); t.mock.timers.tick(200); assert.equal(e.seen.done, 1, "止まった絵で、4秒より長く待たせない");
 });
 
+test("答え合わせ: 倒した人数は、手榴弾の命令にだけ添える。「守りに切り替える」のおかげで倒したとは読ませない", async (t) => {
+  const dom = new JSDOM("<!doctype html>"), old = globalThis.document; globalThis.document = dom.window.document; t.after(() => { globalThis.document = old; }); t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { answerShow } = await import("../public/answer.js"), stage = { taped: () => true, clip: () => 4, endClip() {} }, order = (act, downs) => ({ when: "味方が2人以下になったら", do: act, at: [7], downs: [downs] });
+  const read = (orders) => { const view = { sides: { blue: { name: "A" }, orange: { name: "B" } }, answer: { need: ["blue"], texts: { blue: "守る" } }, last: { sides: { blue: { orders }, orange: { orders: [] } } } }, show = answerShow({ view, stage, done() {} }), out = []; show.el.querySelector(".btn.go").click(); for (let i = 0; i < 2; i++) { t.mock.timers.tick(3900); out.push(show.el.querySelector(".order")?.textContent ?? ""); t.mock.timers.tick(200); } show.end(); return out; };
+  const [scene, end] = read([order("守りに切り替える", 1)]); assert.match(scene, /守りに切り替える/); assert.doesNotMatch(scene, /倒/); assert.doesNotMatch(end, /合わせて/);
+  const [nade, best] = read([order("手榴弾を投げる", 2)]); assert.match(nade, /その後、2人倒した/); assert.match(best, /いちばん多く倒した、手榴弾の命令.*合わせて2人/);
+});
+
 test("答え合わせ: 締めの文の色は、紙のための濃い青・濃い橙にしない。暗い背景で読めなくなる", async () => {
   const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8"), dom = new JSDOM('<div class="reveal scene"><div class="order best blue"><b></b></div></div><div class="paper result"><p class="best"><b class="blue"></b></p></div>'), inky = [...css.replace(/\/\*.*?\*\//gs, "").matchAll(/([^{}]+)\{[^{}]*color: var\(--(?:side-ink|mute)\)/g)].map((m) => m[1].trim());
   const hit = (sel) => inky.some((s) => dom.window.document.querySelector(sel).matches(s));

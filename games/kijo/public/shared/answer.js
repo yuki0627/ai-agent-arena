@@ -14,6 +14,8 @@ export function countAfter(log, falls, side) {
   return out;
 }
 
+// その命令で倒したと分かるのは、手榴弾だけ（countAfter）。「守りに切り替える」などに人数を添えると、切り替えたおかげで倒したように読めるので、画面に出さない
+export const earned = (act) => act.startsWith("手榴弾");
 // 場面に添える文。数えていない時（勝ち抜きの部屋）は、何も言わない
 export const after = (n) => (n === undefined ? "" : n ? `その後、${n}人倒した` : "その後、だれも倒れなかった");
 
