@@ -41,7 +41,7 @@ export class Director {
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
   // near: 見どころに寄るか（仕掛け「見どころに寄るカメラ」。stage.js が入れる）
-  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !this.holding &&!(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
+  free(weight) { return this.live && this.near !== false && !this.calm && this.mode === "wide" && !this.reel.busy(this.clock, 1) && !this.holding && !(this.shot && this.shot.t < this.shot.seconds && this.shot.weight >= weight) && !(this.rest > 0 && weight < 3); }
   get holding() { return !!this.shot?.prey && this.shot.t < HOLD; }
   // 2人を、同じ画面に入れて見せる
   duel(a, b, weight, seconds) { if (this.free(weight)) this.shot = { a, b, weight, seconds, t: 0, hidden: 0 }; }
@@ -235,7 +235,7 @@ export class Director {
   }
 
   update(cam, dt, units, aspect, shake) {
-    this.men = units; this.t += dt; this.rest =Math.max(0, (this.rest ?? 0) - dt);
+    this.men = units; this.t += dt; this.rest = Math.max(0, (this.rest ?? 0) - dt);
     const g = this.goal(units, dt, aspect), shot = this.shot?.view ? this.shot : null;
     if (shot !== this.held) { this.held = shot; g.cut ||= this.mode === "wide" && V.copy(this.at).sub(this.eye).angleTo(W.set(...g.at).sub(U.set(...g.eye))) > 0.6; } // 寄る時と離れる時に、向きが大きく変わるなら、振り回さずに切り替える
     const k = g.cut || this.calm || this.mode === "home" ? 1 : 1 - Math.exp(-dt * (g.quick ?? 1.8));
