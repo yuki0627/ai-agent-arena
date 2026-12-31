@@ -50,7 +50,7 @@ export function enterRoom(root, roomId, role, token) {
     clearTimeout(lifting); opening?.remove(); box.after((opening = h("div", { class: "opening", "aria-hidden": "true" })));
     stage.onopen = () => { opening.classList.add("gone"); lifting = setTimeout(() => opening.remove(), 1200); };
   };
-  const corner = h("div", { class: "corner" }); // 観戦の画面のすみ。試合が始まっても、推しを選べる間は、参加用のQRコードを出しておく
+  const corner = h("div", { class: "corner" }); // 観戦の画面のすみ。試合が始まっても、最初の1人が倒れるまでは、参加用のQRコードを出しておく
   fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), corner, laying, link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
   cover(); inked(LETTERS); // 題字の字は、使う前に全部そろえる
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
