@@ -85,10 +85,11 @@ test("部屋: オフ・だれも答えない・だれも見ていない・観客
 
 test("部屋: 観戦の画面が全部閉じている間は、聞かず、投票の途中で閉じたら、物も落とさない。開き直すと、また聞く", async (t) => {
   const shadow = (r) => r.player.filter(([n]) => n === "shadow").length, counts = { sugar: 2 }, voting = (man) => man.received.some((m) => m.type === "frame" && m.events.some(([n]) => n === "vote"));
-  const gone = await match(t, { counts, each: (room, wide, man, i) => i === 0 && wide.leave() }); assert.deepEqual([gone.votes.length, shadow(gone)], [0, 0], "始まってすぐ閉じた");
-  let left = false; const cut = await match(t, { counts, each: (room, wide, man) => { if (!left && voting(man)) { left = true; return wide.leave(); } } });
+  const calm = (room, i) => { if (i === 0) room.obj.battle.hurt = () => {}; }; // だれも倒れない試合にして、投票が必ず始まるようにする
+  const gone = await match(t, { counts, each: (room, wide, man, i) => { calm(room, i); return i === 0 && wide.leave(); } }); assert.deepEqual([gone.votes.length, shadow(gone)], [0, 0], "始まってすぐ閉じた");
+  let left = false; const cut = await match(t, { counts, each: (room, wide, man, i) => { calm(room, i); if (!left && voting(man)) { left = true; return wide.leave(); } } });
   assert.ok(left); assert.deepEqual([cut.votes.length, shadow(cut)], [1, 0], "投票の途中で閉じた"); assert.ok(cut.asked.some(([m, id]) => m === "clear" && id === cut.votes[0].id), "スマホの投票も片付ける");
-  let at = 0; const back = await match(t, { counts, each: async (room, wide, man, i) => { if (!at && voting(man)) { at = i; await wide.leave(); } else if (at && i === at + 20) await room.join("spectator"); } });
+  let at = 0; const back = await match(t, { counts, each: async (room, wide, man, i) => { calm(room, i); if (!at && voting(man)) { at = i; await wide.leave(); } else if (at && i === at + 20) await room.join("spectator"); } });
   assert.ok(back.votes.length >= 2 && shadow(back) >= 1, `${back.votes.length}回聞いて、${shadow(back)}個落ちた`); assert.equal(new Set(back.votes.map((v) => v.id)).size, back.votes.length);
 });
 
