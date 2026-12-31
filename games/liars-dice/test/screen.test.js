@@ -59,14 +59,20 @@ t("みんなで見破る: 出番の人の端末で開いた観客席からは、
   for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.match(mine.textContent, /あなたの勝ち|あなたの負け/, "選び終わると、手元にも答えが届いて、続きが動く");
 }));
 
-t("手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("cups", "crowd") }, async ({ r, open, join, tick }) => {
-  const heard = []; globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-  globalThis.speechSynthesis = window.speechSynthesis = { getVoices: () => [], speak(u) { heard.push(u.text); u.onstart?.(); setTimeout(() => u.onend?.(), 400); }, cancel() {} };
+t("試合の途中で開いた2台目の手元も、画面が変わるのを待たずに、番号を部屋へ送る", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
+  await open("blue"); await r.post("spectator", "start"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 1); store.clear(); await open("blue"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 2);
+}));
+
+for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, join, tick }) => {
+  const heard = [], when = []; globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  globalThis.speechSynthesis = window.speechSynthesis = { getVoices: () => [], speak(u) { heard.push(u.text); when.push(Date.now()); u.onstart?.(); setTimeout(() => u.onend?.(), long); }, cancel() {} };
   try {
-    await join("客"); const mine = await open("blue"); await r.post("spectator", "start"); mine.querySelector(".voice button, button[aria-pressed]")?.click(); await tick(500); r.obj.room.game.score = { blue: 2, red: 2 };
-    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await tick(3000); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); const lines = (await r.state("spectator")).lines.map((x) => x.text);
-    for (let i = 0; i < 60; i++) { if (r.obj.room.cues?.[0]?.at <= Date.now()) await r.ring(); await tick(500); }
-    const after = heard.slice(heard.indexOf(lines[0])); a.deepEqual(after, lines, JSON.stringify(heard));
+    await join("客"); store.clear(); const mine = await open("blue"); await r.post("spectator", "start"); mine.querySelector(".voice button, button[aria-pressed]")?.click(); await tick(500); r.obj.room.game.score = { blue: 2, red: 2 };
+    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await tick(3000); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); const v = await r.state("spectator"), lines = v.lines, h = v.game.history.at(-1); a.equal((await r.state("blue")).hold, true); a.ok(lines.at(-1).id.endsWith("-winner"));
+    for (let i = 0; i < 300; i++) { if (r.obj.room.cues?.[0]?.at <= Date.now()) await r.ring(); await tick(100); }
+    const from = heard.indexOf(lines[0].text); a.deepEqual(heard.slice(from), lines.map((x) => x.text), JSON.stringify(heard));
+    const { at } = revealPlan({ dice: h.dice, bid: h.bids.at(-1), say: h.challenge.say, tricks }), said = (id) => when[from + lines.findIndex((x) => x.id.endsWith(id))] - r.obj.room.openedAt;
+    ["-count", "-verdict", "-winner"].forEach((id, i) => a.ok(said(id) >= at[i + 1] - 5 && said(id) < at[i + 1] + 3000, `${id} ${said(id)} ${at[i + 1]}`));
   } finally { delete globalThis.speechSynthesis; delete window.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
 }));
 

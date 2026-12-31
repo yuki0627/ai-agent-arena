@@ -196,9 +196,11 @@ t("勝者予想: 締め切りの合図が届かなくても、送り直して締
 t("勝者予想: 締め切りの送り直しは3回まで。その前にダウトまで進んでも、送り直しは消えない", async () => {
   let calls = 0; const one = await stage({ tricks: only("crowd") }); breakDesk(one.s, (m) => m === "close" && ++calls); await one.r.post("spectator", "start");
   while (one.r.obj.room.cues?.length) await one.r.ring(); a.equal(calls, 4, "最初の1回と、送り直し3回");
-  const two = await stage({ blue: human("A"), red: human("B"), tricks: only("crowd") }), { r, seats } = two; let left = 1; breakDesk(two.s, (m) => m === "close" && left-- > 0);
-  await r.post("spectator", "start"); r.obj.room.config.tricks = only(); const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
-  a.equal(seats.poll("win-1").state, "open"); await r.ring(); a.equal(seats.poll("win-1").state, "closed");
+  for (const tricks of [only("crowd"), only()]) {
+    const { s, r, seats } = await stage({ blue: human("A"), red: human("B"), tricks: only("crowd") }); let left = tricks.crowd ? 2 : 1; breakDesk(s, (m) => m === "close" && left-- > 0);
+    await r.post("spectator", "start"); r.obj.room.config.tricks = tricks; const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
+    a.equal(seats.poll("win-1").state, "open"); await r.ring(); a.equal(seats.poll("win-1").state, "closed", JSON.stringify(tricks));
+  }
 });
 
 t("再戦: カップを開け終わるまでは受け付けない。予約と重なっても、合図は1回ずつ送る", async () => {
@@ -251,6 +253,15 @@ t("見破る: 質問は届いたのに、返事だけが遅れた時も、選び
   let done = false; const moved = r.move(foe, { action: "doubt" }).finally(() => { done = true; }); while (!done) { await new Promise((ok) => setImmediate(ok)); mock.timers.tick(100); } await moved;
   const h = r.obj.room.game.history[0]; a.equal(seats.poll("doubt-1-1").state, "open"); for (const side of [first, foe]) { const v = await r.state(side); a.equal(v.hold, true); a.equal(v.game.history[0].truth, null); }
   await seats.pick(phone, "doubt-1-1", h.truth ? "true" : "lie"); await r.ring(); await r.ring(); a.equal(seats.obj.people.get(1).score, 1); a.equal((await r.state(foe)).game.history[0].truth, h.truth);
+});
+
+t("見破る: 質問が3秒遅れて届き、締め切りの合図も届かない時も、手元に答えが出た後の回答は受け付けない", async () => {
+  const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), phone = await seats.phone(1); await r.post("spectator", "start");
+  const first = r.obj.room.game.turn, foe = L.other(first), real = s.env.CROWD_ROOM; await r.move(first, { action: "bid", count: 2, face: 3 });
+  s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "ask") await new Promise((ok) => setTimeout(ok, 3000)); if (m === "close") throw new Error("x"); return real.getByName(name)[m](...x); } }) };
+  let done = false; const moved = r.move(foe, { action: "doubt" }).finally(() => { done = true; }); while (!done) { await new Promise((ok) => setImmediate(ok)); mock.timers.tick(100); } await moved;
+  while (!seats.poll("doubt-1-1")) { mock.timers.tick(100); await new Promise((ok) => setImmediate(ok)); } a.equal(seats.view(phone).poll.state, "open");
+  mock.timers.setTime(r.obj.room.openedAt + VOTE_MS); a.equal((await r.state(foe)).hold, undefined); await seats.pick(phone, "doubt-1-1", "lie"); a.equal(seats.poll("doubt-1-1").picks.size, 0);
 });
 
 t("見破る: 観客席がエラー・返事がない・見ている人がいない・観客席がない時も、試合は進む。いないと分かれば待たない", async () => {

@@ -16,10 +16,10 @@ export function optionsOf(list) {
   return out;
 }
 
-export function pollOf({ id, title, note = "", options, ms = null, points = false, secret = true, stay = false, except = [], only = null }) {
+export function pollOf({ id, title, note = "", options, ms = null, points = false, secret = true, stay = false, except = [], only = null, by = null }) {
   if (ms !== null && !(ms > 0)) throw new TypeError("観客席: ms は0より大きい数です");
   if (only !== null && !Array.isArray(only)) throw new TypeError("観客席: only は who の配列です");
-  return { id: idOf(id), title: cut(title, LIMITS.title), note: cut(note, LIMITS.text), options: optionsOf(options), ms, points: !!points, secret: secret !== false, slot: stay ? "stay" : "now", except: except.map(String), only: only && only.map(String) };
+  return { id: idOf(id), title: cut(title, LIMITS.title), note: cut(note, LIMITS.text), options: optionsOf(options), ms, by, points: !!points, secret: secret !== false, slot: stay ? "stay" : "now", except: except.map(String), only: only && only.map(String) };
 }
 export function padOf(pad) {
   if (!pad) return null;

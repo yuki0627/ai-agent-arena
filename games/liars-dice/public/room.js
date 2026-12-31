@@ -27,9 +27,7 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
-  const begun = new Set(); // 読み始めた文の id
-  const { connect, post, refresh, nudge, sound, tell } = live({
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;  const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
@@ -66,6 +64,7 @@ export function enterRoom(root, roomId, role, token) {
   const planOf = () => { if (v.hold) return { cups: [], key: -1, at: [], min: [], next: 6600 }; const r = v.game.history.at(-1); return revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: v.tricks }); };
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
+    if (v && !watching) sit(); // 最初の状態は、WebSocket がつながる前に届く。同じ状態がもう一度届いた時（下で飛ばす）にも、端末の番号を送る
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
     if (v && v.hold !== next.hold && next.hold && next.rev === v.rev) return; // 答えが届いた後に、遅れて届いた伏せた状態
     if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && next.votes?.total === v.votes?.total && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
@@ -85,7 +84,7 @@ export function enterRoom(root, roomId, role, token) {
     const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
     if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean).concat(opening ? plan.cups.slice(up).map((x, i, rest) => setTimeout(() => lift(plan.cups.length - rest.length + i), x.at - v.since)) : [])
       .concat(opening && plan.fate && !plan.cups.length && !fated ? setTimeout(() => { fated = true; render(v); sfx.play("open"); }, plan.fate.at - v.since) : []); // まとめて開ける時も、運命のサイコロは後から開ける
-    if (opening && prev?.hold && prev.matchNo === v.matchNo && prev.game.round === v.game.round) goOn(); else if (missed) voice.hush(); else speak(prev, doubted);
+    if (opening && prev?.hold && prev.matchNo === v.matchNo && prev.game.round === v.game.round) goOn(prev); else if (missed) voice.hush(); else speak(prev, doubted);
     if (!watching && prev?.game?.round !== v.game?.round) globalThis.scrollTo?.(0, 0); // スマホで下まで動かしていても、次のラウンドは上から見せる
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
@@ -261,7 +260,7 @@ export function enterRoom(root, roomId, role, token) {
   function playerLobby() {
     const special = ruleBoard();
     const form = fighterForm(role, v.players[role], { title: "あなたの設定", onchange: () => save.touch() }), save = saver(form.take, form.settle);
-    const go = press("準備完了", "gold big", async () => { const seen = rulesOf(v.mode, v.tricks); await save.flush(); await post("start", { seen }); }), note =h("p", { class: "note" });
+    const go = press("準備完了", "gold big", async () => { const seen = rulesOf(v.mode, v.tricks); await save.flush(); await post("start", { seen }); }), note = h("p", { class: "note" });
     return {
       kids: [askSound(sfx), special.el, form.el, h("div", { class: "ready" }, go, note), howto()],
       update: () => { special.update(v.tricks); form.update(v.players[role]); const ready = v.players[role].ready; go.textContent = ready ? "準備完了しました" : "準備完了"; note.textContent = ready ? (v.hosted ? "会場の画面で、試合が始まるのを待っています。" : `${nameOf(other(role))}の準備を待っています。`) : `ルールは「${RULES.find(([m]) => m === v.mode)[1]}」。${RULE_NOTE[v.mode]}`; },
@@ -346,15 +345,15 @@ export function enterRoom(root, roomId, role, token) {
     if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) {
       const from = Date.now(), sooner = (step) => { if (step && watching) stageTimers.push(setTimeout(() => show(step), Math.max(0, plan.min[step - 1] - (Date.now() - from)))); };
       const done = doubted && plan.cups.at(-1)?.at, hold = (line) => (done && /-count$/.test(line.id) ? { ...line, after: done + 300 } : line); // 最後のカップを開ける前に、声が数を言わないようにする
-      const loud = voice.play(v.lines.map(hold), { cut: doubted, onstart: (line) => { begun.add(line.id); if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
+      const loud = voice.play(v.lines.map(hold), { cut: doubted, onstart: (line) => { if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
       if (loud && v.waits) { reading = v.rev; tell({ type: "reading", rev: v.rev }); }
     }
   }
 
-  // 観客が選び終わって、答えが届いた。まだ読んでいない文を、残りの時間に合わせて続ける
-  function goOn() {
-    const last = plan.cups.at(-1)?.at, from = (line) => Math.max(0, (last && /-count$/.test(line.id) ? last + 300 : line.after ?? 0) - v.since);
-    voice.play(v.lines.filter((x) => !begun.has(x.id)).map((x) => ({ ...x, after: from(x) })));
+  // 観客が選び終わって、答えが届いた。新しく届いた文を、画面に出る時刻に合わせて、読んでいる文の後ろへ足す
+  function goOn(prev) {
+    const read = new Set(prev.lines.map((x) => x.id));
+    voice.play(v.lines.filter((x) => !read.has(x.id)).map((x) => ({ ...x, after: Math.max(0, plan.at[STAGE[x.id.split("-").at(-1)] - 1] - v.since) })), { more: true });
   }
 
   connect();

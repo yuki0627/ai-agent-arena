@@ -91,7 +91,7 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const poll = pollOf(what);
     for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
-    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null });
+    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Math.min(Date.now() + poll.ms, poll.by ?? Infinity) : null, answer: null }); // by は、遅くとも締め切る時刻（index.js が付ける）
     this.polls.set(poll.id, { ...poll, picks: new Map() }); this.savePoll(poll);
     await this.touch(); this.changed(true); const here = this.here();
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };

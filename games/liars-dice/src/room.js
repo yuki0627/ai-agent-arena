@@ -282,12 +282,17 @@ export class LiarsDiceRoom extends DurableObject {
     this.sendingCues = this.sendCues(all).finally(() => { this.sendingCues = null; });
     return this.sendingCues;
   }
+  // all の時に届かなかった物は、あきらめる。予想の締め切り（close）だけは、後からでも効くので残す
   async sendCues(all) {
-    while (this.room?.cues?.length && (all || Date.now() >= this.room.cues[0].at)) {
-      const cue = this.room.cues[0], sent = await this.runCue(cue);
-      if (this.room?.cues?.[0] !== cue) continue; // 待つ間に入れ替わった
-      if (!sent && !all && (cue.tries ?? 0) < RETRIES) { cue.tries = (cue.tries ?? 0) + 1; cue.at = Date.now() + RETRY_MS; this.save(); return; }
-      this.room.cues.shift(); this.save();
+    let i = 0;
+    while (i < (this.room?.cues?.length ?? 0) && (all || Date.now() >= this.room.cues[i].at)) {
+      const cue = this.room.cues[i], sent = await this.runCue(cue);
+      if (this.room?.cues?.[i] !== cue) continue; // 待つ間に入れ替わった
+      if (!sent && (!all || cue.do === "close") && (cue.tries ?? 0) < RETRIES) {
+        cue.tries = (cue.tries ?? 0) + 1; cue.at = Date.now() + RETRY_MS; this.save();
+        if (!all) return;
+        i += 1;
+      } else { this.room.cues.splice(i, 1); this.save(); }
     }
   }
 
