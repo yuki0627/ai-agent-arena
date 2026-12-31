@@ -102,7 +102,7 @@ export function enterPlayer(root, room, token) {
       main.append(...tableView(v), wait("司会者が次へ進めます。"));
     },
     vote(main, v) {
-      const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。", v.cup.qual.length ? "成績は、決勝より前の分です。" : ""), list);
+      const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。", v.cup.qual.some((rows) => rows.length) ? "成績は、決勝より前の分です。" : ""), list);
       return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.classList.add("tinted"); b.style.setProperty("--c", tint(n, e.id)); b.append(robot(e.type, tint(n, e.id)), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
     },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el, h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ"))); return c.update; },

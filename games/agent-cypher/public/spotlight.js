@@ -14,13 +14,14 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), soft = (f) => f * f 
 export function spotlights(rec, at) {
   const live = (t) => rec.bots.map((_, i) => ({ i, ...at(i, t) })).filter((b) => !b.dead);
   const crowded = (t) => { const all = live(t); return all.some((a) => all.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < NEAR).length >= 3); };
-  // 3機以上が固まった時の一撃と、続けて殴り合っている時の一撃（director.js の brawls）
-  const outs = rec.events.filter((e) => e.type === "out"), rows = brawls(rec), list = [];
-  const hits = rec.events.filter((e) => e.type === "hit" && e.kind !== "gun" && e.by !== e.to && (crowded(Math.max(0, e.t - 2)) || (e.kind === "melee" && rows.some((r) => e.t >= r.from && e.t <= r.to && r.who.includes(e.by) && r.who.includes(e.to)))));
+  // 3機以上が残っている間の、固まった時の一撃と、続けて殴り合っている時の一撃（director.js の brawls）。残り2機からは、ふつうの見せ方に戻す
+  const outs = rec.events.filter((e) => e.type === "out"), rows = brawls(rec), list = [], fatal = (e) => outs.some((o) => o.t === e.t && o.who === e.to && o.by === e.by);
+  const hits = rec.events.filter((e) => e.type === "hit" && e.kind !== "gun" && e.by !== e.to && live(Math.max(0, e.t - 2)).length >= 3 && (crowded(Math.max(0, e.t - 2)) || (e.kind === "melee" && rows.some((r) => e.t >= r.from && e.t <= r.to && r.who.includes(e.by) && r.who.includes(e.to)))));
   for (let n = 0; n < hits.length; ) {
     const start = hits[n].t, sum = {}; let now = hits.filter((e) => e.t >= start && e.t < start + SPAN);
     // 倒した一撃と弾き飛ばした一撃があれば、必ずその組を主役にする。別の組の大きな一撃が続けて来る時は、その手前で場面を区切る
-    const big = now.filter((e) => e.blow || outs.some((o) => o.t === e.t && o.who === e.to)), first = big[0], cut = first && big.find((e) => key(e) !== key(first) && e.t > first.t);
+    // 同じ刻みに2つあれば、倒した方
+    const big = now.filter((e) => e.blow || fatal(e)), first = big.find((e) => e.t === big[0].t && fatal(e)) ?? big[0], cut = first && big.find((e) => key(e) !== key(first) && e.t > first.t);
     if (cut) now = now.filter((e) => e.t < cut.t);
     for (const e of now) sum[key(e)] = (sum[key(e)] ?? 0) + e.dmg; // 大きな一撃が無い時は、一番効いた1組
     const best = first ? key(first) : Object.keys(sum).reduce((a, b) => (sum[b] > sum[a] ? b : a)), mine = now.filter((e) => key(e) === best), old = list.at(-1), to = mine.at(-1).t + TAIL, who = best.split("|").map(Number);
@@ -66,6 +67,15 @@ export function staging(list, at, t, count) {
   }
   for (const o of out) if (o.w > 0) { o.x /= o.w; o.y /= o.w; }
   return out;
+}
+
+// 倒れた機体を残す所 { t, x, y }。倒れる直前に見えていた所。主役の場面の外で倒れた機体は null（本当の位置のまま）
+export function graves(list, at, outs, count) {
+  return Array.from({ length: count }, (_, i) => {
+    const e = outs.find((o) => o.who === i); if (!e) return null;
+    const before = (j, t) => (j === i ? { ...at(i, Math.min(t, e.t - 1)), dead: false } : at(j, t)), c = staging(list, before, e.t, count)?.[i], b = before(i, e.t);
+    return c?.w ? { t: e.t, x: b.x + (c.x - b.x) * c.w, y: b.y + (c.y - b.y) * c.w } : null;
+  });
 }
 
 // カメラの行き先 { x, y, k }。前後1秒をならすので、主役が替わっても急には振れない。k は寄る割合

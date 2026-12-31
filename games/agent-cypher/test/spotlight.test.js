@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
-import { aim, spotlights, staging, starring } from "../public/spotlight.js";
+import { aim, graves, spotlights, staging, starring } from "../public/spotlight.js";
 
 const STAGES = ["cross", "duel", "core"];
 const fight = (seed) => simulate([0, 1, 3, 5].map((i) => practiceBot(i + seed)), seed, null, STAGES[seed % 3]);
@@ -47,6 +47,31 @@ test("混戦の間は、主役が受けた一撃と、弾き飛ばした一撃�
   assert.equal(starring(list, { t: 120, by: 1, to: 3 }), false);
   assert.equal(starring(list, { t: 300, by: 1, to: 3 }), true);
   assert.equal(starring(list, { t: 120, by: 1, to: 3, blow: true }), true);
+});
+
+// レビューで見つかった、決まった試合での食い違い
+const pick = (seed, arena) => { const rec = simulate([0, 1, 3, 5].map((i) => practiceBot(i + seed)), seed, null, arena), at = reader(rec); return { rec, at, list: spotlights(rec, at), outs: rec.events.filter((e) => e.type === "out") }; };
+
+test("倒れた機体は、倒れる直前に見えていた所に残る", () => {
+  let checked = 0;
+  for (const { rec, at, list } of [...fights, pick(82, "duel")]) {
+    const outs = rec.events.filter((e) => e.type === "out"), rests = graves(list, at, outs, rec.bots.length);
+    for (const e of outs) {
+      const c = staging(list, at, e.t - 1, rec.bots.length)?.[e.who], b = at(e.who, e.t - 1), rest = rests[e.who] ?? at(e.who, e.t);
+      const shown = c?.w ? { x: b.x + (c.x - b.x) * c.w, y: b.y + (c.y - b.y) * c.w } : b;
+      checked++; assert.ok(Math.hypot(shown.x - rest.x, shown.y - rest.y) < 3.5, `${e.t}刻みで、倒れる場所が ${Math.hypot(shown.x - rest.x, shown.y - rest.y).toFixed(1)} 飛んだ`);
+    }
+  }
+  assert.ok(checked > 60);
+});
+
+test("残り2機になった後は、主役の場面を新しく始めない", () => {
+  for (const { list, outs } of [pick(5, "core"), pick(9, "cross"), pick(12, "cross")]) assert.ok(list.every((s) => s.from <= outs[1].t + 1));
+});
+
+test("同じ刻みに2機が殴って倒した時は、倒した方を主役にする", () => {
+  const { list, outs } = pick(497, "core"), out = outs.find((e) => e.t === 585), scene = list.find((s) => s.from <= 585 && s.to >= 585);
+  assert.ok(out && scene); assert.ok(scene.who.includes(out.by) && scene.who.includes(out.who));
 });
 
 test("主役を決めても、戦闘の記録は変わらない", () => {

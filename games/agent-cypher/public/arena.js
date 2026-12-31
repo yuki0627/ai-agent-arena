@@ -8,7 +8,7 @@ import { spreadBodies } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
-import { aim, spotlights, staging, starring } from "./spotlight.js";
+import { aim, graves, spotlights, staging, starring } from "./spotlight.js";
 import { soundTrack } from "./track.js";
 import { ROARS, giftOf } from "./shows.js";
 import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
@@ -147,14 +147,14 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   let clockSize = 0;
   const size = () => { const b = cv.getBoundingClientRect(); clockSize = clock.getBoundingClientRect().top < b.top ? 0 : parseFloat(getComputedStyle(clock).fontSize) || 0; D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
   let asleep = false; const wake = () => { if (asleep) { asleep = false; requestAnimationFrame(frame); } };
-  const watch = new ResizeObserver(() => { size(); wake(); }); watch.observe(cv);
+  const watch = new ResizeObserver(() => { const w = W, tall = H; size(); if (w !== W || tall !== H) { for (const c of cries) if (c) c.box = undefined; for (const el of [phrase, lesson]) if (el.classList.contains("on") && el.owner !== undefined) hang(el, el.owner); } wake(); }); watch.observe(cv); // 大きさが変わったら、出ている札と吹き出しを置き直す
 
   // 会場の画面だけ、殴り合いの所へ寄る。pair は、決まり手の見せ直しで追う2機
   const scenes = stage && rec.show?.focus && !quiet && !focus ? brawls(rec) : [], last = finisher(rec), pair = last && [last.by, last.who];
   // 3機以上が固まった時の、主役の1組（spotlight.js）。cast は、いまの機体ごとの見せ方。混戦でない時は null
   const spotAt = (i, t) => read.bot(i, clamp(t, 0, rec.ticks)), spots = scenes.length || (stage && rec.show?.focus && !quiet && !focus) ? spotlights(rec, spotAt) : [], WIDE = 78; let cast = null;
   // 倒れた機体は、倒れた時に見えていた所に残す。主役が替わっても、残骸が床を滑らない
-  const graves = roster.map((_, i) => { const e = outs.find((o) => o.who === i), c = e && staging(spots, spotAt, e.t, roster.length)?.[i]; if (!c?.w) return null; const b = spotAt(i, e.t); return { t: e.t, x: lerp(b.x, c.x, c.w), y: lerp(b.y, c.y, c.w) }; });
+  const rests = graves(spots, spotAt, outs, roster.length), blows = roster.map((_, i) => rec.events.filter((e) => e.type === "hit" && e.kind !== "gun" && e.by === i));
   // WIDE は、主役に寄った時に画面の横幅に入る広さ
   let zoomed = 0; // 見せ直しも含めて、カメラが実際に寄っている割合
   let replaying = false, close = 0; // close は、いま、どれだけ寄っているか（0〜1）。寄っている間は、全体の小さな地図を出す
@@ -256,8 +256,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (stage) { const p = packed(t) * (1 - (hold?.k ?? 0)); cam.k *= 1 - 0.12 * p; BIG = lerp(1.25, 1.1, zoomed) * (1 - 0.16 * p); } // 寄った場面や、3機以上が固まった場面で大きいままだと、強い点滅になる（README の「点滅」）
     if (hold) { cam.x = lerp(cam.x, hold.x, hold.k); cam.y = lerp(cam.y, hold.y - 5.5, hold.k); cam.k = lerp(cam.k, Math.min(W / WIDE, H / (WIDE * 0.42 * TILT)), hold.k); BIG = lerp(BIG, 1.25, hold.k); close = Math.max(close, hold.k); }
     // 後ろの機体が主役を殴った時は、その間だけ明るくして、誰が当てたかを見せる
-    const star = (e, by, to) => !cast || starring(spots, e, to), cutin = (i) => rec.events.reduce((a, e) => (e.type === "hit" && e.kind !== "gun" && e.by === i && t >= e.t - 3 && t < e.t + 12 && star(e, i, e.to) ? Math.max(a, clamp((t - e.t + 3) / 3, 0, 1) * clamp((e.t + 12 - t) / 4, 0, 1)) : a), 0), shine = cast && cast.map((c, i) => (c.dim ? cutin(i) : 0)), lit2 = (i) => (cast ? 1 - cast[i].dim * (1 - shine[i]) : 1), go = (i, v, axis) => (!replaying && t >= (graves[i]?.t ?? 1e9) ? graves[i][axis] ?? v : cast?.[i].w ? lerp(v, cast[i][axis], cast[i].w) : v);
-    if (ground) { const side = Math.max(0, ((TUNE.zoneFrom + 0.6) * 2 * 0.44) / look.disc - W / 2 / cam.k); cam.x = clamp(cam.x, -side, side); } // 決勝の競技場の絵が途切れる所までは、横へ動かさない
+    const star = (e, by, to) => !cast || starring(spots, e, to), cutin = (i) => blows[i].reduce((a, e) => (t >= e.t - 3 && t < e.t + 12 && star(e, i, e.to) ? Math.max(a, clamp((t - e.t + 3) / 3, 0, 1) * clamp((e.t + 12 - t) / 4, 0, 1)) : a), 0), shine = cast && cast.map((c, i) => (c.dim ? cutin(i) : 0)), lit2 = (i) => (cast ? 1 - cast[i].dim * (1 - shine[i]) : 1), go = (i, v, axis) => (!replaying && W > 900 && t >= (rests[i]?.t ?? 1e9) ? rests[i][axis] : cast?.[i].w ? lerp(v, cast[i][axis], cast[i].w) : v);
+    if (ground) { const side = Math.max(0, ((TUNE.zoneFrom + 0.6) * 2 * 0.44) / look.disc - W / 2 / cam.k), was = cam.x, half = W / 2 / cam.k - 3; cam.x = clamp(was, -side, side); // 決勝の競技場の絵が途切れる所までは、横へ動かさない
+      const seen = alive4(Math.min(t, rec.ticks)).map((p) => p.b.x).filter((v) => Math.abs(v - was) <= half); if (seen.length) cam.x = clamp(cam.x, Math.max(...seen) - half, Math.min(...seen) + half); } // ただし、写っていた機体は、画面の外へ出さない
     const fs = Math.max(11, cam.k * 1.02), level = cam.y, past = ms - eased.ms, ease = (was, to, ms) => (past < 0 || past > 500 || was === undefined ? to : was + (to - was) * (1 - Math.exp(-past / ms))); eased.ms = ms;
     // 機体が上の時計にかかる時は、一番下の機体が切れない所まで下げる。時計に近づくほど効くので、急には動かない
     const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (go(i, b.x + moved[i], "x") - cam.x) * cam.k, y: H / 2 + (go(i, b.y, "y") - cam.y) * cam.k * TILT }));
@@ -290,7 +291,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     x.fillStyle = look.out; if (!ground || now >= rule.ZONE_START) x.fillRect(0, 0, W, H); // 競技場の絵がある決勝では、縮み始めるまで、外の客席や海をそのまま見せる
     // 赤い斜線は、円のすぐ外の帯だけに引く。前は外の全部に引いていて、円が縮むと画面の大半が赤くなり、床の絵を隠していた
     const band = zr + 2.6; x.beginPath(); x.ellipse(X(0), Y(0), band * K, band * K * TILT, 0, 0, 7); x.clip(); x.fillStyle = "rgba(150,16,10,.34)"; x.fillRect(0, 0, W, H); x.strokeStyle = "rgba(255,74,38,.42)"; x.lineWidth = Math.max(2, K * 0.3);
-    x.beginPath(); const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
+    x.beginPath(); const gap = Math.max(4, K * 1.7), shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
     const beat = moving && !quiet ? 0.5 + 0.5 * Math.sin(t * 0.21) : 0; ring(zr, K * (0.5 + beat * 0.22), INK); ring(zr, K * (0.26 + beat * 0.22), look.zone); /* 縮んでいる間は、線の太さをゆっくり変える。色を入れ替えると、縁の全体が点滅する */ ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
     // 回復
     const itemOn = ev.reduce((s, e) => (e.t > t ? s : e.type === "item" ? true : e.type === "heal" ? false : s), false);
@@ -499,7 +500,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     // 決着の一撃で少し止め、倒れる姿を見せてから、勝者の画面にする
     const ms = elapsed(), end = INTRO_MS + fightMs(rec), t = tickAt(rec, ms), done = ms >= winMs(rec), after = quiet ? 0 : clamp(ms - end - (focus ? 0 : 250), 0, FALL_MS) * TICK / 1000, back = ms - fallenMs(rec);
     replaying = !focus && !done && replayMs(rec) > 0 && back >= 0; // 見せ直しの間も、HPや知らせの表示は、決着した時のままにする
-    if (W > 2) { if (replaying) draw(replayTick(rec, back), ms); else hud(t, draw(t + after, ms)); }
+    if (W > 2 && H > 2) { if (replaying) draw(replayTick(rec, back), ms); else hud(t, draw(t + after, ms)); }
     if (duel && !focus) { // 見せ直しの間に戻ってきた画面でも消えるよう、hud とは別に、毎回決める
       put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
       put("poll", t < duel.t || t >= rec.ticks ? "" : ms < callTime(rec).until ? " on open" : " on", (v) => { poll.className = `poll${v}`; votes(...told); }); // 選べる間だけ、呼びかけを出す
@@ -520,7 +521,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     el.classList.toggle("high", at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
   }
   // 作戦の言葉と説明は、会場の大きな画面では、その機体の札のすぐ下に出す。真ん中に出すと、戦っている機体に重なる
-  function hang(el, i) { const own = stage && W > 900; if (own) cards[i].root.append(el); else if (el.parentNode !== root.firstChild) root.firstChild.append(el); el.classList.toggle("hung", own); if (!own) dodge(el); else el.classList.remove("high"); }
+  function hang(el, i) { el.owner = i; const own = stage && W > 900; if (own) cards[i].root.append(el); else if (el.parentNode !== root.firstChild) root.firstChild.append(el); el.classList.toggle("hung", own); if (!own) dodge(el); else el.classList.remove("high"); }
   let hush; const speak =({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
     if (late > 1800) return;
