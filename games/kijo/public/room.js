@@ -209,7 +209,7 @@ export function enterRoom(root, roomId, role, token) {
   }
 
   function startMatch() {
-    heard = 0; crowd?.start(); stage.tape = [];
+    heard = 0; crowd?.start(view.matchNo); stage.tape = [];
     const until = cameAt + view.countdown + (me ? 0 : AHEAD * 1000), human = me && view.sides[me].kind === "human", foe = rivalOf(view, me);
     stage.show("intro", { seconds: Math.max(1, view.countdown / 1000) }); stage.reset(); stage.fell = null; H.begin(view); cover();
     let shown = 0, drawn = 0; count.classList.add("raw"); inked(LETTERS + SIDES.map((s) => view.sides[s].name).join("")).then(() => count.classList.remove("raw")); // raw: 字がそろうまで、相手の名前を出さない

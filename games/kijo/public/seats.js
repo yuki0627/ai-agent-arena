@@ -47,7 +47,7 @@ export function seats({ room, key, stage, onview = () => {} }) {
     el, list,
     // 試合が終わった時に、1回だけ呼ぶ
     result(no, result, alive) { match = { no, last: result, alive }; past = no; names(); draw(); }, // 決着の場面では、名前はもう描いていない
-    start() { match = null; list.hidden = true; },
+    start(no) { match = null; list.hidden = true; past = Math.max(past, no - 1); names(); }, // 決着を見ずに次の試合から開いた画面にも、前の試合の名前を出さない
     close() { board.close(); stage.fans = new Map(); },
   };
 }
