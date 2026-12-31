@@ -77,7 +77,7 @@ export function checkPlan(raw, text = "") {
     const when = pick(WHEN, r?.when, null), act = pick(DO, r?.do, null);
     if (!when || !act || rules.length >= LIMITS.rules) continue;
     const range = WHEN[when].range;
-    rules.push({ when, value: range ? int(r.value || undefined, ...range) : 0, do: act, times: int(r.times, 1, 3, 1), ...(r.auto === true && { auto: true }) });
+    rules.push({ when, value: range ? int(r.value || undefined, ...range) : 0, do: act, times: int(r.times, 1, 3, 1), ...(r.auto === true && { auto: true }), ...(act in TOOLS && int(r.keep, 0, 3, 0) && { keep: int(r.keep, 0, 3, 0) }) }); // keep: 手元にこの数が残るまで使う
   }
   return {
     summary: cut(tidy(raw.summary), LIMITS.summary) || DEFAULT_PLAN.summary, stance: pick(STANCE, raw.stance, "balanced"), formation: pick(FORMATION, raw.formation, "line"), route: pick(ROUTE, raw.route, "any"),
@@ -280,6 +280,7 @@ function tokensOf(s) {
     // 「手榴弾は敵が来たら投げる」「手榴弾は温存して最後に使う」は、後ろの条件を先に読む
     if (next?.type === "if" && next.mode !== "though" && (/^[^、]{0,6}[はをも]、?(?:絶対に?|必ず|なるべく)?$/.test(s.slice(t.to, next.from)) || (HOLD.test(t.tail) && next.name !== "start"))) {
       t.late = true; t.tail = tailOf(i + 1, next.to); t.not = denied(t.tail) && !(next.name === "time_left" && HOLD.test(t.tail));
+      if (t.keep) t.keep = KEEP.test(t.tail) ? num(t.tail.match(KEEP)[1]) : 0; // 「2つ温存して、撃たれたら2つ使う」は、その時が来たら使い切ってよい
       out[i] = next; out[i + 1] = t;
     }
   }
@@ -290,12 +291,12 @@ export function planFromWords(text) {
   const plan = { ...DEFAULT_PLAN, summary: "", rules: [], unread: [] }, banned = new Set();
   let stance = null, gate = null; // stance: 最初の構えと、それを読んだ文 ／ gate:「30秒までは守る」の30秒。次の構えを始める時になる
   let guess = null; // 「攻めない」とだけ書かれた時の構え
-  const rule = (when, value, name, times, auto) => {
+  const rule = (when, value, name, times, auto, keep) => {
     const act = name === "camp" ? "defend" : name; // 途中からの切り替えは、「守りに切り替える」にまとめる
     if (plan.rules.some((r) => r.when === when && r.value === value && r.do === act && !!r.auto === !!auto)) return true;
     if (act in STANCE && plan.rules.some((r) => r.when === when && r.value === value && r.do in STANCE)) return false; // 同じ時に、2つの構えはとれない
     if (plan.rules.filter((r) => !r.auto).length >= LIMITS.rules) return false;
-    plan.rules.push({ when, value: WHEN[when].range ? int(value, ...WHEN[when].range) : 0, do: act, times, ...(auto && { auto }) });
+    plan.rules.push({ when, value: WHEN[when].range ? int(value, ...WHEN[when].range) : 0, do: act, times, ...(auto && { auto }), ...(keep && { keep }) });
     return true;
   };
 
@@ -323,7 +324,7 @@ export function planFromWords(text) {
     const usual = (t) => {
       const [when, value, times] = t.cover ? ["start", 0, 2] : USUAL[t.act];
       if (t.keep && spare(t) < 1) { banned.add(t.act); return true; } // 全部残すなら、使わない
-      return rule(when, value, t.act, t.keep ? spare(t) : ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true);
+      return rule(when, value, t.act, t.keep ? spare(t) : ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true, t.keep);
     };
     // 1つの行動を作戦に写す。写せなければ false（その区切りは unread になる）
     const apply = (t) => {
@@ -356,14 +357,14 @@ export function planFromWords(text) {
         if (!tool && act in STANCE) cond.passed = true;
         c = tool ? { name: "start", value: 0 } : null;
       }
-      if (c && c.name !== "start") return not ? !tool && act in OPPOSITE && rule(c.name, c.value, OPPOSITE[act], 1) : rule(c.name, c.value, act, times);
+      if (c && c.name !== "start") return not ? !tool && act in OPPOSITE && rule(c.name, c.value, OPPOSITE[act], 1) : rule(c.name, c.value, act, times, false, saved && t.keep);
       if (not || t.soft) {
         if (tool) banned.add(act);
         else if (act in STANCE) guess = /すぎ/.test(t.tail) || t.soft ? "balanced" : OPPOSITE[act] ?? guess;
         else if (OPPOSITE[act]) plan.formation = OPPOSITE[act];
         return true;
       }
-      if (tool) return c ? rule("start", 0, act, times) : usual(t);
+      if (tool) return c ? rule("start", 0, act, times, false, saved && t.keep) : usual(t);
       if (act in STANCE) return setStance(act);
       plan.formation = act;
       return true;

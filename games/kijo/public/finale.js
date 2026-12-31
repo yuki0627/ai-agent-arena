@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.min.js";
 
 import { DESKS } from "./shared/desks.js";
+import { SIDES } from "./shared/rules.js";
 import { PAINT } from "./toy.js";
 
 const PLACES = [[-0.05, 0.05], [0.07, 0.05], [-0.13, 0.0], [0.15, -0.01], [0.0, -0.09]]; // 旗のまわりの立ち位置（カメラから見て、右・手前）
@@ -53,7 +54,7 @@ export class Finale {
     this.history = stage.history.slice(); this.point = () => this.fall ?? stage.fell;
     // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
     // 同じ時に勝った側の兵士も倒れることがあるので、負けた側の兵士を選ぶ
-    const decisive = (e) => e[0] === "die" && (!winner || stage.units.get(e[1])?.side !== winner), frame = this.history.findLast((f) => f.events.some(decisive)), die = frame?.events.findLast(decisive), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
+    const decisive = (f) => f.events.findLast((e) => e[0] === "die" && (!winner || SIDES[f.units.find((u) => u[0] === e[1])?.[1]] !== winner)), frame = this.history.findLast(decisive), die = frame && decisive(frame), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
     if (die) { this.fall = spot(die[1]); this.by = die[3] ? spot(die[3]) : null; }
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     if (!wiped) return void this.cheer();

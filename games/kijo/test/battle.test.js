@@ -194,6 +194,16 @@ test("AI: だれも倒れない時間が続くと攻めを強め、だれかが�
   b.hurt(b.alive("orange")[0], 3, b.alive("blue")[0], 0, 1, "shot"); assert.equal(attack.push, 0);
 });
 
+test("AI: 「1つ残す」と書かれた道具は、ほかの決まりで使った分も数えて残す", () => {
+  const plan = planFromWords("撃たれたら手榴弾を1つ投げる。敵が近づいたら手榴弾を1つ残して投げる。");
+  let used = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const b = new Battle({ seed }), sides = [new Commander(b, "blue", plan), new Commander(b, "orange", DEFAULT_PLAN)], rule = plan.rules.findIndex((r) => r.keep);
+    while (!b.result) { const had = b.team.blue.items.frag, from = sides[0].log.length; for (const c of sides) c.step(); if (sides[0].log.slice(from).some((l) => l.rule === rule)) { used++; assert.ok(had > 1, "残り1つの時は、残すと書いた決まりでは投げない"); } b.step(); }
+  }
+  assert.ok(used > 0);
+});
+
 test("AI: 作戦に無い道具は使わず、動いた条件と時刻を残す", () => {
   const plan = { ...DEFAULT_PLAN, rules: [{ when: "start", value: 0, do: "wall", times: 1 }] }, battle = new Battle({ seed: 3 }), c = new Commander(battle, "blue", plan, SKILL.ai);
   while (!battle.result) { c.step(); battle.step(); }

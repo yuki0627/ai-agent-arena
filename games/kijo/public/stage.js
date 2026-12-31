@@ -66,7 +66,8 @@ export class Stage {
     this.onlay();
     loadTable(base, look).then((table) => {
       if (old()) return table.dispose();
-      this.table?.dispose(); this.table = table; this.field = new Battlefield(id); this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
+      this.table?.dispose(); this.table = table; this.field = new Battlefield(id); if (this.walls) this.applyWalls(this.walls); if (this.lesson) this.lesson.unit = null; // 待つ間に積まれた土のうを移し、練習の行き先は選び直す
+      this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
       lamp.color.set(look.sun[0]); lamp.intensity = look.sun[1]; lamp.angle = look.sun[2]; lamp.position.set(...look.lamp); lamp.target.position.set(...look.aim);
       lamp.shadow.camera.near = look.far[0]; lamp.shadow.camera.far = look.far[1]; lamp.shadow.camera.updateProjectionMatrix();
       hemi.color.set(look.hemi[0]); hemi.groundColor.set(look.hemi[1]); hemi.intensity = look.hemi[2];
@@ -77,9 +78,9 @@ export class Stage {
   }
   // 次の試合の戦場を、先に端末へ取っておく
   fetchDesk(id) {
-    if (this.fetched === id || this.desk === id) return;
-    this.fetched = id;
-    Promise.all(["desk.bin", "desk.jpg", "props.jpg", "night.jpg"].map((f) => fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }))).catch(() => { if (this.fetched === id) this.fetched = null; });
+    if (this.fetched?.id === id || this.desk === id) return;
+    const job = (this.fetched = { id }); // 取っている途中か、取り終えた戦場
+    Promise.all(["desk.bin", "desk.jpg", "props.jpg", "night.jpg"].map((f) => fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }))).catch(() => { if (this.fetched === job) this.fetched = null; });
   }
 
   async load() {
@@ -164,7 +165,7 @@ export class Stage {
     for (const g of this.nades.values()) this.gone(g);
     this.plans = []; this.blast = null; this.slowly = 0;
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
-    this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
+    this.walls = null; this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
 
   push(frame) {
@@ -192,7 +193,7 @@ export class Stage {
       }
       Object.assign(u, { st: state, post, hp, from: { x: u.x, z: u.z, y: u.y, yaw: u.yaw }, to: { x, z, y, yaw } });
     }
-    this.applyWalls(f.walls);
+    this.applyWalls(this.walls = f.walls);
     const seen = new Set();
     for (const [id, kind, s, x0, z0, x, z, t, fl, by] of f.nades) {
       seen.add(id);
@@ -377,7 +378,7 @@ export class Stage {
 
   // 初めての人への手本。まだ一度も動かしていない間、指が兵士を物の陰まで引っぱって見せる。lesson は room.js が { from: 始まった時刻 } を入れ、動かしたら消す
   drawLesson() {
-    if (!this.lesson || this.guide || this.armed || !this.last) return; // 道具を持っている間は「投げる場所を押す」の案内に譲る
+    if (!this.lesson || this.guide || this.armed || this.waiting || !this.last) return; // 道具を持っている間は「投げる場所を押す」の案内に譲る
     const mine = this.list(this.me), foes = this.list(SIDES.find((s) => s !== this.me));
     if (!mine.length || !foes.length) return;
     if (!this.lesson.unit || this.lesson.unit.dead) {

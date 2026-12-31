@@ -67,6 +67,7 @@ export class Commander {
   runRules() {
     for (const [i, r] of this.rules.entries()) {
       if (r.left <= 0 || this.battle.time < r.nextAt || !this.holds(r)) continue;
+      if (r.keep && this.battle.team[this.side].items[r.do] <= r.keep) continue; // ほかの決まりで使った分も数えて、残すと書かれた数は残す
       if (!this.act(r)) { r.nextAt = this.battle.time + 0.6; continue; } // 投げられる相手がいない等。少し待って見直す
       r.left--; r.nextAt = this.battle.time + GAP;
       this.log.push({ rule: i, at: Math.round(this.battle.time) });

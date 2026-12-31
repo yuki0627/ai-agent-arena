@@ -84,7 +84,9 @@ test("「1つ残す」は、道具ごとの数から残す分を引いた数ま�
   const times = (text, act) => planFromWords(text).rules.filter((r) => r.do === act).map((r) => r.times);
   assert.deepEqual(times("煙幕を1つ残す。", "smoke"), [1]); assert.deepEqual(times("煙幕を2つ残す。", "smoke"), []);
   assert.deepEqual(times("手榴弾を1つ残す。", "frag"), [2]); assert.deepEqual(times("手榴弾を3つ残す。", "frag"), []);
-  assert.deepEqual(times("敵が近づいたら手榴弾を1つ残して投げる。", "frag"), [2]);
+  const two = planFromWords("撃たれたら手榴弾を1つ投げる。敵が近づいたら手榴弾を1つ残して投げる。").rules.filter((r) => r.do === "frag");
+  assert.deepEqual(two.map((r) => [r.times, r.keep]), [[1, undefined], [2, 1]], "残す数は、決まりに付けて渡す");
+  assert.deepEqual(times("煙幕を2つ温存して、撃たれたら2つ使う。", "smoke"), [2], "その時が来たら、使ってよい");
 });
 
 test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字までで残す", () => {
