@@ -3,7 +3,7 @@
 // 使い方をそろえてあるので、呼ぶ側は変えなくてよい: el = 入切ボタン、play(lines, { cut }) = 順番に読む、hush() = 止める
 import { h } from "./util.js";
 
-const STALE_MS = 2500; // 前の文を待つうちに、これより古くなった文は読まない
+const STALE_MS = 1200; // 前の文を待つうちに、これより古くなった文は読まない（サーバーで待つ2秒は別）
 const synth = window.SpeechSynthesisUtterance ? window.speechSynthesis : null;
 
 // audience: 観戦画面なら true。会場で同じ声があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする

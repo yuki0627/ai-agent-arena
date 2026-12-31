@@ -31,7 +31,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 接続 ---------- */
   function connect() {
     // 鍵は URL に載せず、WebSocket のサブプロトコルで渡す
-    clearTimeout(waiting);
+    clearTimeout(waiting); voice.hush();
     const s = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`, ["kijo", `t.${token}`]));
     s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; } };
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else receive(JSON.parse(e.data)); };

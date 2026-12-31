@@ -36,16 +36,16 @@ test("人数の多い側が入れ替わった時だけ、逆転と読む", () =>
   assert.equal(see(5, ...kill("blue")), "die blue", "最初のリードは逆転ではない");
   assert.equal(see(15, ...kill("orange")), "die orange", "並んだだけでは逆転ではない");
   assert.equal(see(25, ...kill("orange")), "flip blue");
-  assert.equal(see(25.5, ...kill("blue", 2)), null, "前の文を読んでいる");
-  assert.equal(see(26, ...kill("orange")), null); assert.equal(see(28.4), null, "待つ間に並び直されたら、逆転とは読まない");
+  assert.equal(see(26.5, ...kill("blue", 2)), null, "前の文を読んでいる");
+  assert.equal(see(27, ...kill("orange")), null); assert.equal(see(28.4), null, "待つ間に並び直されたら、逆転とは読まない");
 });
 
 test("続けて起きたら大事な方だけを、前の文が終わってから読む。古くなったら読まない", () => {
   const { b, see, kill } = field();
   assert.equal(see(5, ["wall", 50, "blue"], ...kill("blue"), ["throw", 11, 99, "frag"]), "die blue");
-  assert.equal(see(5.1, ["throw", 1, 99, "frag"]), null); assert.equal(see(5.2, ["wall", 51, "orange"]), null);
+  assert.equal(see(6.1, ["throw", 1, 99, "frag"]), null); assert.equal(see(6.2, ["wall", 51, "orange"]), null);
   assert.equal(see(7.9), "frag blue", "土のうより手榴弾を残す");
-  assert.equal(see(8, ["wall", 52, "blue"]), null); assert.equal(see(12), null, "3秒より前の出来事は捨てる");
+  assert.equal(see(8, ["wall", 52, "blue"]), null); assert.equal(see(12), null, "2秒より前の出来事は捨てる");
   see(20, ["wall", 53, "blue"]); b.result = { winner: null };
   assert.equal(see(20.1), "draw both", "決着だけは、読んでいる途中でも出す");
 });
