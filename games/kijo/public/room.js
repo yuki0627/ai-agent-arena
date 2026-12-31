@@ -3,6 +3,7 @@ import { createAir } from "./air.js";
 import { answerBox, answerShow } from "./answer.js";
 import { BASE } from "./base.js";
 import { Control } from "./control.js";
+import { endingOf } from "./ending.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
@@ -54,6 +55,7 @@ export function enterRoom(root, roomId, role, token) {
     const now = performance.now(); if (now - coversAt < 200) return covers; coversAt = now;
     return (covers = [...root.querySelectorAll(".score, .share, .kills li, .act.show, .shout.show > *, .corner .seats, .caption:not([hidden])")].filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }).filter((r) => r[2] && r[3]));
   };
+  new ResizeObserver(() => { stage.brim = H.top.querySelector(".share").getBoundingClientRect().bottom; }).observe(H.top.querySelector(".score"));
   let standing = 0; // いま残っている、両軍の兵士の数
   stage.onevent = (name, e) => H.event(name, e, stage);
   stage.onframe = (f) => {
@@ -297,7 +299,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 結果 ---------- */
   // 決着の場面（finale.js）を見せてから、結果の紙を出す。開き直した時は、すぐに紙を出す
   function result(short) {
-    const { last } = view, won = last.winner, tone = won ?? "gold";
+    const { last } = view, won = last.winner, tone = won ?? "gold", ending = endingOf(last, view.matchNo);
     const again = h("button", { type: "button", class: "btn go big", onclick: () => act(again, () => call("rematch")) }, againLabel(view, me));
     const edit = h("button", { type: "button", class: "btn big", onclick: () => act(edit, () => call("rematch", { edit: true })) }, !me ? "準備に戻る" : view.sides[me].kind === "ai" ? "作戦を変える" : "設定を変える");
     const same = h("button", { type: "button", class: "btn small", onclick: () => act(same, () => call("rematch", { stay: true })) }, "この相手ともう一度"), stay = () => same;
@@ -306,7 +308,7 @@ export function enterRoom(root, roomId, role, token) {
     const watch = () => {
       if (reel || root.dataset.scene !== "card") return;
       root.dataset.scene = "answer"; panel.hidden = true; H.quiet();
-      reel = answerShow({ view, stage, done: () => { reel = null; if (view.phase !== "over") return; stage.show("end", { short: true, winner: won, say() {}, done: () => { root.dataset.scene = "card"; panel.hidden = false; } }); } });
+      reel = answerShow({ view, stage, done: () => { reel = null; if (view.phase !== "over") return; stage.show("end", { short: true, winner: won, ending, say() {}, done: () => { root.dataset.scene = "card"; panel.hidden = false; } }); } });
       root.append(reel.el);
     };
     const answer = answerBox({ press: (b) => act(b, () => call("reveal")), watch: me ? null : watch });
@@ -315,13 +317,14 @@ export function enterRoom(root, roomId, role, token) {
     const el = resultCard(view, me, { again, edit, stay, roomId, answer: answer.el, fans: crowd?.list, seats: spot.el });
     const say = (scene) => {
       root.dataset.scene = scene;
+      drop(); if (!closing) H.caption(null); // 決着の前の字幕と、出すのを待っていた物は、残さない
       if (scene === "decided") { H.quiet(); setTimeout(() => { if (root.dataset.scene === "decided") H.big("決着！", { tone: "huge", weight: 20, seconds: 1.3 }); }, 1000); } // 倒れる所を見せてから出す
-      else if (scene === "winner") { bgm.level(1); H.quiet(); H.big(titleOf(view, me), { sub: !won ? "" : me ? (won === me ? `${view.sides[me].name}、見事な勝利` : `${view.sides[won].name}の勝ち`) : `${Math.round(last.time)}秒の戦い`, tone: `huge ${tone}`, weight: 21, seconds: 5 }); sounds.rise(); sounds.play(!won ? "draw" : !me || won === me ? "win" : "lose", { delay: 1.2 }); }
+      else if (scene === "winner") { bgm.level(1); H.quiet(); H.big(titleOf(view, me), { sub: ending?.line ?? "", tone: `huge ${tone}`, weight: 21, seconds: 5 }); sounds.rise(); sounds.play(!won ? "draw" : !me || won === me ? "win" : "lose", { delay: 1.2 }); }
     };
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
     const done = () => { root.dataset.scene = "card"; bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
     return {
-      el, short, say, done, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
+      el, short, say, done, ending, winner: won, again: view.tricks.again, wiped: last.reason === "wipeout",
       leave() { reel?.end(); },
       update() { spot.update(); answer.update(view); if (view.answer?.texts && !opened) { opened = true; if (!me) watch(); } },
     };

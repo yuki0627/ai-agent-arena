@@ -187,7 +187,10 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .rivals { width: min(900px, calc(100% - 24px)); margin: 0 auto; scroll-margin-top: 16px; } .rivals h2 { display: flex; justify-content: space-between; align-items: baseline; } .rivals ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-top: 12px; padding: 0; list-style: none; }
 .rivals .way { display: grid; gap: 6px; width: 100%; padding: 12px 14px; border: 2px solid var(--rule); border-radius: 8px; background: #fffdf7; color: var(--ink); text-align: left; } .rivals .way:hover { background: #fff3d6; }
 .ladder p { line-height: 1.45; } .ladder p b { margin-right: 10px; font-weight: 900; } .ladder p span { display: inline-block; color: var(--mute); font-size: .92rem; }
-.shout.huge { top: 15%; } [data-scene="winner"] .shout.huge { top: auto; bottom: 9%; } [data-scene="winner"] .caption { visibility: hidden; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
+.shout.huge { top: 15%; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
+/* 勝ち名乗り。旗は真ん中から右、兵士は下にいるので、左上の空いた所に置く。縦長の画面では、旗の上に置く */
+.room[data-scene="winner"] .shout.huge { top: 12dvh; left: 3.5vw; right: 52vw; padding: 0; justify-items: start; text-align: left; } .room[data-scene="winner"] .shout.huge b { font-size: min(8.5vw, 44vw / var(--n, 6), 17dvh); white-space: nowrap; }
+@media (max-aspect-ratio: 1/1) { .room[data-scene="winner"] .shout.huge { top: 7.5dvh; left: 0; right: 0; justify-items: center; text-align: center; } .room[data-scene="winner"] .shout.huge b { font-size: min(12vw, 90vw / var(--n, 6), 5.5dvh); } .room[data-scene="winner"] .shout.huge span { font-size: min(1rem, 2dvh); } }
 .room:not(.spectator) .shout:not(.huge) { top: 20%; } .room:not(.spectator) .shout:not(.huge) b { font-size: clamp(2rem, 9vw, 4rem); }
 
 .bottom { position: absolute; inset: auto 0 0; z-index: 3; padding: 26px var(--edge) calc(56px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; gap: 8px; background: linear-gradient(transparent, #0b1014b3 60%); pointer-events: none; transition: opacity .3s; }
@@ -245,8 +248,9 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }
 @media (min-width: 900px) and (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .caption { top: 21dvh; } .room:not(.spectator) .shout:not(.huge) { top: 28%; } } /* 優勢の帯と重ねない */
-.room:not(.spectator):is([data-scene="decided"], [data-scene="replay"]) .caption { top: auto; bottom: 12dvh; } /* 「決着！」の文字と重ねない */
-.spectator:is([data-scene="decided"], [data-scene="replay"]) .caption { position: fixed; top: auto; bottom: 9dvh; margin: 0; }
+/* 決着の後は、最後の一言を、下の帯のすぐ上に出し続ける。結果の紙が出たら、紙の左の空いた所へ移す。空いた所の無い画面では、引っこめる */
+.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .caption { position: fixed; left: 50%; top: auto; bottom: 8dvh; margin: 0; transform: translateX(-50%); width: max-content; max-width: min(calc(100% - 20px), 24em); }
+.room[data-scene="card"] .caption { left: 25%; max-width: 44vw; } @media (max-width: 999px) { .room[data-scene="card"] .caption { visibility: hidden; } .room[data-scene="winner"] .caption { bottom: 14dvh; } } /* 「結果へ」のボタンの上 */
 .room:not(.spectator) .kills { display: none; }
 .room:not(.spectator) .countdown { padding-bottom: 31dvh; }
 

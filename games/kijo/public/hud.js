@@ -39,7 +39,7 @@ export function hud({ me, sounds, onarm }) {
   function big(text, { sub = "", tone = "", weight = 1, seconds = 1.5 } = {}) {
     if (weight < rank) return;
     rank = weight; shoutText.textContent = text; shoutSub.textContent = sub;
-    shout.className = `shout ${tone}`; restart(shout, "show");
+    shout.className = `shout ${tone}`; shout.style.setProperty("--n", [...text].length); restart(shout, "show"); // --n: 勝ち名乗りの文字を、幅に収まる大きさにする
     after("shout", seconds * 1000, () => { rank = 0; shout.className = "shout"; });
   }
   const quiet = () => { clearTimeout(timers.shout); rank = 0; shout.className = "shout"; };

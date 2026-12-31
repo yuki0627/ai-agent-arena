@@ -1,6 +1,7 @@
 // カメラ係。対戦する人の画面では、いつも同じ位置から机を見下ろす。
 // 観戦の画面では、戦っている所を追い、倒れた・爆発した瞬間に寄る。試合の始まりと決着は、どちらの画面でも動く。
 import * as T from "./vendor/three.module.min.js";
+import { facing } from "./ending.js";
 import { Reel } from "./reel.js";
 import { FOCAL } from "./shared/view.js";
 
@@ -8,6 +9,7 @@ const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * M
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
 const MIDDLE = { x: 0, z: -1.05 }, TILTS = [0.42, 0.7, 1.05, 1.7, 2.8]; // TILTS = 見下ろす角度（高さ÷横の距離）の候補
 const BIG = 0.27; // 倒れる兵士の背の高さが、画面の高さのこれより小さくなるなら、撃った兵士は一緒に入れない
+export const CHEER = 3.8; // 旗の場面の長さ（秒）
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
 // いちばん離れている2人。この2人が入れば、間の全員が入る
 function ends(list) {
@@ -170,8 +172,8 @@ export class Director {
       return { ...g, fov: g.fov - Math.min(t, 3) * 1.2, quick: body ? 4 : 2.6, free: true, cut: first && (again || this.eye.distanceTo(V.set(...g.eye)) > 0.3) };
     }
     if (this.mode === "cheer") { // 結果の紙が出たら（aside）、紙に隠れない所へ兵士を寄せる
-      const p = this.info.point, a = p.face + Math.sin(t * 0.13) * 0.22, wide = aspect > 1, d = (0.80 - Math.min(t, 6) * 0.02) * tall * (this.aside && !wide ? 1.3 : 1), right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.16 : 0.2;
-      return { eye: [p.x + Math.cos(a) * d + Math.sin(a) * right, 0.20, p.z + Math.sin(a) * d - Math.cos(a) * right], at: [p.x + Math.sin(a) * right, low, p.z - Math.cos(a) * right], fov: 40, cut: first };
+      const { point: p, look: l, flip } = this.info, wide = aspect > 1, a = facing(p, l, flip, ease(Math.min(1, t / CHEER))) + Math.sin(t * 0.13) * 0.06, d = this.aside && !wide ? 1.9 : Math.max(l.far - Math.min(t, 6) * l.push, this.aside ? 0.8 : 0) * tall, right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.24 : l.at;
+      return { eye: [p.x + Math.cos(a) * d + Math.sin(a) * right, wide ? l.up : this.aside ? 0.42 : l.up * 1.5, p.z + Math.sin(a) * d - Math.cos(a) * right], at: [p.x + Math.sin(a) * right, low, p.z - Math.cos(a) * right], fov: 40, cut: first };
     }
     if (this.mode === "orbit") { const a = 0.3 + (this.calm ? 0 : Math.sin(t * 0.06) * 0.5); return { eye: [Math.cos(a) * 1.35 * tall, 0.55 * tall, -1.1 + Math.sin(a) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40, cut: first }; }
     if (!this.live) return this.home(aspect);
