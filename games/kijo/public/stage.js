@@ -295,7 +295,7 @@ export class Stage {
   }
 
   play(e) {
-    const [name, id, ...a] = e, u = this.units.get(id), fx = this.fx;
+    const [name, id, ...a] = e, u = this.units.get(id), fx = this.fx; let plan = name === "back" ? this.saving : null; // plan: この出来事を映すカメラの予定
     if (name === "back" && u?.dead) this.revive(u); // 戻ったのと同じ場面で、また倒れた時
     if (this.quietly && name !== "die") return;
     if (name === "shot" && u) {
@@ -319,9 +319,9 @@ export class Stage {
     else if (name === "boom") { this.blast = { x: a[0], z: a[1], at: this.now }; for (const q of this.units.values()) if (q.dead && q.fellAt > this.now - 0.15) this.fling(q); fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.cue({ x: a[0], z: a[1] }, 2, 1.4); }
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
     else if (name === "back" && u) { this.sounds.step(fx.pan(u)); for (let i = 0; i < 8; i++) { const r = (i / 8) * 6.28; fx.puff({ x: u.x, y: 0.01, z: u.z, vx: Math.cos(r) * 0.16, vy: 0.03, vz: Math.sin(r) * 0.16, s: 0.01, gs: 0.06, a: 0.4, life: 0.5, c: [0.78, 0.73, 0.66] }); } } // 置かれた所の、小さなほこり
-    else if (name === "shadow") { const q = this.drops.items.get(id); if (q) { const to = { x: q.x, z: q.z }; this.director.follow(() => to, to, 5, DROP.warn + 1.2, 1.25); this.sounds.play("throw", { pan: fx.pan(q) }); } }
+    else if (name === "shadow") { const q = this.drops.items.get(id); if (q) { const to = { x: q.x, z: q.z }; this.director.follow((plan = { point: () => to, to, peak: q.at, until: q.at + 1.2, back: () => 1.25, sharp: true })); this.sounds.play("throw", { pan: fx.pan(q) }); } }
     else if (name === "crumble") { const w = this.field.walls.find((q) => q.id === id); if (w) fx.crumble(w, a[0]); }
-    if (!this.replaying && !this.finale) this.onevent(name, { unit: u, args: a, id });
+    if (!this.replaying && !this.finale) this.director.tell(plan, () => this.onevent(name, { unit: u, args: a, id }));
   }
 
   // 倒れた兵士が、ピンセットで戻った。倒れた時に付けた物を全部外し、置かれた所から始める
@@ -333,9 +333,8 @@ export class Stage {
   }
   // ピンセットが倒れた兵士の上に来た。人数が動いた一発を見せ終わってから、カメラを向けて知らせる（tweezers.js が呼ぶ）
   lifting(u) {
-    const { x, z } = this.tweezers.rec;
-    this.director.follow(() => this.tweezers.look(), { x, z }, 5, 4.5, 2.1); // 最後の1人になった時の寄り（4）より先に見せる
-    if (!this.replaying && !this.finale) this.onevent("lift", { unit: u, args: [], id: u.id });
+    this.director.follow((this.saving = { from: { x: u.x, z: u.z }, ...this.tweezers.plan() }));
+    if (!this.replaying && !this.finale) this.director.tell(this.saving, () => this.onevent("lift", { unit: u, args: [], id: u.id }));
   }
 
   // 手榴弾で倒れた兵士は、おもちゃの兵士らしく宙を舞う。絵だけの動きで、勝ち負けには関わらない

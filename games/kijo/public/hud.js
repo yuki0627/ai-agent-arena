@@ -156,7 +156,7 @@ export function hud({ me, sounds, onarm }) {
       else if (name === "lift" && unit) { big("ピンセット救助！", { sub: me ? (unit.side === me ? `味方の${unit.number}番を助けに来た` : `敵の${unit.number}番を助けに来た`) : `${SIDE_NAME[unit.side]}${unit.number}番を助けに来た`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.rule(); }
       else if (name === "back" && unit) { big(`${SIDE_NAME[unit.side]}${unit.number}番が復帰！`, { sub: `ピンセット救助。体力${unit.hp}から再開`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.ready(); }
       else if (name === "vote") big("机に何を落とす？", { sub: me ? "観客がスマホで選んでいます" : "スマホで選んでください", tone: "gold", weight: 3, seconds: 2.6 });
-      else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 5, seconds: 2.4 }); if (me) sounds.warn(); }
+      else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 6, seconds: 2.4 }); if (me) sounds.warn(); }
       else if (name === "die" && unit) fell(unit, args[1], stage);
     },
   };
