@@ -129,7 +129,7 @@ export class CrowdRoom extends DurableObject {
     this.changed(true); return this.status();
   }
 
-  // 声援のボタンを出す。null で片付ける。options は応援する相手、words は送れる言葉。of に ask の id を書くと、その時に選んだ相手だけを応援できる
+  // 声援のボタンを出す。null で片付ける。options は応援する相手、words は送れる言葉。of に ask の id を書くと、その時に選んだ相手だけを応援できる。except は送れない人（admit に渡した who）
   async cheer(pad) {
     if (!this.meta) return null;
     this.meta.cheer = padOf(pad); this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
@@ -240,6 +240,7 @@ export class CrowdRoom extends DurableObject {
   // hits は { 言葉の番号: 押した数 }。画面が2秒ぶんをまとめて送ってくる
   shout(p, { id, option, hits }) {
     const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
+    if (pad.except?.includes(p.who)) return;
     if (pad.of && (!this.canCheer() || this.polls.get(pad.of).picks.get(p.id) !== option)) return;
     pad.words.forEach((_, word) => {
       const n = Number.isInteger(hits[word]) && hits[word] > 0 ? this.allow(`cheer ${p.id}`, CHEERS, hits[word]) : 0; if (!n) return;
@@ -281,7 +282,8 @@ export class CrowdRoom extends DurableObject {
   }
   // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
   viewOf(me) {
-    const here = this.here(), { title, join } = this.meta, cheer = this.meta.cheer && this.canCheer() ? this.meta.cheer : null, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
+    const { except, ...pad } = this.meta.cheer ?? {}, cheer = pad.id && this.canCheer() && !(me && except?.includes(me.who)) ? pad : null; // 送れない人には、ボタンを出さない。except の中身は、だれにも見せない
+    const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
     if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.polls.get(cheer.of)?.picks.get(me.id) ?? null : null } };
     // 名札。いま見ている人と、もう答えた人
     const done = new Set([...(view.poll?.done ?? []), ...(view.stay?.done ?? [])]);

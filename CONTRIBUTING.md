@@ -270,7 +270,7 @@ await crowd.best(1);                                       // [{ name, score, be
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
-| `cheer({ id, title, options, words, of })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`cheer(null)` で片付ける |
+| `cheer({ id, title, options, words, of, except })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`except` は送れない人（`admit` の `who` の配列。その人にはボタンも出ない）。`cheer(null)` で片付ける |
 | `tell(text, { poll, pick, buzz })` | スマホに短い知らせを出す。`poll` と `pick` で、その答えを選んだ人だけに届く |
 | `admit({ who, name })` | 出場者を入れる。`{ id, key }` を返すので、`key` は**その人の画面だけ**に渡す |
 | `best(n)`・`reset()`・`status()` | 点の多い人／点と答えを消す（名前は残る）／`{ here, total }` |

@@ -25,5 +25,5 @@ export function padOf(pad) {
   if (!pad) return null;
   const words = (pad.words ?? ["応援する"]).map((x) => cut(x, LIMITS.label));
   if (!words.length || words.length > LIMITS.words || words.some((x) => !x)) throw new TypeError(`観客席: words は1〜${LIMITS.words}個の短い言葉です`);
-  return { id: idOf(pad.id), title: cut(pad.title, LIMITS.title), options: optionsOf(pad.options), words, of: pad.of == null ? null : idOf(pad.of) };
+  return { id: idOf(pad.id), title: cut(pad.title, LIMITS.title), options: optionsOf(pad.options), words, of: pad.of == null ? null : idOf(pad.of), except: (pad.except ?? []).map(String) };
 }

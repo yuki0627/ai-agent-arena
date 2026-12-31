@@ -96,6 +96,11 @@ t("声援: 応援先を替えたら、まだ送っていない前の声援は捨
   const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), tv = await c.screen(), pad = (id) => c.crowd.cheer({ id, title: "応援", options: YESNO, words: ["いけー！"] }), cheer = (id) => c.say(p, { type: "cheer", id, option: "lie", hits: { 0: 1 } });
   await pad("one"); await cheer("one"); c.tick(200); await pad("two"); await cheer("two"); c.tick(100); a.equal(c.last(tv, "cheer"), undefined, "前の時計で早く送らない"); c.tick(200); a.deepEqual(tv.received.filter((m) => m.type === "cheer").map((m) => [m.id, m.from[0].n]), [["two", 1]]);
 });
+t("声援: except の人にはボタンを出さず、通信だけを送っても会場に届かない。だれを除いたかは見せない。外せばまた送れる", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const me = await c.crowd.admit({ who: "p-secret", name: "出場者" }), p = await c.open({ role: "phone", key: me.key }), guest = await c.phone(1), tv = await c.screen(), pad = (x) => c.crowd.cheer({ id: "go", title: "応援", options: YESNO, words: ["いけー！"], ...x }), send = (ws) => c.say(ws, { type: "cheer", id: "go", option: "lie", hits: { 0: 1 } }), from = () => c.last(tv, "cheer")?.from.map((x) => x.id);
+  await pad({ except: ["p-secret"] }); a.deepEqual([c.view(p).cheer, c.view(guest).cheer.id], [null, "go"]); await send(p); c.tick(300); a.equal(from(), undefined); await send(guest); c.tick(300); a.deepEqual(from(), [2]);
+  a.equal(JSON.stringify([guest.received, p.received]).includes("p-secret"), false); a.equal("except" in c.view(tv).cheer, false); c.restart(); await send(p); c.tick(300); a.deepEqual(from(), [2], "休止の後も残る"); await pad(); a.equal(c.view(p).cheer.id, "go"); await send(p); c.tick(300); a.deepEqual(from(), [1]);
+});
 t("名前: 長さをそろえ、重なれば番号を付け、向きを変える文字は落とす。空ならゲスト", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const names = ["あいうえおかきくけこさし", "あいうえおかきくけこ", "", "\u202eabc\n d"], ws = []; for (const [i, n] of names.entries()) ws.push(await c.phone(i, n));
   a.deepEqual(ws.map((x) => c.view(x).me.name), ["あいうえおかきくけこ", "あいうえおかきくけ2", "ゲスト3", "abc d"]); await c.say(ws[2], { type: "name", name: "abc d" }); a.equal(c.view(ws[2]).me.name, "abc d2");
