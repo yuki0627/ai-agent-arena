@@ -138,9 +138,14 @@ t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰
   await r.run("start", host); a.equal((await r.post("guess", ps[out[0]], { id: four[1] })).status, 409); a.equal((await r.view(ps[out[0]])).me.hits, null);
   await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
 });
-t("人気賞の投票中は、優勝者も合計も、誰の画面にも出ない", async () => {
-  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; await r.run("start", host);
-  for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
+t("決勝の最後の戦いから投票が終わるまで、優勝者も合計も、誰の画面にも出ない。決勝の紹介は、修正の間に決まっている", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; await r.run("start", host); let checked = 0;
+  for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
+    if (v.phase === "result" && v.match.id === "final-0-2") { checked++; for (const k of [host, p, r.tokens.watch]) a.deepEqual((await r.view(k)).cup.final, []); }
+    if (v.phase === "edit") a.ok(r.entry.obj.room.cup.matches[r.entry.obj.room.cup.at + 1]);
+    v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
+  }
+  a.equal(checked, 1);
   for (const k of [host, p, r.tokens.watch]) { const { cup } = await r.view(k); a.equal(cup.champion, undefined); a.deepEqual(cup.final, []); }
   await r.run("next", host); const { cup } = await r.view(r.tokens.watch); a.ok(cup.champion); a.equal(cup.final.length, 4);
 });

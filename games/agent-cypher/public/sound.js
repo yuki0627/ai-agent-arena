@@ -11,8 +11,9 @@ const EACH = { gun: [90, 2, 180], "gun-heavy": [90, 2, 220], hit: [100, 2, 150],
 const SCENE = { draw: "reveal", table: "reveal", result: "result", edit: "bell", vote: "bell", champion: "champion" }; // 場面が変わった時の音
 const MUSIC = { battle: "battle", champion: null }; // 書いていない場面は lobby
 
-let sfx = null;
+let sfx = null, music = null;
 const last = {}, live = {};
+export const mood = (n) => music?.layer(n); // 戦いの曲の厚さ。0 = 決着、1 = 始まり、2 = 円が縮む、3 = 残り2機
 export function play(name, { pan = 0, gain = 1 } = {}) {
   if (!sfx || document.hidden) return false;
   const [every, most, length] = EACH[name] ?? OTHER, now = performance.now();
@@ -27,11 +28,12 @@ export const silent = () => !navigator.userActivation?.hasBeenActive;
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
 export function soundPanel(loud) {
   sfx = createSfx({ base: `${BASE}/sfx/`, audience: loud, synth: SYNTH });
-  const music = createMusic(), state = () => { const on = sfx.el.querySelector("button")?.getAttribute("aria-pressed") === "true"; return on ? Number(sfx.el.querySelector("input")?.value ?? 70) / 100 : 0; };
+  music = createMusic(); const state = () => { const on = sfx.el.querySelector("button")?.getAttribute("aria-pressed") === "true"; return on ? Number(sfx.el.querySelector("input")?.value ?? 70) / 100 : 0; };
   let step = null, count = 0, song = "lobby"; const sync = () => music.set(loud ? song : null, state());
   for (const type of ["click", "keydown", "input"]) addEventListener(type, () => setTimeout(sync)); // 入切と音量を、曲にも合わせる
   return {
     el: h("div", { class: "sounds" }, sfx.el),
+    end() { song = null; sync(); sfx.stop(); }, // 部屋がなくなった時
     // 部屋の様子が届くたびに呼ぶ
     scene(v) {
       if (v.phase === "lobby" && step === v.step && v.count > count) play("join");

@@ -35,6 +35,7 @@ t("言葉の一致: 条件を読み取れない文は「いつでも」にせず
   const { rules, missed } = readWords("気分が乗ったらミサイルを撃つ。敵が近ければ格闘する。やばくなったら逃げる");
   a.deepEqual(rules.map((r) => r.do), ["melee", "retreat"]); a.equal(rules[1].when[0].kind, "hp_below"); a.equal(missed.length, 1); a.match(missed[0], /気分が乗ったら/);
   a.deepEqual(readWords("敵が近ければ格闘する。無理なら撃つ").missed, []);
+  const many = readWords(Array.from({ length: 12 }, (_, i) => `HPが${20 + i}以下なら逃げる`).join("。")); a.equal(many.rules.length, 10); a.equal(many.missed.length, 2);
 });
 t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、余計な項目は残さない", () => {
   const got = cleanRules([

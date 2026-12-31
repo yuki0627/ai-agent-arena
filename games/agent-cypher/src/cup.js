@@ -73,18 +73,18 @@ export function advance(cup, phase, rnd) {
     const { kind } = cup.table; 
     if (kind === "group" && m.group < 4) { cup.table = null; cup.at++; return { phase: "ready" }; }
     if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
-    if (kind === "qualified") { cup.table = null; return { phase: "edit", who: cup.semis }; }
-    cup.table = null; return { phase: "edit", who: cup.finalists };
-  }
-  if (phase === "edit") {
-    if (m.stage === "qual" && m.round === 1) { // 準決勝の前
+    // 次の戦いの4機は、修正が始まる時に決める。修正の60秒の間に、紹介の声を作っておける
+    if (kind === "qualified") {
       for (const g of [0, 1]) cup.matches.push(make("semi", g, 0, cup.semis.slice(g * 4, g * 4 + 4), [0, 1, 2, 3]));
-    } else if (m.stage === "semi") { // 決勝の前。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
+      cup.table = null; return { phase: "edit", who: cup.semis };
+    }
+    if (kind === "finalists") { // 最初の位置は抽選で、次の戦いからは時計回りに1つずつ
       const four = shuffle(cup.finalists, rnd);
       for (const r of [0, 1, 2]) cup.matches.push(make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
+      cup.table = null; return { phase: "edit", who: cup.finalists };
     }
-    cup.at++; return { phase: "ready" };
   }
+  if (phase === "edit") { cup.at++; return { phase: "ready" }; }
   throw new Error(`advance: ${phase}`);
 }
 

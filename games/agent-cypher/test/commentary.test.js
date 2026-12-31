@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { mock } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
-import { POOL, battleCues, resultCue, speakMs } from "../src/commentary.js";
+import { POOL, battleCues, resultCue, speakMs, spoken } from "../src/commentary.js";
 import { simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { INTRO_MS, fightMs, msAt, showMs, tickAt } from "../public/timeline.js";
@@ -24,8 +24,10 @@ t("実況: 100戦のどれでも、開始・決着・勝者があり、時刻の
     a.ok(!texts(cues.slice(0, -1)).some((x) => x.includes("勝者"))); a.ok(texts(cues).filter((x) => x.includes("あとがない")).length <= 2); a.equal(new Set(cues.flatMap((c) => c.lines.map((l) => l.id))).size, texts(cues).length);
     for (const c of cues) { const m = c.lines[0].id.match(/-out(\d+)$/); if (m) a.ok(c.at >= msAt(r, +m[1]) - 1); }
   }
+  const calm = { ...practiceBot(1), rules: [{ when: [{ kind: "near_edge" }], do: "return_zone" }, { when: [{ kind: "always" }], do: "wait" }] }; for (const c of battleCues(simulate([calm, calm, calm, calm], 3), 1, NAMES)) for (const l of c.lines) kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); // 90秒まで続く試合
   for (const k of ["open", "go", "first", "big", "out", "soon", "zone", "low", "hurry", "finish"]) a.ok(kinds.has(k), k); a.ok(total / 100 >= 7);
 });
+t("実況: 1文字が何文字にも伸びる名前でも、読む長さは増えない", () => { a.ok([...spoken("㍿".repeat(12))].length <= 16); a.equal(spoken("アオイ"), "アオイ"); a.equal(spoken("!!!", "fox"), "フォックス"); });
 t("実況: 同じ戦いなら同じ文。残り2機の時は一騎打ちを伝える。1位と2位は名前で読む", () => {
   const r = fight(1); a.deepEqual(battleCues(r, 1, NAMES), battleCues(r, 1, NAMES));
   let duel = 0; for (let i = 0; i < 60; i++) duel += texts(battleCues(fight(i), i, NAMES)).some((x) => POOL.duel.includes(x)); a.ok(duel >= 30, `${duel}`);

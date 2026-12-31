@@ -1,10 +1,10 @@
 // 対戦の画面。サーバーが作った記録を、開始時刻からの経過に合わせて描く。
 // どの瞬間も「記録と時刻」だけから描くので、途中から開いても、ゆっくり再生しても、同じ絵になる。
 import { ACT, RULE, TICK, TUNE, WALLS, zoneRadius } from "./engine.js";
-import { stackLabels } from "./labels.js";
+import { spreadBodies, stackLabels } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
-import { play } from "./sound.js";
+import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
 import { INTRO_MS, fightMs, tickAt } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
@@ -32,8 +32,9 @@ async function sprite(type, pose, color) {
       for (let j = 0; j < 3; j++) p[i + j] = clamp(to[j] * k * (1 - w) + 255 * k * w, 0, 255);
     }
     x.putImageData(d, 0, 0);
-    const y = white.getContext("2d"); y.drawImage(c, 0, 0); y.globalCompositeOperation = "source-in"; y.fillStyle = "#fff"; y.fillRect(0, 0, c.width, c.width);
-    return { c, white };
+    const dark = document.createElement("canvas"); dark.width = dark.height = c.width;
+    for (const [to2, fill] of [[white, "#fff"], [dark, "#0c0c10"]]) { const y = to2.getContext("2d"); y.drawImage(c, 0, 0); y.globalCompositeOperation = "source-in"; y.fillStyle = fill; y.fillRect(0, 0, c.width, c.width); }
+    return { c, white, dark };
   })();
   tinted.set(key, work); return work;
 }
@@ -60,6 +61,7 @@ function reader(rec) {
 }
 
 /* ---------- 画面 ---------- */
+const STILL = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 }; // 動きを減らす設定の時
 // roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
 export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd }) {
   const read = reader(rec), quiet = calm(), ev = rec.events, shots = ev.filter((e) => e.type === "shot").map((e) => ({ t: e.t, ...e.shot }));
@@ -87,7 +89,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote), feed, cut, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   const planRows = me >= 0 && roster[me].rules ? roster[me].rules.map((t, i) => h("li", {}, h("b", {}, i + 1), h("span", {}, t))) : null, std = planRows && h("li", { class: "std" }, h("b", {}, "他"), h("span", {}, "どの行にも当てはまらない時の、標準の動き"));
-  const fell = h("p", { class: "fell" }, h("b", {}, "あなたは脱落"), myEnd && (myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`)); if (myEnd) root.firstChild.after(fell);
+  const fell = h("p", { class: "fell" }, ""); if (me >= 0) root.firstChild.after(fell); // 中身は、脱落した時に初めて書く
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
 
   const size = () => { const b = cv.getBoundingClientRect(); D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
@@ -105,13 +107,31 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   }
 
   // 近づいた機体の名札が重ならないよう、奥の機体の名札を上へずらす。前後の時刻の平均なので、急には動かない
+  const from = [-4, -2, 0, 2, 4], alive4 = (u) => roster.map((_, i) => ({ i, b: read.bot(i, u) })).filter((p) => !p.b.dead);
+  const apart = (t) => { const sum = roster.map(() => 0); for (const d of from) spreadBodies(alive4(clamp(t + d, 0, rec.ticks)).map((p) => ({ i: p.i, x: p.b.x, y: p.b.y })), 4.2, roster.length).forEach((v, i) => { sum[i] += v / from.length; }); return sum; };
   function lifts(t, k, wide, tall) {
-    const sum = roster.map(() => 0), from = [-4, -2, 0, 2, 4];
+    const sum = roster.map(() => 0);
     for (const d of from) {
-      const u = clamp(t + d, 0, rec.ticks), list = roster.map((_, i) => ({ i, b: read.bot(i, u) })).filter((p) => !p.b.dead).map((p) => ({ i: p.i, x: p.b.x * k, y: p.b.y * k * TILT }));
+      const u = clamp(t + d, 0, rec.ticks), aside = apart(u), list = alive4(u).map((p) => ({ i: p.i, x: (p.b.x + aside[p.i]) * k, y: p.b.y * k * TILT }));
       stackLabels(list, wide, tall).forEach((v, i) => { sum[i] += v; });
     }
     return sum.map((v) => v / from.length);
+  }
+
+  // 体の重さ。殴る前に溜め、振り抜いて戻る。殴られたら後ろへ弾かれ、撃ったら反動で下がり、倒れる時は跳ねて落ちる
+  function motion(i, b, t, swing, falling) {
+    const m = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 };
+    if (falling < 12) { const f = falling / 12; m.up = Math.abs(Math.sin(f * Math.PI * 2)) * 1.7 * (1 - f); m.turn = -b.dir * 0.5 * Math.max(0, 1 - f * 1.6); }
+    if (b.dead) return m;
+    if (swing) {
+      const d = t - swing.t;
+      if (d < 0) { const f = (d + 4) / 4; m.x = -b.dir * 0.9 * f; m.turn = -b.dir * 0.14 * f; m.wide = 1 + 0.07 * f; m.tall = 1 - 0.09 * f; }
+      else { const f = d < 1.6 ? d / 1.6 : 1 - (d - 1.6) / 5.4; m.x = b.dir * 2 * f; m.turn = b.dir * 0.16 * f; m.wide = 1 + 0.1 * f; m.tall = 1 - 0.05 * f; }
+    }
+    const e = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9);
+    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
+    const s = shots.findLast((q) => q.by === i && t >= q.t && t < q.t + 3); if (s) m.x -= b.dir * (s.kind === "missile" ? 0.8 : 0.25) * (1 - (t - s.t) / 3);
+    return m;
   }
 
   function draw(t, ms) {
@@ -146,17 +166,20 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     }]);
     if (itemOn) jobs.push([0, () => { const s = K * 1.15, yy = Y(0) - K * (1.7 + (quiet ? 0 : Math.sin(t / 5) * 0.25)); x.fillStyle = "#7fe0ae"; x.strokeStyle = INK; x.lineWidth = K * 0.22; x.beginPath(); const c = X(0), q = s * 0.36; for (const [a, b] of [[-q, -s], [q, -s], [q, -q], [s, -q], [s, q], [q, q], [q, s], [-q, s], [-q, q], [-s, q], [-s, -q], [-q, -q]]) x.lineTo(c + a, yy + b); x.closePath(); x.stroke(); x.fill(); }]);
 
-    const S = 8.4 * K, state = roster.map((_, i) => read.bot(i, t));
+    // 格闘が当たった瞬間は、当てた側も受けた側も0.1秒だけ止め、すぐ追いつかせる。手応えを出すための見せ方で、記録は変えない
+    const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => q.kind === "melee" && (q.by === i || q.to === i) && t >= q.t && t < q.t + 5); return e ? e.t + Math.max(0, t - e.t - 2) * (5 / 3) : t; };
+    const S = 8.4 * K, aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = held(i); const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + aside[i], y: by }; });
     state.forEach((b, i) => {
-      jobs.push([b.y, () => {
-        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 3 && t < e.t + 6), pose = b.dead ? 3 : swing ? 2 : b.speed > 1.6 ? 1 : 0, img = bodies[i][pose];
-        const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1.6 : 4)), run = pose === 1 && !quiet, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0;
+      jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
+        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = b.dead ? (falling < 3 && !quiet ? 0 : 3) : swing && t >= swing.t ? 2 : b.speed > 1.6 ? 1 : 0, img = bodies[i][pose];
+        const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1.6 : 4)) || falling < 3, run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, t, swing, falling);
+        if (run && !b.dead) for (let q = 1; q < 4; q++) { const p = read.bot(i, Math.max(0, t - q * 3)), f = q / 4; x.globalAlpha = 0.3 * (1 - f); x.fillStyle = "#cfc8ba"; x.beginPath(); x.arc(X(p.x) - b.dir * K, Y(p.y) + K * 0.4 - f * K * 0.5, K * (0.35 + f * 0.6), 0, 7); x.fill(); } x.globalAlpha = 1;
         x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6, K * 1.15, 0, 0, 7); x.fill();
         if (!b.dead) { x.strokeStyle = COLORS[i]; x.lineWidth = Math.max(2, K * (i === me ? 0.36 : 0.22)); x.beginPath(); x.ellipse(px, py, K * 2.7, K * 1.25, 0, 0, 7); x.stroke(); }
         if (!img) return;
-        const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox, py + oy + K * 0.7 - hop); if (run) x.rotate(Math.sin(t * 0.42 + i) * 0.06); if (swing) x.translate(b.dir * K * 0.9, 0); x.scale(b.dir, 1); x.drawImage(c, -S / 2, -S * 0.965, S, S); x.restore(); };
+        const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox + m.x * K, py + oy + K * (0.7 - m.up) - hop); x.rotate(m.turn + (run ? Math.sin(t * 0.42 + i) * 0.06 : 0)); x.scale(b.dir * m.wide, m.tall); x.drawImage(c, -S / 2, -S * 0.965, S, S); x.restore(); };
         if (b.dash) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
-        if (b.dead) x.filter = "none"; one(img.c, 0, 0, b.dead ? 0.8 : 1); if (hurt) one(img.white, 0, 0, quiet ? 0.35 : 0.75);
+        one(img.c, 0, 0, 1); if (b.dead && falling > 12) one(img.dark, 0, 0, 0.55); if (hurt) one(img.white, 0, 0, quiet ? 0.35 : 0.75);
         if (b.jam) { x.strokeStyle = "rgba(242,240,234,.75)"; x.lineWidth = K * 0.2; for (let q = 0; q < 3; q++) { const u = ((t * 0.05 + q / 3) % 1), ox = (q - 1) * K * 1.1; x.globalAlpha = 1 - u; x.beginPath(); x.moveTo(px + ox, py - K * (4 + u * 3)); x.bezierCurveTo(px + ox + K * 0.7, py - K * (4.7 + u * 3), px + ox - K * 0.7, py - K * (5.3 + u * 3), px + ox, py - K * (6 + u * 3)); x.stroke(); } x.globalAlpha = 1; }
       }]);
     });
@@ -208,6 +231,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
     put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
     put("zone", now < 6 ? 0 : now < 25 ? 4 : now < RULE.ZONE_START ? 1 : now < RULE.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", ""][v]; zoneNote.classList.toggle("warn", v === 1 || v === 2); });
+    put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= RULE.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
     state.forEach((b, i) => {
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
       put(`hp${i}`, b.hp, (v) => { c.hp.style.width = c.lag.style.width = `${v}%`; c.num.textContent = v; c.root.classList.toggle("low", v > 0 && v <= 30); });
@@ -218,10 +242,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     });
     if (planRows) put("mine", state[me].dead ? -9 : state[me].row, (v) => { planRows.forEach((li, k) => li.classList.toggle("on", k === v)); std.classList.toggle("on", v === -1); const box = std.parentNode, li = planRows[v] ?? std; if (v !== -9) box.scrollTop = li.offsetTop - box.offsetTop - (box.clientHeight - li.offsetHeight) / 2; });
     // 自分が脱落した時。見続けるだけの時間に、何が起きたかを画面に残す
-    if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v && prev > 0) play("you-out"); });
+    if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
-    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length; cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;

@@ -33,6 +33,8 @@ export const TYPE_IDS = Object.keys(TYPES);
 
 // 作戦を保存しなかった人は、この機体で出場する
 export const STANDARD_LOADOUT = { type: "standard", stats: s(20, 20, 20, 20, 20), text: "円の外なら中へ戻る。近い敵を攻撃する。敵がいなければ中央へ向かう。", rules: STANDARD };
+// 人気賞の候補。参加した人が2人以上いれば、人だけ。1人だけの大会では、その人が選べる練習機
+export const candidates = (players) => { const people = players.filter((p) => !p.bot); return people.length > 1 ? people : players.filter((p) => p.bot); };
 export const typeName = (id) => (id === "standard" ? "標準機" : TYPES[id].name);
 export const presetLoadout = (id) => ({ type: id, stats: { ...TYPES[id].stats }, text: TYPES[id].text, rules: TYPES[id].rules });
 

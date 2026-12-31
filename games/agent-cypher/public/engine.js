@@ -195,7 +195,8 @@ const PLAN = {
   return_zone: (b, v) => (v.r > v.zone - 2.5 ? { go: go(b, STOP) } : null),
   go_center: (b) => ({ go: len(b.x, b.y) > 2.2 ? go(b, STOP) : STOP }),
   get_item: (b, v) => (v.item ? { go: go(b, STOP) } : null),
-  shoot: (b, v, e, r) => (e && !b.jam ? { go: keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: PACE[r.move], fire: e.d <= TUNE.gun.range ? "gun" : null, at: e } : null),
+  // 弾が届かない間は、どんな撃ち方でもまず近づく。届かない所でにらみ合ったまま、試合が止まらないようにする
+  shoot: (b, v, e, r) => (e && !b.jam ? { go: e.d > TUNE.gun.range ? go(b, e) : keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: e.d > TUNE.gun.range ? undefined : PACE[r.move], fire: e.d <= TUNE.gun.range ? "gun" : null, at: e } : null),
   missile: (b, v, e, r) => (e && !b.jam && b.ammo > 0 && v.tick >= b.missileAt ? { go: keepRange(b, e, v, r.move ?? "auto", TUNE.gun.range * 0.8), pace: PACE[r.move], fire: "missile", at: e } : null),
   melee: (b, v, e) => (e && !b.jam ? { go: e.d > 2.4 ? go(b, e) : STOP, fire: e.d <= TUNE.melee.range ? "melee" : null, at: e } : null),
   dash_side: (b, v, e) => (canDash(b, v) ? { dash: e ? sideways(b, e, v) : unit(-b.fy * b.side, b.fx * b.side), at: e } : null),

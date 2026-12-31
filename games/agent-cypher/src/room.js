@@ -2,7 +2,7 @@
 // 戦闘は始まりの合図の時に最後まで計算し、記録を配る。各画面は同じ記録を、同じ開始時刻に合わせて再生する。
 import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
-import { STANDARD_LOADOUT, TYPES, practiceBot } from "../public/presets.js";
+import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
 import { showMs } from "../public/timeline.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
@@ -262,7 +262,7 @@ export class AgentCypherRoom extends DurableObject {
       const to = advance(r.cup, r.phase, secure);
       r.match = r.cup.matches[r.cup.at];
       this.go(to.phase, to.phase === "edit" ? Date.now() + EDIT_MS : null, [to.phase === "ready" ? this.intro() : to.phase === "table" ? tableCue(r.cup.table.kind) : to.phase === "vote" ? voteCue() : null]);
-      if (to.phase === "edit") r.editing = to.who;
+      if (to.phase === "edit") { r.editing = to.who; this.ahead([this.intro(r.cup.matches[r.cup.at + 1])]); }
       if (to.phase === "vote") this.ahead([this.champion()]);
     } else if (r.phase === "vote") this.go("champion", null, [this.champion()]);
     else throw no(409, "wrong_phase", "いまは進めません。ページを読み込み直して、いまの場面を確かめてください");
@@ -297,7 +297,7 @@ export class AgentCypherRoom extends DurableObject {
     const r = this.room;
     if (r.phase !== "vote") throw no(409, "wrong_phase", "投票の時間ではありません");
     if (body.id === p.id) throw no(400, "self", "自分以外の機体を選んでください");
-    if (!r.players.some((x) => x.id === body.id)) throw no(404, "no_player", "その機体は見つかりません");
+    if (!candidates(r.players).some((x) => x.id === body.id)) throw no(404, "no_player", "その機体は、投票の候補にありません");
     r.cup.votes[p.id] = body.id; await this.commit();
   }
   // 出番でない人の、勝者の予想。始まるまで選び直せる

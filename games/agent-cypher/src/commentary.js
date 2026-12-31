@@ -30,7 +30,8 @@ const pooled = (kind, text) => (LOUD.includes(kind) ? hot(text) : [text]);
 // 同じ id なら、いつも同じ文になる。1戦の中で続けて同じ文は出さない
 const pick = (kind, no, i = 0) => pooled(kind, POOL[kind][(hash(`${no}-${kind}`) + i) % POOL[kind].length]);
 // 声に出す名前。記号は読まない（[ ] などは、読み方の指示として働くことがある）。記号だけの名前は、機体の型で呼ぶ
-export const spoken = (name, type = "standard") => name.normalize("NFKC").replace(/[\p{P}\p{S}\s]+/gu, " ").trim() || typeName(type);
+//   1文字が何文字にも伸びる文字（㍿ など）があるので、直した後にも長さを切る
+export const spoken = (name, type = "standard") => [...name.normalize("NFKC").replace(/[\p{P}\p{S}\s]+/gu, " ").trim()].slice(0, 16).join("").trim() || typeName(type);
 const KO_BOTH = hot("なんと、同時に脱落！");
 const TITLE = { qual: (g) => hot(`予選、${GROUP[g]}組！`), semi: (g) => hot(`準決勝、${GROUP[g]}組！`), final: ["いよいよ、決勝です！", "決勝の、次の戦いです！", "決勝も、最後の戦いです！"].map(hot) };
 const TABLE = { qualified: hot("準決勝へ進む機体が、出そろいました！"), finalists: hot("決勝へ進む機体が、決まりました！") };

@@ -4,6 +4,7 @@ import { closePractice, createEditor, usedView } from "./editor.js";
 import { advice, championView, countdown, groupsView, guessBox, lineup, nominees, resultTable, tableView, who } from "./parts.js";
 import { ruleText } from "./rules.js";
 import { soundPanel } from "./sound.js";
+import { howItWent } from "./story.js";
 import { qrCanvas } from "./qr.js";
 import { BASE } from "./base.js";
 import { createVoice } from "./voice.js";
@@ -24,7 +25,7 @@ export function enterPlayer(root, room, token) {
     key = k; arena?.stop(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
     const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, voice.el, sounds.el));
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { closePractice(); arena?.stop(); voice?.hush(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
+  }, (why, hint) => { closePractice(); arena?.stop(); voice?.hush(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t), sendGuess = (id) => api.post("guess", { id });
@@ -48,7 +49,9 @@ export function enterPlayer(root, room, token) {
       if (v.me.owner) main.append(h("div", { class: "row quit" }, button("結果へ進む", "ghost", () => { gone = true; return api.run("skip"); })));
     },
     result(main, v) {
-      const title = h("h2"), guess = h("div", {}); main.append(title, guess); const list = h("div", {}), tip = h("p", { class: "tip" }); main.append(list);
+      const title = h("h2"), guess = h("div", {}), story = h("div", { class: "story" }), me = v.match.players.indexOf(v.me.id); main.append(title, guess);
+      // どう勝ったか・なぜ負けたか。記録が届かなくても、順位の表は出す
+      if (v.me.used) { main.append(story); api.record(v.match.no).then((rec) => story.replaceChildren(...howItWent(rec, me, roster(v).map((r) => r.name), v.me.used.rules.map(ruleText)).map((x) => h("p", {}, x))), () => story.remove()); } const list = h("div", {}), tip = h("p", { class: "tip" }); main.append(list);
       if (v.me.used) main.append(tip, usedView(v.me.used.rules, v.me.used.ticks));
       if (v.canRun) main.append(h("div", { class: "dock two fixed" }, button("作戦を直す", "", () => api.run("again", { edit: true })), button("もう一度戦う", "go", () => api.run("again")))); else main.append(wait(v.cup ? "司会者が次へ進めます。" : "部屋を作った人が、次の対戦を始めます。"));
       // 反則で順位が変わることがあるので、見出しも毎回作り直す

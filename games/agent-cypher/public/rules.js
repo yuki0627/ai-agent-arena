@@ -209,7 +209,9 @@ export function readWords(text) {
     if (now) clauses.push(now);
     for (const c of clauses) { const r = readClause(c, rules.at(-1)); if (r) rules.push(r); else missed.push(c); }
   }
-  return { rules: cleanRules(rules), missed: tidy(missed) };
+  // 条件が多すぎて使えない行と、10行からあふれた行も、使われない文として知らせる
+  const good = rules.filter((r) => { const ok = cleanRules([r]).length; if (!ok) missed.push(r.source ?? ""); return ok; });
+  return { rules: cleanRules(good), missed: tidy([...missed, ...good.slice(MAX_RULES).map((r) => r.source ?? "")]) };
 }
 const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 6).map((x) => [...x].slice(0, 60).join(""));
 // AI が読み取った時に、どの行の元にもなっていない文

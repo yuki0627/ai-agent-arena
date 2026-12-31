@@ -9,19 +9,21 @@ const SONGS = {
 const AHEAD = 0.25, EVERY = 90; // 何秒先まで予約するかと、予約を見直す間隔（ミリ秒）
 
 export function createMusic() {
-  let ctx = null, out = null, noise = null, song = null, step = 0, next = 0, timer = null, level = 0, talking = false;
-  const volume = () => (song ? SONGS[song].volume * level * (talking ? 0.35 : 1) : 0);
+  let ctx = null, out = null, noise = null, song = null, step = 0, next = 0, timer = null, level = 0, talking = false, thick = 1;
+  const volume = () => (song && (song !== "battle" || thick) ? SONGS[song].volume * level * (talking ? 0.35 : 1) : 0);
   const settle = (time = 0.25) => out?.gain.setTargetAtTime(volume(), ctx.currentTime, time);
   function hit(at, len, peak, make) { const g = ctx.createGain(); g.gain.setValueAtTime(peak, at); g.gain.exponentialRampToValueAtTime(0.0008, at + len); g.connect(out); const s = make(g); s.start(at); s.stop(at + len); }
   const osc = (type, from, to, at, len, peak, cut) => hit(at, len, peak, (g) => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(from, at); if (to !== from) o.frequency.exponentialRampToValueAtTime(to, at + len); if (cut) { const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(cut, at); f.frequency.exponentialRampToValueAtTime(cut / 4, at + len); o.connect(f).connect(g); } else o.connect(g); return o; });
   const hiss = (hzFrom, at, len, peak) => hit(at, len, peak, (g) => { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = noise; f.type = "highpass"; f.frequency.value = hzFrom; s.connect(f).connect(g); return s; });
   function put(s, n, at) {
     const k = n % 16, bar = s.order[Math.floor(n / 16) % s.order.length], len = 15 / s.bpm;
+    const full = song !== "battle" || thick > 1; // 戦いの曲は、円が縮み始めるまで太鼓と低音だけ
     if (s.kick[k] === "x") osc("sine", 130, 42, at, 0.2, 1);
-    if (s.snare[k] === "x") { hiss(1500, at, 0.13, 0.4); osc("triangle", 210, 120, at, 0.1, 0.35); }
+    if (song === "battle" && thick > 2) { osc("square", hz(69 + [0, 3, 7, 10][k % 4]), hz(69 + [0, 3, 7, 10][k % 4]), at, len * 0.9, 0.09, 2600); if (k % 4 === 2) osc("sine", 120, 45, at, 0.14, 0.7); } // 残り2機
+    if (full && s.snare[k] === "x") { hiss(1500, at, 0.13, 0.4); osc("triangle", 210, 120, at, 0.1, 0.35); }
     if (s.hat[k] === "x") hiss(7500, at, 0.04, k % 4 ? 0.1 : 0.18);
     if (s.bass[bar][k]) osc("sawtooth", hz(s.bass[bar][k]), hz(s.bass[bar][k]), at, len * 1.7, 0.6, 900);
-    if (s.lead[bar][k]) osc("square", hz(s.lead[bar][k]), hz(s.lead[bar][k]), at, len * 5, 0.14, 1800);
+    if (full && s.lead[bar][k]) osc("square", hz(s.lead[bar][k]), hz(s.lead[bar][k]), at, len * 5, 0.14, 1800);
   }
   function tick() {
     if (!song || ctx.state !== "running") return;
@@ -29,12 +31,20 @@ export function createMusic() {
     while (next < ctx.currentTime + AHEAD) { put(SONGS[song], step++, next); next += 15 / SONGS[song].bpm; }
   }
   addEventListener("arena-voice", (e) => { talking = !!e.detail?.speaking; settle(0.08); });
+  const start = () => { ctx.resume().catch(() => {}); timer ??= setInterval(tick, EVERY); }, stop = () => { clearInterval(timer); timer = null; };
+  // 別のタブへ移った時・ページを離れた時は止め、戻ったら、その時の場面の曲から始める
+  const away = () => { if (!ctx) return; if (document.hidden) { stop(); ctx.suspend().catch(() => {}); } else if (level && song) start(); };
+  document.addEventListener("visibilitychange", away); addEventListener("pagehide", stop);
   return {
+    // 戦いの曲の厚さ。0 で消える
+    layer(n) { thick = n; settle(n ? 0.25 : 0.12); },
     // name は曲の名前か null、loud は 0〜1。画面が押された後に呼ぶと鳴り始める
-    set(name, loud) {
+    // 音を出せない端末では、曲だけを諦める。ゲームの画面は止めない
+    set(name, loud) { try { this.change(name, loud); } catch (e) { console.warn(e); } },
+    change(name, loud) {
       level = loud; if (name !== song) { song = name; step = 0; }
       if (!ctx) { const AC = window.AudioContext ?? window.webkitAudioContext; if (!song || !level || !AC || !navigator.userActivation?.hasBeenActive) return; ctx = new AC(); out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); noise = ctx.createBuffer(1, ctx.sampleRate / 4, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-      if (level && song) { ctx.resume().catch(() => {}); timer ??= setInterval(tick, EVERY); } else { clearInterval(timer); timer = null; }
+      if (level && song && !document.hidden) start(); else stop();
       settle();
     },
   };

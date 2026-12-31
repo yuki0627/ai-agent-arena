@@ -20,7 +20,9 @@ function cupView(r) {
   const v = { groups: c.groups, qual: c.groups.map((_, g) => sum("qual", g)), semi: [0, 1].map((g) => ({ players: c.semis?.slice(g * 4, g * 4 + 4) ?? [], rows: sum("semi", g) })), finalists: c.finalists, final: sum("final"),
     table: c.table && { kind: c.table.kind, group: c.table.group }, matchNo: c.at + 1, matchTotal: 15 };
   if (c.table?.kind === "qualified") { const q = qualifiers(c); Object.assign(v.table, { firsts: q.firsts, seconds: q.seconds, race: neat(q.race) }); }
-  if (r.phase === "vote") { v.final = []; v.voted = Object.keys(c.votes).length; } // 優勝者と合計点は、表彰まで画面へ送らない
+  // 優勝者と合計点は、表彰まで画面へ送らない。最後の戦いの結果の画面では、その戦いの順位だけを出す
+  if (r.phase === "vote" || (r.phase === "result" && c.at === 14)) v.final = [];
+  if (r.phase === "vote") v.voted = Object.keys(c.votes).length;
   if (r.phase === "champion") {
     const hits = guessHits(c), top = Math.max(0, ...Object.values(hits));
     Object.assign(v, { champion: c.champion, favorites: favorites(c.votes), seers: top ? { count: top, ids: Object.keys(hits).filter((id) => hits[id] === top) } : null });

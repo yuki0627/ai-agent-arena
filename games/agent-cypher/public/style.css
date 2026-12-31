@@ -192,6 +192,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 /* 自分の脱落、次の一手、予想 */
 .fell { display: none; } .fell.on { display: flex; flex-wrap: wrap; gap: 0 .8em; align-items: baseline; justify-content: center; padding: .4rem .8rem; background: var(--hot); color: var(--deep); font-weight: 700; } .fell b { font: 400 1.5rem/1.3 var(--shout); }
 .myplan ol { max-height: 11.5rem; overflow-y: auto; }
+.story { display: grid; gap: .2rem; padding: .2rem 0 .2rem .9rem; border-left: 6px solid var(--go); font-weight: 700; line-height: 1.6; } .story:empty { display: none; }
 .tip { padding: .8rem 1rem; background: var(--bone); color: var(--deep); font-weight: 700; } .tip b { display: block; font-size: .85rem; color: #8a3a12; } .tip[hidden] { display: none; }
 .dock.fixed { position: sticky; bottom: 0; z-index: 10; margin: 0 -1rem; padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); background: var(--deep); border-top: 3px solid var(--line); }
 .guess { display: grid; gap: .7rem; } .callout small { display: block; font-size: 1rem; }

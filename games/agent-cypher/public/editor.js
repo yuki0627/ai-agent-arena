@@ -15,7 +15,7 @@ export function rulesView(d, last = null) {
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
     d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, x))), h("small", {}, "「敵が近ければ」「HPが30以下なら」のように、いつ・何をするかを書くと使えます。")),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
-    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "); return h("li", {}, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round((last.ticks[i + 1] / total) * 100)}%`)), r.source && h("small", {}, r.source)); })));
+    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "); return h("li", {}, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round(((last.ticks[i + 1] ?? 0) / total) * 100)}%`)), r.source && h("small", {}, r.source)); })));
 }
 
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる

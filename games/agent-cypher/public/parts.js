@@ -1,7 +1,7 @@
 // 参加者の画面と、みんなで見る画面の両方で使う部品。
 import { robot } from "./arena.js";
 import { RULE } from "./engine.js";
-import { typeName } from "./presets.js";
+import { candidates, typeName } from "./presets.js";
 import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
@@ -54,8 +54,8 @@ function bestPerson(v) {
   const qual = c.qual.flat().filter((r) => person(r.id)).sort((a, b) => b.points - a.points || b.kills - a.kills || b.damage - a.damage)[0];
   return qual && { id: qual.id, text: `予選${qual.place}位` };
 }
-// 投票の候補。参加した人がほかに1人もいない時だけ、練習機も出す
-export const nominees = (v, me) => { const all = v.entrants.filter((e) => e.id !== me), people = all.filter((e) => !e.bot); return people.length ? people : all; };
+// 投票の候補。本人の画面では、自分を除く
+export const nominees = (v, me) => candidates(v.entrants).filter((e) => e.id !== me);
 
 // 負けた時の、次に直す所を1つだけ。row は結果の1行、used は { rules, ticks }
 export function advice(row, used) {
@@ -73,13 +73,14 @@ export function advice(row, used) {
 export function guessBox(v, send) {
   const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
   const mine = v.me.guess;
-  if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
+  if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine && !v.match.rows[0].dq ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
   return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));
 }
 // みんなで見る画面に出す、会場の予想の数
 export const guessCount = (v) => { const g = v.cup?.guess, n = g ? Object.values(g.count).reduce((a, b) => a + b, 0) : 0; return n ? h("p", { class: "crowd" }, h("span", {}, "会場の予想"), g.players.map((id, i) => h("b", { vars: { c: COLORS[i] } }, `${who(v, id).name} ${g.count[id]}`))) : ""; };
 export function countdown(until, now) {
-  const el = h("b", { class: "timer" }), tick = () => { if (!el.isConnected && el.dataset.seen) return; if (el.isConnected) el.dataset.seen = 1; const n = Math.max(0, Math.ceil((until - now()) / 1000)); if (n !== Number(el.textContent) && n > 0 && n <= 10) play("tock"); el.textContent = n; el.classList.toggle("hurry", n <= 10); setTimeout(tick, 250); };
+  let early = 0; // 画面に載る前に作るので、最初の数回は待つ。載らないまま場面が変わったら終わる
+  const el = h("b", { class: "timer" }), tick = () => { if (!el.isConnected && (el.dataset.seen || ++early > 4)) return; if (el.isConnected) el.dataset.seen = 1; const n = Math.max(0, Math.ceil((until - now()) / 1000)); if (n !== Number(el.textContent) && n > 0 && n <= 10) play("tock"); el.textContent = n; el.classList.toggle("hurry", n <= 10); setTimeout(tick, 250); };
   tick(); return el;
 }
 

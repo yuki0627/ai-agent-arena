@@ -23,5 +23,6 @@ t("対戦の音: 時刻の順に並び、再生の長さに収まり、一覧に
     track.forEach((x, i) => { used.add(x.name); a.ok(names.includes(x.name), x.name); a.ok(x.at >= 0 && x.at <= showMs(rec), `${x.name} ${x.at}`); a.ok(!i || x.at >= track[i - 1].at); a.ok(x.x === undefined || Math.abs(x.x) <= 90, `${x.name} ${x.x}`); });
     a.equal(count("entry"), 4); a.equal(count("count"), 3); a.equal(count("go"), 1); a.equal(count("win"), 1); a.equal(count("out"), rec.events.filter((e) => e.type === "out").length); a.ok(count("low") <= 4 && count("duel") <= 1);
   }
+  const calm = { ...practiceBot(1), rules: [{ when: [{ kind: "near_edge" }], do: "return_zone" }, { when: [{ kind: "always" }], do: "wait" }] }, long = simulate([calm, calm, calm, calm], 3); a.equal(long.ticks, 90 * 20); for (const x of soundTrack(long, [calm, calm, calm, calm])) used.add(x.name); // 90秒まで続く試合の音
   const quiet = names.filter((x) => !used.has(x) && !/^(melee|hurt|down)-/.test(x)); a.deepEqual(quiet, []); // 書いただけで鳴らない音がない
 });
