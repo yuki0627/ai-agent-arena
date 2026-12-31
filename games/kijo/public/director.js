@@ -5,7 +5,7 @@ import { FOCAL } from "./shared/view.js";
 
 const DEG = 180 / Math.PI, HOME = { eye: [0, 1, 0], at: [0, 0, -0.9], fov: 2 * Math.atan(0.5 / FOCAL) * DEG }; // 操作する画面の位置
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * k;
-const MIDDLE = { x: 0, z: -1.05 };
+const MIDDLE = { x: 0, z: -1.05 }, NEAR = 1.7; // NEAR = 1つの所に寄る時、2人を入れる時の一番近い距離の何倍まで離れるか
 // いちばん近い、敵同士の2人
 function closest(units) {
   let best = null, near = 9;
@@ -15,7 +15,8 @@ function closest(units) {
 
 export class Director {
   // height(x, z) は、その場所に置いてある物の高さ
-  constructor(live, height) { this.live = live; this.height = height; this.eye = new T.Vector3(...HOME.eye); this.at = new T.Vector3(...HOME.at); this.fov = HOME.fov; this.mode = live ? "wide" : "home"; this.t = 0; this.turn = 0; this.shot = null; this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  // fog() は、いま出ている煙幕の場所の一覧
+  constructor(live, height, fog = () => []) { this.live = live; this.height = height; this.fog = fog; this.eye = new T.Vector3(...HOME.eye); this.at = new T.Vector3(...HOME.at); this.fov = HOME.fov; this.mode = live ? "wide" : "home"; this.t = 0; this.turn = 0; this.shot = null; this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
   set(mode, info = null) { this.aside = false; this.mode = mode; this.t = 0; this.info = info && { ...info }; this.shot = null; this.met = false; }
   // 見せ場に寄る。weight が大きい見せ場は、いまの寄りを差し替える
@@ -37,20 +38,39 @@ export class Director {
     return true;
   }
 
+  // 目の手前で、物が画面をふさいでいる割合（0〜1）。見せたい所は見えていても、手前の箱が画面の半分を隠すことがある
+  cover([ex, ey, ez], [ax, ay, az], aspect) {
+    const dx = ax - ex, dz = az - ez, far = Math.hypot(dx, dz) || 1, wide = Math.hypot(far, ay - ey) * 0.3 * Math.min(aspect, 1.9);
+    let shut = 0;
+    for (const s of [-0.8, -0.4, 0, 0.4, 0.8]) for (const h of [0, 0.4]) {
+      const x = ax - (dz / far) * s * wide, z = az + (dx / far) * s * wide, y = ay + h * wide * 0.5;
+      for (let k = 0.04; k < 0.72; k += 0.06) if (this.height(mix(ex, x, k), mix(ez, z, k)) > mix(ey, y, k)) { shut++; break; }
+    }
+    return shut / 10;
+  }
+  // 目から p までの間に、煙幕があるか
+  hazy([ex, ey, ez], p) {
+    const dx = p.x - ex, dz = p.z - ez, long = dx * dx + dz * dz || 1;
+    return this.fog().some((f) => { const k = Math.max(0, Math.min(1, ((f.x - ex) * dx + (f.z - ez) * dz) / long)); return Math.hypot(ex + dx * k - f.x, ez + dz * k - f.z) < 0.15 && mix(ey, 0.06, k) < 0.2; });
+  }
+
   // 2人が両方とも見えて、画面に収まる向きと高さを選ぶ。near に近い向き（ふだんは右の横から。青が左、橙が右）を優先する
-  pick(a, b, aspect, near = null) {
-    const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x);
+  pick(a, b, aspect, near = null, back = 1) {
+    const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, base = near ?? this.around(m), line = Math.atan2(b.z - a.z, b.x - a.x), one = Math.hypot(a.x - b.x, a.z - b.z) < 0.01;
     let best = null, least = 1e9;
     for (let i = 0; i < 24; i++) for (const tilt of [0.42, 0.7, 1.05]) {
-      const side = (i / 24) * Math.PI * 2, eye = this.stand(a, b, { side, tilt }, aspect).eye, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
-      const cost = (this.sees(eye, a) ? 0 : 12) + (this.sees(eye, b) ? 0 : 7) + (this.sees(eye, a, 0.015) ? 0 : 1.6) + (this.sees(eye, b, 0.015) ? 0 : 1.2) + off * 1.1 + Math.abs(Math.cos(side - line)) * 0.8 + tilt * 0.9;
+      const side = (i / 24) * Math.PI * 2, { eye, at } = this.stand(a, b, { side, tilt }, aspect, back), off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
+      let cost = off * 1.1 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 0.9;
+      if (cost >= least) continue;
+      cost += (this.sees(eye, a) ? 0 : 12) + (this.sees(eye, b) ? 0 : 7) + (this.sees(eye, a, 0.015) ? 0 : 1.6) + (this.sees(eye, b, 0.015) ? 0 : 1.2) + (this.hazy(eye, a) ? 3 : 0);
+      if (cost < least) cost += this.cover(eye, at, aspect) * 9;
       if (cost < least) { least = cost; best = { side, tilt }; }
     }
     return best;
   }
-  stand(a, b, { side, tilt }, aspect) {
+  stand(a, b, { side, tilt }, aspect, back = 1) {
     const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, d = Math.hypot(a.x - b.x, a.z - b.z), turn = Math.abs(Math.sin(side - Math.atan2(b.z - a.z, b.x - a.x)));
-    const r = Math.max(aspect < 1 ? 0.62 : 0.36, ((d / 2) * turn + 0.12) / (0.3 * Math.min(aspect, 1.9)) + (d / 2) * (1 - turn));
+    const r = Math.max(aspect < 1 ? 0.62 : 0.36, ((d / 2) * turn + 0.12) / (0.3 * Math.min(aspect, 1.9)) + (d / 2) * (1 - turn)) * back;
     return { eye: [x + Math.cos(side) * r, 0.05 + r * tilt, z + Math.sin(side) * r], at: [x, 0.055, z], fov: 36 };
   }
 
@@ -72,7 +92,7 @@ export class Director {
 
   // 操作する画面。戦場の横幅（スマホの 9:16 の画面）がいつも入るよう、細長い画面では縦の画角を広げる。横長の画面では、上下の表示に兵士が隠れないよう少し引く
   // 横長の画面では、細長い戦場を横から見て、画面いっぱいに使う（左が青、右が橙。上の名札と同じ並び）
-  home(aspect) { return aspect > 1 ? { eye: [1.0, 1.05, -1.08], at: [0, 0, -1.08], fov: Math.max(aspect > 1.9 ? 54 : 51, 2 * Math.atan(0.8 / aspect) * DEG) } : { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
+  home(aspect) { return aspect > 1 ? { eye: [1.0, 1.05, -1.08], at: [aspect > 1.9 ? -0.07 : 0, 0, -1.08], fov: Math.max(aspect > 1.9 ? 54 : 51, 2 * Math.atan(0.8 / aspect) * DEG) } : { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
 
   // 戦場の全体が入る、動かない位置
   still(aspect) { const tall = aspect < 1 ? 1.45 : 1; return { eye: [Math.cos(0.3) * 1.35 * tall, 0.7 * tall, -1.1 + Math.sin(0.3) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40 }; }
@@ -119,14 +139,16 @@ export class Director {
     if (s.t > s.seconds) { this.shot = null; this.rest = s.weight > 1 ? 2.2 : 0; return w; }
     if (s.a) {
       const a = s.a(), b = s.b();
-      if (s.view) { const { eye } = this.stand(a, b, s.view, aspect); s.hidden = this.sees(eye, a) && this.sees(eye, b) ? 0 : s.hidden + dt; }
+      if (s.view) { const { eye, at } = this.stand(a, b, s.view, aspect); s.hidden = this.sees(eye, a) && this.sees(eye, b) && this.cover(eye, at, aspect) < 0.35 ? 0 : s.hidden + dt; }
       const again = s.hidden > 0.5; // 動いて物の陰に入った。見える向きへ切り替える
       if (!s.view || again) { s.view = this.pick(a, b, aspect); s.hidden = again ? -1.5 : 0; }
       const g = this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect), far = this.eye.distanceTo(V.set(...g.eye)), cut = (again || (s.fresh && s.jump)) && far > 0.3; s.fresh = false;
       return { ...g, quick: 3.2, cut, free: true };
     }
-    const p = s.point, k = 0.62;
-    return { eye: w.eye.map((v, i) => mix(v, [p.x + 0.30, 0.16, p.z + 0.10][i], k)), at: [p.x, 0.05, p.z], fov: 36, quick: 4.5 };
+    // 1つの所に寄る。遠い時や、行く途中に物がある時は、通り抜けずに切り替える
+    const p = s.point, fresh = !s.view; s.view ??= this.pick(p, p, aspect, null, NEAR);
+    const g = this.stand(p, p, { ...s.view, side: s.view.side + s.t * 0.05 }, aspect, NEAR), [x, y, z] = g.eye;
+    return { ...g, quick: 4.5, free: true, cut: fresh && (Math.hypot(this.eye.x - x, this.eye.z - z) > 0.9 || !this.sees([this.eye.x, this.eye.y, this.eye.z], { x, y, z }, 0)) };
   }
 
   // 手前の箱や本が、見せたい所をふさぐ時に、カメラを持ち上げる高さ
@@ -139,10 +161,14 @@ export class Director {
     return 0.6;
   }
 
-  // 倒れた兵士が、物に隠れずに見える向き。a に近い向きから順に試す
-  open(p, a, r, up) {
-    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1, 3.1]) if (!this.lift([p.x + Math.cos(a + turn) * r, up, p.z + Math.sin(a + turn) * r], [p.x, 0, p.z])) return a + turn;
-    return a;
+  // 倒れた兵士が、物に隠れずに見える向き。a に近い向きほどよく、手前の物が画面をふさぐ向きは避ける
+  open(p, a, r, up, aspect = 1.6) {
+    let best = a, least = 1e9;
+    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1, 3.1]) {
+      const eye = [p.x + Math.cos(a + turn) * r, up, p.z + Math.sin(a + turn) * r], cost = Math.abs(turn) * 0.5 + this.lift(eye, [p.x, 0, p.z]) * 20 + this.cover(eye, [p.x, 0.05, p.z], aspect) * 6 + (this.hazy(eye, p) ? 2 : 0);
+      if (cost < least) { least = cost; best = a + turn; }
+    }
+    return best;
   }
 
   update(cam, dt, units, aspect, shake) {

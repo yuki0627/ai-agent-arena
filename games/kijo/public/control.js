@@ -9,9 +9,9 @@ const FINGER = 7; // 指先は見た目より少し下に当たるので、そ�
 const REACH = { frag: FRAG.reach, smoke: SMOKE.reach };
 
 export class Control {
-  // send(命令), onarm(持っている道具), stock() → 残りの数
-  constructor(stage, { send, onarm, stock }) {
-    Object.assign(this, { stage, send, onarm, stock, tool: null, unit: null, drag: null, enabled: false });
+  // send(命令), onarm(持っている道具), stock() → 残りの数, onmiss() は兵士のいない所を押した時
+  constructor(stage, { send, onarm, stock, onmiss }) {
+    Object.assign(this, { stage, send, onarm, stock, onmiss, tool: null, unit: null, drag: null, enabled: false });
     const c = stage.over;
     // 引っぱっている間は、始めた指だけを見る。2本目の指が触れても、行き先は決まらない
     const same = (e) => !this.drag || this.drag.finger === e.pointerId;
@@ -74,7 +74,9 @@ export class Control {
     }
     if (foe && df < dm) { this.unit = null; this.stage.guide = null; this.send({ type: "aim", id: foe.id }); return; }
     if (mine) { this.at = null; this.unit = mine; this.drag = { finger, unit: mine, x0: x, y0: y, moved: false }; this.stage.guide = { kind: "select", unit: mine }; return; }
-    if (this.unit) { this.drag = { finger, unit: this.unit, x0: x, y0: y, moved: true }; this.preview(x, y); }
+    if (this.unit) { this.drag = { finger, unit: this.unit, x0: x, y0: y, moved: true }; this.preview(x, y); return; }
+    const [far] = this.pick(other(me), x, y, reach * 1.6); // 奥の敵は小さいので、近くに自分の兵士がいない時は、広めに拾う
+    if (far) this.send({ type: "aim", id: far.id }); else this.onmiss();
   }
 
   move(e) {

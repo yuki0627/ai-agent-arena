@@ -38,7 +38,7 @@ let made = null, dressed = null;
 // 倒れた兵士は、生きている兵士と見分けられるよう、色を沈める
 export function paint(unit) {
   const mesh = unit.skin.mesh;
-  made ??= Object.fromEntries(Object.entries(COLOR).map(([side, [base, rim]]) => [side, { live: make(mesh.material.map, base, rim, false), dead: make(mesh.material.map, new T.Color(base).lerp(new T.Color(0x2a2c33), 0.72), rim, true) }]));
+  made ??= Object.fromEntries(Object.entries(COLOR).map(([side, [base, rim]]) => [side, { live: make(mesh.material.map, base, rim, false), dead: make(mesh.material.map, new T.Color(base).lerp(new T.Color(0x2a2c33), 0.86), rim, true) }]));
   if (mesh.geometry !== dressed) mesh.geometry = dressed ??= dress(mesh.geometry, mesh.skeleton.bones);
   mesh.material = made[unit.side][unit.dead ? "dead" : "live"];
 }

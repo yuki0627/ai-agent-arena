@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, PROGRAM_PLAN, SAMPLES, planFromWords } from "../public/shared/plan.js";
-import { review } from "../public/shared/review.js";
+import { detailsOf, review } from "../public/shared/review.js";
 import { SIDES } from "../public/shared/rules.js";
 
 const NONE = { frag: 0, smoke: 0, wall: 0 }, FULL = { frag: 3, smoke: 2, wall: 3 };
@@ -57,6 +57,16 @@ test("流れが変わった出来事を先に選ぶ。逆転、手榴弾1つで�
   assert.match(of([down("blue", 5), down("blue", 9)]).text, /5人のうち2人/, "当てはまる出来事が無ければ、数えた結果");
 });
 
+test("最後の1発は逆転と呼ばず、倒れ方の多かった物を言う。ほかの事実は2つまで添える", () => {
+  const down = (side, t, more = {}) => fall({ t, side, by: { side: side === "blue" ? "orange" : "blue", number: 4 }, ...more });
+  const falls = [down("blue", 5, { moving: true }), down("orange", 9), down("orange", 12), down("blue", 20, { moving: true }), down("orange", 25), down("orange", 40), down("blue", 50, { moving: true }), down("blue", 60), down("blue", 97)];
+  const last = { ...lost([]), falls, left: { blue: 0, orange: 1 } };
+  assert.doesNotMatch(review(last, "blue", "human").text, /逆転|1対0/); assert.deepEqual(detailsOf(last, "blue").at(-1), "最後は1対1。97秒、橙4番の銃撃で決着");
+  const mixed = [down("orange", 5), down("blue", 9, { cause: "frag" }), down("blue", 9, { cause: "frag" }), down("orange", 14), down("orange", 15), down("blue", 30), down("blue", 40), down("blue", 50)];
+  const told = [review({ ...last, falls: mixed }, "blue", "human").text, ...detailsOf({ ...last, falls: mixed }, "blue")];
+  assert.ok(told.length <= 3 && new Set(told).size === told.length); assert.ok(told.some((t) => /手榴弾1つで/.test(t)), told.join("/")); assert.deepEqual(detailsOf({ falls: null }, "blue"), []);
+});
+
 test("前の形の記録には、何も言わない", () => {
   assert.equal(review({ ...lost([]), falls: undefined }, "blue", "human"), null); assert.equal(review(null, "blue", "human"), null);
 });
@@ -68,6 +78,7 @@ test("本物の試合の記録でも、どの文も40字まで。AI に勧める
       const { text, tip } = review(last, side, kind);
       assert.ok(text && [...text].length <= 40, text); assert.ok(tip === null || [...tip].length <= 40, tip); assert.doesNotMatch(text + tip, /undefined|NaN/);
       if (last.winner === side) assert.equal(tip, null);
+      for (const t of detailsOf(last, side)) { assert.ok([...t].length <= 40 && t !== text, t); assert.doesNotMatch(t, /undefined|NaN/); }
       if (kind === "ai" && tip) tips.add(tip.match(/「(.+)」/)[1]);
     }
   };

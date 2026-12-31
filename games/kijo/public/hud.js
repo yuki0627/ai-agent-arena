@@ -4,6 +4,7 @@ import { dist } from "./shared/battlefield.js";
 import { FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
 
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+const HOW = { frag: "投げる場所を押す", smoke: "煙を出す場所を押す", wall: "置く場所を押す。横に引くと向きが決まる" }; // 道具のボタンを押した後の案内
 const CAUSE = { boom: ["frag", "手榴弾"], snipe: ["scope", "狙い撃ち"], shot: ["shot", "銃"] };
 
 export function hud({ me, sounds, onarm }) {
@@ -61,7 +62,7 @@ export function hud({ me, sounds, onarm }) {
 
   return {
     top, bottom, shout, say, big, quiet,
-    arm(tool) { for (const [k, t] of Object.entries(tools)) t.b.setAttribute("aria-pressed", String(k === tool)); if (tool) say({ frag: "投げる場所を押す", smoke: "煙を出す場所を押す", wall: "置く場所を押す。横に引くと向きが決まる" }[tool]); },
+    arm(tool) { for (const [k, t] of Object.entries(tools)) t.b.setAttribute("aria-pressed", String(k === tool)); if (tool) say(HOW[tool]); else if (Object.values(HOW).includes(feed.textContent)) feed.className = "feed"; }, // 取り消したら、案内も消す
 
     state(view) {
       for (const s of SIDES) {

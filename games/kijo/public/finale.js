@@ -6,7 +6,7 @@ import { DESKS } from "./shared/desks.js";
 import { PAINT } from "./toy.js";
 
 const PLACES = [[-0.05, 0.05], [0.07, 0.05], [-0.13, 0.0], [0.15, -0.01], [0.0, -0.09]]; // 旗のまわりの立ち位置（カメラから見て、右・手前）
-const AGAIN = 1.9; // もう一度見せる長さ（試合の中の秒数）
+const AGAIN = 1.5, SLOW = 0.55; // もう一度見せる長さ（倒れる瞬間までの、試合の中の秒数）と、流す速さ
 
 // at: 旗を立てる台（shared/desks.js の flag）
 const place = (at, [right, near]) => ({ x: at.x + Math.cos(at.face) * near + Math.sin(at.face) * right, z: at.z + Math.sin(at.face) * near - Math.cos(at.face) * right });
@@ -69,16 +69,18 @@ export class Finale {
       if ((u.cheer -= dt) < 0) { u.cheer = 1.5 + Math.random() * 1.2; u.st = "throw"; u.hop = 0; this.stage.fx.anim(u, "throw"); }
       u.hop = (u.hop ?? 9) + dt; u.y = this.at.top + (this.calm || u.hop > 0.84 ? 0 : Math.abs(Math.sin((u.hop / 0.42) * Math.PI)) * 0.016); // 人形らしく、2回はねる
     }
-    if (this.step === 0 && this.t > 2.3) { if (this.calm || !this.repeat || this.history.length < 8) this.cheer(); else this.again(); }
-    else if (this.step === 1 && this.t > AGAIN / 0.55 + 0.5) this.cheer();
-    else if (this.step === 2 && this.t > 4.6) this.finish();
+    const after = this.t - (this.step === 1 ? AGAIN / SLOW : 0); // 弾が当たってからの秒数
+    if (this.step < 2 && !this.calm && after > 0) this.stage.rate = after < (this.step ? 0.5 : 1) ? 0.32 : 0.9; // 当たる瞬間はゆっくり、その後は、倒れきるまでを見せる
+    if (this.step === 0 && this.t > 2.4) { if (this.calm || !this.repeat || this.history.length < 8) this.cheer(); else this.again(); }
+    else if (this.step === 1 && after > 1.9) this.cheer();
+    else if (this.step === 2 && this.t > 3.8) this.finish();
   }
 
   again() {
     const s = this.stage;
     this.fall ??= s.fell; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
     this.step = 1; this.t = 0;
-    s.replay(this.history, AGAIN, 0.55); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by });
+    s.replay(this.history, AGAIN, SLOW); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by });
     this.say("replay");
   }
 

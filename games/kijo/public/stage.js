@@ -50,7 +50,7 @@ export class Stage {
     this.fx = new FX(scene, cam, this.sounds);
     this.haze = puffLook(this.fx.pm.material);
     this.small = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
-    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = DESKS[this.field.desk].big.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); });
+    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = DESKS[this.field.desk].big.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); }, () => this.fx.em ?? []);
     const bag = sandbag(); this.fx.bg = bag.shape; this.fx.bm = bag.look;
   }
 
@@ -473,6 +473,7 @@ export class Stage {
       g.beginPath(); g.arc(p[0], p[1], radius, 0, 7); g.strokeStyle = "#0b0f12"; g.lineWidth = width + 4; g.stroke(); g.strokeStyle = color; g.lineWidth = width; g.stroke();
     }
     g.globalAlpha = 1;
+    g.beginPath(); g.arc(p[0], p[1], 4, 0, 7); g.fillStyle = COLOR[foe.side]; g.fill(); g.strokeStyle = "#0b0f12"; g.lineWidth = 2; g.stroke(); // 味方と重なっている時も、だれを狙っているか分かるように
     if (a.late > 0.04) this.tag("今撃つと、威力は半分", p[0], p[1] - r - 22);
     if (a.perfect) { this.tag("いま！",p[0], p[1] - r - 22); if (!this.locked) this.sounds.play("lock"); }
     this.locked = a.perfect;

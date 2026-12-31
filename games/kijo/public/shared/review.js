@@ -73,6 +73,7 @@ function turnOf({ falls, winner }) {
     if (now === winner && lead === loser) flip = e;
     ahead = gap <= 0 ? null : tied && from ? e : ahead; // 並んだ所から抜け出し、最後まで追いつかれなかった
     lead = now;
+    if (!left[loser]) { if (flip === e) flip = null; if (ahead === e) ahead = null; } // 最後の1発は、決着であって、流れが変わった所ではない（detailsOf が言う）
   }
   const said = ({ f, n }, then) => {
     const how = f.own ? `${NAME[f.side]}${f.number}番が味方の手榴弾で倒れ、${NAME[winner]}が` : `${NAME[winner]}${f.by.number}番の${n > 1 ? `手榴弾1つで${n}人倒れ、` : `${BY[f.cause]}で`}`;
@@ -90,6 +91,17 @@ function gapOf(last, side) {
   if (last.reason !== "soldiers" && last.reason !== "hp") return null;
   const [table, unit] = last.reason === "soldiers" ? [last.left, "人"] : [last.hp, ""], gap = table[side] - table[other(side)];
   return `時間切れの時、${unit ? "人数" : "体力の合計"}が敵より${Math.abs(gap)}${unit}${gap < 0 ? "少" : "多"}なかった`.replace("多なかった", "多かった");
+}
+
+// review() の1文のほかに、勝負を分けた事実を2つまで。まとめて倒れた手榴弾、倒れ方の多かった物、最後の一騎打ちの順
+export function detailsOf(last, side) {
+  if (!Array.isArray(last?.falls)) return [];
+  const main = review(last, side, "program").text, won = last.winner === side, down = won ? other(side) : side, lost = last.falls.filter((f) => f.side === down), [way, n] = count(lost), blast = biggestBlast(lost), out = [];
+  if (blast > 1 && !main.includes("手榴弾1つで")) { const f = lost.find((a) => a.cause === "frag" && !a.own && lost.filter((b) => b.t === a.t && b.cause === "frag" && !b.own && b.by?.number === a.by?.number).length === blast); out.push(`${Math.round(f.t)}秒、${NAME[other(down)]}${f.by.number}番の手榴弾1つで、${blast}人が倒れた`); }
+  if (n > 1 && !/人のうち|人とも|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
+  const end = last.falls.at(-1);
+  if (last.reason === "wipeout" && last.winner && last.left[last.winner] === 1 && end?.by && !end.own) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
+  return out.slice(0, 2);
 }
 
 // kind は side の側をだれが動かしていたか（human / ai / program）。前の形で保存された記録には、何も言わない

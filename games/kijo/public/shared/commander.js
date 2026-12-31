@@ -30,7 +30,7 @@ export class Commander {
     this.stance = plan.stance; this.formation = plan.formation;
     this.rules = plan.rules.map((r) => ({ ...r, left: r.times, nextAt: 0 }));
     this.log = []; // どの条件が、いつ動いたか（本人の画面に出す）
-    this.nextLook = 0; this.nextSnipe = 3; this.fireAt = null;
+    this.nextLook = 0; this.nextSnipe = 3 + battle.random() * 4; this.lull = 0; this.fireAt = null; // lull: 次に狙うまでの間の、ばらつき（秒）
     this.minds = new Map(battle.alive(side).map((u, i, all) => {
       const lane = laneOf(plan.route, i, all.length); // 通る側が決まっている時は、その端に近い兵士が回り込む
       return [u.id, { flank: lane ? true : (plan.route ?? "any") === "any" && i % 2 === 1, lane, leg: 0, tries: 0, thinkAt: battle.between(0.3, 2.5), dodged: new Set() }];
@@ -42,7 +42,8 @@ export class Commander {
   get foes() { return this.battle.alive(other(this.side)); }
   // 攻めの強さ 0〜1。だれかが倒れると 0 に戻る
   get push() {
-    const [from, full] = this.skill.push, { time, quietFrom } = this.battle;
+    const rout = this.mine.length >= this.foes.length + 3 ? 0.4 : 1; // 3人以上多い側は、待たずに詰める（勝負が見えてからの間延びを防ぐ）
+    const [from, full] = this.skill.push.map((v) => v * rout), { time, quietFrom } = this.battle;
     const wait = this.stance !== "camp" ? 0 : time < CAMP_LOOK || this.foesCome ? CAMP_WAIT : -CAMP_WAIT;
     return clamp((time - quietFrom - from - wait) / (full - from), 0, 1) * PUSH.stance[this.stance];
   }
@@ -161,12 +162,14 @@ export class Commander {
     const b = this.battle, aiming = b.team[this.side].aim;
     // どちらも動かない時は、前へ出るより先に、狙い撃ちを増やす
     const push = this.stance === "camp" && !this.foesCome ? Math.max(this.push, clamp((b.time - b.quietFrom - 4) / 3, 0, 1)) : this.push;
-    if (!this.plan.snipe || aiming || this.fireAt || b.time < b.team[this.side].aimReadyAt + this.skill.snipeEvery * (1 - push) || b.time < this.nextSnipe) return;
+    const heard = b.team[other(this.side)].aimReadyAt - SNIPE.cooldown; // 相手が最後に撃った時刻。直後は待って、両軍の一発が重ならないようにする
+    if (!this.plan.snipe || aiming || this.fireAt || b.time < b.team[this.side].aimReadyAt + (this.skill.snipeEvery + this.lull) * (1 - push) || b.time < this.nextSnipe || (heard > 0 && b.time < heard + 1.5)) return;
     this.nextSnipe = b.time + 1;
     const value = (f) => (this.plan.focus === "weak" ? -f.hp : this.plan.focus === "moving" ? Number(f.state === "move") : 0) * 2 - Math.min(...this.mine.map((u) => dist(u, f)));
     for (const f of [...this.foes].sort((p, q) => value(q) - value(p))) {
       if (!b.order(this.side, { type: "aim", id: f.id }).ok) continue;
       this.fireAt = b.time + SNIPE.close + (b.random() < mix(this.skill.steady, PUSH.steady, push) ? 0.1 : b.between(-0.4, 0.9)); // 毎回ぴったりにはしない
+      this.lull = b.between(-3, 3);
       return;
     }
   }

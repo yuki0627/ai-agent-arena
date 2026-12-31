@@ -1,6 +1,6 @@
 // 結果の紙。いちばん上に勝敗と「勝負を分けたこと」、その下に倒れた順番、両軍の作戦と効いた決まり、数字の表（たたんである）。
 import { ITEM, KIND, SIDE_NAME, h, icon } from "./util.js";
-import { review } from "./shared/review.js";
+import { detailsOf, review } from "./shared/review.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
 const CAUSE = { frag: ["frag", "手榴弾"], snipe: ["scope", "狙い撃ち"], shot: ["shot", "銃"] };
@@ -31,10 +31,11 @@ function camp(view, s) {
 
 export function resultCard(view, me, { again, edit }) {
   const { last, wins, sides } = view, won = last.winner, lost = won ? other(won) : null, focus = me ?? lost ?? "blue", told = review(last, focus, sides[focus].kind);
+  const whose = (t) => (me || /[青橙]/.test(t) ? t : `${SIDE_NAME[focus]}軍: ${t}`); // 観戦の画面では、どちらの軍の話かを付ける
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
     h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`)),
-    told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, me || /[青橙]/.test(told.text) ? told.text : `${SIDE_NAME[focus]}軍: ${told.text}`), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
+    told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, whose(told.text)), detailsOf(last, focus).map((t) => h("p", { class: "also" }, whose(t))), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
     last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),
