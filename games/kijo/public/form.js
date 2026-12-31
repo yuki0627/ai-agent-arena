@@ -1,5 +1,6 @@
 // 設定の入力（種別・名前・作戦文）。部屋を作る画面と、部屋の準備画面で使う。
 import { h } from "./util.js";
+import { DESKS, DESK_CHOICES } from "./shared/desks.js";
 import { LIMITS, SAMPLES } from "./shared/plan.js";
 
 let serial = 0;
@@ -7,6 +8,14 @@ export function choices(label, options, value, onchange) {
   const name = `choice${++serial}`;
   return h("fieldset", { class: "choices" }, h("legend", {}, label), h("div", { class: "options" }, options.map(([key, text]) =>
     h("label", {}, h("input", { type: "radio", name, value: key, checked: key === value, onchange: () => onchange(key) }), h("span", {}, text)))));
+}
+
+// 戦場を選ぶ欄。update(選んだ物) で、ほかの画面での変更を映す
+export function deskField(value, onchange) {
+  const box = h("div", {}), note = h("p", { class: "note" }), el = h("div", { class: "desks" }, box, note); let shown;
+  const update = (v) => { if (v === shown) return; shown = v; box.replaceChildren(choices("戦場", DESK_CHOICES, v, (k) => { say(k); shown = k; onchange(k); })); say(v); };
+  const say = (v) => { note.textContent = DESKS[v]?.note ?? "1試合ごとに、次の戦場へ替わります。"; };
+  update(value); return { el, update };
 }
 
 export function nameField(value, oninput) {

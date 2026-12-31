@@ -8,15 +8,16 @@ import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Finale } from "./finale.js";
 import { Lens } from "./lens.js";
-import { LAMP, loadTable, tapeEdge } from "./table.js";
+import { puffLook } from "./puff.js";
+import { loadTable, tapeEdge } from "./table.js";
 import { paint, sandbag } from "./toy.js";
 import { Battlefield, cellIndex, dist, rowsOf } from "./shared/battlefield.js";
+import { DESKS } from "./shared/desks.js";
 import { FRAG, RULES, SIDES, SNIPE, SOLDIER } from "./shared/rules.js";
 
 const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07, LOOK = 0.65; // LOOK = 見せ場の何秒前からカメラを向けるか。DELAY は、 少し過去を描くと、通信が揺れてもなめらかに見える
 const COLOR = { blue: "#38b6ff", orange: "#ff7a2e" }, WHITE = "#fff", GOLD = "#ffd34d";
 const TEAM = { blue: "b", orange: "o" }; // 1人用の部品での呼び名
-const BIG = [[1.2, -1.72, 0.34, 0.75], [0.86, -2.12, 0.14, 0.4], [-1.45, -1.42, 0.3, 0.4]]; // 戦場の外の背の高い物（x・z・半径・高さ）。本の山と鉢植え、鉛筆立て、缶。カメラがよける
 const POINT = new T.Vector3();
 
 export class Stage {
@@ -41,23 +42,44 @@ export class Stage {
     const gl = (this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" }));
     gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.toneMapping = T.NoToneMapping;
     const scene = (this.scene = new T.Scene()), cam = (this.cam = new T.PerspectiveCamera(50, 1, 0.04, 14));
-    // 机に焼き込んだ光（電気スタンドと、窓の夜の明かり）と同じ向きから、兵士を照らす
-    const lamp = new T.SpotLight(0xffc48a, 15, 0, 1.12, 0.7, 2), window_ = new T.DirectionalLight(0x5b8cff, 1.1), front = new T.DirectionalLight(0x86a8ff, 0.5);
-    lamp.position.copy(LAMP); lamp.target.position.set(LAMP.x + 0.3, 0, LAMP.z + 0.28); lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048);
-    lamp.shadow.camera.near = 0.2; lamp.shadow.camera.far = 3; lamp.shadow.bias = -0.0008; lamp.shadow.normalBias = 0.004; lamp.shadow.radius = 3;
-    window_.position.set(1.6, 1.8, -4.2); front.position.set(2.4, 1.4, 1.6);
-    scene.add(new T.HemisphereLight(0x5a74b8, 0x8a552c, 1.5), lamp, lamp.target, window_, front);
+    // 机に焼き込んだ光と同じ向きから、兵士を照らす。色と強さは、戦場ごとに setDesk() で入れる
+    const lamp = new T.SpotLight(0xffffff, 0, 0, 1, 0.7, 2), hemi = new T.HemisphereLight(0xffffff, 0xffffff, 0), back = new T.DirectionalLight(0xffffff, 0), front = new T.DirectionalLight(0xffffff, 0);
+    this.lights = { lamp, hemi, back, front }; lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.bias = -0.0008; lamp.shadow.normalBias = 0.004; lamp.shadow.radius = 3;
+    back.position.set(1.6, 1.8, -4.2); front.position.set(2.4, 1.4, 1.6);
+    scene.add(hemi, lamp, lamp.target, back, front);
     this.fx = new FX(scene, cam, this.sounds);
-    // 煙も、電気スタンドの色に染める（火の粉は光っているので、そのまま）
-    const puff = this.fx.pm.material; puff.fragmentShader = puff.fragmentShader.replace("vC.rgb*mix(q.r,1.,vA)", "vC.rgb*mix(vec3(q.r)*vec3(.80,.60,.42),vec3(1.),vA)");
+    this.haze = puffLook(this.fx.pm.material);
     this.small = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
-    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = BIG.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); });
+    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = DESKS[this.field.desk].big.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); });
     const bag = sandbag(); this.fx.bg = bag.shape; this.fx.bm = bag.look;
   }
 
+  // 戦場を替える。地形はすぐに、絵は読み込めた時に入れ替わる
+  setDesk(id) {
+    if (this.desk === id) return;
+    this.desk = id; this.field = new Battlefield(id);
+    const { files, look } = DESKS[id], { lamp, hemi, back, front } = this.lights, base = `${BASE}/table/${files}`;
+    this.laying = loadTable(base, look).then((table) => {
+      if (this.desk !== id) return table.dispose(); // 読み込んでいる間に、また替わった
+      this.table?.dispose(); this.table = table; this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
+      lamp.color.set(look.sun[0]); lamp.intensity = look.sun[1]; lamp.angle = look.sun[2]; lamp.position.set(...look.lamp); lamp.target.position.set(...look.aim);
+      lamp.shadow.camera.near = look.far[0]; lamp.shadow.camera.far = look.far[1]; lamp.shadow.camera.updateProjectionMatrix();
+      hemi.color.set(look.hemi[0]); hemi.groundColor.set(look.hemi[1]); hemi.intensity = look.hemi[2];
+      back.color.set(look.back[0]); back.intensity = look.back[1]; front.color.set(look.front[0]); front.intensity = look.front[1];
+      this.haze.tint.value.set(...look.smoke); this.haze.lamp.value.set(...look.lamp);
+    });
+    this.start?.(); // 最初の戦場が決まるまで、load() が待っている
+    if (this.ready) this.laying.catch(() => setTimeout(() => { if (this.desk === id && !this.closed) { this.desk = null; this.setDesk(id); } }, 3000)); // 途中で通信が切れた時は、読み込み直す
+  }
+  // 次の試合の戦場を、先に端末へ取っておく
+  fetchDesk(id) {
+    if (this.fetched === id || this.desk === id) return;
+    this.fetched = id; for (const f of ["desk.bin", "desk.jpg", "props.jpg", "night.jpg"]) fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => r.arrayBuffer()).catch(() => { this.fetched = null; });
+  }
+
   async load() {
-    [this.table] = await Promise.all([loadTable(`${BASE}/table/`, this.scene), loadSoldier(ASSETS)]);
-    this.scene.add(tapeEdge(this.field, { CELL, NX, NZ, X0, Z0 }));
+    const soldier = loadSoldier(ASSETS); if (!this.laying) await new Promise((go) => { this.start = go; });
+    await soldier; while (!this.table) await this.laying; // 読み込みの途中で戦場が替わったら、替わった方を待つ
     this.resize(); this.before = performance.now(); this.ready = true;
     const loop = (t) => { if (this.closed) return; const dt = (t - this.before) / 1000; this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); this.before = t; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
@@ -264,7 +286,7 @@ export class Stage {
   advance(dt) {
     for (const u of this.units.values()) if (u.fly) this.soar(u, dt);
     if (this.now === null) return;
-    while (this.plans.length && this.plans[0].t <= this.now) { const p = this.plans.shift(); if (this.now - p.t < 1) this.director.duel(() => p.a, () => p.b, p.weight, LOOK + (p.weight > 4 ? 1.7 : 1.3), true); }
+    while (this.plans.length && this.plans[0].t <= this.now) { const p = this.plans.shift(); if (this.now - p.t < 1) this.director.duel(() => p.a, () => p.b, p.weight, LOOK + 1.85, true); }
     const lag = this.replaying || this.finale ? 0 : this.serverTime() - DELAY - this.now;
     this.now += dt * (1 + Math.max(-0.3, Math.min(0.5, lag))); // 遅れたら少し速く、進みすぎたら少し遅く
     while (this.frames.length && this.frames[0].t <= this.now) this.apply(this.frames.shift());
@@ -436,7 +458,9 @@ export class Stage {
     const a = this.aim;
     if (!a?.foe) return null;
     const held = this.serverTime() - a.from;
-    return { ...a, held, close: Math.min(1, Math.max(0, held / SNIPE.close)), perfect: held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect };
+    // late: ぴったりを過ぎてから、狙いが解けるまでの進み具合（0〜1）
+    const over = SNIPE.close + SNIPE.perfect, late = Math.min(1, Math.max(0, (held - over) / (SNIPE.giveUp - over)));
+    return { ...a, held, late, close:Math.min(1, Math.max(0, held / SNIPE.close)), perfect: held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect };
   }
   drawAim() {
     const a = this.aimState(), foe = a && this.units.get(a.foe), by = a && this.units.get(a.by);
@@ -444,10 +468,13 @@ export class Stage {
     const p = this.screen(foe.x, foe.y + SOLDIER.height * 0.5, foe.z), q = by && this.screen(by.x, by.y + SOLDIER.height * 0.6, by.z), g = this.pen, r = Math.max(26, this.H * 0.04), color = a.perfect ? GOLD : WHITE;
     if (!p) return;
     if (q) { g.strokeStyle = "#ffffff88"; g.lineWidth = 2; g.setLineDash([4, 6]); g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(p[0], p[1]); g.stroke(); g.setLineDash([]); }
-    for (const [radius, width] of [[r, a.perfect ? 7 : 3], [r * (1 + 1.9 * (1 - a.close)), 4]]) {
+    g.globalAlpha = 1 - a.late * 0.75; // 過ぎた後は、輪がまた開きながら薄れていく
+    for (const [radius, width] of [[r, a.perfect ? 7 : 3], [r * (1 + 1.9 * (1 - a.close) + 1.4 * a.late), 4]]) {
       g.beginPath(); g.arc(p[0], p[1], radius, 0, 7); g.strokeStyle = "#0b0f12"; g.lineWidth = width + 4; g.stroke(); g.strokeStyle = color; g.lineWidth = width; g.stroke();
     }
-    if (a.perfect) { this.tag("いま！", p[0], p[1] - r - 22); if (!this.locked) this.sounds.play("lock"); }
+    g.globalAlpha = 1;
+    if (a.late > 0.04) this.tag("今撃つと、威力は半分", p[0], p[1] - r - 22);
+    if (a.perfect) { this.tag("いま！",p[0], p[1] - r - 22); if (!this.locked) this.sounds.play("lock"); }
     this.locked = a.perfect;
   }
 }

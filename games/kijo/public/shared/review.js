@@ -108,6 +108,6 @@ export function review(last, side, kind) {
   if (n > 1 && n * 2 >= mine.length) return main; // 倒れた人数の半分以上が、同じ倒れ方
   if (gap) return { text: gap, tip: tip("time") };
   const left = ALL - Object.values(used).reduce((a, b) => a + b, 0);
-  if (left * 2 > ALL) return { text: `道具${ALL}個のうち${left}個を、使わずに終わった`, tip: tip("tools") };
+  if (left * 2 > ALL) return { text: left === ALL ? "道具を1つも使わずに終わった" : `道具${ALL}個のうち${left}個を、使わずに終わった`, tip: tip("tools") };
   return main || { text: "人数も体力も同じまま、時間切れになった", tip: tip("time") };
 }

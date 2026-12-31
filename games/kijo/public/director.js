@@ -71,7 +71,8 @@ export class Director {
   }
 
   // 操作する画面。戦場の横幅（スマホの 9:16 の画面）がいつも入るよう、細長い画面では縦の画角を広げる。横長の画面では、上下の表示に兵士が隠れないよう少し引く
-  home(aspect) { return { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
+  // 横長の画面では、細長い戦場を横から見て、画面いっぱいに使う（左が青、右が橙。上の名札と同じ並び）
+  home(aspect) { return aspect > 1 ? { eye: [1.0, 1.05, -1.08], at: [0, 0, -1.08], fov: Math.max(aspect > 1.9 ? 54 : 51, 2 * Math.atan(0.8 / aspect) * DEG) } : { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
 
   // 戦場の全体が入る、動かない位置
   still(aspect) { const tall = aspect < 1 ? 1.45 : 1; return { eye: [Math.cos(0.3) * 1.35 * tall, 0.7 * tall, -1.1 + Math.sin(0.3) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40 }; }
@@ -103,7 +104,7 @@ export class Director {
       return { eye: [p.x + Math.cos(a) * 0.42 * tall, 0.17 * tall, p.z + Math.sin(a) * 0.42 * tall], at: [p.x, 0.06, p.z], fov: 38, cut: first };
     }
     if (this.mode === "cheer") { // 結果の紙が出たら（aside）、紙に隠れない所へ兵士を寄せる
-      const p = this.info.point, a = 0.92 + Math.sin(t * 0.13) * 0.22, wide = aspect > 1, d = (0.80 - Math.min(t, 6) * 0.02) * tall * (this.aside && !wide ? 1.3 : 1), right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.16 : 0.2;
+      const p = this.info.point, a = p.face + Math.sin(t * 0.13) * 0.22, wide = aspect > 1, d = (0.80 - Math.min(t, 6) * 0.02) * tall * (this.aside && !wide ? 1.3 : 1), right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.16 : 0.2;
       return { eye: [p.x + Math.cos(a) * d + Math.sin(a) * right, 0.20, p.z + Math.sin(a) * d - Math.cos(a) * right], at: [p.x + Math.sin(a) * right, low, p.z - Math.cos(a) * right], fov: 40, cut: first };
     }
     if (this.mode === "orbit") { const a = 0.3 + (this.calm ? 0 : Math.sin(t * 0.06) * 0.5); return { eye: [Math.cos(a) * 1.35 * tall, 0.55 * tall, -1.1 + Math.sin(a) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40, cut: first }; }

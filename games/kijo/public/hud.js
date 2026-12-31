@@ -41,8 +41,8 @@ export function hud({ me, sounds, onarm }) {
   const quiet = () => { clearTimeout(timers.shout); rank = 0; shout.className = "shout"; };
 
   // 書いた作戦の決まりが動いた。観戦の画面で、その軍の側に出す
-  function ordered([side, when, what]) {
-    const e = acts[side]; fill(e, h("small", {}, "作戦発動"), h("b", {}, what), h("span", {}, when)); restart(e, "show"); after(`act-${side}`, 3200, () => e.classList.remove("show")); sounds.rule();
+  function ordered([side, what]) {
+    const e = acts[side]; fill(e, h("small", {}, "作戦発動"), h("b", {}, what)); restart(e, "show"); after(`act-${side}`, 3200, () => e.classList.remove("show")); sounds.rule();
   }
 
   function fell(unit, by, stage) {
@@ -54,8 +54,8 @@ export function hud({ me, sounds, onarm }) {
     const now = performance.now(), winner = other(unit.side);
     fallen = now - fallen.at < 700 ? { at: now, count: fallen.count + 1, side: fallen.side === unit.side ? unit.side : null } : { at: now, count: 1, side: unit.side };
     if (fallen.count > 1) big(fallen.side ? `${fallen.count}人まとめて！` : "相打ち！", { sub: label, tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
-    else if (cause === "snipe") big("狙い撃ち！", { sub: `${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
-    else if (!me) big(`${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: winner, weight: 2, seconds: 1.3 });
+    else if (cause === "snipe") big("狙い撃ち！", { sub: `${killer ? `${SIDE_NAME[killer.side]}${killer.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
+    else if (!me) big(killer ? `${SIDE_NAME[killer.side]}${killer.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
     if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
   }
 

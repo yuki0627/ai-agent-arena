@@ -1,6 +1,6 @@
 // 戦場の地形: どこを歩けるか、どこに隠れられるか、弾が通るか。サーバーと画面の両方で使う。
 import { CELL, NX, NZ, X0, Z0, cellAt, heightAt, hitRay } from "../solo/kijo/field.js";
-import { DESK } from "./desk.js";
+import { DESKS } from "./desks.js";
 import { SOLDIER, WALL } from "./rules.js";
 import { HEIGHT_STEP } from "./view.js";
 
@@ -14,21 +14,22 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const pointOf = (k) => ({ x: X0 + ((k % NX) + 0.5) * CELL, z: Z0 + (Math.floor(k / NX) + 0.5) * CELL });
 
-let desk = null; // 見本の机は一度だけ読み解いて、全部の試合で使い回す
-function readDesk() {
-  if (desk) return desk;
-  const text = atob(DESK), H = new Float32Array(N), lab = new Int16Array(N), play = new Uint8Array(N);
+const read = new Map(); // 机は一度だけ読み解いて、全部の試合で使い回す
+function readDesk(id) {
+  if (read.has(id)) return read.get(id);
+  const text = atob(DESKS[id].grid), H = new Float32Array(N), lab = new Int16Array(N), play = new Uint8Array(N);
   for (let k = 0; k < N; k++) {
     H[k] = text.charCodeAt(k * 2) * HEIGHT_STEP;
     const b = text.charCodeAt(k * 2 + 1);
     lab[k] = b & 127; play[k] = b >> 7;
   }
-  return (desk = { H, lab, play });
+  read.set(id, { H, lab, play }); return read.get(id);
 }
 
 export class Battlefield {
-  constructor() {
-    const base = readDesk();
+  // desk は、戦場の名前（desks.js）
+  constructor(desk = "night") {
+    const base = readDesk(desk); this.desk = desk;
     this.base = base;
     this.play = base.play;
     this.H = base.H.slice(); // 土のうも含めた高さ

@@ -13,9 +13,10 @@ function timeline(last) {
   const { falls = [] } = last;
   if (!falls.length) return null;
   const lanes = []; // 近い時刻に倒れた印は、重ならないように上へずらす
-  const lane = (at) => { let i = 0; while (lanes[i] > at - 11) i++; lanes[i] = at; return i; };
+  const wide = innerWidth < 560 ? 17 : 11; // 印1つの幅（線の長さに対する割合）
+  const lane = (at) => { let i = 0; while (lanes[i] > at - wide) i++; lanes[i] = at; return i; };
   const marks = falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${CAUSE[f.cause]?.[1] ?? ""}` }, icon(CAUSE[f.cause]?.[0] ?? "shot"), String(f.number)); });
-  return h("section", { class: "line" }, h("h2", {}, "倒れた順番"), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img","aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
+  return h("section", { class: "line" }, h("h2", {}, "倒れた順番"), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
     marks),
     h("p", { class: "ends" }, h("span", {}, "開始"), h("span", {}, `${Math.round(last.time)}秒`)));
 }
@@ -33,7 +34,7 @@ export function resultCard(view, me, { again, edit }) {
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
     h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`)),
-    told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, me ? told.text : `${SIDE_NAME[focus]}軍: ${told.text}`), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
+    told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, me || /[青橙]/.test(told.text) ? told.text : `${SIDE_NAME[focus]}軍: ${told.text}`), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
     last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),

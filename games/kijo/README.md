@@ -19,12 +19,14 @@
 
 AI に任せる側では、日本語の作戦文を、試合の前に1回だけ Claude が「構え」と「〜の時に〜する」の一覧に変える。試合中は API を呼ばず、その一覧に従って動く。変えた結果は、試合が終わるまで、書いた本人の画面にだけ出る。
 
-結果の画面では、勝負を分けたことを1文で伝え（`public/shared/review.js`。数えた事実だけから選ぶ）、倒れた順番と、両軍の作戦のまとめ・実際に動いた決まりを見せる。作戦文そのものは、最後まで相手に見せない。
+結果の画面では、勝負を分けたことを1文で伝え（`public/shared/review.js`。数えた事実だけから選ぶ）、倒れた順番と、両軍の作戦のまとめ・実際に動いた決まりを見せる。作戦文そのものは、最後まで相手に見せない。試合中に「作戦発動」と出るのは観戦の画面だけで、行動の名前だけを送る。
+
+戦場は「夜の机」「朝の食卓」「工作台」の3つ。部屋を作る時か準備の画面で選ぶ。「順番に」なら、試合ごとに替わる。どれも遊べる広さは同じで、隠れる所の並びが違う（`public/shared/desks.js`）。
 
 ## 見せ方
 
 - **観戦の画面**は、カメラが戦いを追う。手榴弾の落ちる所、倒れた兵士、残りひとりに寄り、何も起きていない間は、全体と、いちばん近い敵同士とを交互に映す。**対戦する人の画面**は、操作しやすいよう視点を動かさない（`public/director.js`）
-- **決着**は、最後の1人が倒れる所をゆっくり → 別の向きからもう一度 → 勝った兵士が本の上に旗を立てる → 結果の紙、の順（`public/finale.js`）。画面を押すと結果まで飛ばせる
+- **決着**は、最後の1人が倒れる所をゆっくり → 別の向きからもう一度 → 勝った兵士が高い所に旗を立てる → 結果の紙、の順（`public/finale.js`）。時間切れの時は、勝ち名乗りから始める。画面を押すと結果まで飛ばせる
 - 端末の「視差効果を減らす」が有効な時は、画面の揺れ・カメラの動き・再生を止める
 - 重い端末では、描く細かさを自動で下げて動きを保つ（`public/stage.js` の `pace`）
 
@@ -36,7 +38,7 @@ AI に任せる側では、日本語の作戦文を、試合の前に1回だけ 
 - 声は、共通の読み上げの部品（`/voice.js` と `worker/voice/`）が ElevenLabs で作る。キーがない時・上限に届いた時・遅い時は、その文だけブラウザの声で読む
 - 画面が送るのは文の番号（`3-die-blue-2` など）だけ。`src/commentary.js` の `lineOf()` が、番号から同じ文を組み立て直す
 - どの文にも、声だけに付く演技の札（`tone: "excited"`）を付ける。声の準備は、部屋を作った時と試合を始める時に済ませる
-- 名前と数字を入れないので、文は全部で118種類・1,797字（演技の札を除く。上限は1,800字と決めている）。観戦の画面が開いた時に、まだ無い声を1つずつ作っておく。作った声は全部の部屋で使い回すので、2つ目の部屋からは文字数を使わない。文を直すと、直した文だけ作り直しになる
+- 入るのは兵士の番号と場所の名前だけで、人の名前は入れない。文は全部で279種類・4,369字（演技の札を除く。上限は300種類・6,000字とテストで決めている）。観戦の画面が開いた時に、まだ無い声を1つずつ作っておく。作った声は全部の部屋で使い回すので、2つ目の部屋からは文字数を使わない。文を直すと、直した文だけ作り直しになる
 
 ## 効果音
 
@@ -72,10 +74,12 @@ node games/kijo/tools/make-sounds.mjs <音源のフォルダ>
 | 指・マウス・キーの操作 | `public/control.js` |
 | カメラの動き、決着の場面 | `public/director.js`、`public/finale.js` |
 | 結果の画面、負けた理由の選び方 | `public/result.js`、`public/shared/review.js` |
-| 机と置いてある物、光 | `tools/desk3d.py`（作り直しが要る）、`public/table.js` |
+| 机と置いてある物、焼き込む光 | `tools/desk3d.py` と `tools/desks/`（作り直しが要る）、`public/table.js` |
+| 戦場の名前、置いてある物の呼び名、戦場ごとの明るさ | `public/shared/desks.js` |
 | 兵士の色、土のう | `public/toy.js` |
+| 兵士の背中の荷物と銃 | `public/kit.js` |
 | 画面のぼけ、にじみ、色合い | `public/lens.js` |
-| 兵士の動き、煙、爆発の見た目 | `public/stage.js`、`public/solo/kijo/fx.js`、`soldier.js` |
+| 兵士の動き、煙、爆発の見た目 | `public/stage.js`、`public/puff.js`、`public/solo/kijo/fx.js`、`soldier.js` |
 | 部屋、進行、配信 | `src/room.js` |
 | Claude への頼み方 | `src/ai.js` |
 
@@ -86,6 +90,7 @@ node games/kijo/tools/make-sounds.mjs <音源のフォルダ>
 ```bash
 node games/kijo/tools/simulate.mjs 100
 node games/kijo/tools/simulate.mjs 200 "守り 対 守り"
+node games/kijo/tools/simulate.mjs 200 同じ breakfast    # 戦場を選ぶ（night・breakfast・workshop）
 ```
 
 動かし方とテストは、リポジトリの [README](../../README.md) を参照。
@@ -120,7 +125,9 @@ node games/kijo/tools/simulate.mjs 200 "守り 対 守り"
 blender -b -P games/kijo/tools/desk3d.py -- games/kijo/tools/art
 ```
 
-`desk3d.py` と `make-sounds.mjs` のほかは、元の作者の環境で使われた物を、手元のパスだけ除いてそのまま入れている。
+朝の食卓と工作台の作り方（引数）は、`desk3d.py` の先頭に書いてある。
+
+`desk3d.py`・`desks/`・`make-sounds.mjs` のほかは、元の作者の環境で使われた物を、手元のパスだけ除いてそのまま入れている。
 
 ## 作者と出典
 
@@ -137,7 +144,7 @@ blender -b -P games/kijo/tools/desk3d.py -- games/kijo/tools/art
 
 1人用の素材のライセンスの全文は `public/solo/LICENSES.txt` にある。2人対戦の画面の文字は Google Fonts から読み込む。
 
-見本の机は写真ではなく、`tools/desk.py` が Blender で描いた絵。2人対戦の机は、`tools/desk3d.py` が形を作り、Blender で光を焼き込んだもの。本の表紙・ノートの落書き・ティッシュ箱の柄・木目（`tools/art/`）、窓の夜景（`public/table/night.jpg`）、入口と一覧の絵（`public/hero.jpg`、`public/card.jpg`）は、このゲームのために OpenAI の画像生成（Codex に内蔵のもの）で作った。実在の作品・人物・商品は元にしていない。
+見本の机は写真ではなく、`tools/desk.py` が Blender で描いた絵。2人対戦の机は、`tools/desk3d.py` が形を作り、Blender で光を焼き込んだもの。本の表紙・ノートの落書き・ティッシュ箱の柄・木目（`tools/art/`）、窓の夜景（`public/table/night.jpg`）、入口と一覧の絵（`public/hero.jpg`、`public/card.jpg`）は、このゲームのために OpenAI の画像生成（Codex に内蔵のもの）で作った。朝の食卓と工作台の絵（窓の外、工具の壁、シリアルの箱、牛乳パック、ジャムのラベル、合板）も同じ。実在の作品・人物・商品は元にしていない。布の格子・木目・オレンジの断面・カッターマットは、`tools/desks/` の中の計算で描いている。背中の荷物と銃、煙の形は、画面のプログラムがその場で作る。
 
 2人対戦の効果音は、[Kenney](https://kenney.nl) が作った CC0 の効果音と、このゲームのために計算で作った合成音でできている。使った物は次の3つ。
 

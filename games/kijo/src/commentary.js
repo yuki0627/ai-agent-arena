@@ -4,6 +4,7 @@
 //
 // 文の番号（id）は「試合-場面-側-その場面の何回目か」。兵士の番号か場所の入る文は、後ろに「-n番号」か「-p場所」が付く。
 // どの言い方にするかも番号だけで決まるので、声を作る側は、番号から lineOf() で同じ文を組み立て直せる。
+import { DESKS } from "../public/shared/desks.js";
 import { RULES, SIDES, other } from "../public/shared/rules.js";
 
 const HURRY = 20; // 「残りわずか」を読む時の、残り秒数。画面の時計の色が変わるのと同じ
@@ -12,8 +13,8 @@ const QUIET = 8; // 読む文がないまま、この長さ（秒）が過ぎた
 const ROUT = 3; // 人数の差がこれだけ開いたら、大差と読む
 const EARLY = RULES.timeLimit / 3, LATE = RULES.timeLimit / 2; // 序盤と読むのはここまで、後半戦と読むのはここから（始まってからの秒数）
 const TEAM = { blue: "青チーム", orange: "オレンジチーム" }; // 「青軍」「橙軍」は、声によって読み間違える
-// 場所の名前に使う、机の上の大きな物と、その真ん中（tools/desk3d.py の置き場所）。CLOSE より近い時だけ「近く」と言う
-const PLACES = { book: ["本", 0.33, -1.45], box: ["箱", -0.2, -1.02], cup: ["カップ", 0.3, -0.8], bottle: ["びん", -0.52, -1.55] }, CLOSE = 0.1;
+// 場所の名前に使う、戦場の大きな物と、その真ん中。CLOSE より近い時だけ「近く」と言う
+const PLACES = Object.assign({}, ...Object.values(DESKS).map((d) => d.places)), CLOSE = 0.1;
 
 // 場面ごとの文。◯ はその側、● は相手の側になる。1文は25字まで。
 // lines はいつでも使える文。num は兵士の番号（#）、at は場所（△）の入る文で、分かる時だけ、lines と交ぜて使う。
@@ -98,7 +99,7 @@ export const secondsOf = (text) => 0.6 + [...text].length * 0.14;
 // p のすぐ近くにある物。2つ以上の物の近くや、何も無い所では null
 function placeOf(field, p) {
   if (!field || !p) return null;
-  const near = Object.keys(PLACES).filter((k) => field.away(p, PLACES[k][1], PLACES[k][2]) <= CLOSE);
+  const near = Object.keys(DESKS[field.desk].places).filter((k) => field.away(p, PLACES[k][1], PLACES[k][2]) <= CLOSE);
   return near.length === 1 ? near[0] : null;
 }
 

@@ -1,7 +1,7 @@
 // 部屋の画面。接続を保ち、試合前（説明・作戦）、試合中、結果の3つを切り替える。
 import { BASE } from "./base.js";
 import { Control } from "./control.js";
-import { choices, nameField, strategyField } from "./form.js";
+import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
 import { goKey, linksKey } from "./home.js";
 import { hud } from "./hud.js";
@@ -30,7 +30,7 @@ export function enterRoom(root, roomId, role, token) {
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {} });
   root.className = `room ${role}`;
-  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("p", { class: "skip" }, "押すと結果へ"), link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
+  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
   stage.onevent = (name, e) => H.event(name, e, stage); stage.onframe = (f) => H.frame(f, stage);
@@ -108,6 +108,7 @@ export function enterRoom(root, roomId, role, token) {
     const before = view;
     view = next; root.dataset.phase = view.phase;
     H.state(view);
+    stage.setDesk(view.desk.now); if (view.phase === "over") stage.fetchDesk(view.desk.next);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
       if (view.phase !== "over") { hush(); sfx.stop(); } // 決着の文だけは、結果の画面でも最後まで読む。予約した勝ち負けの音は、次の試合に残さない
       screen = null; control?.enable(false); clearInterval(ticking); count.hidden = true; stage.lesson = null; root.dataset.scene = "";
@@ -161,12 +162,14 @@ export function enterRoom(root, roomId, role, token) {
     const test = h("button", { type: "button", class: "btn small", onclick: () => setTimeout(() => { // 最初の1回は、押された後に音の出口が開くので、少し待ってから鳴らす
       test.textContent = sounds.boom() ? "鳴らしました。聞こえなければ、端末の音量を上げてください" : "鳴りませんでした。「音」のボタンで効果音をONにして、もう一度押してください";
     }, 400) }, "音を鳴らして確かめる");
+    const desk = deskField(view.desk.choice, (v) => call("config", { desk: v }).catch((e) => { toast(e.message); desk.update(view.desk.choice); }));
     const copy = {}, el = h("div", { class: "paper wide host" }, h("h1", {}, "机上作戦"), h("div", { class: "versus" }, SIDES.map((s) => h("section", { class: `side ${s}` }, names[s], status[s], kinds[s], (copy[s] = h("div", {}, links?.[s] && copyButton(`${SIDE_NAME[s]}軍のURLをコピー`, links[s], "btn small")))))), // QRコードは席に入る鍵なので、会場に映るこの画面には出さない
-      h("div", { class: "launch" }, start, why), h("p", { class: "note check" }, test, "この画面を、会場の大きな画面に映します。"), h("details", {}, h("summary", {}, "遊び方を見せる"), guide()));
+      h("div", { class: "launch" }, start, why), desk.el, h("p", { class: "note check" }, test, "この画面を、会場の大きな画面に映します。"), h("details", {}, h("summary", {}, "遊び方を見せる"), guide()));
     // 入口の「試合を見る」から来た時は、そのまま始める（1回だけ）
     try { if (sessionStorage.getItem(goKey(roomId))) { sessionStorage.removeItem(goKey(roomId)); start.click(); } } catch { /* ボタンを押せば始まる */ }
     return {
       el, update() {
+        desk.update(view.desk.choice);
         for (const s of SIDES) {
           const p = view.sides[s];
           names[s].textContent = p.name; status[s].textContent = seat(s); status[s].classList.toggle("ok", p.ready || (p.kind !== "human" && !p.here));
@@ -233,7 +236,7 @@ export function enterRoom(root, roomId, role, token) {
     };
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
     const done = () => { root.dataset.scene = "card"; bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = true; setTimeout(() => { again.disabled = edit.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
-    return { el, short, say, done, winner: won, update() {} };
+    return { el, short, say, done, winner: won, wiped: last.reason === "wipeout", update() {} };
   }
 
   /* ---------- 始まり ---------- */

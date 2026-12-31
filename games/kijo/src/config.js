@@ -1,5 +1,6 @@
 // 部屋の設定（両者の名前・種別・作戦文）の検査。
 import { HttpError } from "./http.js";
+import { isDeskChoice } from "../public/shared/desks.js";
 import { LIMITS, SAMPLES } from "../public/shared/plan.js";
 import { SIDES } from "../public/shared/rules.js";
 
@@ -39,5 +40,6 @@ export function patchSide(current, patch, side) {
 export function patchBoth(config, body) {
   const next = { ...config };
   for (const side of SIDES) if (body[side] !== undefined) next[side] = patchSide(config[side], body[side], side);
+  if (body.desk !== undefined) { if (!isDeskChoice(body.desk)) throw bad("戦場は、一覧から選んでください"); next.desk = body.desk; }
   return next;
 }

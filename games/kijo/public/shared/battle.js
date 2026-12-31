@@ -27,9 +27,9 @@ export function seeded(seed) {
 }
 
 export class Battle {
-  constructor({ seed = 1, start = START } = {}) {
+  constructor({ seed = 1, start = START, desk = "night" } = {}) {
     this.random = seeded(seed);
-    this.field = new Battlefield();
+    this.field = new Battlefield(desk);
     this.time = 0; this.tick = 0; this.nextId = 0;
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
     this.result = null;

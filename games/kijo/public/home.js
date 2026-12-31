@@ -1,6 +1,6 @@
 // 入口の画面。タイトル、部屋づくり、できた3つのURL。
 import { BASE } from "./base.js";
-import { choices, nameField, strategyField } from "./form.js";
+import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
 import { qrSvg } from "./qr.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
@@ -21,13 +21,14 @@ const sideForm = (side, title, start) => {
 export function home(root) {
   const blue = sideForm("blue", "青軍（手前）", { name: "青軍", kind: "human", strategy: SAMPLES[0].text }), orange = sideForm("orange", "橙軍（奥）", { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text });
   const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
+  let desk = "turn"; const field = deskField(desk, (v) => { desk = v; });
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
       e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
-      try { made(form, await api(`${BASE}/api/rooms`, { body: { blue: blue.value, orange: orange.value } }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
+      try { made(form, await api(`${BASE}/api/rooms`, { body: { blue: blue.value, orange: orange.value, desk } }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
       go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
-  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), warn, go);
+  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, warn, go);
 
   // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
   const quick = (label, text, cls, role, sides) => {

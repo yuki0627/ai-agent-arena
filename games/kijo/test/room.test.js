@@ -49,7 +49,7 @@ test("作戦文と変換結果は、書いた本人にだけ見える", async (t
   for (const role of ["orange", "spectator"]) assert.equal((await room.post(role, "config", { blue: { strategy: "x" } })).status, 403);
 });
 
-test("動いた決まりは、動いた後に全員へ知らせる。まだ動いていない作戦と、本人の書いた文は、相手と観戦に出さない", async (t) => {
+test("動いた決まりは、動いた後に、行動の名前だけを観戦の画面へ知らせる。条件と、本人の書いた文は出さない。相手の端末には何も送らない", async (t) => {
   clock(t);
   const room = await makeRoom(makeServer(), { blue: ai(), orange: human }), seats = [await room.join("blue"), await room.join("orange"), await room.join("spectator")];
   const hidden = () => { for (const s of seats.slice(1)) assert.doesNotMatch(JSON.stringify(s.received), /ひみつ|summary/); };
@@ -59,7 +59,8 @@ test("動いた決まりは、動いた後に全員へ知らせる。まだ動�
   play(room, RULES.timeLimit + 10); assert.equal(seats[1].last("state").view.phase, "over");
   for (const s of seats) {
     const orders = s.received.flatMap((m) => m.events ?? []).filter(([name]) => name === "order");
-    assert.ok(orders.length > 0 && orders.length < 12); assert.deepEqual(orders[0], ["order", 0, "blue", "始まったらすぐ", "煙幕を使う"]);
+    if (s !== seats[2]) { assert.deepEqual(orders, []); assert.ok(s.received.some((m) => m.events?.length), "ほかの出来事は届く"); continue; }
+    assert.ok(orders.length > 0 && orders.length < 12); assert.deepEqual(orders[0], ["order", 0, "blue", "煙幕を使う"]);
     for (const [i, e] of orders.entries()) { assert.equal(e[2], "blue"); assert.doesNotMatch(JSON.stringify(e), /ひみつ|undefined/); assert.notDeepEqual(e, orders[i + 1], "続けて同じ決まりは出さない"); }
   }
   const programs = await makeRoom(makeServer(), { blue: program, orange: program }), host = await programs.join("spectator");
@@ -272,6 +273,11 @@ test("実況の音声: 番号から組み立てた文だけを、鍵のある人
   await room.join("blue"); await new Promise(setImmediate); assert.equal(asked.length, 1, "対戦する画面だけなら作らない");
   await room.join("spectator"); await room.join("spectator"); for (let i = 0; i < 200; i++) await new Promise(setImmediate);
   const made = asked.slice(1).map((x) => x.text); assert.equal(made.length, allLines().length); assert.equal(new Set(made).size, made.length);
+
+  // 全部そろったと分かっている間は、次の部屋では1つも確かめない。1日たつと、もう一度だけ確かめる
+  const wait = async () => { for (let i = 0; i < 400; i++) await new Promise(setImmediate); };
+  asked.length = 0; await (await makeRoom(server)).join("spectator"); await wait(); assert.equal(asked.length, 0);
+  mock.timers.setTime(Date.now() + 25 * 3_600_000); await (await makeRoom(server)).join("spectator"); await wait(); assert.equal(asked.length, allLines().length);
 
   asked.length = 0; const broken = await makeRoom(makeServer({ ELEVENLABS_API_KEY: "test", VOICE_DESK: desk(() => ({ error: "resting" })) }));
   await broken.join("spectator"); for (let i = 0; i < 20; i++) await new Promise(setImmediate);
