@@ -40,6 +40,7 @@ class FakeContext {
   acceptWebSocket(ws) { this.sockets.push(ws); }
   getWebSockets() { return this.sockets.filter((ws) => ws.readyState !== 3); }
   setWebSocketAutoResponse() {}
+  waitUntil() {}
 }
 
 const { default: worker, LiarsDiceRoom } = await import("../../../worker/index.js");
