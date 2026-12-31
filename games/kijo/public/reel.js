@@ -30,13 +30,15 @@ export class Reel {
     return this.films[0];
   }
   // from から to までの間（物が落ちる瞬間の前後）は、ほかの物を映さない。少し食い込むだけの予定は縮め、その間に倒れる分は捨てる。試合を決める一発だけは、残す
+  // 続けて倒れた人たちの予定は、前に倒れる人と後に倒れる人に分け、間の人だけを捨てる
   spare(from, to) {
-    this.films = this.films.filter((f) => {
-      if (f.to <= from || f.from >= to || f.men.some((m) => m.last)) return true;
-      const end = f.men.at(-1).t + HOLD;
-      if (end <= from + BRIEF) { f.to = Math.min(f.to, Math.max(from, end)); return true; }
-      if (f.men[0].t < to + 0.1) return false;
-      f.from = to; return true;
+    this.films = this.films.flatMap((f) => {
+      if (f.to <= from || f.from >= to || f.men.some((m) => m.last)) return [f];
+      const early = f.men.filter((m) => m.t + HOLD <= from + BRIEF), late = f.men.filter((m) => m.t >= to + 0.1), part = (men, more) => ({ ...f, men, ...(men.length < f.men.length && { view: null }), ...more });
+      return [
+        ...(early.length ? [part(early, { to: Math.min(f.to, Math.max(from, early.at(-1).t + HOLD)) })] : []),
+        ...(late.length ? [part(late, { from: Math.max(f.from, to) })] : []),
+      ];
     });
   }
   // clock までに倒れた分の予定を捨てる（隠れたタブで、場面を飛ばした時）。一緒に撮る予定だった人が残れば、残った人に合わせて撮り直す

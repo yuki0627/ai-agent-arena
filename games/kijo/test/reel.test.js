@@ -22,6 +22,11 @@ test("撮る予定: 離れて倒れた時も、続けて倒れた時も、同時
   const on = watch([man(5, "a")]); assert.ok(on("a", 5 - BEFORE + 0.05) && on("a", 5 + AFTER - 0.05)); assert.ok(!on("a", 5 - BEFORE - 0.1) && !on("a", 5 + AFTER + 0.1));
 });
 
+test("撮る予定: 物が落ちる前後と重なる時は、間に倒れる人だけを外し、前と後に倒れる人は映す", () => {
+  const reel = new Reel(); for (const t of [7.1, 7.8, 8.4, 9]) reel.book(man(t)); assert.equal(reel.films.length, 1); reel.spare(7.7, 8.5); // 着地は8秒
+  assert.deepEqual(reel.films.map((f) => f.men.map((m) => m.t)), [[7.1, 7.8], [9]]); assert.ok(reel.films[0].to < 8 && reel.films[1].from >= 8.5);
+});
+
 test("撮る予定: 当たっただけの狙い撃ちは、倒れる瞬間に譲る", () => {
   const on = watch([{ ...man(5, "hit"), soft: true }, man(5.9, "fall")]); assert.ok(on("fall", 5.75) && on("fall", 5.9));
   const alone = watch([{ ...man(5, "hit"), soft: true }]); assert.ok(alone("hit", 5));

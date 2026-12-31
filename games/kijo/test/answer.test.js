@@ -22,6 +22,9 @@ test("答え合わせ: 敵が自分たちの手榴弾で倒れた分は、勝っ
   const { fellAt, scenesOf } = await import("../public/shared/answer.js"), by = { side: "blue", number: 2 };
   const falls = [{ t: 29, side: "orange", by: { side: "orange", number: 1 }, own: true, cause: "frag" }, { t: 30, side: "orange", by, cause: "shot" }], [last] = scenesOf({ blue: {}, orange: {} }, { winner: "blue", falls });
   assert.equal(last.downs, 1); assert.equal(fellAt(last, falls), 30);
+  // 手榴弾が飛んでいる間に、銃撃で倒した分があっても、爆発まで流す
+  const mixed = ["shot", "shot", "frag", "frag"].map((cause) => ({ t: cause === "frag" ? 12.2 : 10.2, side: "orange", by, cause })), order = { side: "blue", when: "敵がかたまった時", at: 10, downs: 2 };
+  assert.equal(fellAt({ ...order, do: "手榴弾を投げる" }, mixed), 12.2); assert.equal(fellAt({ ...order, do: "攻める" }, mixed), 10.2);
 });
 
 test("答え合わせ: 文だけの画面は、長い作戦でも5秒までで次へ進む。画面のどこを押しても進み、「結果へ」は1回で終わる", async (t) => {

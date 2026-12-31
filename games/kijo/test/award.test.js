@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
 import { clock, crash, decided, pass, realSeats, settle, sides, sleep } from "./seats.js";
-import { READ } from "../src/fans.js";
+import { CHOOSE, READ } from "../src/fans.js";
 const { COUNTDOWN } = await import("../src/room.js");
 
 const left = (room) => room.obj.room.due.at - Date.now(); // 会場の画面に結果の紙が出るまでの長さ
@@ -164,6 +164,17 @@ test("観戦の画面が全部閉じていても、終わった試合の点は�
     const { room, venue, yuki, scores } = await decided(); await venue.leave(); if (swap) crash(room);
     await sleep(room, 60000); assert.deepEqual(scores(), [2, 0], `入れ替わり${swap}`); assert.notEqual(yuki.view.stay?.id, "fan-2"); assert.equal(room.ctx.alarmAt, null, "点が付いた後も、見回っている");
     await room.join("spectator"); await settle(); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+test("最初の1人が会場の画面で倒れるまでに締め切れなかった推しには、決着の前に締め切れても、点を付けない", async (t) => {
+  clock(t);
+  for (const [wait, score] of [[500, 1], [3000, 0]]) { // wait: だれかが倒れてから、推しを変えて、締め切りが届くまで。会場の画面に出る前なら、点は付く
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides); await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await pass(300); await yuki.say({ type: "pick", poll: "fan-1", option: "orange-1" });
+    await pass(CHOOSE); seat.fault = (m, id) => (m === "close" && id === "fan-1" ? "lost" : null); await room.post("spectator", "start");
+    const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 1000);
+    fall(b.alive("orange").slice(0, 1)); await pass(wait); await yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); seat.fault = () => null; await room.obj.crew.lock(1); await pass(5000);
+    assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.locked, 1); fall(b.alive("orange")); await pass(20000); assert.equal(yuki.view.me.score, score, `${wait}ミリ秒後`);
   }
 });
 

@@ -27,8 +27,9 @@ function finalOf(winner, falls) {
 }
 
 // その場面の中で、最後に倒した時刻。だれも倒していなければ null。敵が自分たちの手榴弾で倒れた分は数えない
-export function fellAt({ side, at, downs }, falls = []) {
-  return (downs && falls.filter((f) => !f.own && f.by?.side === side && f.t >= at - 0.6 && f.t <= at + SPAN + 0.6).slice(0, downs).at(-1)?.t) || null;
+// 命令の場面（when がある）は、countAfter と同じ分け方で選ぶ。手榴弾が飛んでいる間の銃撃で倒した分を選ぶと、爆発の前に場面が終わる
+export function fellAt({ side, when, do: act, at, downs }, falls = []) {
+  return (downs && falls.filter((f) => !f.own && f.by?.side === side && (!when || (f.cause === "frag") === earned(act)) && f.t >= at - 0.6 && f.t <= at + SPAN + 0.6).slice(0, downs).at(-1)?.t) || null;
 }
 
 // 答え合わせで見せる場面。倒した人数の多い順に選び、起きた順に並べる。同じ命令は、いちばん多く倒した1回だけ。勝った側の場面を、必ず1つは入れる
