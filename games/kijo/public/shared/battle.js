@@ -2,6 +2,7 @@
 // 部屋（サーバー）が step() で少しずつ進め、起きたことを events に積む。青と橙に同じ計算を使う。
 import { Battlefield, EYE, TOP, cellIndex, clamp, dist, pointOf, rowsOf } from "./battlefield.js";
 import { CALM, DROP, FRAG, LINE, RESCUE, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
+import { peek, smoked } from "./sight.js";
 import { onScreen } from "./view.js";
 import { CELL } from "../solo/kijo/field.js";
 
@@ -49,12 +50,7 @@ export class Battle {
   emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom" || (event[0] === "throw" && event[3] === "frag")) this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
-  smoked(a, b) {
-    return this.smokes.some((s) => {
-      const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-      return Math.hypot(a.x + dx * t - s.x, a.z + dz * t - s.z) < SMOKE.radius * 0.8;
-    });
-  }
+  smoked(a, b) { return smoked(this.smokes, a, b); }
 
   addUnit(side, p) {
     this.units.push({
@@ -213,23 +209,8 @@ export class Battle {
   }
 
   /* ---------- 撃つ・傷つく ---------- */
-  // 立つ・しゃがむ・半歩横へ出る のうち、相手が見える構え方を探す
-  peekAt(u, foe) {
-    const h = u.home;
-    for (const post of ["kneel", "stand"]) {
-      const seen = this.field.visible(h.x, h.z, post, foe);
-      if (seen > 0.3) return { x: h.x, z: h.z, post, seen };
-    }
-    const dx = foe.x - h.x, dz = foe.z - h.z, l = Math.hypot(dx, dz) || 1;
-    let best = null;
-    for (const r of [0.045, -0.045, 0.08, -0.08]) {
-      const x = h.x - (dz / l) * r, z = h.z + (dx / l) * r;
-      if (!this.field.ok(x, z)) continue;
-      const seen = this.field.visible(x, z, "kneel", foe);
-      if (seen > (best ? best.seen + 0.2 : 0.3)) best = { x, z, post: "kneel", seen };
-    }
-    return best;
-  }
+  // 相手が見える構え方を探す
+  peekAt(u, foe) { return peek(this.field, u.home, foe); }
 
   // だれを撃つか。作戦の「狙う相手」で、点の付け方が変わる
   pickFoe(u) {
@@ -601,10 +582,11 @@ export class Battle {
     const r = (v) => Math.round(v * 1000) / 1000;
     return this.alive(side).filter((u) => u.state === "move").map((u) => [u.id, r(u.home.x), r(u.home.z)]);
   }
-  // 狙い撃ちの様子。狙っている本人にだけ送る
+  // 狙い撃ちの様子。狙っている本人にだけ送る。can は、いま押せば狙える敵
   aimOf(side) {
     const { aim, aimReadyAt } = this.team[side], r = (v) => Math.round(v * 100) / 100;
-    return { readyAt: r(aimReadyAt), foe: aim?.foe.id ?? 0, by: aim?.shooter.id ?? 0, from: r(aim?.from ?? 0) };
+    const can = this.result || this.time < aimReadyAt ? [] : this.alive(other(side)).filter((f) => this.pickShooter(side, f)).map((f) => f.id);
+    return { readyAt: r(aimReadyAt), foe: aim?.foe.id ?? 0, by: aim?.shooter.id ?? 0, from: r(aim?.from ?? 0), can };
   }
 }
 

@@ -39,7 +39,7 @@ export function hud({ me, sounds, onarm }) {
   function big(text, { sub = "", tone = "", weight = 1, seconds = 1.5 } = {}) {
     if (weight < rank) return;
     rank = weight; shoutText.textContent = text; shoutSub.textContent = sub;
-    shout.className = `shout ${tone}`; restart(shout, "show");
+    shout.className = `shout ${tone}`; shout.style.setProperty("--n", [...text].length); restart(shout, "show"); // --n: 勝ち名乗りの文字を、幅に収まる大きさにする
     after("shout", seconds * 1000, () => { rank = 0; shout.className = "shout"; });
   }
   const quiet = () => { clearTimeout(timers.shout); rank = 0; shout.className = "shout"; };
@@ -56,12 +56,12 @@ export function hud({ me, sounds, onarm }) {
     while (kills.children.length > (me ? 3 : 5)) kills.lastChild.remove();
     // 続けて倒れた時は、まとめて1つの見せ場にする
     const now = performance.now(); if (now - spoke > 900) words.hidden = true; // 人数が変わったので、前の字幕（「リード！」など）は残さない
-    const winner = other(unit.side);
+    const winner = other(unit.side), hero = killer && (me || stage.onscreen(killer)) ? killer : null; // 倒した兵士が画面の外にいる時は、大きな文字では言わない（見ている人が探してしまう）
     fallen = now - fallen.at < 700 ? { at: now, count: fallen.count + 1, side: fallen.side === unit.side ? unit.side : null, same: fallen.same && fallen.cause === cause, cause } : { at: now, count: 1, side: unit.side, same: true, cause };
     if (fallen.count > 1) big(!fallen.side ? "相打ち！" : fallen.same && cause === "boom" ? `${fallen.count}人まとめて！` : `続けて${fallen.count}人！`, { sub: fallen.same ? label : "", // 倒れ方が違う時は、1つの倒れ方を書かない
  tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
-    else if (cause === "snipe") big("狙い撃ち！", { sub: `${killer ? `${SIDE_NAME[killer.side]}${killer.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
-    else if (!me) big(killer ? `${SIDE_NAME[killer.side]}${killer.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
+    else if (cause === "snipe") big("狙い撃ち！", { sub: `${hero ? `${SIDE_NAME[hero.side]}${hero.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
+    else if (!me) big(hero ? `${SIDE_NAME[hero.side]}${hero.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
     if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
   }
 
@@ -81,8 +81,8 @@ export function hud({ me, sounds, onarm }) {
       bar.hidden = aim.hidden = !human; orders.hidden = !plan;
     },
 
-    // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える
-    caption(line) { if (!line) { words.hidden = true; return; } const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); after("words", 1200 + [...text].length * 160, () => { words.hidden = true; }); },
+    // 実況の字幕。読み終わる頃に消す。次の文が来たら、すぐ入れ替える。stay = 次の試合まで消さない（決着の一言）
+    caption(line, stay = false) { if (!line) { words.hidden = true; return; } const { text } = line; words.textContent = text; words.hidden = false; spoke = performance.now(); after("words", 1200 + [...text].length * 160, () => { words.hidden = !stay; }); },
 
     // 実況が見つけた流れの変わり目を、大きな文字でも出す。番号の形は「試合-場面-側-回数」
     turn(id) {
@@ -132,8 +132,8 @@ export function hud({ me, sounds, onarm }) {
       lead.textContent = gap === 0 ? "互角" : `${SIDE_NAME[gap > 0 ? "blue" : "orange"]}が${ahead > 2 ? "圧倒" : ahead === 2 ? "大きく優勢" : ahead ? "優勢" : "少し優勢"}`;
       if (human) {
         for (const [k, t] of Object.entries(tools)) { t.n.textContent = f.items[me][k]; t.b.disabled = !f.items[me][k]; }
-        const wait = Math.ceil(readyAt - f.t), seen = stage.aim?.foe || stage.anySight(); // 見える敵がいる時だけ、黄色くして勧める
-        aimText.textContent = stage.aim?.foe ? "輪が重なったら、もう一度押す" : wait > 0 ? `狙い撃ちまで ${wait}秒` : seen ? "敵を押すと、狙い撃ち" : "見える敵がいない。兵士を動かそう"; aim.classList.toggle("ready", wait <= 0 && !!seen);
+        const wait = Math.ceil(readyAt - f.t), seen = stage.aim?.foe || stage.aim?.can.length; // 狙える敵がいる時だけ、黄色くして勧める
+        aimText.textContent = stage.aim?.foe ? "輪が重なったら、もう一度押す" : wait > 0 ? `狙い撃ちまで ${wait}秒` : seen ? "照準の付いた敵を押すと、狙い撃ち" : "狙える敵がいない。兵士を動かそう"; aim.classList.toggle("ready", wait <= 0 && !!seen);
         charge.style.width = `${Math.max(0, Math.min(1, 1 - (readyAt - f.t) / SNIPE.cooldown)) * 100}%`;
         if (cooling && wait <= 0) sounds.ready();
         cooling = wait > 0;
@@ -156,7 +156,7 @@ export function hud({ me, sounds, onarm }) {
       else if (name === "lift" && unit) { big("ピンセット救助！", { sub: me ? (unit.side === me ? `味方の${unit.number}番を助けに来た` : `敵の${unit.number}番を助けに来た`) : `${SIDE_NAME[unit.side]}${unit.number}番を助けに来た`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.rule(); }
       else if (name === "back" && unit) { big(`${SIDE_NAME[unit.side]}${unit.number}番が復帰！`, { sub: `ピンセット救助。体力${unit.hp}から再開`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.ready(); }
       else if (name === "vote") big("机に何を落とす？", { sub: me ? "観客がスマホで選んでいます" : "スマホで選んでください", tone: "gold", weight: 3, seconds: 2.6 });
-      else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 5, seconds: 2.4 }); if (me) sounds.warn(); }
+      else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 6, seconds: 2.4 }); if (me) sounds.warn(); }
       else if (name === "die" && unit) fell(unit, args[1], stage);
     },
   };

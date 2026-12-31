@@ -14,9 +14,13 @@ const LOST = {
   flanked: "物の陰にいたのに、横から撃たれた", open: "物の陰に入らずに撃たれた", covered: "物の陰から撃ち合って倒れた",
 };
 const WON = {
-  frag: (n) => `手榴弾で${n}人倒した`, snipe: (n) => `狙い撃ちで${n}人倒した`, moving: (n) => `走っている敵を${n}人倒した`, flanked: (n) => `物の陰にいる敵を、横から${n}人倒した`,
-  open: (n) => `物の陰にいない敵を${n}人倒した`, covered: (n) => `物の陰にいる敵を、撃ち合いで${n}人倒した`, own: (n) => `敵が、敵の手榴弾で${n}人倒れた`,
+  frag: (n) => `手榴弾で${n}倒した`, snipe: (n) => `狙い撃ちで${n}倒した`, moving: (n) => `走っている敵を${n}倒した`, flanked: (n) => `物の陰にいる敵を、横から${n}倒した`,
+  open: (n) => `物の陰にいない敵を${n}倒した`, covered: (n) => `物の陰にいる敵を、撃ち合いで${n}倒した`, own: (n) => `敵が、敵の手榴弾で${n}倒れた`,
 };
+// 助けられた軍は、同じ兵士が2回倒れていることがある。その時は、5人の軍が「6人」と読めないように、人数でなく回数で言う
+const twice = (last, falls) => falls.some((f) => f.side === last.rescue?.side && f.number === last.rescue.number && falls.some((g) => g !== f && g.side === f.side && g.number === f.number));
+const timesOf = (last, falls, n) => `${n}${twice(last, falls) ? "回" : "人"}`;
+const partOf = (last, falls, n) => (twice(last, falls) ? `倒れた${falls.length}回${n === falls.length ? "とも" : `のうち${n}回は`}` : `倒れた${falls.length}人${n === falls.length ? "とも" : `のうち${n}人が`}`);
 
 // 次に試すこと。human は操作の言葉、ai は作戦文にそのまま書ける言葉。道具の名前が付いた物は、まだ使い切っていない時だけ勧める
 const HUMAN = {
@@ -118,7 +122,7 @@ export function detailsOf(last, side) {
   if (!Array.isArray(last?.falls)) return [];
   const main = review(last, side, "program").text, won = last.winner === side, down = won ? other(side) : side, lost = last.falls.filter((f) => f.side === down), [way, n] = count(lost), blast = biggestBlast(lost), out = [];
   if (blast > 1 && !main.includes("手榴弾1つで")) { const f = lost.find((a) => a.cause === "frag" && !a.own && lost.filter((b) => b.t === a.t && b.cause === "frag" && !b.own && b.by?.number === a.by?.number).length === blast); out.push(`${Math.round(f.t)}秒、${NAME[other(down)]}${f.by.number}番の手榴弾1つで、${blast}人が倒れた`); }
-  if (n > 1 && !/人のうち|人とも|^のべ|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
+  if (n > 1 && !/[人回]のうち|[人回]とも|\d[人回]倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](timesOf(last, lost, n)) : `${partOf(last, lost, n)}、${LOST[way]}`);
   // 最後の1発の直前に、両軍とも1人だった時だけ「1対1」と言う
   const groups = groupsOf(last.falls), at = last.winner ? groups.findLastIndex((g) => g.some((f) => f.side !== last.winner)) : -1, end = groups[at]?.find((f) => f.side !== last.winner), before = groups.slice(0, Math.max(0, at)).flat();
   if (last.reason === "wipeout" && end?.by && !end.own && ["blue", "orange"].every((s) => before.filter((f) => f.side === s).length - (last.rescue?.side === s && last.rescue.t <= end.t ? 1 : 0) === RULES.soldiers - 1)) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
@@ -132,13 +136,12 @@ export function review(last, side, kind) {
   const seen = turnOf(last), turn = seen?.weak ? null : seen; // 見ていた試合とつながるよう、出来事を先に選ぶ。集計は、当てはまる出来事が無い時だけ
   if (last.winner === side) {
     const [way, n] = count(theirs);
-    return turn ? { text: turn.text, tip: null } : { text: n && (n > 1 || !gap) ? WON[way](n) : gap ?? "先に敵を全員倒した", tip: null };
+    return turn ? { text: turn.text, tip: null } : { text: n && (n > 1 || !gap) ? WON[way](timesOf(last, theirs, n)) : gap ?? "先に敵を全員倒した", tip: null };
   }
   const { used } = last.sides[side], tip = (key) => tipFor(key, kind, used), [way, n] = count(mine), blast = biggestBlast(mine);
   if (turn) return { text: turn.text, tip: tip(turn.key ?? way) };
   if (blast > 1 && (way === "frag" || blast >= n)) return { text: `手榴弾1つで、${blast}人がまとめて倒れた`, tip: tip("blast") };
-  const again = last.rescue?.side === side && mine.filter((f) => f.number === last.rescue.number).length > 1;
-  const who = again ?`のべ${n}人が` : n === RULES.soldiers ? `${n}人とも` : `${RULES.soldiers}人のうち${n}人が`; // 助けられた軍は、同じ兵士が2回倒れていることがある
+  const who = twice(last, mine) ? partOf(last, mine, n) : n === RULES.soldiers ? `${n}人とも` : `${RULES.soldiers}人のうち${n}人が`;
   const main = n && { text: `${who}、${LOST[way]}`, tip: tip(way) };
   if (n > 1 && n * 2 >= mine.length) return main; // 倒れた人数の半分以上が、同じ倒れ方
   if (gap) return { text: gap, tip: tip("time") };

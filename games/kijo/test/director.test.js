@@ -115,6 +115,31 @@ test("カメラ: 追いつめられた兵士が、どの向きからも見えな
   const s = setup(); s.men = [s.men[0], ...s.men.slice(5)]; s.d.compose = () => null; assert.doesNotThrow(() => run(s, 0, 8, 16 / 9)); assert.ok(!s.d.shot?.view);
 });
 
+test("カメラ: 落ちてくる物とピンセットの救助が、どの間隔で重なっても、着地の瞬間と、戻された兵士を、順に大きく見せる。題字は、映してから出す", () => {
+  for (const desk of ["night", "breakfast", "workshop"]) for (const gap of [-2.5, -1.5, -0.8, 0, 0.8, 1.5, 2.5]) { // gap: 兵士が置かれてから、物が落ちるまでの秒数
+    const s = setup(desk), { spots } = s.b.field, [thing] = spots.filter((p) => Math.abs(p.z + 1.1) < 0.3), far = spots.at(-1), man = [...spots].sort((a, b) => b.z - a.z)[0], said = [], seen = [], put = 8, land = put + gap, name = `${desk} 差${gap}`;
+    const drop = { point: () => ({ ...thing, y: 0 }), to: thing, peak: land, until: land + 1.2, back: () => 1.25, sharp: true }, lift = { point: () => ({ ...man, y: 0 }), to: man, from: far, peak: put, until: put + 1.4, back: () => 1.35 };
+    run(s, 3, Math.min(land - 3, put - 3), 16 / 9);
+    for (let t = Math.min(land - 3, put - 3); t < Math.max(land, put) + 1.6; t += 1 / 60) {
+      if (t >= land - 3 && !drop.at) { drop.at = t; s.d.follow(drop); s.d.tell(drop, () => said.push(["落下", s.d.shot === drop])); }
+      if (t >= put - 3 && !lift.at) { lift.at = t; s.d.follow(lift); s.d.tell(lift, () => said.push(["救助", s.d.shot === lift])); }
+      run(s, t, t + 1e-6, 16 / 9); const on = s.d.shot === drop ? "物" : s.d.shot === lift ? "兵士" : ""; if (on !== seen.at(-1)?.on) seen.push({ on, t });
+      if (t >= land && t < land + 1 / 60) assert.ok(on === "物" && inside(s.cam, { ...thing, y: 0 }) && tall(s.cam, { ...thing, y: 0 }) > 0.25, `${name}: 着地を映していない`);
+      if (on === "兵士" && t >= put && t < put + 1.2) lift.shown = Math.max(lift.shown ?? 0, tall(s.cam, { ...man, y: 0 }));
+    }
+    assert.ok(lift.shown > 0.25, `${name}: 戻された兵士の背の高さが、画面の${((lift.shown ?? 0) * 100).toFixed(0)}%`); assert.deepEqual(said.map((x) => x[1]), [true, true], `${name}: 映す前に題字を出した`);
+    for (const [i, c] of seen.entries()) if (i && i < seen.length - 1) assert.ok(seen[i + 1].t - c.t > 0.45, `${name}: ${c.on || "全体"}が${(seen[i + 1].t - c.t).toFixed(2)}秒で切り替わった`);
+  }
+});
+
+test("カメラ: 操作する画面・寄らない設定・動きを減らす設定では、題字を待たせない。倒れる瞬間が続いて映せない時も、題字は落ちる前に出す", () => {
+  const plan = () => ({ point: () => ({ x: 0, z: -1, y: 0 }), to: { x: 0, z: -1 }, peak: 8, until: 9.2, back: () => 1.25, sharp: true });
+  for (const set of [(d) => { d.live = false; d.mode = "home"; }, (d) => { d.near = false; }, (d) => { d.calm = true; }]) { const s = setup(); set(s.d); let n = 0; const p = plan(); s.d.follow(p); s.d.tell(p, () => n++); assert.equal(n, 1); let moved = 0; for (let t = 5; t < 9; t += 1 / 60) { run(s, t, t + 1e-6, 16 / 9); if (s.d.shot === p) moved++; } assert.equal(moved, 0, "寄らない設定なのに、寄った"); }
+  const e = setup(), q = plan(); e.d.set("last", { point: () => e.men[7], by: null }); e.d.follow(q); run(e, 5, 9, 16 / 9); assert.notEqual(e.d.shot, q, "決着の間は、寄らない");
+  const s = setup(); let at = 0; const p = plan(); for (let t = 5; t < 10; t += 0.8) s.d.reel.book({ ...s.men[Math.round(t) % 10], t, by: null });
+  run(s, 4, 5, 16 / 9); s.d.follow(p); s.d.tell(p, () => { at = s.d.clock; }); run(s, 5, 9.5, 16 / 9); assert.ok(at > 5 && at < 8, `題字 ${at}`);
+});
+
 test("戦場の絵とカメラ: 関数と同じ名前の値を置かない。置くと、関数が消えて、1コマも描けなくなる", () => {
   for (const [file, { prototype }] of [["stage", Stage], ["director", Director]]) {
     const code = readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8"), made = Object.getOwnPropertyNames(prototype).filter((k) => typeof Object.getOwnPropertyDescriptor(prototype, k).value === "function");

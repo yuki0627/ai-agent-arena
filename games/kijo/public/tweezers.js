@@ -106,8 +106,12 @@ export class Tweezers {
     this.pose(x, y, z, SHUT);
   }
 
-  // カメラが見る所。up は、机からどれだけ上を見るか。つまんだ所を真ん中より少し下に置き、上の腕まで入れる
-  look() { return { x: this.tip.x, z: this.tip.z, y: this.held ? Math.max(0, this.tip.y - CHEST) : 0, up: this.held ? Math.max(0.05, this.tip.y - 0.02) : 0.05 }; }
+  // カメラの予定（director.js の follow）。下りてくる間は腕まで入るよう引き、つまんだら、助けられる兵士を大きく見せる
+  plan() {
+    const { from, x, z } = this.rec; let at = { x, z };
+    return { to: at, peak: from + AT.put, until: from + AT.gone + 0.4, back: () => mix(2.1, 1.35, part((this.stage.now ?? 0) - from, AT.down, AT.grip)), point: () => (at = this.rec ? this.look() : at) };
+  }
+  look() { return { x: this.tip.x, z: this.tip.z, y: this.held ? Math.max(0, this.tip.y - CHEST) : 0, up: 0.05 }; }
   chest(u) { return u.skin.b[u.skin.sp2].getWorldPosition(V); }
   // 途中にある本や箱に、足が当たらない高さ
   clearance(a, b) {

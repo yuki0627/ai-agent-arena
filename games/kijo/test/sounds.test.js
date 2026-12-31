@@ -107,5 +107,10 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
   A.frame(frame(4), stage); A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, [], "開き直した直後の、まとめて届いた分では鳴らさない（場面が先に届く）");
   A.mine({ aim: { readyAt: 0 }, log }); assert.deepEqual(rung, []);
   A.mine({ aim: { readyAt: 0 }, log: [...log, { rule: 0, at: 5 }] }); assert.deepEqual(rung.splice(0), ["rule"]);
+  // 倒した兵士の番号は、その兵士が画面に写っている時だけ、大きな文字で言う
+  for (const [on, title] of [[true, "橙2番が青3番を倒した！"], [false, "青3番 倒れる"]]) {
+    const V = make(null, "human"), by = { id: 7, side: "orange", number: 2 }; V.event("die", { unit: { side: "blue", number: 3 }, args: [0, 7] }, { ...stage, units: new Map([[7, by]]), onscreen: (u) => u === by && on });
+    assert.equal(V.shout.querySelector("b").textContent, title); assert.match(V.top.textContent + V.bottom.textContent + V.shout.textContent, /橙2/, "だれが倒したかは、倒れた記録の欄で分かる");
+  }
   const S = make(null, "human"); S.frame(frame(5, [3, 1]), stage); assert.deepEqual(rung, ["heart"], "観戦では、どちらの側でも");
 });
