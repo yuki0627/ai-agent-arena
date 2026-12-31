@@ -28,7 +28,7 @@ export class Fans {
     this.crowd = crowdOf(env, "kijo", roomId);
     this.line = Promise.resolve(); // 観客席への頼みごとは、順番どおりに1つずつ
     this.likes = new Set(); // だれかの推しになっている兵士
-    this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
+    this.timers = new Set(); this.waking = 0; this.voted = null; this.bet = null; // waking: 次に続きをする予約（wake） ／ voted:出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
     this.onfree = () => {}; // 途中の投票や予想を片付けた時に呼ぶ
     this.guessed = 0; //勝つ方の予想を、最後に聞いた試合の番号
@@ -39,6 +39,7 @@ export class Fans {
   }
   run(work) { return (this.line = this.line.then(work).catch((e) => console.error("kijo_fans_error", e?.name))); }
   later(ms, work) { const id = setTimeout(() => { this.timers.delete(id); work(); }, ms); this.timers.add(id); return id; }
+  wake(ms, work) { clearTimeout(this.waking); this.timers.delete(this.waking); this.waking = this.later(ms, work); } // 続きの予約は、いつも1つだけ
 
   async open() { return (await this.crowd.setup({ title: "机上作戦" }))?.screen ?? null; }
   sweep() { return this.crowd.clear(); } // 出したままの投票・予想・声援を、全部片付ける
@@ -82,6 +83,7 @@ export class Fans {
     if (!seen?.here) { if (seen) this.guessed = 0; return void (await poll.put()); }
     this.bet = { id, open: true, poll }; this.later(Math.min(BET + 200, this.fell ? Math.max(0, this.fell + BLIND - Date.now()) : Infinity), () => this.shut()); // 返事を待つ間に、だれかが倒れることもある
   }
+  // 予想を締め切る。決着した時も、すぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えられる。スマホに出るのは、時間切れと同じ「締め切り」だけ
   shut() {
     this.run(async () => {
       const { bet } = this; if (!bet?.open) return;
@@ -136,17 +138,9 @@ export class Fans {
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
   }
-  // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ。paid は、点が観客席に届いた時に呼ぶ
-  end(no, best, winner, wait, next, paid = () => {}) {
-    this.shut(); // 予想をまだ受け付けていたら、すぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えられる。スマホに出るのは、時間切れと同じ「締め切り」だけ
-    const show = () => {
-      this.rest = null; this.padded = 0; this.closing = null;
-      return this.run(async () => { const bet = this.guessed === no; this.bet = null; if (await this.award({ no, best, winner, bet })) paid(); });
-    };
-    this.rest = show; this.later(wait, () => { show(); this.later(READ, next); });
-  }
   // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。届いたら true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
   async award({ no, best, winner, bet }) {
+    this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
     if (!await this.shown(`fan-${no}`, best && fanId(best.side, best.number))) return false;
     await this.crowd.cheer(null); if (!bet) return true;
     const id = `win-${no}`; if (!await this.shown(id, winner)) return false;
@@ -155,7 +149,7 @@ export class Fans {
   }
   // 観客席は、届かなかった時も、聞いた物がもう無い時も null を返す。つながっているのに2回続けて null なら、もう無いとみなして先へ進む
   async shown(id, answer) { return !!(await this.crowd.show(id, answer) || (await this.crowd.status() && (await this.crowd.show(id, answer), true))); }
-  // 次へ進む時に、残っている知らせをやめる。まだ発表していない結果だけは、点が消えないよう、先に済ませる
-  settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
-  off() { this.settle(); this.likes.clear(); this.bet = null; return this.run(() => this.crowd.clear()); }
+  // 次へ進む時に、残っている知らせと予約をやめる。続きの予約は、部屋（openSeats）が取り直す
+  settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.likes.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); }
+  off() { this.settle(); this.bet = null; return this.run(() => this.crowd.clear()); }
 }
