@@ -2,7 +2,7 @@
 // 観戦の画面では、戦っている所を追い、倒れた・爆発した瞬間に寄る。試合の始まりと決着は、どちらの画面でも動く。
 import * as T from "./vendor/three.module.min.js";
 import { facing } from "./ending.js";
-import { Reel } from "./reel.js";
+import { BEFORE, Reel } from "./reel.js";
 import { FRAG, SIDES } from "./shared/rules.js";
 import { FOCAL } from "./shared/view.js";
 
@@ -15,6 +15,7 @@ const SHUT = 0.19, PULLS = [1, 1.3, 1.7], TALLEST = 0.8, NET = 150; // NET: 高�
 const LOOK = 0.12; // 寄っている間、物がふさいでいないかを見直す間（秒）
 const AROUND =FRAG.radius * 1.5; // 手榴弾の場面で、一緒に入れる兵士の範囲
 const HOLD = 1.2; // 追いつめられた兵士に寄ったら、少なくともこの秒数は、離れない。寄ってすぐ戻ると、ちらついて見える
+const HERO = 0.7, GLIMPSE = 0.5, LAID = 0.4, FACE = 0.13; // 決着の一発で、撃った兵士を先に見せる長さ（秒） ／ これより短くしか見せられない時は、見せない ／ 前に倒れた兵士を、これだけは見せてから替える ／ 撃った兵士の背の高さが、画面の高さのこれより大きく写っていれば、先に見せなくてよい
 const ROWS = [0.5, 0.35, 0.19, 0.04, -0.12, -0.27, -0.43, -0.58], FEET = [-0.74, -0.92]; // 物がふさいでいないかを見る高さ（画面の中央が 0、上の端が 1）。中ほど ／ 下の端。下の端の手前の物は、同じくらいの構図の中で避けるだけにする
 const SWAP = 3.5; //青が右、橙が左に写る構図を、どれだけ避けるか。物にふさがれる・足もとが隠れる・手前の兵士と重なる、を避ける方が先
 const LEAD = 0.7, STAY = 0.5, ENOUGH = 0.8; // 物が落ちる何秒前から何秒後まで映すか（救助・倒れる瞬間と重なる時）／ 残りがこの秒数より短ければ、もう寄らない
@@ -45,7 +46,7 @@ export class Director {
   // 決着の時に、最後の1人の倒れる所をもう映していたら、その向きのまま続ける
   set(mode, info = null) {
     const end = mode === "last" && info?.point(), film = end && this.film?.men.some((p) => Math.hypot(p.x - end.x, p.z - end.z) < 0.01) ? this.film : null;
-    this.aside = false; this.mode = mode; this.t = 0; this.info = info && { ...info, film }; this.shot = this.film = null; this.plans = []; this.met = false;
+    this.aside = false; this.mode = mode; this.t = 0; this.info = info && { ...info, film }; this.shot = this.film = null; this.plans = []; this.met = false; if (mode !== "last") this.led = false;
   }
   // 1つの所に寄る。weight が大きい見せ場は、いまの寄りを差し替える。倒れる瞬間の予定（reel.js）がある時は、いつもそちらが先
   cue(point, weight, seconds = 1.5) { this.duel(() => point, null, weight, seconds); }
@@ -127,6 +128,31 @@ export class Director {
     return mean("blue") > mean("orange"); // どちらかの軍がいなければ、数にならず、false
   }
 
+  // 決着の一発を撃った兵士だけの構図。man は倒れる兵士、view はその構図。もう大きく一緒に写っている時・撃った兵士が立っていない時は、null
+  // 弾が同じ向きに飛んで見えるよう、2人を結ぶ線の、同じ側から映す
+  hero(man, view, aspect) {
+    const by = man.by?.id === undefined || man.by.id === man.id ? null : this.men.find((u) => u.id === man.by.id), g = this.stand(view.a, view.b, view, aspect);
+    if (!by || this.calm || (this.framed(g, by, aspect) && this.sees(g.eye, by) && this.tall(g, by) > FACE * Math.min(1, aspect * 1.6))) return null;
+    const line = Math.atan2(man.z - by.z, man.x - by.x), way = Math.sin(view.side - line) < 0 ? -1 : 1, v = this.compose([{ x: by.x, z: by.z, y: by.y, line, way }], [], aspect, line + way * 1.1, man.by); // 走りながら撃つ兵士もいるので、撃つ所でも見える向きにする
+    return v && { id: by.id, side: v.side, tilt: v.tilt, back: v.back, t: 0 };
+  }
+  // 決着の一発が近づいたら、撃った兵士を先に見せるかを、1回だけ決める。兵士が倒れる時刻は変わらない
+  herald(aspect) {
+    const { films } = this.reel, i = films.findIndex((f) => f.men.some((p) => p.last)), film = films[i], fall = film?.men[0].t, now = this.clock;
+    if (!film || film.told || this.calm || now < Math.max(fall - BEFORE - HERO, i ? films[i - 1].men.at(-1).t + LAID : 0)) return;
+    film.told = true; const until = Math.min(fall - 0.3, Math.max(fall - BEFORE, now + HERO));
+    if (until - now < GLIMPSE || !(film.view ??= this.frame(film, aspect))) return;
+    const hero = this.hero(film.men.find((p) => p.last), film.view, aspect);
+    if (hero) { Object.assign(film, { hero, turn: until, from: now }); films.splice(0, i); }
+  }
+  // 撃った兵士を見せている間の、カメラの位置。見せ終わったら null。決着の場面に入ると時間がゆっくり進むので、実際の秒数でも切り上げる
+  leading(hero, over, dt, aspect) {
+    const u = hero && !over && (hero.t += dt) < HERO + 0.2 && this.men.find((p) => p.id === hero.id), was = this.led; this.led = !!u;
+    return u ? { ...this.stand(u, u, { ...hero, side: hero.side + hero.t * 0.04 }, aspect), quick: 6, free: true, cut: !was } : null;
+  }
+  // 倒れる瞬間の構図。試合を決める一発（last）は、その兵士を大きく見せる方を選ぶ。一緒に倒れる人も、撃った人も、入れられる時だけ
+  frame({ men }, aspect) { const last = men.find((p) => p.last), by = men.map((p) => p.by).filter(Boolean); return last ? this.compose([last], [...men.filter((p) => p !== last), ...by], aspect) : this.compose(men, by, aspect); }
+
   // must の全員が、物に隠れず、見やすい枠に入る向きと高さを選ぶ。無ければ null。
   // want（撃った兵士など。先に書いた人ほど大事）は、入れても must の全員が大きく写って、足もとまで見える時だけ、一緒に入れる。near に近い向き（ふだんは右の横から。青が左、橙が右）を優先し、低い所から見えなければ、上から見下ろす
   // from（運ばれる兵士が倒れていた所）は、同じ向きから寄った時に、なるべく見えるようにする
@@ -145,7 +171,7 @@ export class Director {
         cost += (part ? 4 : 0) + (from && !this.sees(this.stand(from, from, { side, tilt }, aspect).eye, from, 0.04) ? 4 : 0);
         for (const p of must) cost += (this.crossed(eye, p) ? 3 : 0) + (this.hazy(eye, p) ? 1.5 : 0);
         if (n < want.length && !this.framed(view, want[n], aspect, 0.95)) cost += 2; // 大きくは入れられない兵士も、端に写る向きがあれば、そちらにする
-        if (this.swapped(view, list)) cost += SWAP;
+        if (a.way ? Math.sin(side - a.line) * a.way < 0 : this.swapped(view, list)) cost += a.way ? 5 : SWAP;
         if (cost < least) { shut = this.cover(view, list, aspect, tops); cost += shut * 6 + (shut > SHUT ? 6 + shut * 20 : 0); }
         if (cost < least) cost += this.cover(view, list, aspect, tops, FEET) * 4;
         if (cost < least) { least = cost; best = { a, b, side, tilt, back, shut }; }
@@ -188,6 +214,7 @@ export class Director {
   goal(units, dt, aspect) {
     const t = this.calm ? 0 : this.t;
     const wait = this.near !== false && !this.calm && this.mode === "wide" && this.plans.find((p) => p.sharp); if (wait) this.reel.spare(wait.peak - LEAD, wait.peak + STAY);
+    if (this.live && this.mode === "wide") this.herald(aspect);
     let film = this.live && this.mode === "wide" ? this.reel.now(this.clock) : null;
     if (this.calm && this.mode === "wide") film ??= this.film; // 結果が届くのが遅れても、寄った絵のまま待つ
     // 端末で「視差効果を減らす」を選んだ人には、カメラを動かさない。決着（stage.js が、試合を決める一発だけを予約する）と勝ち名乗りだけは、別の固定した位置へ、1回ずつ切り替えて見せる
@@ -207,13 +234,14 @@ export class Director {
     if (this.mode === "last" || this.mode === "replay") {
       const again = this.mode === "replay", p = this.info.point() ?? MIDDLE, by = this.info.by ? [this.info.by] : [];
       const v = (this.info.view ??= this.info.film?.view ?? this.compose([{ ...p, last: true }], by, aspect, again ? (this.side ?? this.around(p)) + 2.4 : null) ?? this.above([p], aspect));
-      if (!again) this.side = v.side;
+      if (!again) this.side = v.side; else if (first && by.length) this.info.hero = this.hero({ ...p, by: by[0] }, v, aspect);
+      const { film, hero } = this.info, led = this.led, lead = this.leading(again ? hero : film?.hero, again ? t > HERO : this.clock >= film?.turn, dt, aspect); if (lead) return { ...lead, cut: lead.cut || first && again };
       const g = this.stand(v.a, v.b, v, aspect), body = !this.calm && this.info.body?.();
       if (body && (p.blown || !this.framed(g, { ...body, y: body.y - 0.07 }, aspect))) { // 手榴弾で宙を舞う体と、倒れて画面の端にはみ出す体は、カメラの場所を変えずに、目で追う。手前へ飛んで来た時に大きく振り向かないよう、追う幅には限りがある
         const to = [body.x - g.at[0], body.y + 0.04 - g.at[1], body.z - g.at[2]], k = Math.min(p.blown ? 0.9 : 0.5, (0.45 * Math.hypot(g.eye[0] - g.at[0], g.eye[1] - g.at[1], g.eye[2] - g.at[2])) / (Math.hypot(...to) || 1));
         g.at = g.at.map((q, i) => q + to[i] * k);
       }
-      return { ...g, fov: g.fov - Math.min(t, 3) * 1.2, quick: body ? 4 : 2.6, free: true, cut: first && (again || this.eye.distanceTo(V.set(...g.eye)) > 0.3) };
+      return { ...g, fov: g.fov - Math.min(t, 3) * 1.2, quick: body ? 4 : 2.6, free: true, cut: led || first && (again || this.eye.distanceTo(V.set(...g.eye)) > 0.3) };
     }
     if (this.mode === "cheer") { // 結果の紙が出たら（aside）、紙に隠れない所へ兵士を寄せる
       const { point: p, look: l, flip } = this.info, wide = aspect > 1, a = facing(p, l, flip, ease(Math.min(1, t / CHEER))) + Math.sin(t * 0.13) * 0.06, d = this.aside && !wide ? 1.9 : Math.max(l.far - Math.min(t, 6) * l.push, this.aside ? 0.8 : 0) * tall, right = this.aside && wide ? 0.19 : 0, low = this.aside && !wide ? -0.24 : l.at;
@@ -223,12 +251,11 @@ export class Director {
     if (!this.live) return this.home(aspect);
     const w = this.wide(units, dt, aspect), back = !film && !!this.film, due = this.due(), plan = this.near !== false && !this.calm && this.mode === "wide" ? due : null;
     if (film) { // 倒れる瞬間。切り替えたら、倒れきるまで、向きを変えない
-      // 試合を決める一発（last）は、その兵士を大きく見せる方を選ぶ。一緒に倒れる人も、撃った人も、入れられる時だけ
-      const frame = ({ men }) => { const last = men.find((p) => p.last), by = men.map((p) => p.by).filter(Boolean); return last ? this.compose([last], [...men.filter((p) => p !== last), ...by], aspect) : this.compose(men, by, aspect); };
-      if (!film.view && !(film.view = frame(film))) { film = this.reel.split(); film.view = frame(film) ?? this.above(film.men, aspect); }
-      const cut = film !== this.film; this.film = film; this.shot = null; this.rest = 1; this.calmFor = 0;
+      if (!film.view && !(film.view = this.frame(film, aspect))) { film = this.reel.split(); film.view = this.frame(film, aspect) ?? this.above(film.men, aspect); }
+      const led = this.led, cut = film !== this.film || led; this.film = film; this.shot = null; this.rest = 1; this.calmFor = 0;
+      const lead = this.leading(film.hero, this.clock >= film.turn, dt, aspect); if (lead) return lead;
       const g = this.stand(film.view.a, film.view.b, film.view, aspect);
-      return { ...g, fov: g.fov - (this.calm ? 0 : this.clock - film.from) * 1.2, quick: 6, free: true, cut };
+      return { ...g, fov: g.fov - (this.calm ? 0 : this.clock - (film.turn ?? film.from)) * 1.2, quick: 6, free: true, cut };
     }
     this.film = null;
     const from = this.shot;

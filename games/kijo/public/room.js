@@ -138,14 +138,14 @@ export function enterRoom(root, roomId, role, token) {
     };
     steps.add(wait); look();
   }
-  stage.onskip = drop;
+  stage.onskip = drop; stage.onlast = () => H.caption(null); // 決着の一発へ寄る絵に、前の字幕を残さない
 
   // 実況。字幕と声、流れの変わり目の大きな文字
   function told(m) {
     const speak = () => { voice.play(m.lines, { cut: !!m.quick }); H.caption(m.lines[0], !!m.cut); };
     if (/-(last|duel|flip)-/.test(m.lines[0].id)) { sounds.play("alert"); bgm.level(1); } // 残りひとりなどの山場は、BGM も大きくする
     H.turn(m.lines[0].id);
-    if (!m.cut) return speak();
+    if (!m.cut) return stage.closing ? null : speak(); // 決着の一発へ寄ってからは、決着の文のほかは出さない
     // 決着。いまの声を止め、大きな一打を聞かせてから読む（声の間は、効果音が小さくなるため）
     hush(); closing = true; H.caption(null); bgm.hush(2.2); sounds.finish(); ending = setTimeout(speak, 1100);
   }

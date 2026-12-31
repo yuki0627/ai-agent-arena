@@ -41,7 +41,7 @@ export class Stage {
     this.tape = []; this.near = true; // tape: 答え合わせで見せる、1試合の分の場面。near: 見どころに寄る（仕掛けの設定。room.js が切り替える）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.proof = new Proof(); this.shields = []; // 自分の指示が効いた印
-    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.onlast = () => {}; this.quiet = false; // onlast: 決着の一発へ寄り始めた
     this.at = this.skipped = -1; this.prize = null; // skipped: 最後に飛ばした場面の時刻、prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
@@ -230,7 +230,7 @@ export class Stage {
     this.tweezers.clear(); this.drops.clear();
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.gone(g);
-    this.director.reel.clear(); this.blast = null; this.slowly = 0; this.at = this.skipped = -1; this.prize = null; this.struck = this.fine = false; // at: 描き終えた場面の時刻
+    this.director.reel.clear(); this.closing = false; this.blast = null; this.slowly = 0; this.at = this.skipped = -1; this.prize = null; this.struck = this.fine = false; // at: 描き終えた場面の時刻
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null; this.proof = new Proof(); this.shields = [];
     this.walls = null; this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
@@ -444,6 +444,7 @@ export class Stage {
     if (this.onopen && this.dark < 1 && !this.waiting) { this.onopen(); this.onopen = null; }
     this.director.clock = this.now ?? 0;
     const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
+    this.approach();
     this.grow(real);
     this.haze.thin.value += ((this.director.clouded ? 0.22 : 1) - this.haze.thin.value) * Math.min(1, real * 7); // 倒れる所が煙の中の時は、煙を薄くする
     for (const w of this.field.walls) if (w.busy) this.fx.work(w, dt);
@@ -460,6 +461,9 @@ export class Stage {
     if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawShields(real); this.drawLesson(); this.drawGuide(); this.drawAim(); if (!this.me && this.near && !this.replaying) this.drawMap(); }
     else if (this.finale?.step === 0) { this.pops = this.pops.filter((p) => p.prize); this.drawPops(real); } // 最後の一発がぴったりだった時の、金の輪だけは見せる
   }
+
+  // 決着の一発へ寄り始めたことを、1試合に1回だけ知らせる
+  approach() { if (!this.closing && this.director.film?.men.some((p) => p.last)) { this.closing = true; this.onlast(); } }
 
   // 弾が当たった兵士は、撃たれた向きへ、台座ごと傾いて戻る
   rock(dt) {

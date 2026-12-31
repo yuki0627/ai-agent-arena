@@ -69,6 +69,22 @@ test("カメラ: 決着の一発は、遠くから撃たれても、続けて何
   s.d.reel.book({ ...end, t: 5, by, last: true }); run(s, 3, 5, 16 / 9); assert.ok(inside(s.cam, end) && inside(s.cam, by), "近い撃ち合いで、撃った兵士が入っていない");
 });
 
+test("カメラ: 決着の一発を遠くから撃った時は、撃った兵士を先に0.5秒より長く見せ、弾の向きのまま、倒れる側へ切り替える。倒れる瞬間は、必ず倒れる兵士を映す", () => {
+  let far = 0, near = 0;
+  for (const desk of ["night", "breakfast", "workshop"]) for (const aspect of [16 / 9, 390 / 844]) for (const [v, b] of [[0, 7], [4, 9], [8, 2], [2, 5]]) for (const before of [null, 3.7]) { // before: 1つ前に、ほかの兵士が倒れた時刻
+    const s = setup(desk), name = `${desk} 縦横比${aspect.toFixed(1)} ${b + 1}番→${v + 1}番 前${before}`; s.men.forEach((p, i) => { p.id = i; }); const end = s.men[v], by = s.men[b], seen = []; let cuts = 0, eye = null;
+    if (before) s.d.reel.book({ ...s.men[(v + 1) % 5], id: 99, t: before, by: null });
+    s.d.reel.book({ ...end, t: 5, by: { ...by }, last: true }); run(s, 2.6, 3, aspect);
+    for (let t = 3; t < 5; t += 1 / 60) { run(s, t, t + 1e-6, aspect); const on = inside(s.cam, by) && tall(s.cam, by) > 0.13 * Math.min(1, aspect * 1.6); if (on) seen.push(t); if (t > 3.4 && eye?.distanceTo(s.d.eye) > 0.12) cuts++; eye = s.d.eye.clone(); if (before && t < before + 0.35) assert.ok(!s.d.led, `${name}: 前に倒れた兵士を、見せ終わっていない`); }
+    assert.ok(inside(s.cam, end) && tall(s.cam, end) > (aspect < 1 ? 0.19 : 0.25), `${name}: 倒れる瞬間に、倒れる兵士が大きく写っていない`); assert.ok(seen.length / 60 >= 0.5, `${name}: 撃った兵士が ${(seen.length / 60).toFixed(2)}秒しか写らない`); assert.ok(cuts <= 2, `${name}: ${cuts}回も切り替えた`);
+    if (!s.d.film.hero) { near++; continue; } far++;
+    const line = Math.atan2(end.z - by.z, end.x - by.x), side = (a) => Math.sign(Math.sin(a - line)); if (Math.abs(Math.sin(s.d.film.view.side - line)) > 0.3 && Math.abs(Math.sin(s.d.film.hero.side - line)) > 0.3) assert.equal(side(s.d.film.hero.side), side(s.d.film.view.side), `${name}: 弾の向きが、左右逆に見える`);
+  }
+  assert.ok(far > 20, `遠い一発が少ない（${far}・${near}）`);
+  // 撃った兵士がもう倒れている・自分の手榴弾で倒れた・だれが撃ったか分からない時は、ふつうに寄る
+  for (const [name, by, gone] of [["倒れている", 7, true], ["自爆", 0], ["不明", null]]) { const s = setup(); s.men.forEach((p, i) => { p.id = i; }); const end = s.men[0]; s.d.reel.book({ ...end, t: 5, by: by === null ? null : { ...s.men[by] }, last: true }); if (gone) s.men.splice(by, 1); run(s, 2.6, 5, 16 / 9); assert.ok(s.d.film && !s.d.film.hero && inside(s.cam, end), name); }
+});
+
 test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵士が倒れても切り替えない。決着の一発だけは、そちらを映す", () => {
   const land = 8; let fell = 0;
   for (const desk of ["night", "breakfast"]) for (let at = land - 1.6; at < land + 1.8; at += 0.1) for (const soft of [true, false]) for (const last of [false, true]) {
@@ -79,6 +95,11 @@ test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵
     if (last) assert.ok(seen, `${name}: 決着を映していない`);
   }
   assert.ok(fell > 20, `着地と離れて倒れた兵士は、これまでどおり映す（${fell}）`);
+});
+
+test("決着の一発へ寄り始めたら、1回だけ知らせる（前の字幕を消す）。途中で倒れた兵士の時は知らせない", () => {
+  let n = 0; const stage = { closing: false, onlast: () => n++, director: { film: null } }, look = (film) => { stage.director.film = film; Stage.prototype.approach.call(stage); return n; };
+  assert.deepEqual([look(null), look({ men: [{}] }), look({ men: [{}, { last: true }] }), look({ men: [{ last: true }] })], [0, 0, 1, 1]);
 });
 
 test("カメラ: 寄る時は、画面の下の端を、手前の箱やふたがふさぐ向きも、なるべく避ける", () => {
