@@ -1,14 +1,14 @@
 // 1部屋 = 1 Durable Object。状態の保存、進行（alarm で1手ずつ）、リアルタイム配信を受け持つ。
 import { DurableObject } from "cloudflare:workers";
-import { LIMITS, talkMs } from "../public/presets.js";
+import { LIMITS, TARGET } from "../public/presets.js";
 import { SIDES, RuleError, newMatch, nextRound, play } from "./engine.js";
 import { claudeMove, programMove, readMove } from "./players.js";
 import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.js";
 import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js";
 import { patchAgent, patchAll } from "./config.js";
-import { buildClientView } from "./view.js";
+import { buildClientView, planOf } from "./view.js";
 import { findLine } from "./lines.js";
-import { QUOTA_ID, takeCall, takeRoom } from "./quota.js";
+import { QUOTA_ID, takeCall } from "./quota.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const KEYED = ["spectator", ...SIDES]; // 鍵（トークン）がいる役割
@@ -24,11 +24,13 @@ export const MAX_AUDIENCE = 300; // 観客の画面の数と、投票できる�
 // WebSocket を閉じる理由（public/live.js も同じ番号を見る）
 export const CLOSED = { auth: 4401, gone: 4404, late: 4408, full: 4429 };
 const VOTER = /^[\w-]{22}$/;
-// reveal は、サイコロを開けて判定を見せ終わるまでの長さ。ダウトのひとことの分（talkMs）を足して使う。画面の順番は public/presets.js の STAGE_MS
-export const PACE = { ai: 900, program: 700, reveal: 6600, versus: 4200, deal: 1300 };
+// サイコロを開けて判定を見せ終わるまでの長さは、public/reveal.js の revealPlan が決める
+// ai は考え始めるまで。gap は、宣言と宣言の間（観戦画面が開いている時）。宣言が進むほど、ためを長くする。alone は、だれも観戦していない時の間
+export const PACE = { ai: 900, alone: 1500, versus: 4200, deal: 1300 };
+export const gapOf = (bids) => Math.min(3500, 2500 + 250 * bids);
 // VOICE_WAIT を入れた時だけ使う。観戦画面が読み終わるまで次の手を出さない。知らせが来なくても、これだけ待ったら進む
 // 宣言1つにつき7秒まで。公開中は、ダウトから勝者までの5つの文を続けて読むので長くする
-export const READ_MS = { bidding: 7000, round_over: 12000 };
+export const READ_MS = { bidding: 7000, round_over: 16000 };
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
@@ -43,6 +45,7 @@ export class LiarsDiceRoom extends DurableObject {
     this.room = null;
     this.votes = new Map(); // 端末の番号 → 予想した側
     this.stepping = false;
+    this.earliest = null; // AI が早く答えても、宣言の間を縮めないための時刻 { rev, at }
     this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until, done }。休止で消えても、待たずに進むか、上限の時刻に進むだけなので保存しない
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -91,7 +94,6 @@ export class LiarsDiceRoom extends DurableObject {
 
   // QUOTA_ID の部屋だけで使う。1日の回数を数える（quota.js）
   async takeDailyCall() { return takeCall(this.ctx.storage.sql, dailyLimit(this.env)); }
-  async takeRoom(who) { return takeRoom(this.ctx.storage.sql, this.env, who); }
 
   /* ---------- 受付 ---------- */
   async fetch(request) {
@@ -134,6 +136,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (action === "config") return this.configure(role, body);
     if (action === "start") return this.start(role);
     if (action === "move") return this.humanMove(role, body);
+    if (action === "standin") return this.standIn(role, body);
     if (action === "rematch") {
       if (role !== "spectator" && this.hosted()) throw new HttpError(409, "hosted", "次の試合は、会場の画面から始めます");
       return this.rematch(body);
@@ -191,7 +194,7 @@ export class LiarsDiceRoom extends DurableObject {
 
   async begin() {
     const r = this.room;
-    r.game = newMatch({ mode: r.config.mode }, secureRandom).state;
+    r.game = newMatch({ mode: r.config.mode, target: TARGET }, secureRandom).state;
     r.matchNo += 1;
     r.ready = { blue: false, red: false };
     r.stats = newStats(Date.now(), this.env.ANTHROPIC_MODEL || DEFAULT_MODEL);
@@ -224,12 +227,21 @@ export class LiarsDiceRoom extends DurableObject {
     await this.commit();
   }
 
+  // 手番の人が戻らない時に、観戦（ホスト）が、練習プログラムに1手だけ代わりをさせる。次の番までに戻れば、続きは本人が指せる
+  async standIn(role, { rev }) {
+    const r = this.room, side = r.game?.turn;
+    if (role !== "spectator") throw new HttpError(403, "forbidden", "代わりに進められるのは、観戦用のURLだけです");
+    if (r.game?.phase !== "bidding" || r.config.sides[side].kind !== "human" || rev !== r.rev) throw new HttpError(409, "stale", "もう次の場面に進んでいます");
+    this.apply(side, programMove(r.game, side, secureRandom), { fallback: true, reason: "席を外している" });
+    await this.commit();
+  }
+
   /* ---------- 進行 ---------- */
   apply(side, move, auto) {
     const r = this.room, st = r.stats, { state } = play(r.game, side, move);
     const said = move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge;
     if (auto) said.auto = auto;
-    if (r.config.sides[side].kind === "human") said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
+    if (r.config.sides[side].kind === "human" && !auto) said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
     st.moves += 1; st.rounds = state.history.length;
     if (state.phase !== "bidding") r.openedAt = Date.now(); // 画面が、ダウトから判定までの順番を合わせるための時刻
     if (state.phase === "match_over") st.endedAt = Date.now();
@@ -259,8 +271,8 @@ export class LiarsDiceRoom extends DurableObject {
   async commit(extra = 0) {
     const r = this.room, g = r.game, kind = g && r.config.sides[g.turn].kind;
     r.rev += 1; r.nextAt = null; r.usedAt = Date.now(); r.held = null; this.reading = null;
-    if (g?.phase === "round_over") r.nextAt = Date.now() + PACE.reveal + talkMs(g.history.at(-1).challenge.say);
-    else if (g?.phase === "bidding" && kind !== "human") r.nextAt = Date.now() + extra + PACE[kind];
+    if (g?.phase === "round_over") r.nextAt = Date.now() + planOf(r, g.history.at(-1)).next;
+    else if (g?.phase === "bidding" && kind !== "human") { const at = Date.now() + extra + (this.hosted() ? gapOf(g.bids.length) : PACE.alone); this.earliest = { rev: r.rev, at }; r.nextAt = kind === "ai" ? Date.now() + extra + PACE.ai : at; }
     this.save();
     const scheduled = this.ctx.storage.setAlarm(this.dueAt());
     this.broadcast();
@@ -303,6 +315,7 @@ export class LiarsDiceRoom extends DurableObject {
     const { move, auto } = r.held?.rev === r.rev ? r.held : kind === "ai" ? await this.aiMove(side) : { move: programMove(before, side, secureRandom) };
     if (r.game !== before) return; // 待っている間に状態が変わっていたら、この手は使わない
     r.held = { rev: r.rev, move, auto };
+    if (this.earliest?.rev === r.rev && Date.now() < this.earliest.at) { r.nextAt = this.earliest.at; this.save(); return this.ctx.storage.setAlarm(r.nextAt); }
     if (this.waitForVoice()) return; // AI には先に考えさせておき、読み終わったらすぐ出す
     this.apply(side, move, auto);
     await this.commit();

@@ -3,7 +3,6 @@ import { bidText, fill, h, toast } from "./util.js";
 import { BASE } from "./base.js";
 import { beast, die, logo } from "./art.js";
 import { live } from "./live.js";
-import { STAGE_MS } from "./presets.js";
 import { askSound, buzz, howto } from "./effects.js";
 import { createSound } from "/sound.js";
 
@@ -52,9 +51,9 @@ export function enterVote(root, roomId) {
     if (at(prev) !== at(v)) {
       timers.forEach(clearTimeout); timers = []; stage = 2;
       if (v.story?.doubt) {
-        const rest = [STAGE_MS[2], STAGE_MS[3]].map((ms) => ms + v.story.doubt.wait); // 途中から開いた時は、残りの分だけ待つ
+        const rest = v.story.doubt.wait; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる
         stage = rest.filter((ms) => ms <= 0).length;
-        if (prev && rest[0] > STAGE_MS[2] - 1000) { sfx.play("doubt"); buzz([90, 50, 220]); }
+        if (prev && !prev.story?.doubt && rest[0] > 0) { sfx.play("doubt"); buzz([90, 50, 220]); }
         timers = rest.map((ms, i) => ms > 0 && setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms)).filter(Boolean);
       }
     }

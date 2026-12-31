@@ -91,6 +91,16 @@ npm run deploy                              # Worker「ai-agent-arena」に公�
 - AI の呼び出しは、1部屋あたり（`AI_CALL_LIMIT_PER_ROOM`）と、全体の1日あたり（`AI_DAILY_LIMIT_GLOBAL`）の2段で止まります。1日あたりの数はゲームごとに数えるので、AI を使うゲームが2つなら、合計はこの数の2倍までです。部屋はだれでも作れるので、Anthropic 側の利用上限も設定してください。
 - 無料プランで使えるように、Durable Objects は SQLite のものだけを使います。
 
+### 会場で使う
+
+部屋を作れる数には、1日の上限があります（[CONTRIBUTING.md](CONTRIBUTING.md) の「部屋を作る回数を数える」）。会場では全員が同じ回線になり、だれかに全体の分を使い切られることもあるので、先に会場用の合言葉を登録してください。
+
+1. 合言葉を作る（`openssl rand -hex 12`）。12文字より短い物は使われません
+2. `npx wrangler secret put ARENA_PASS` で登録する。リポジトリには入れない
+3. 会場で部屋を作る端末だけで、`https://<公開先>/#pass=<合言葉>` を一度開く。その端末が覚え、会場用の分から部屋を作れるようになります
+
+観客として見るだけの人には要りません。終わったら `npx wrangler secret delete ARENA_PASS` で消せます。
+
 ### 以前の Worker（liars-dice-online）
 
 ライアーズダイスは、以前は `liars-dice-online` という別の Worker で単独公開していました。`npm run deploy` はそれに触れないので、以前の URL はそのまま使えます。

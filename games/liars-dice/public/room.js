@@ -6,14 +6,18 @@ import { choices, choose, editing, fighterForm } from "./form.js";
 import { draft } from "./draft.js";
 import { RULES, RULE_NOTE } from "./home.js";
 import { live } from "./live.js";
-import { qrSvg } from "./qr.js";
+import { qrSvg } from "/qr.js";
 import { hitText, split } from "./vote.js";
-import { HELLO, LIMITS, STAGE_MIN, STAGE_MS, talkMs } from "./presets.js";
+import { HELLO, LIMITS, TARGET } from "./presets.js";
+import { revealPlan } from "./reveal.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
+import { TRICKS } from "./tricks.js";
 import { createSound } from "/sound.js";
+import { createTricks } from "/tricks.js";
 
 const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
-// ダウトの後に見せる順番: 0 ダウト！、1 サイコロを開ける、2 数える、3 判定と勝者、4 優勝。実況がその文を読み始めた時か、STAGE_MS の時刻に進む
+const AWAY_MS = 60000; // 人の番がこれだけ続いたら、会場の画面に「代わりに1手進める」を出す（画面を閉じた時は、すぐ出す）
+// ダウトの後に見せる順番: 0 ダウト！、1 サイコロを開ける、2 数える、3 判定と勝者、4 優勝。実況がその文を読み始めた時か、plan（reveal.js）の時刻に進む。「カップを1つずつ開ける」の時は、1 の間に1つずつ開く
 const STAGE = { open: 1, count: 2, verdict: 3, winner: 4 }, END = 4;
 const peekKey = "liars-dice:hide-answers"; // 観戦画面で、出目と本当・ウソを開けるまで隠すか
 const readPeek = () => { try { return { 1: true, 0: false }[localStorage.getItem(peekKey)] ?? null; } catch { return null; } };
@@ -22,7 +26,7 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
@@ -34,8 +38,11 @@ export function enterRoom(root, roomId, role, token) {
   const audio = createSound({ audience: watching, sfx: { base: `${BASE}/sfx/` }, voice: { hello: HELLO, onoff: () => { if (reading) said(); }, onidle: () => said(), get: (line, signal) => sound(line.id, signal) } }), { voice, sfx, bgm } = audio;
   // 読み終わったことを部屋に知らせる（待つ設定の時だけ、部屋が使う）
   function said() { if (reading) tell({ type: "read", rev: reading }); reading = 0; }
-  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => { chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
-  function label() { if (peek) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
+  const peek = watching && h("button", { type: "button", class: "btn small plain", onclick: () => {
+    // 人が戦っている時は、押し間違いで両者の出目が会場に出ないよう、もう一度押してもらう
+    if (hidden && v && SIDES.some((s) => v.players[s].kind === "human") && !sure) { sure = setTimeout(() => { sure = 0; label(); }, 4000); peek.textContent = "👀 もう一度押すと、両者の出目が見えます"; return; }
+    clearTimeout(sure); sure = 0; chosen = hidden = !hidden; try { localStorage.setItem(peekKey, hidden ? "1" : "0"); } catch { /* 覚えられないだけ */ } label(); if (v) render(v); } });
+  function label() { if (peek && !sure) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
   label();
   const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, panel, log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
@@ -47,10 +54,12 @@ export function enterRoom(root, roomId, role, token) {
   // 自動で進むはずの場面（AI・練習プログラムの番、公開中）で更新が途絶えたら、問い合わせる。サーバーは、その時に止まった進行も直す。
   function watchStall() {
     clearTimeout(stall);
+    if (watching && v.phase === "bidding" && v.players[v.game.turn].kind === "human") { const { rev } = v; stall = setTimeout(() => { slow = rev; if (v.rev === rev) drawPanel(); }, AWAY_MS); return; }
     if (v.phase !== "reveal" && !(v.phase === "bidding" && v.players[v.game.turn].kind !== "human")) return;
-    stall = setTimeout(() => { nudge(); watchStall(); }, STALL_MS + (v.phase === "reveal" ? talkMs(v.game.history.at(-1).challenge.say) : 0));
+    stall = setTimeout(() => { nudge(); watchStall(); }, STALL_MS + (v.phase === "reveal" ? planOf().next - 6600 : 0));
   }
 
+  const planOf = () => { const r = v.game.history.at(-1); return revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: v.tricks }); };
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
@@ -58,15 +67,17 @@ export function enterRoom(root, roomId, role, token) {
     cut = false;
     const prev = v; v = next; watchStall();
     // 選んでいなければ、人が戦う時だけ隠す。会場の画面は、戦っている人からも見えるため
-    if (chosen === null) { hidden = SIDES.some((s) => v.players[s].kind === "human"); label(); }
+    // 「カップを1つずつ開ける」の時は、開けるまで必ず隠す
+    if (watching) { hidden = !!v.tricks?.cups || (chosen ?? SIDES.some((s) => v.players[s].kind === "human")); peek.hidden = !!v.tricks?.cups; label(); }
     // ダウトから判定までは、順番に見せる。途中から開いた時や、つなぎ直した時は、ダウトからの経過（v.since）の分だけ省いて続きから見せる
     const fresh = !prev || sceneOf(prev) !== sceneOf(v), opening = fresh && (v.phase === "reveal" || v.phase === "match_over");
-    const at = opening ? STAGE_MS.map((ms) => ms + talkMs(v.game.history.at(-1).challenge.say) - v.since) : [], passed = at.filter((ms) => ms <= 0).length, doubted = opening && prev?.phase === "bidding" && v.since < 1000;
-    if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; }
+    if (opening) plan = planOf(); else if (fresh) plan = null;
+    const at = opening ? plan.at.map((ms) => ms - v.since) : [], passed = at.filter((ms) => ms <= 0).length, doubted = opening && prev?.phase === "bidding" && v.since < 1000;
+    if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; up = opening ? plan.cups.filter((x) => x.at <= v.since).length : 0; }
     if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) { clearShow(); sfx.stop(); }
     render(prev); effects(prev, doubted);
     const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
-    if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean);
+    if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean).concat(opening ? plan.cups.slice(up).map((x, i, rest) => setTimeout(() => lift(plan.cups.length - rest.length + i), x.at - v.since)) : []);
     if (missed) voice.hush(); else speak(prev, doubted);
     if (!watching && prev?.game?.round !== v.game?.round) globalThis.scrollTo?.(0, 0); // スマホで下まで動かしていても、次のラウンドは上から見せる
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
@@ -81,14 +92,21 @@ export function enterRoom(root, roomId, role, token) {
     for (let i = from + 1; i <= next; i++) reveal(i);
   }
 
+  // i 番目のカップを開ける。次に開けるのが勝負を決める1つなら、BGM を止めてためる
+  function lift(i) {
+    const x = plan.cups[i], hits = plan.cups.slice(0, i + 1).filter((y) => y.hit).length;
+    up = i + 1; render(v); sfx.play("open", { pan: x.side === "blue" ? -0.5 : 0.5, volume: 0.6 }); if (x.hit) sfx.play("count", { delay: 0.12, rate: 1 + hits * 0.12 });
+    if (up === plan.key) { bgm.hush(2.2); sfx.play("drum", { delay: 0.5 }); }
+  }
+
   /* ---------- 効果音と、画面いっぱいの演出 ---------- */
   // 鳴らし分けに使ってよいのは、その場の全員に見えていることだけ。観戦画面の音はプレイヤーにも聞こえるので、出目や本当かどうかでは変えない
-  const tied = (g) => (v.mode === "dice" ? Math.min(g.count.blue, g.count.red) === 1 : Math.max(g.score.blue, g.score.red) === 1); // あと1回で決まるかもしれない
+  const tied = (g) => (v.mode === "dice" ? Math.min(g.count.blue, g.count.red) === 1 : Math.max(g.score.blue, g.score.red) === TARGET - 1); // あと1回で決まるかもしれない
   function effects(prev, doubted) {
     const g = v.game; if (!prev || !g || prev.rev === v.rev) return;
     if (doubted) {
       const { by } = g.history.at(-1).challenge;
-      sfx.stop(); bgm.hush(3); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
+      audio.close(); sfx.stop(); bgm.hush(3); sfx.play("doubt"); sfx.play("drum", { delay: 1.1 }); shout(by, nameOf(by)); return buzz([90, 50, 220]);
     }
     if (v.phase !== "bidding") return;
     if (prev.matchNo !== v.matchNo || prev.game?.round !== g.round) {
@@ -99,12 +117,12 @@ export function enterRoom(root, roomId, role, token) {
       const high = (b) => b.count * 2 >= g.total;
       sfx.play("bid"); if (high(g.bids.at(-1)) && !g.bids.slice(0, -1).some(high)) sfx.play("high", { delay: 0.15 });
     }
-    if (v.options && !prev.options) { sfx.play("turn", { delay: 0.4 }); buzz(60); }
+    if (v.options && !prev.options) { audio.close(); sfx.play("turn", { delay: 0.4 }); buzz(60); }
   }
   function reveal(step) {
     const g = v.game, r = g.history.at(-1), won = watching || r.winner === role;
-    if (step === 1) { sfx.stop(); sfx.play("open"); }
-    if (step === 2) for (let i = 0; i < r.actual; i++) sfx.play("count", { delay: i * 0.2, rate: 1 + i * 0.12 });
+    if (step === 1 && !plan.cups.length) { sfx.stop(); sfx.play("open"); }
+    if (step === 2 && !plan.cups.length) for (let i = 0; i < r.actual; i++) sfx.play("count", { delay: i * 0.2, rate: 1 + i * 0.12 });
     if (step === 3) {
       sfx.play(r.truth ? "truth" : "lie"); if (v.mode === "dice") sfx.play("lost", { delay: 0.8 });
       if (!watching) buzz(won ? [60, 40, 60, 40, 200] : 400);
@@ -133,11 +151,12 @@ export function enterRoom(root, roomId, role, token) {
     const face = over ? g.bids.at(-1).face : 0, kids = [], told = stage >= 3, closed = !mine && (over ? stage === 0 && (!watching || hidden) : hidden);
     const score = g && g.score[side] - (told || last.winner !== side ? 0 : 1), left = g && g.count[side] + (told || v.mode !== "dice" || last.winner === side ? 0 : 1); // 判定を言うまでは、数える前の点
     const fell = over && told && v.mode === "dice" && last.winner !== side; // このラウンドで、サイコロを1個失った
-    const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, [0, 1].map((i) => h("i", { class: i < score ? "on" : "" }))));
+    const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, Array.from({ length: TARGET }, (_, i) => h("i", { class: i < score ? "on" : "" }))));
     kids.push(h("header", {}, beast(side), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
     if (!g) kids.push(h("p", { class: "catch" }, `「${p.catch}」`), h("p", { class: "note" }, p.ready ? "準備完了" : p.connected ? "入室しています" : p.kind === "human" ? "まだ入室していません" : "いつでも戦えます"));
     else {
-      const dice = g.dice[side] ? g.dice[side].map((d) => (closed ? mystery() : die(d, over && stage > 1 ? (d === face ? "hit" : "dim") : ""))) : Array.from({ length: g.count[side] }, mystery);
+      const lifted = over && plan?.cups.length ? new Set(plan.cups.slice(0, up).filter((x) => x.side === side).map((x) => x.i)) : null; // 1つずつ開ける時の、開いたカップ
+      const dice = g.dice[side] ? g.dice[side].map((d, i) => ((lifted ? !mine && !lifted.has(i) : closed) ? mystery() : die(d, over && (lifted ? lifted.has(i) : stage > 1) ? (d === face ? "hit" : "dim") : ""))) : Array.from({ length: g.count[side] }, mystery);
       kids.push(h("div", { class: `dice ${dealt ? "roll" : ""} ${opened && !mine && (!watching || hidden) ? "open" : ""} ${fell ? "fell" : ""}` }, dice));
       const doubt = over && last.challenge.by === side;
       kids.push(h("p", { class: `say ${act ? "" : "empty"}` }, act && h("span", { "aria-hidden": "true" }, "💬 "), act && (doubt ? `ダウト！ ${act.say}` : act.say || bidText(act))));
@@ -152,9 +171,10 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game, last = g?.bids.at(-1); center.classList.toggle("slam", !!slam);
     if (!g) return fill(center,cupScene());
     if (v.phase !== "bidding") {
-      const r = g.history.at(-1), counted = stage > 1, hold = stage < 3, slots = Array.from({ length: counted ? Math.max(last.count, r.actual) : last.count }, (_, i) => (counted && i < r.actual ? die(last.face, i < last.count ? "hit" : "") : emptySlot()));
+      const r = g.history.at(-1), counted = stage > 1, hold = stage < 3, found = counted ? r.actual : plan.cups.slice(0, up).filter((x) => x.hit).length, left = last.count - found, slots = Array.from({ length: Math.max(last.count, found) }, (_, i) => (i < found ?die(last.face, i < last.count ? "hit" : "") : emptySlot()));
       const mine = !watching && !hold && h("p", { class: `outcome ${r.winner === role ? "won" : "beaten"}` }, r.winner === role ? "あなたの勝ち！" : "あなたの負け…");
       return fill(center,h("p", { class: "lab" }, `${nameOf(r.challenge.by)}がダウト！`), h("p", { class: "lab" }, `${nameOf(last.by)}の宣言「${bidText(last)}」${counted ? ` 実際は${r.actual}個` : ""}`), h("div", { class: "slots" }, slots),
+        hold && stage === 1 && plan.cups.length && left > 0 && up <= plan.key && h("p", { class: "lab" }, up === plan.cups.length - 1 ? "最後の1個！" : `あと${left}個で「本当」`),
         hold ? h("p", { class: "verdict hold" }, "？") : h("p", { class: `verdict ${r.truth ? "true" : "lie"}` }, r.truth ? "本当！" : "ウソ！"), hold ? h("p", { class: "winner hold" }, "？") : h("p", { class: "winner" }, v.phase === "match_over" && stage === END ? `${nameOf(g.winner)}の優勝！` : `${nameOf(r.winner)}がこのラウンドを取った`), mine);
     }
     if (!last) return fill(center,h("p", { class: "lab" }, `サイコロは2人で${g.total}個`), h("p", { class: "first" }, `${nameOf(g.turn)}から宣言`));
@@ -177,9 +197,11 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game;
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
     const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
-    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
+    const away = watching && v.phase === "bidding" && v.players[g.turn].kind === "human" && (!v.players[g.turn].connected || slow === v.rev);
+    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
-    fill(panel, done ? summary() : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
+    const { rev } = v;
+    fill(panel, done ? summary() : away ? [h("p", { class: "note" }, `${nameOf(g.turn)}の手を待っています。同じURLを開き直せば、続きから遊べます。`), press("練習プログラムが代わりに1手進める", "small plain", () => post("standin", { rev }))] : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
   }
 
   // 試合前の観戦画面に出す、観客の予想の入口。スクリーンに映せば、スマホで読み取って参加できる
@@ -216,17 +238,19 @@ export function enterRoom(root, roomId, role, token) {
   }
 
   function hostLobby() {
-    const rule = draft({ mode: v.mode }), forms = {}, gate = voteGate();
+    const rule = draft({ mode: v.mode, tricks: v.tricks }), forms = {}, gate = voteGate();
+    const tricks = createTricks({ list: TRICKS, value: v.tricks, key: "liars-dice", onchange: () => { rule.edit({ tricks: tricks.value() }); save.touch(); } });
     for (const s of SIDES) forms[s] = fighterForm(s, v.players[s], { title: s === "blue" ? "プレイヤーA（青）" : "プレイヤーB（赤）", secret: true, onchange: () => save.touch() });
     const save = saver(() => { const body = rule.take(); for (const s of SIDES) { const patch = forms[s].take(); if (Object.keys(patch).length) body[s] = patch; } return body; },
       (ok) => { rule.settle(ok); for (const s of SIDES) forms[s].settle(ok); });
     const ruleNote = h("p", { class: "note" }), ruleBox = choices("ルール", RULES, v.mode, (mode) => { rule.edit({ mode }); ruleNote.textContent = RULE_NOTE[mode]; save.touch(); }), keyNote = !v.aiReady && h("p", { class: "note warn" }, "いまはAIにつながっていません。AIの側は練習プログラムが代わりに戦います。");
     return {
-      kids: [press("試合を始める", "gold big", async () => { await save.flush(); await post("start"); }), keyNote, gate.el, ruleBox, ruleNote, h("div", { class: "versus" }, forms.blue.el, forms.red.el)],
+      kids: [press("試合を始める", "gold big", async () => { await save.flush(); await post("start"); }), keyNote, gate.el, ruleBox, ruleNote, tricks.el, h("div", { class: "versus" }, forms.blue.el, forms.red.el)],
       update: () => {
         gate.update();
         for (const s of SIDES) forms[s].update(v.players[s]);
-        if (!editing(ruleBox)) { rule.merge(v); choose(ruleBox, rule.now.mode); }
+        rule.merge(v, (k) => k === "mode" && editing(ruleBox)); tricks.update(rule.now.tricks);
+        if (!editing(ruleBox)) choose(ruleBox, rule.now.mode);
         ruleNote.textContent = RULE_NOTE[rule.now.mode];
       },
     };
@@ -288,8 +312,9 @@ export function enterRoom(root, roomId, role, token) {
     const scene = v.lines?.[0]?.id;
     if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) voice.hush(); // 前の試合の声を、次の試合や設定の画面に残さない
     if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) {
-      const from = Date.now(), sooner = (step) => { if (step && watching) stageTimers.push(setTimeout(() => show(step), Math.max(0, STAGE_MIN[step - 1] - (Date.now() - from)))); };
-      const loud = voice.play(v.lines, { cut: doubted, onstart: (line) => { if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
+      const from = Date.now(), sooner = (step) => { if (step && watching) stageTimers.push(setTimeout(() => show(step), Math.max(0, plan.min[step - 1] - (Date.now() - from)))); };
+      const done = doubted && plan.cups.at(-1)?.at, hold = (line) => (done && /-count$/.test(line.id) ? { ...line, after: done + 300 } : line); // 最後のカップを開ける前に、声が数を言わないようにする
+      const loud = voice.play(v.lines.map(hold), { cut: doubted, onstart: (line) => { if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
       if (loud && v.waits) { reading = v.rev; tell({ type: "reading", rev: v.rev }); }
     }
   }

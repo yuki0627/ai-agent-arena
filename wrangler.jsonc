@@ -1,11 +1,12 @@
 // 既定の Worker。アカウントID・トークン・APIキーは、このファイルに書かない。
-// ANTHROPIC_API_KEY と ELEVENLABS_API_KEY は `npx wrangler secret put <名前>` で登録する。
+// ANTHROPIC_API_KEY・ELEVENLABS_API_KEY・ARENA_PASS（会場用の合言葉）は `npx wrangler secret put <名前>` で登録する。
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ai-agent-arena",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-29",
   "workers_dev": true,
+  "preview_urls": false, // 公開前の確認用の URL は作らない。書かないと、公開するたびにオンへ戻る
   // URL の ? より後ろは記録に残さない（古い画面が鍵を載せて送ってきた時の備え）
   "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": true } },
   // site/ と、登録されたゲームの public/ を generated/public/ にまとめる
@@ -14,8 +15,8 @@
   "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },
   // 無料プランで使えるのは SQLite の Durable Object だけなので、必ず new_sqlite_classes に足す。
   // 公開した後の migrations は書き換えず、新しい tag を末尾に足す
-  "durable_objects": { "bindings": [{ "name": "VOICE_DESK", "class_name": "VoiceDesk" }, { "name": "LIARS_DICE_ROOM", "class_name": "LiarsDiceRoom" }, { "name": "AGENT_CYPHER_ROOM", "class_name": "AgentCypherRoom" }, { "name": "KIJO_ROOM", "class_name": "KijoRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiarsDiceRoom"] }, { "tag": "voice-v1", "new_sqlite_classes": ["VoiceDesk"] }, { "tag": "agent-cypher-v1", "new_sqlite_classes": ["AgentCypherRoom"] }, { "tag": "kijo-v1", "new_sqlite_classes": ["KijoRoom"] }],
+  "durable_objects": { "bindings": [{ "name": "VOICE_DESK", "class_name": "VoiceDesk" }, { "name": "CROWD_ROOM", "class_name": "CrowdRoom" }, { "name": "ROOM_DESK", "class_name": "RoomDesk" }, { "name": "LIARS_DICE_ROOM", "class_name": "LiarsDiceRoom" }, { "name": "AGENT_CYPHER_ROOM", "class_name": "AgentCypherRoom" }, { "name": "KIJO_ROOM", "class_name": "KijoRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiarsDiceRoom"] }, { "tag": "voice-v1", "new_sqlite_classes": ["VoiceDesk"] }, { "tag": "agent-cypher-v1", "new_sqlite_classes": ["AgentCypherRoom"] }, { "tag": "kijo-v1", "new_sqlite_classes": ["KijoRoom"] }, { "tag": "crowd-v1", "new_sqlite_classes": ["CrowdRoom"] }, { "tag": "rooms-v1", "new_sqlite_classes": ["RoomDesk"] }],
   "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500",
     // 読み上げ（worker/voice/）。文字数の上限は、1文・1部屋の1日分・全部の合計の1日分。CAST は声の名前と ElevenLabs の voice_id
     "ELEVENLABS_MODEL": "eleven_v4_turbo", "VOICE_LINE_LIMIT": "120", "VOICE_ROOM_LIMIT": "10000", "VOICE_DAILY_LIMIT": "40000", "VOICE_TYPED_LIMIT": "8000", "VOICE_WAIT": "1", "VOICE_CONCURRENCY": "3",

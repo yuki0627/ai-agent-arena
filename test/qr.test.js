@@ -3,7 +3,7 @@
 import t from "node:test";
 import a from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { qr, qrSvg } from "../public/qr.js";
+import { qr, qrSvg } from "../site/qr.js";
 
 const mark = (m) => createHash("sha256").update(m.map((row) => row.map(Number).join("")).join("\n")).digest("hex").slice(0, 16);
 t("型番1〜10の上限の長さと、日本語・絵文字で、読み取りを確かめた模様から変わっていない", () => {

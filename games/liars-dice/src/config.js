@@ -2,6 +2,8 @@
 import { SIDES } from "./engine.js";
 import { HttpError } from "./http.js";
 import { PRESETS, LIMITS } from "../public/presets.js";
+import { TRICKS } from "../public/tricks.js";
+import { mergeTricks, startOf } from "../../../site/tricks.js";
 
 const KINDS = ["human", "ai", "program"], MODES = ["rounds", "dice"];
 const DEFAULT_NAME = { blue: "青コーナー", red: "赤コーナー" };
@@ -12,7 +14,7 @@ const cleanName = (t) => t.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(
 
 export function defaultConfig() {
   const agent = (p) => ({ name: p.name, kind: "ai", strategy: p.strategy, intro: "" });
-  return { mode: "rounds", sides: { blue: agent(PRESETS[0]), red: agent(PRESETS[1]) } };
+  return { mode: "rounds", tricks: startOf(TRICKS), sides: { blue: agent(PRESETS[0]), red: agent(PRESETS[1]) } };
 }
 
 export function patchAgent(agent, patch, side) {
@@ -44,11 +46,12 @@ export function patchAgent(agent, patch, side) {
   return next;
 }
 
-// 観戦（ホスト）用。body = { mode?, blue?, red? }
+// 観戦（ホスト）用。body = { mode?, tricks?, blue?, red? }
 export function patchAll(config, body) {
-  const next = { mode: config.mode, sides: { ...config.sides } };
+  const next = { mode: config.mode, tricks: mergeTricks(TRICKS, config.tricks, body.tricks), sides: { ...config.sides } };
+  if (!next.tricks) throw bad("仕掛けの設定を読み取れません");
   if (body.mode !== undefined) {
-    if (!MODES.includes(body.mode)) throw bad("ルールは 2本先取・サイコロ減少 から選んでください");
+    if (!MODES.includes(body.mode)) throw bad("ルールは 3本先取・サイコロ減少 から選んでください");
     next.mode = body.mode;
   }
   for (const side of SIDES) if (body[side] !== undefined) next.sides[side] = patchAgent(config.sides[side], body[side], side);

@@ -124,6 +124,7 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
     while (queue.length) {
       const job = current = queue.shift(), sound = fetchOnce(job); fetchOnce(queue[0]);
       const buffer = await sound;
+      if (!job.dead && job.from > Date.now()) await new Promise((done) => { const timer = setTimeout(done, job.from - Date.now()); stop = () => { clearTimeout(timer); done(); }; }).then(() => { stop = null; });
       if (job.dead) continue;
       job.started = true;
       const begin = () => { if (!job.dead) try { job.onstart?.(job.line); } catch (e) { console.error(e); } }; // 画面側の失敗で、声を止めない
@@ -138,11 +139,12 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
   // 順番が来て音声を待っている文は捨てない。捨てると、試合が速い時に取り消しが続いて、ずっと無音になる
   // cut: いまの文も止めて、すぐに始める（割り込みの場面だけに使う）
   // onstart(line): その文の声が実際に出始めた時に呼ぶ。画面の演出を声に合わせるために使う。捨てられた文や、鳴らせなかった文では呼ばないので、待つ側は上限を決めておく
+  // 文に after（ミリ秒）を付けると、前の文が早く終わっても、play を呼んでからその長さがたつまで読まない。画面が答えを見せる前に、声が言わないようにするため
   // 声を出せない時は false を返す
   function play(lines, { cut = false, onstart = null } = {}) {
     if (!on || !open()) return false;
     if (cut) hush(); else drop(queue);
-    queue = lines.map((line) => ({ line, onstart, ctl: new AbortController(), dead: false, started: false }));
+    queue = lines.map((line) => ({ line, onstart, from: Date.now() + (line.after ?? 0), ctl: new AbortController(), dead: false, started: false }));
     if (!busy) run();
     return true;
   }

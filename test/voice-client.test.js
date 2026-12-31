@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 import { WAIT_MS, createVoice } from "../site/voice.js";
 
 const flush = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+const stages = []; // 作った画面。テストごとに黙らせないと、本物の時計で3秒後に読み終わり、後のテストの window に知らせが届く
 const line = (id, text = id) => ({ id, voice: "blue", text });
 
 // reply(line, signal) で音声の応答を決める。heard には、鳴った順に「声:文」が入る
@@ -24,7 +25,7 @@ function stage({ reply = (l) => new Response(l.id), state = "running", web = tru
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
   if (saved) for (const k of ["audience", "player"]) window.localStorage.setItem(`arena-voice-${k}`, saved);
   const voice = createVoice({ audience: true, get: async (l, signal) => { asked.push(l.id); return reply(l, signal); }, ...options });
-  window.document.body.append(voice.el);
+  window.document.body.append(voice.el); stages.push(voice);
   const fire = (el, type) => el.dispatchEvent(new window.Event(type, { bubbles: true })), [button, slider] = voice.el.children;
   return {
     voice, heard, asked, button, slider, window,
@@ -39,11 +40,16 @@ t("割り込み: cut を付けると、いまの声を止めてすぐ始める�
   a.equal(s.voice.play([line("a"), line("b")], { onstart }), true); await flush(); a.deepEqual(started, ["a"]);
   s.voice.play([line("c"), line("d")], { cut: true, onstart }); await flush(); a.deepEqual([s.heard, started], [["el:a", "stop", "el:c"], ["a", "c"]]);
 });
+t("after を付けた文は、前の文が早く終わっても、その長さがたつまで読まない。割り込まれたら、待つのをやめる", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] }); const s = stage(); await s.touch(); s.voice.play([line("a"), { ...line("b"), after: 3000 }]); await flush(); await s.end(); a.deepEqual(s.heard, ["el:a"]);
+  mock.timers.tick(2900); await flush(); a.deepEqual(s.heard, ["el:a"]); mock.timers.tick(200); await flush(); a.deepEqual(s.heard, ["el:a", "el:b"]); await s.end();
+  s.voice.play([{ ...line("c"), after: 5000 }]); await flush(); s.voice.play([line("d")], { cut: true }); await flush(); a.deepEqual(s.heard, ["el:a", "el:b", "el:d"]);
+});
 t("onstart は、声が実際に出た文でだけ呼ぶ。声を出す手段がなければ呼ばない。切った時は onoff で知らせる", async () => {
   const started = [], onstart = (l) => started.push(l.id); let off = 0; const s = stage({ reply: () => new Response("{}", { status: 503 }), onoff: () => off++ }); await s.touch(); s.voice.play([line("a")], { onstart }); await flush(); a.deepEqual(started, ["a"]);
   await s.end(); delete s.window.SpeechSynthesisUtterance; s.voice.play([line("b"), line("c")], { onstart }); await flush(); a.deepEqual(started, ["a"]); await s.press(); a.equal(off, 1);
 });
-t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
+t.afterEach(async () => { for (const voice of stages.splice(0)) voice.hush(); await flush(); mock.timers.reset(); mock.restoreAll(); });
 
 t("観戦画面は最初から入っていて、画面を一度押すと鳴り始める", async () => {
   const s = stage(); a.match(s.button.textContent, /画面を押すと/); await s.play(line("a")); a.deepEqual(s.asked, []);
