@@ -206,7 +206,7 @@ details summary::before { content: "＋"; } details[open] summary::before { cont
 .why { padding: 14px 18px; border-left: 6px solid var(--ink); background: #fffdf7; } .why h2 { font-size: .9rem; color: var(--mute); }
 .told { font-weight: 900; font-size: 1.25rem; line-height: 1.5; } .tip { margin-top: 6px; } .tip b { margin-right: 8px; padding: 1px 9px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .85rem; }
 .line h2 { font-size: .95rem; }
-.track { position: relative; height: 58px; margin: 6px 14px 0; border-bottom: 3px solid var(--ink); }
+.track { position: relative; height: calc(var(--lanes, 2) * 25px + 8px); margin: 6px 14px 0; border-bottom: 3px solid var(--ink); }
 .mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
 .ends { display: flex; justify-content: space-between; margin: 0 14px; color: var(--mute); font-size: .82rem; }
 .best b { color: var(--side-ink); }
@@ -226,7 +226,7 @@ details summary::before { content: "＋"; } details[open] summary::before { cont
 @media (min-width: 1600px) { .spectator .panel .paper { zoom: 1.35; } .room.spectator[data-phase="over"] .panel { width: 50vw; } } /* 会場の大きな画面で、離れた席からも読める大きさ */
 @media (max-width: 560px) {
   .ways { grid-template-columns: 1fr 1fr; } .way { min-height: 72px; } .way.go { grid-column: 1 / -1; order: 3; }
-  .hero { background-position: center, 27% 100%; background-size: auto, auto 92svh; }
+  .hero { background-position: center, 27% 100%; background-size: auto, auto 100%; }
   .camp .kind { display: none; } .top { padding-bottom: 14px; } .result footer .row { grid-template-columns: 1fr 1fr; } .btn.big { padding: 8px 10px; font-size: 1.05rem; }
   .fired li { grid-template-columns: 1fr auto; } .fired b { grid-row: 2; }
 }

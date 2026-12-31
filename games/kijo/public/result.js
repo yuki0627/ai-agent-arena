@@ -14,8 +14,9 @@ function timeline(last) {
   if (!falls.length) return null;
   const lanes = []; // 近い時刻に倒れた印は、重ならないように上へずらす
   const lane = (at) => { let i = 0; while (lanes[i] > at - 11) i++; lanes[i] = at; return i; };
-  return h("section", { class: "line" }, h("h2", {}, "倒れた順番"), h("div", { class: "track", role: "img", "aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
-    falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${CAUSE[f.cause]?.[1] ?? ""}` }, icon(CAUSE[f.cause]?.[0] ?? "shot"), String(f.number)); })),
+  const marks = falls.map((f) => { const at = (f.t / Math.max(last.time, 1)) * 100; return h("span", { class: `mark ${f.side}`, style: `left:${at}%;--lane:${lane(at)}`, title: `${Math.round(f.t)}秒 ${CAUSE[f.cause]?.[1] ?? ""}` }, icon(CAUSE[f.cause]?.[0] ?? "shot"), String(f.number)); });
+  return h("section", { class: "line" }, h("h2", {}, "倒れた順番"), h("div", { class: "track", style: `--lanes:${Math.max(1, lanes.length)}`, role: "img","aria-label": falls.map((f) => `${Math.round(f.t)}秒 ${SIDE_NAME[f.side]}${f.number}番 ${CAUSE[f.cause]?.[1] ?? ""}`).join("、") },
+    marks),
     h("p", { class: "ends" }, h("span", {}, "開始"), h("span", {}, `${Math.round(last.time)}秒`)));
 }
 
