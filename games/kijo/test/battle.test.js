@@ -24,6 +24,15 @@ test("戦場: 両軍とも、画面の中の歩ける場所から始まり、敵
   assert.ok(b.field.spots.length > 20, "物陰がある");
 });
 
+test("土のう: 送られてきた両端から、端末でもサーバーと同じ升目になる", () => {
+  let n = 0;
+  for (const desk of ["night", "breakfast", "workshop"]) for (let i = 0; i < 40; i++) {
+    const b = new Battle({ seed: i + 1, desk }), u = b.alive("blue")[i % 5], x = u.x + Math.sin(i) * 0.1, z = u.z - 0.12 - (i % 7) * 0.031, dx = Math.cos(i * 0.3) * 0.0913, dz = Math.sin(i * 0.3) * 0.0913; if (!b.order("blue", { type: "wall", ax: x - dx, az: z - dz, bx: x + dx, bz: z + dz }).ok) continue;
+    const [[, , ax, az, bx, bz]] = b.snapshot().walls; n++; assert.deepEqual(new Battlefield(desk).wallCells({ x: ax, z: az }, { x: bx, z: bz }), b.field.walls[0].cells, `${desk} ${i}`);
+  }
+  assert.ok(n > 40, `${n}`);
+});
+
 test("土のう: 積み終わると通れない升が増え、取り除くと元に戻る。物の上には置けない", () => {
   const f = new Battlefield(), p = new Battle().alive("blue")[2], spot = f.near(p.x, p.z - 0.15, 0.2), a = { x: spot.x - 0.08, z: spot.z }, b = { x: spot.x + 0.08, z: spot.z };
   const free = () => f.walk.reduce((n, v) => n + (v ? 1 : 0), 0), before = free(), wall = f.addWall(a, b, "blue");

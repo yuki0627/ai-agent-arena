@@ -11,7 +11,8 @@ const EYE = { stand: 1.41 * METER, kneel: 1.03 * METER, prone: 0.34 * METER, duc
 const TOP = { stand: 1.72 * METER, kneel: 1.3 * METER, prone: 0.42 * METER, duck: 0.95 * METER, run: 1.7 * METER };
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const milli = (v) => Math.round(v * 1000) / 1000; // 画面へ送る時と同じ丸め方（battle.js の snapshot）
+export const clamp =(v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const pointOf = (k) => ({ x: X0 + ((k % NX) + 0.5) * CELL, z: Z0 + (Math.floor(k / NX) + 0.5) * CELL });
 
 const read = new Map(); // 机は一度だけ読み解いて、全部の試合で使い回す
@@ -55,9 +56,10 @@ export class Battlefield {
     this.findWalkable(); this.findSpots();
   }
 
-  // a から b へ引いた線が通る升目。置けない所が混ざっていれば null
-  wallCells(a, b) {
-    const cells = new Set(), dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz) || 1, n = Math.ceil((length / CELL) * 2);
+  // a から b へ引いた線が通る升目。置けない所が混ざっていれば null。先に、画面へ送る時と同じ丸め方で丸めるので、置く前の下見・サーバー・送られてきた画面の3つで、同じ升目になる
+  wallCells(from, to) {
+    const [a, b] = [from, to].map((p) => ({ x: milli(p.x), z: milli(p.z) }));
+    const cells =new Set(), dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz) || 1, n = Math.ceil((length / CELL) * 2);
     for (let i = 0; i <= n; i++) for (const o of [-0.011, 0, 0.011]) {
       const k = cellAt(a.x + (dx * i) / n - (dz / length) * o, a.z + (dz * i) / n + (dx / length) * o);
       if (k < 0) return null; // 机の外
@@ -76,7 +78,7 @@ export class Battlefield {
   }
   // middle の近くで、置いても道をふさがない所。bad(p) が true の所は避ける。random は 0〜1 の乱数
   dropPlace(size, middle, random, bad = () => false) {
-    const [, , h] = size, list = [], r = (v) => Math.round(v * 1000) / 1000; // r: 画面へ送る時と同じ丸め方（battle.js の snapshot）。先に丸めておくと、画面でも同じ升目になる
+    const [, , h] = size, list = [], r = milli; // 先に丸めておくと、画面でも同じ升目になる
     // 正面の弾を防ぐよう横向きに置く。狭くて入らない時のために、ほかの向き（turn 1）も後ろに並べておく
     for (const turn of [0, 1]) for (let i = -8; i <= 8; i++) for (let j = -6; j <= 6; j++) { const p = { x: r(middle.x + i * 0.05), z: r(middle.z + j * 0.05) }; list.push({ ...p, yaw: r((random() - 0.5) * (turn ? Math.PI : 0.9)), rank: turn * 9 + Math.hypot(p.x - middle.x, (p.z - middle.z) * 1.6) + random() * 0.12 }); }
     const before = this.area; let tries = 0;
