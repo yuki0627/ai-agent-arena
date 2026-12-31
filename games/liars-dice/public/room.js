@@ -179,7 +179,7 @@ export function enterRoom(root, roomId, role, token) {
     }
     if (!last) return fill(center,h("p", { class: "lab" }, `サイコロは2人で${g.total}個`), h("p", { class: "first" }, `${nameOf(g.turn)}から宣言`));
     fill(center,h("p", { class: "lab" }, `${nameOf(last.by)}の宣言`), h("div", { class: "bid" }, die(last.face), h("span", {}, "が"), h("b", {}, last.count), h("span", {}, "個以上")),
-      watching && !hidden && h("p", { class: `badge ${last.truth ? "true" : "lie"}` }, last.truth ? `本当（場に${last.actual}個ある）` : `ウソ（場には${last.actual}個だけ）`),
+      watching && !hidden && "truth" in last && h("p", { class: `badge ${last.truth ? "true" : "lie"}` }, last.truth ? `本当（場に${last.actual}個ある）` : `ウソ（場には${last.actual}個だけ）`),
       g.odds != null && !hidden && h("p", { class: "lab" }, watching ? `${nameOf(other(last.by))}から見た、本当の確率 ${percent(g.odds)}` : `相手の宣言が本当の見込みは ${percent(g.odds)}`));
   }
 

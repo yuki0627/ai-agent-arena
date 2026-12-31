@@ -22,14 +22,17 @@ export function newMatch(opt = {}, rng = Math.random) {
 }
 
 function deal(s, starter, rng) {
-  s.round += 1; s.phase = "bidding"; s.starter = starter; s.turn = starter; s.bids = [];
+  s.round += 1; s.phase = "bidding"; s.starter = starter; s.turn = starter; s.bids = []; delete s.fate;
   for (const p of SIDES) s.dice[p] = Array.from({ length: s.count[p] }, () => 1 + Math.floor(rng() * FACES)).sort((a, b) => a - b);
   return { type: "round_start", round: s.round, starter, dice: { blue: [...s.dice.blue], red: [...s.dice.red] } };
 }
 
-export const total = (s) => s.count.blue + s.count.red;
+// s.fate は「運命のサイコロ」の目（仕掛け。部屋が入れる）。あるラウンドは、だれにも見えない1個として数える
+export const total = (s) => s.count.blue + s.count.red + (s.fate ? 1 : 0);
 export const lastBid = (s) => s.bids[s.bids.length - 1] || null;
-export const countFace = (s, face) => [...s.dice.blue, ...s.dice.red].filter((d) => d === face).length;
+export const countFace = (s, face) => [...s.dice.blue, ...s.dice.red, ...(s.fate ? [s.fate] : [])].filter((d) => d === face).length;
+// side は、あと1回負けると試合に負ける
+export const atEdge = (s, side) => (s.opt.mode === "dice" ? s.count[side] === 1 : s.score[other(side)] === s.opt.target - 1);
 
 // 個数を増やすか、同じ個数のまま大きい目にする
 const higher = (a, b) => !b || a.count > b.count || (a.count === b.count && a.face > b.face);
@@ -76,7 +79,7 @@ export function play(state, side, move) {
   ev.push({ type: "challenge", by: side, say, think });
   ev.push({ type: "reveal", bid: { count: bid.count, face: bid.face }, by: bid.by, challenger: side, actual, truth });
   s.score[winner] += 1;
-  s.history.push({ round: s.round, starter: s.starter, dice: JSON.parse(JSON.stringify(s.dice)), bids: s.bids, challenge: { by: side, say, think }, actual, truth, winner });
+  s.history.push({ round: s.round, starter: s.starter, dice: JSON.parse(JSON.stringify(s.dice)), bids: s.bids, challenge: { by: side, say, think }, actual, truth, winner, ...(s.fate && { fate: s.fate }) });
   if (s.opt.mode === "dice") { s.count[loser] -= 1; ev.push({ type: "die_lost", who: loser, left: s.count[loser] }); }
   ev.push({ type: "round_end", winner, loser, score: { ...s.score } });
   const over = s.opt.mode === "dice" ? s.count[loser] === 0 : s.score[winner] >= s.opt.target;
@@ -106,7 +109,7 @@ export function probability(own, unknown, count, face) {
 export function viewFor(s, side) {
   const pub = (b) => ({ by: b.by === side ? "me" : "you", count: b.count, face: b.face, say: b.say });
   return {
-    side, mode: s.opt.mode, target: s.opt.target, round: s.round, own: [...s.dice[side]], unknown: s.count[other(side)], total: total(s),
+    side, mode: s.opt.mode, target: s.opt.target, round: s.round, own: [...s.dice[side]], unknown: s.count[other(side)] + (s.fate ? 1 : 0), total: total(s), ...(s.fate && { fate: true }),
     score: { me: s.score[side], you: s.score[other(side)] }, bids: s.bids.map(pub), last: lastBid(s) ? pub(lastBid(s)) : null, legal: legalBids(s),
     past: s.history.map((h) => ({ round: h.round, mine: h.dice[side], yours: h.dice[other(side)], bids: h.bids.map(pub), doubtBy: h.challenge.by === side ? "me" : "you", truth: h.truth, won: h.winner === side })),
   };

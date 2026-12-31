@@ -43,8 +43,31 @@ export class FakeContext {
   waitUntil() {}
 }
 
-const { default: worker, LiarsDiceRoom, RoomDesk } = await import("../../../worker/index.js");
+const { default: worker, LiarsDiceRoom, RoomDesk, CrowdRoom } = await import("../../../worker/index.js");
 export const BASE = "/games/liars-dice";
+
+// 本物の観客席（worker/crowd/room.js）を、env に足す。足さなければ、観客席のない環境（wrangler.legacy.jsonc）と同じ
+export function addCrowd(server) {
+  const desks = new Map(), calls = [], keyOf = (n) => String(n).padStart(22, "k");
+  const open = (room) => { const name = `liars-dice:${room}`; if (!desks.has(name)) { const ctx = new FakeContext(); desks.set(name, { ctx, obj: new CrowdRoom(ctx, server.env) }); } return desks.get(name); };
+  server.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, method) => (...x) => { calls.push(method); return open(name.split(":")[1]).obj[method](...x); } }) };
+  return {
+    calls,
+    // その部屋の観客席。phone(n) はスマホを1台つなぐ。pick は答える。view は、最後に届いた状態
+    of(room) {
+      const say = (ws, m) => open(room).obj.webSocketMessage(ws.peer, JSON.stringify(m));
+      return {
+        get obj() { return open(room).obj; },
+        async phone(n, key = keyOf(n)) { const ws = (await open(room).obj.fetch()).webSocket; await say(ws, { type: "hello", role: "phone", key, name: `客${n}` }); return ws; },
+        pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }),
+        view(ws) { mock.timers.tick(200); return ws.received.filter((m) => m.type === "state").at(-1).view; },
+        poll(id) { return open(room).obj.polls.get(id); },
+        // 観客席も、休止から復帰した状態にする
+        restart() { const d = open(room); d.obj = new CrowdRoom(d.ctx, server.env); },
+      };
+    },
+  };
+}
 
 export function makeServer(vars = {}) {
   const rooms = new Map();

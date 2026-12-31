@@ -37,7 +37,7 @@ export function buildPrompt(v, agent, note, cover) {
 ${agent.strategy || "自由に戦う。"}
 
 # いまの状況（第${v.round}ラウンド）
-あなたの出目: [${v.own}]　相手のサイコロ: ${v.unknown}個（見えない）
+あなたの出目: [${v.own}]　相手のサイコロ: ${v.fate ? `${v.unknown - 1}個（見えない）\nこのラウンドだけ、卓の真ん中に「運命のサイコロ」が1個ある。だれにも見えず、ダウトの時に最後に開く。宣言した目の数に入る。` : `${v.unknown}個（見えない）`}
 ${v.mode === "dice" ? "" : `勝ち数: あなた${v.score.me} − 相手${v.score.you}\n`}このラウンドの流れ:
 ${v.bids.length ? v.bids.map(line).join("\n") : "まだ誰も宣言していない。あなたが最初に宣言する（ダウトは言えない）。"}
 ${v.last ? `いまの宣言「${bidText(v.last)}」が本当である確率（あなたの出目だけから計算）: ${pct(LD.probability(v.own, v.unknown, v.last.count, v.last.face))}\n` : ""}${past.length ? `これまでのラウンド:\n${past.join("\n")}\n` : ""}
@@ -80,7 +80,8 @@ export async function claudeMove(state, side, agent, ask, cover = null) {
       return { move, fouls };
     } catch (e) {
       if (!(e instanceof LD.RuleError) && e?.code !== "invalid_json") throw e;
-      note = e instanceof LD.RuleError ? e.message : "JSONとして読めない"; fouls.push(note);
+      const why = e instanceof LD.RuleError ? e.message : "JSONとして読めない"; fouls.push(why);
+      note = v.legal.length ? `${why}。上の「いま言える宣言」にある個数と目から選ぶ${v.last ? "か、ダウトにする" : ""}こと` : why;
     }
   }
   // 壊れた返事には何が書かれているか分からないので、ひとことも本音も残さない

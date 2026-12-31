@@ -10,8 +10,9 @@ const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|standin|rematc
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 // 1つの部屋が使う Durable Object の呼び出しの見積もり。会場の画面1つと観客のスマホ4台で1試合を最後まで見て、約60回だった（2026-12-31 に手元で測った）。
-// room は3試合ほど遊ぶ分、watch は1試合と少しの分
-const COST = { room: 200, watch: 100 };
+// room は3試合ほど遊ぶ分、watch は1試合と少しの分。
+// 観客席（worker/crowd/）の呼び出しが1試合に約22回（最大26回）あり、合わせて約82回になる（2026-12-31 に test の代用品で数えた）
+const COST = { room: 250, watch: 100 };
 async function countRoom(request, env, kind) { const full = await takeRoom(env, request, { cost: COST[kind] }); if (full) throw new HttpError(429, full.code, full.message); }
 
 // 「いま1試合見る」。練習プログラムどうしの部屋を作り、すぐ始める。渡すのは観戦の URL だけ。
