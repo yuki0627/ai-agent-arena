@@ -4,7 +4,6 @@ import { BASE } from "./base.js";
 import { LETTER, championView, countdown, feat, foulBox, groupsView, guessCount, howto, lineup, nominees, resultTable, tableView, who } from "./parts.js";
 import { qrCanvas } from "./qr.js";
 import { silent, soundPanel } from "./sound.js";
-import { createVoice } from "./voice.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 
 export const lost = (why, hint = "もらったURLを最後まで開いているか確かめてください。") => h("main", { class: "lost" }, h("h1", {}, why), h("p", {}, hint), h("a", { class: "btn go", href: `${BASE}/` }, "ゲームの入口へ"));
@@ -14,7 +13,7 @@ const NOW = { battle: "対戦中。終わると、結果の画面に自動で変
 
 export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
-  const audience = location.pathname.startsWith(`${BASE}/watch/`), voice = createVoice({ room, token, audience }), sounds = soundPanel(audience);
+  const audience = location.pathname.startsWith(`${BASE}/watch/`), sounds = soundPanel({ room, token, loud: audience }), { voice } = sounds;
   let key = "", update = null, arena = null;
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
@@ -23,9 +22,9 @@ export function enterStage(root, room, token) {
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
-    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), voice.el, sounds.el));
+    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { arena?.stop(); voice.hush(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
+  }, (why, hint) => { arena?.stop(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));

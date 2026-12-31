@@ -13,8 +13,8 @@ const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Ze
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n)), lerp = (a, b, k) => a + (b - a) * k;
 
 /* ---------- 絵の用意 ---------- */
-// 絵の番号。0 立ち、1 走り、2 攻撃、3 残骸、4 溜め、5 振り抜き、6 よろけ、7 走りの2枚目、8 倒れ込み。4〜8 は、RICH の機体だけにある
-const POSE = [0, 1, 2, 3, 4, 5, 6, 7, 8], RICH = ["gorilla"];
+// 絵の番号。0 立ち、1 走り、2 攻撃（紹介や表彰で使う）、3 残骸、4 溜め、5 攻撃を伸ばしきった所、6 よろけ、7 走りの2枚目、8 倒れ込み
+const POSE = [0, 1, 3, 4, 5, 6, 7, 8];
 const images = new Map();
 const load = (name) => { if (!images.has(name)) images.set(name, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = art(name); })); return images.get(name); };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -80,7 +80,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit }));
   const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
   const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = 0, cue = 0, view = { x: 0, k: 1 }, ended = false;
-  roster.forEach((r, i) => [...POSE.slice(0, 4), ...(RICH.includes(r.type) ? POSE.slice(4) : [])].forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
+  roster.forEach((r, i) => POSE.forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
   load("floor").then((f) => { floor = f; });
 
   const track = soundTrack(rec, roster), label = (i) => (i === me ? "あなた" : roster[i].name), myEnd = focus ? null : outs.find((e) => e.who === me); // 色は毎回変わるので、自分の機体は「あなた」と出す
@@ -189,8 +189,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     const S = 8.4 * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
     state.forEach((b, i) => {
       jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
-        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = b.dead ? (falling < 3 && !quiet ? 0 : 3) : swing && t >= swing.t ? 2 : b.speed > 1.6 ? 1 : 0;
-        const reel = !b.dead && !swing && hits.some((e) => e.to === i && e.kind !== "gun" && t >= e.t && t < e.t + 6), more = b.dead ? (falling < 6 && !quiet ? 8 : 3) : swing ? (t < swing.t ? 4 : 5) : reel ? 6 : pose === 1 && Math.floor(t / 4) % 2 ? 7 : pose, img = bodies[i][more] ?? bodies[i][pose];
+        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = !b.dead && b.speed > 1.6 ? 1 : 0;
+        const reel = hits.some((e) => e.to === i && e.kind !== "gun" && t >= e.t && t < e.t + 6), body = b.dead ? (falling < 6 && !quiet ? 8 : 3) : swing ? (t < swing.t ? 4 : 5) : reel ? 6 : pose && Math.floor(t / 4) % 2 ? 7 : pose, img = bodies[i][body] ?? bodies[i][0];
         const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1 : 2)) || falling < 2, run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, at[i], swing, falling);
         if (run && !b.dead) for (let q = 1; q < 4; q++) { const p = read.bot(i, Math.max(0, t - q * 3)), f = q / 4; x.globalAlpha = 0.3 * (1 - f); x.fillStyle = "#cfc8ba"; x.beginPath(); x.arc(X(p.x) - b.dir * K, Y(p.y) + K * 0.4 - f * K * 0.5, K * (0.35 + f * 0.6), 0, 7); x.fill(); } x.globalAlpha = 1;
         x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6, K * 1.15, 0, 0, 7); x.fill();

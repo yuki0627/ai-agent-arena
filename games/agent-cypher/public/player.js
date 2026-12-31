@@ -7,7 +7,6 @@ import { soundPanel } from "./sound.js";
 import { howItWent, lastBlow } from "./story.js";
 import { qrCanvas } from "./qr.js";
 import { BASE } from "./base.js";
-import { createVoice } from "./voice.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 import { lost } from "./stage.js";
 
@@ -18,15 +17,15 @@ export function enterPlayer(root, room, token) {
   let key = "", update = null, arena = null, voice = null, sounds = null;
   const api = joinRoom(room, token, (v) => {
     // 会場の大会では、参加者のスマホは最初は鳴らさない。1人や友達と遊ぶ部屋では、部屋を作った人の画面だけ最初から鳴らす
-    if (!voice) { const loud = v.mode === "battle" && v.me.owner; voice = createVoice({ room, token, audience: loud }); sounds = soundPanel(loud); }
+    if (!voice) { const loud = v.mode === "battle" && v.me.owner; sounds = soundPanel({ room, token, loud }); voice = sounds.voice; }
     sounds.scene(v);
     const k = `${v.phase}|${v.step}`; document.body.classList.toggle("cupday", v.mode === "cup");
     if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush();
     key = k; arena?.stop(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
-    const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, voice.el, sounds.el));
+    const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, sounds.el));
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { closePractice(); arena?.stop(); voice?.hush(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
+  }, (why, hint) => { closePractice(); arena?.stop(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t), sendGuess = (id) => api.post("guess", { id });

@@ -93,7 +93,10 @@ const server = http.createServer(async (req, res) => {
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "f32le", "-ar", RATE, "-ac", 1, "-i", raw, "-map_metadata", "-1", "-c:a", "libmp3lame", "-sample_fmt", "s16p", "-b:a", "80k", file].map(String)); fs.unlinkSync(raw);
     return send("text/plain", `${Math.round(fs.statSync(file).size / 1024)}KB`);
   }
-  if (url === "/done") { send("text/plain", "ok"); console.log("できました"); return server.close(() => process.exit(0)); }
+  if (url === "/done") {
+    // 出どころを、一覧にも書いておく（公開ファイルをまとめる時に確かめられる）
+    const row = ([name, { prompt, ...x }]) => [name, { ...x, source: `自作の合成音${mixOf(name).slice(1).map(([f]) => ` + ${f.replace(/^([siu]):/, (_, k) => `${PACK[k]}/`)}`).join("")}${mixOf(name).length > 1 ? "（Kenney、CC0 1.0）" : ""}` }];
+    fs.writeFileSync(path.join(HERE, "../sfx.json"), `{\n${Object.entries(seconds).map(row).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",\n")}\n}\n`); send("text/plain", "ok"); console.log("できました"); return server.close(() => process.exit(0)); }
   res.writeHead(404); res.end();
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`http://127.0.0.1:${PORT}/`));
