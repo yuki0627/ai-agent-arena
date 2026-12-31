@@ -59,7 +59,7 @@ const NAME = { blue: "青", orange: "橙" }, BY = { frag: "手榴弾", snipe: "�
 const STREAK = 3; // 1人でこれだけ倒したら、その兵士の働きを言う
 
 // 倒れた順の記録を、同時に起きた分ごとに分ける。1つの手榴弾で倒れた兵士は、敵も味方も1つにまとめる
-function groupsOf(falls) {
+export function groupsOf(falls) {
   const blastOf = (f) => (f.cause === "frag" ? f.blast ?? `${f.t} ${f.by?.side}${f.by?.number}` : null), out = []; // blast の無い、前に保存された記録は、時刻と投げた兵士で見分ける
   for (const f of falls) { const now = out.at(-1); if (now && blastOf(f) !== null && blastOf(now[0]) === blastOf(f)) now.push(f); else out.push([f]); }
   return out;
