@@ -48,6 +48,11 @@ export function enterRoom(root, roomId, role, token) {
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
   stage.onlay = () => { laying.hidden = !(stage.waiting && view?.phase === "playing"); }; // 戦場の絵が届くまでは、幕を下ろして操作も止める
+  // 推しの名札と声援の吹き出しを重ねない所。測ると画面の組み直しが起きるので、0.2秒ごとにまとめて測る
+  let covers = [], coversAt = -999; stage.covers = () => {
+    const now = performance.now(); if (now - coversAt < 200) return covers; coversAt = now;
+    return (covers = [...root.querySelectorAll(".score, .share, .kills li, .act.show, .shout.show > *, .corner .seats, .caption:not([hidden])")].filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }).filter((r) => r[2] && r[3]));
+  };
   let standing = 0; // いま残っている、両軍の兵士の数
   stage.onevent = (name, e) => H.event(name, e, stage);
   stage.onframe = (f) => {

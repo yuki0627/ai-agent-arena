@@ -8,6 +8,7 @@ import { BASE } from "./base.js";
 import { Director } from "./director.js";
 import { Drops } from "./drops.js";
 import { Finale } from "./finale.js";
+import { chooseCalls, liftTag } from "./labels.js";
 import { Lens } from "./lens.js";
 import { puffLook } from "./puff.js";
 import { loadTable, tapeEdge } from "./table.js";
@@ -35,7 +36,7 @@ export class Stage {
     this.field = new Battlefield();
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
-    this.fans = new Map(); // 兵士 → 推している人の名前（seats.js が置く）
+    this.fans = new Map(); this.covers = () => []; this.mapAt = null; this.said = []; // said: いま出している吹き出し ／ fans: 兵士 → 推している人の名前（seats.js が置く） ／ covers: 画面の表示がある所の四角（room.js が置く） ／ mapAt: 左下の図の四角
     this.tape = []; this.near = true; // tape: 答え合わせで見せる、1試合の分の場面。near: 見どころに寄る（仕掛けの設定。room.js が切り替える）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
@@ -419,7 +420,7 @@ export class Stage {
   /* ---------- 兵士の印・下見・照準 ---------- */
   // 物の陰にいても見失わないよう、頭の上にいつも印を出す。自分の兵士は番号つきで大きく
   drawMarks() {
-    const g = this.pen, now = performance.now(), calls = [];
+    const g = this.pen, now = performance.now(), calls = [], tags = [], blocks = this.fans.size ? [...this.covers(), ...(this.mapAt ? [this.mapAt] : [])] : []; // blocks: 名札と吹き出しを重ねない所
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
       const p = this.screen(u.x, u.y + this.high(u) * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
@@ -435,19 +436,23 @@ export class Stage {
       // 推しの人の名前。声援が届いている間は、金色の輪が広がる
       const fans = !this.me && !u.dead && this.fans.get(`${u.side}-${u.number}`);
       if (fans) {
-        const t = fans.length > 2 ? `${fans[0]} ほか${fans.length - 1}人` : fans.join("・"), s = this.stamp(t, "#0b0f12", 0), k = Math.max(15, size * 1.05) / s.size, wide = s.c.width * k, tall = Math.max(15, size * 1.05) * 1.25, y0 = top - tall - 5, on = Math.max(0, 1 - (now - (u.cheerAt ?? -9e9)) / 700);
-        g.fillStyle = on ? GOLD : "#fff6e0"; g.beginPath(); g.roundRect(p[0] - wide / 2 - 4, y0, wide + 8, tall, 4); g.fill(); g.drawImage(s.c, p[0] - wide / 2, y0 + tall / 2 - (s.c.height * k) / 2 + tall * 0.03, wide, s.c.height * k);
+        const t = fans.length > 2 ? `${fans[0]} ほか${fans.length - 1}人` : fans.join("・"), s = this.stamp(t, "#0b0f12", 0), k = Math.max(15, size * 1.05) / s.size, wide = s.c.width * k, tall = Math.max(15, size * 1.05) * 1.25, on = Math.max(0, 1 - (now - (u.cheerAt ?? -9e9)) / 700);
+        const at = liftTag([p[0] - wide / 2 - 4, top - tall - 5, wide + 8, tall], blocks, [...tags, ...this.said.filter((c) => c.u !== u).map((c) => c.rect)]);
+        if (at) { tags.push(at); g.fillStyle = on ? GOLD : "#fff6e0"; g.beginPath(); g.roundRect(...at, 4); g.fill(); g.drawImage(s.c, p[0] - wide / 2, at[1] + tall / 2 - (s.c.height * k) / 2 + tall * 0.03, wide, s.c.height * k); }
         if (on) { g.globalAlpha = on; g.strokeStyle = GOLD; g.lineWidth = 3; g.beginPath(); g.arc(p[0], y - size * 0.35, size * (1.2 + (1 - on) * (this.director.calm ? 0.3 : 1.6)), 0, 7); g.stroke(); }
         const said = (now - (u.cheerAt ?? -9e9)) / CHEER; // 声援の吹き出し。名札の上に、送った人の名前と一緒に出す
-        if (said < 1) calls.push({ u, x: p[0], y: y0 - 8, said });
+        if (said < 1) calls.push(this.callOf(u, p[0], (at?.[1] ?? top - tall - 5) - 8, said));
       }
       g.globalAlpha = 1;
     }
-    for (const c of calls) this.drawCall(c); // 吹き出しは、ほかの兵士の印に隠れないよう、最後に描く
+    this.said = chooseCalls(calls, blocks, tags); for (const c of this.said) this.drawCall(c); // 吹き出しは、ほかの兵士の印に隠れないよう、最後に描く
   }
-  drawCall({ u, x, y, said }) {
-    const g = this.pen, size = Math.max(20, this.H * 0.036), a = this.stamp(u.call.name, "#5a4300", 0), b = this.stamp(u.call.word,"#0b0f12", 0), ka = (size * 0.62) / a.size, kb = size / b.size;
-    const w = Math.max(a.c.width * ka, b.c.width * kb) + 14, h = size * 1.95, pop = this.director.calm ? 1 : Math.min(1, 0.7 + said * 5), left = Math.max(6, Math.min(this.W - w - 6, x - w / 2)), top = Math.max(6, y - h);
+  callOf(u, x, y, said) {
+    const size = Math.max(20, this.H * 0.036), a = this.stamp(u.call.name, "#5a4300", 0), b = this.stamp(u.call.word, "#0b0f12", 0), ka = (size * 0.62) / a.size, kb = size / b.size, w = Math.max(a.c.width * ka, b.c.width * kb) + 14, h = size * 1.95;
+    return { u, x, said, size, a, b, ka, kb, rect: [Math.max(6, Math.min(this.W - w - 6, x - w / 2)), y - h, w, h] };
+  }
+  drawCall({ x, said, size, a, b, ka, kb, rect: [left, top, w, h] }) {
+    const g = this.pen, pop = this.director.calm ? 1 : Math.min(1, 0.7 + said * 5);
     g.save(); g.globalAlpha = Math.min(1, (1 - said) * 5); g.translate(x, top + h); g.scale(pop, pop); g.translate(-x, -top - h);
     g.fillStyle = GOLD; g.strokeStyle = "#0b0f12"; g.lineWidth = 3; g.beginPath(); g.roundRect(left, top, w, h, 9); g.stroke(); g.fill(); g.beginPath(); g.moveTo(x - 8, top + h - 1); g.lineTo(x + 8, top + h - 1); g.lineTo(x, top + h + 7); g.fill();
     g.drawImage(a.c, left + (w - a.c.width * ka) / 2, top + size * 0.4 - (a.c.height * ka) / 2, a.c.width * ka, a.c.height * ka); g.drawImage(b.c, left + (w - b.c.width * kb) / 2, top + size * 1.26 - (b.c.height * kb) / 2, b.c.width * kb, b.c.height * kb); g.restore();
@@ -463,7 +468,7 @@ export class Stage {
   drawMap() {
     const g = this.pen, f = this.field, cut = (this.plan ??= this.mapOf()), w = Math.max(110, Math.min(this.W * 0.17, this.H * 0.3)), k = w / cut.c.width, h = cut.c.height * k, x0 = Math.max(12, this.W * 0.016), y0 = this.H - h - Math.max(14, this.H * 0.03);
     const at = (p) => [x0 + ((cut.z1 - p.z) / CELL) * k, y0 + ((p.x - cut.x0) / CELL) * k];
-    g.globalAlpha = 0.86; g.fillStyle = "#0b1014"; g.beginPath(); g.roundRect(x0 - 6, y0 - 6, w + 12, h + 12, 6); g.fill(); g.drawImage(cut.c, x0, y0, w, h); g.globalAlpha = 1;
+    this.mapAt = [x0 - 6, y0 - 6, w + 12, h + 12]; g.globalAlpha = 0.86; g.fillStyle = "#0b1014"; g.beginPath(); g.roundRect(...this.mapAt, 6); g.fill(); g.drawImage(cut.c, x0, y0, w, h); g.globalAlpha = 1;
     for (const b of f.walls) { const p = at(b.a), q = at(b.b); g.strokeStyle = "#e8cf9b"; g.lineWidth = Math.max(2, w * 0.018); g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); }
     const eye = this.director.at, [cx, cy] = at({ x: Math.max(cut.x0, Math.min(cut.x1, eye.x)), z: Math.max(cut.z0, Math.min(cut.z1, eye.z)) }); // 映している所の輪は、寄っているほど小さい
     const r = Math.max(w * 0.09, Math.min(w * 0.34, (this.director.eye.distanceTo(eye) * 0.3 / CELL) * k));
