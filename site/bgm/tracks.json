@@ -1,0 +1,6 @@
+[
+  { "id": "trance", "name": "トランス", "file": "trance.mp3", "loop": [0.25, 164.821429], "author": "MintoDog", "page": "https://opengameart.org/content/trance-battle", "license": "CC0 1.0", "source": "trance_battle_bpm140_0.ogg", "length": 164.571429 },
+  { "id": "rock", "name": "ロック", "file": "rock.mp3", "loop": [0.25, 112.25], "author": "Theodore Kerr（Wolfgang_）", "page": "https://opengameart.org/content/battle-theme-0", "license": "CC0 1.0", "source": "Battle.mp3", "length": 112, "tail": true },
+  { "id": "fight", "name": "ファイト", "file": "fight.mp3", "loop": [0.25, 25.014989], "author": "Ville Nousiainen（繰り返し用の編集は別の人）", "page": "https://opengameart.org/content/fast-fight-battle-music-looped", "license": "CC0 1.0", "source": "fight_looped.wav", "length": 24.764989 },
+  { "id": "8bit", "name": "8ビット", "file": "8bit.mp3", "loop": [0.25, 26.9], "author": "Theodore Kerr（Wolfgang_）", "page": "https://opengameart.org/content/8-bit-battle-loop", "license": "CC0 1.0", "source": "8BitBattleLoop_0.ogg", "length": 26.65 }
+]

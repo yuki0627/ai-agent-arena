@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GAMES, baseOf } from "../games/registry.js";
-import { manifest } from "./sfx.js";
+import { manifest } from "./sounds.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARK = /<!-- GAMES:.*?-->/;

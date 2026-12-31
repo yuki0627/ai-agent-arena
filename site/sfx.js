@@ -2,7 +2,7 @@
 // 鳴らせる音は games/<id>/sfx.json に書く。mp3 がまだない音は、ブラウザで作る簡単な合成音で鳴らす。
 // 声（/voice.js）が流れている間は、自動で音量を下げる。
 const DUCK = 0.35; // 声の間の音量
-const GAP_MS = 90; // 同じ音を続けて鳴らさない長さ
+const GAP_MS = 90; // 同じ音を続けて鳴らさない長さ。音ごとに変える時は、sfx.json の every に書く
 
 /* ---------- 合成音 ---------- */
 // 音の高さが from から to へ動く、1つの音
@@ -41,12 +41,13 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 // base: 音の置き場所。`${BASE}/sfx/` のように書く。一覧（sounds.json）は、公開ファイルをまとめる時に sfx.json から作られる
 // audience: 会場で映す画面なら true。同じ音があちこちから鳴らないよう、最初から鳴らすのはこの画面だけにする
-// 返り値: el = ボタンと音量、turn(true か false) = 入れる・切る、chosen() = この端末で、入れるか切るかを選んだことがあるか、play(名前, { volume, rate, delay }) = 鳴らす（鳴らせたら true。delay は秒）、stop() = 鳴っている音を全部止める
-export function createSfx({ base, audience = false }) {
+// 返り値: el = ボタンと音量、turn(true か false) = 入れる・切る、chosen() = この端末で、入れるか切るかを選んだことがあるか、play(名前, { volume（gain でも同じ）, rate, delay, pan }) = 鳴らす（鳴らせたら true。delay は秒、pan は左 -1 から右 1）、stop() = 鳴っている音を全部止める、on() = 入れてあるか、open() = 音が出る状態か
+// synth: mp3 がない時の、このゲームだけの合成音 { 名前: (audio, out, at, rate) => {} }。なければ、sfx.json の synth で選んだ共通の合成音
+export function createSfx({ base, audience = false, synth = {} }) {
   const key = `arena-sfx-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.7;
   let audio = null, master = null, duck = null, speaking = false, list = {}, loading = null;
-  const buffers = new Map(), last = new Map(), live = new Set();
+  const buffers = new Map(), last = new Map(), live = new Map(); // live: 鳴っている音 → 名前
 
   /* ---------- 音の用意 ---------- */
   // 一覧や mp3 を読み込めなくても、合成音か無音になるだけで、ゲームは止めない
@@ -91,21 +92,23 @@ export function createSfx({ base, audience = false }) {
   el.append(button, slider);
 
   /* ---------- 鳴らす ---------- */
-  function play(name, { volume: loud = 1, rate = 1, delay = 0 } = {}) {
+  function play(name, { gain = 1, volume: loud = gain, rate = 1, delay = 0, pan = 0 } = {}) {
     const sound = Object.hasOwn(list, name) && list[name], now = performance.now() + delay * 1000;
-    if (!on || !open() || !sound || Math.abs(now - (last.get(name) ?? -Infinity)) < GAP_MS) return false;
+    if (!on || !open() || !sound || Math.abs(now - (last.get(name) ?? -Infinity)) < (sound.every ?? GAP_MS)) return false;
+    if (sound.max && [...live.values()].filter((x) => x === name).length >= sound.max) return false;
     last.set(name, now);
     try {
-      const out = audio.createGain(), at = audio.currentTime + delay; out.gain.value = loud * (sound.volume ?? 1); out.connect(duck);
+      const out = audio.createGain(), at = audio.currentTime + delay, side = pan ? audio.createStereoPanner?.() : null; out.gain.value = loud * (sound.volume ?? 1);
+      if (side) { side.pan.value = Math.min(1, Math.max(-1, pan)); out.connect(side); side.connect(duck); } else out.connect(duck);
       const buffer = buffers.get(name); let length = 2;
       if (buffer) { const s = audio.createBufferSource(); s.buffer = buffer; s.playbackRate.value = rate; s.connect(out); s.start(at); length = buffer.duration / rate; }
-      else (SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at, rate);
-      live.add(out); setTimeout(() => { live.delete(out); out.disconnect(); }, (delay + length) * 1000 + 300);
+      else (Object.hasOwn(synth, name) ? synth[name] : SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at, rate);
+      live.set(out, name); setTimeout(() => { live.delete(out); out.disconnect(); side?.disconnect(); }, (delay + length) * 1000 + 300);
       return true;
     } catch { return false; }
   }
-  function stop() { for (const out of live) out.disconnect(); live.clear(); }
+  function stop() { for (const out of live.keys()) out.disconnect(); live.clear(); }
 
   draw();
-  return { el, play, stop, turn, chosen: () => typeof read(key).on === "boolean" };
+  return { el, play, stop, turn, on: () => on, open, chosen: () => typeof read(key).on === "boolean" };
 }
