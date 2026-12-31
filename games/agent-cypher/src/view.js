@@ -3,18 +3,19 @@
 //   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
 import { guessHits, guessMatch, matchLabel, qualifiers, scored, seers, stageMatches, totals, favorites, STAGE } from "./cup.js";
 
-const planIsOpen = (r, id) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id);
+const told = (r, key, now) => now >= (r.award?.[key] ?? 0);
+const planIsOpen = (r, id, now) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id && told(r, "champion", now));
 
-function entrant(r, p, here) {
+function entrant(r, p, here, now) {
   const l = p.loadout, x = { id: p.id, name: p.name, type: l?.type ?? "standard", bot: !!p.bot, saved: !!l, here: !!here[p.id] };
   if (r.phase !== "lobby") x.stats = l?.stats ?? null;
-  if (!p.bot && p.consent && l && planIsOpen(r, p.id)) x.plan = { text: l.text };
+  if (!p.bot && p.consent && l && planIsOpen(r, p.id, now)) x.plan = { text: l.text };
   return x;
 }
 const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot: m.slots[who], damage: Math.round(r.damage / 100), hp: Math.ceil(m.stats[who].hp / 100), outAt: m.stats[who].outAt })) : null);
 const neat = (t) => t.map(({ id, points, kills, damage, last, each, place, drawn }) => ({ id, points, kills, damage: Math.round(damage / 100), last, each, place, drawn }));
 
-function cupView(r) {
+function cupView(r, now) {
   const c = r.cup, done = (m) => m.ranking && !(m === c.matches[c.at] && r.phase === "battle");
   const sum = (stage, g) => neat(totals(stageMatches(c, stage, g).filter(done), c.lots));
   // 準決勝の組と、準決勝・決勝の開始位置は、その戦いの紹介まで画面へ送らない。作戦を直す人が、位置を知ってから書けてしまう
@@ -24,7 +25,8 @@ function cupView(r) {
   // 優勝者と合計点は、表彰まで画面へ送らない。最後の戦いの結果の画面では、その戦いの順位だけを出す
   if (r.phase === "vote" || (r.phase === "result" && c.at === 14)) v.final = [];
   if (r.phase === "vote") v.voted = Object.keys(c.votes).length;
-  if (r.phase === "champion") Object.assign(v, { champion: c.champion, favorites: favorites(c.votes), seers: seers(c), award: r.award }); // award は、それぞれを発表する時刻
+  // 表彰は、それぞれを発表する時刻（award）が来るまで、誰の画面にも送らない
+  if (r.phase === "champion") { v.award = r.award; if (told(r, "champion", now)) v.champion = c.champion; else v.final = []; if (told(r, "favorite", now)) v.favorites = favorites(c.votes); if (told(r, "seers", now)) v.seers = seers(c); }
   const open = guessMatch(c, r.phase, r.editing), m = open ?? (["battle", "result"].includes(r.phase) ? c.matches[c.at] : null);
   if (m) { // 誰が誰を選んだかは、本人にしか見せない。みんなには、それぞれ何人が選んだかだけ
     const picks = Object.values(m.guesses ?? {}), players = r.phase === "edit" ? r.editing : m.players; v.guess = { open: !!open, players, count: Object.fromEntries(players.map((id) => [id, picks.filter((x) => x === id).length])) };
@@ -36,7 +38,7 @@ function cupView(r) {
 export function buildView(r, who, { now, here, aiReady, canEdit }) {
   const v = { role: who.role, mode: r.mode, phase: r.phase, step: r.step, rev: r.rev, now, aiReady, count: r.players.filter((p) => !p.bot).length, capacity: r.capacity };
   if (who.role === "join") return { ...v, full: v.count >= r.capacity, open: r.phase === "lobby" };
-  v.entrants = r.players.map((p) => entrant(r, p, here));
+  v.entrants = r.players.map((p) => entrant(r, p, here, now));
   v.canRun = who.role === "host" || !!who.player?.owner;
   if (r.phase === "lobby" && (who.role !== "player" || who.player.owner)) v.joinToken = r.tokens.join;
   if (v.canRun) v.watchToken = r.tokens.watch;
@@ -47,7 +49,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
     if (["result"].includes(r.phase)) v.match.rows = rows(m);
   }
   if (r.phase === "edit") v.edit = { until: r.nextAt, who: r.editing };
-  if (r.cup) v.cup = cupView(r);
+  if (r.cup) v.cup = cupView(r, now);
   if (who.player) {
     const p = who.player;
     v.me = { id: p.id, name: p.name, owner: !!p.owner, consent: !!p.consent, loadout: p.loadout, draft: p.draft, canEdit, locked: r.phase !== "lobby", vote: r.cup?.votes[p.id] ?? null };

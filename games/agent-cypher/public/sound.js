@@ -8,6 +8,7 @@ const CALM = 0.55, MOOD = [0, 0.75, 0.9, 1]; // BGM の大きさ。対戦のほ�
 
 let sound = null;
 export const mood = (n) => sound?.bgm.level(MOOD[n]);
+export const settle = () => sound?.bgm.level(CALM); // 練習が終わって、部屋の画面へ戻った時
 export const play = (name, { pan = 0, gain = 1 } = {}) => !!sound && !document.hidden && sound.sfx.play(name, { volume: gain, pan: Math.max(-0.8, Math.min(0.8, pan)) });
 // 画面が一度も押されていないと、ブラウザは音を出させない
 export const silent = () => !navigator.userActivation?.hasBeenActive;

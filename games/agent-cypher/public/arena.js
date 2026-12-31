@@ -68,20 +68,20 @@ const STILL = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 }; // 動きを減らす�
 export function createReplay({ rec, roster, me, blow }) {
   const from = Math.max(0, blow.t - 56), slow = blow.t - 10, to = Math.min(rec.ticks, blow.t + 12); let start = performance.now();
   const elapsed = () => { const t = from + ((performance.now() - start) * TICK) / 1000; return msAt(rec, Math.min(to, t < slow ? t : slow + (t - slow) * 0.4)); };
-  const { root } = createArena({ rec, me, elapsed, roster: roster.map(({ name, type }) => ({ name, type })), focus: [blow.who, blow.by].filter((i) => i !== null) });
-  const again = h("button", { type: "button", class: "mini", onclick: () => { start = performance.now(); } }, "↻ もう一度見る");
+  const { root, wake } = createArena({ rec, me, elapsed, over: (t) => t >= to - 0.01, roster: roster.map(({ name, type }) => ({ name, type })), focus: [blow.who, blow.by].filter((i) => i !== null) });
+  const again = h("button", { type: "button", class: "mini", onclick: () => { start = performance.now(); wake(); } }, "↻ もう一度見る");
   return h("figure", { class: "replay" }, root, h("figcaption", {}, rec.ranking[0].who === me ? "決着の場面" : "倒された場面", again));
 }
 // roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
 // focus: 見せ直しの時に、カメラで追う機体の番号。音・時計・紹介は出さず、画面から外れたら自分で止まる
-export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd, focus = null }) {
+export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd, focus = null, over = () => false }) {
   const read = reader(rec), quiet = calm(), ev = rec.events, shots = ev.filter((e) => e.type === "shot").map((e) => ({ t: e.t, ...e.shot }));
   const hits = ev.filter((e) => e.type === "hit"), swings = ev.filter((e) => e.type === "swing"), outs = ev.filter((e) => e.type === "out"), dashes = ev.filter((e) => e.type === "dash"), heals = ev.filter((e) => e.type === "heal"), jams = ev.filter((e) => e.type === "overheat");
   const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit }));
   const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
   const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = 0, cue = 0, view = { x: 0, k: 1 }, ended = false;
-  roster.forEach((r, i) => POSE.forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
-  load("floor").then((f) => { floor = f; });
+  roster.forEach((r, i) => POSE.forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; wake(); })));
+  load("floor").then((f) => { floor = f; wake(); });
 
   const track = soundTrack(rec, roster), label = (i) => (i === me ? "あなた" : roster[i].name), myEnd = focus ? null : outs.find((e) => e.who === me); // 色は毎回変わるので、自分の機体は「あなた」と出す
 
@@ -105,7 +105,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
 
   let clockSize = 0;
   const size = () => { const b = cv.getBoundingClientRect(); clockSize = parseFloat(getComputedStyle(clock).fontSize) || 0; D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
-  const watch = new ResizeObserver(size); watch.observe(cv);
+  let asleep = false; const wake = () => { if (asleep) { asleep = false; requestAnimationFrame(frame); } };
+  const watch = new ResizeObserver(() => { size(); wake(); }); watch.observe(cv);
 
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
   function camera(t) {
@@ -287,11 +288,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (!alive) return;
     const ms = elapsed(), t = tickAt(rec, ms), done = ms >= INTRO_MS + fightMs(rec) + 350;
     if (W > 2) { hud(t, draw(t, ms)); }
-    if (focus) { if (root.isConnected) return void requestAnimationFrame(frame); alive = false; return watch.disconnect(); }
+    if (focus) { if (root.isConnected) return void (over(t) ? (asleep = true) : requestAnimationFrame(frame)); alive = false; return watch.disconnect(); } // 見せ終わったら、描くのも休む
     opening(ms); noises(prev, ms, view); prev = ms; closing(done);
     if (done && !ended) { ended = true; onEnd?.(); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(() => { size(); prev = elapsed() < 1500 ? -1 : elapsed(); frame(); });
-  return { root, stop() { alive = false; watch.disconnect(); } };
+  return { root, wake, stop() { alive = false; watch.disconnect(); } };
 }

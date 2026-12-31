@@ -26,13 +26,13 @@ export function createPreparer(env, room) {
     }
     return true;
   }
-  // 返り値は、頼んだ文まで作り終えたら true
-  return (lines) => {
+  // 返り値は、頼んだ文まで作り終えたら true。drop は、無効にした試合の、まだ作っていない文を捨てる
+  return Object.assign((lines) => {
     const now = [], same = (p, q) => p.voice === q.voice && p.text === q.text && p.tone === q.tone;
     for (const l of lines) if (l && !l.local && !now.some((x) => same(x, l))) now.push(l);
     queue = [...now, ...queue.filter((q) => !now.some((x) => same(x, q)))];
     return (running ??= run().finally(() => { running = null; }));
-  };
+  }, { drop(prefix) { queue = queue.filter((q) => !q.id.startsWith(prefix)); } });
 }
 
 // 決まった文は、サーバーが起きている間に1回だけ作る。できている文は、もう一度作られない（worker/voice/desk.js）

@@ -39,16 +39,22 @@ export function tableView(v) {
 }
 // 表彰。優勝者と、決勝3戦の合計点は、ここで初めて見せる。練習機が優勝した時は、人の中の最高順位もたたえる
 // 予想の名人 → 人気賞 → 優勝の順に、実況に合わせて出す。後から開いた画面では、もう発表した物は最初から見える
-export function championView(v, now) {
-  const c = v.cup, e = who(v, c.champion), fav = c.favorites, best = e.bot ? bestPerson(v) : null, prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x);
-  const view = h("div", { class: "champion" }), wait = (key) => (c.award?.[key] ?? 0) - now(), at = (key, el) => { if (el && wait(key) > 0) { el.classList.add("hush"); setTimeout(() => { el.classList.remove("hush"); el.classList.add("told"); if (view.isConnected) play(key === "champion" ? "champion" : "reveal"); }, wait(key)); } return el; };
-  const crown = h("div", { class: "crown" }, !calm() &&h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
+// 中身は、発表の時刻が来てからサーバーが送る（view.js）。届いた物から足していく
+export function championView(first, now) {
+  const teaser = h("p", { class: "teaser" }, "表彰"), prizes = h("div", { class: "prizes" }), el = h("div", { class: "champion" }, teaser, prizes), shown = new Set();
+  const prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x), drum = (first.cup.award?.drum ?? 0) - now(); setTimeout(() => { teaser.textContent = "優勝は？"; }, Math.max(0, drum));
+  const tell = (v, key, make) => { if (!v.cup[key] || shown.has(key)) return; shown.add(key); for (const x of make(v, v.cup)) if (v !== first) x.classList.add("told"); if (v !== first) play(key === "champion" ? "champion" : "reveal"); };
+  const update = (v) => {
+    tell(v, "seers", (_, { seers: s }) => { const p = prize("予想の名人", s.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${s.ids.length > 3 ? `ほか${s.ids.length - 3}人　` : ""}${s.count}戦的中`); prizes.prepend(p); return [p]; });
+    tell(v, "favorites", (_, { favorites: f }) => { const p = prize("人気賞", f.winners.length ? f.winners.map((id) => h("b", {}, `${who(v, id).name}（${f.count[id]}票）`)) : "投票がありませんでした"); prizes.append(p); return [p]; });
+    tell(v, "champion", () => { const c = crown(v, prize), finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, v.cup.final, 1)); teaser.replaceWith(c); el.append(finals); return [c]; });
+  };
+  return { el, update };
+}
+function crown(v, prize) {
+  const e = who(v, v.cup.champion), best = e.bot ? bestPerson(v) : null;
+  return h("div", { class: "crown" }, !calm() && h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
     robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text), best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)));
-  const finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, c.final, 1)), teaser = wait("champion") > 0 && h("p", { class: "teaser" }, wait("drum") > 0 ? "表彰" : "優勝は？"); if (teaser) { setTimeout(() => { teaser.textContent = "優勝は？"; }, wait("drum")); setTimeout(() => teaser.remove(), wait("champion")); }
-  view.append(...[teaser, at("champion", crown), h("div", { class: "prizes" },
-    c.seers && at("seers", prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.ids.length > 3 ? `ほか${c.seers.ids.length - 3}人　` : ""}${c.seers.count}戦的中`)),
-    at("favorite", prize("人気賞", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"))), at("champion", finals)].filter(Boolean));
-  return view;
 }
 // 投票の手がかり。その機体が、準決勝までに何をしたか
 export function feat(v, id) {

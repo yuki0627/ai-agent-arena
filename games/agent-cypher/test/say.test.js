@@ -28,6 +28,7 @@ t("先に作る: 1つずつ頼み、同じ文は1回。後から頼まれた文�
   const line = (text, x) => ({ id: text, voice: "host", text, ...x }), said = (d) => d.asked.map((x) => x.text).join("");
   const ok = fakeDesk(), add = createPreparer(ok, "r"), first = add([line("い"), line("い"), line("ろ"), line("は"), line("人の文", { local: true }), null]); add([line("に"), line("は")]);
   a.equal(await first, true); a.equal(said(ok), "いにはろ"); a.deepEqual(ok.asked[0], { room: "agent-cypher:r", voice: "host", text: "い", tone: undefined }); a.equal(ok.most(), 1);
+  const redo = fakeDesk(), later = createPreparer(redo, "r"), wait = later([{ ...line("あ"), id: "3-a" }, { ...line("い"), id: "3-b" }, { ...line("う"), id: "fixed-1" }]); later.drop("3-"); await wait; a.equal(said(redo), "あう"); // 無効にした試合の残りは作らない。作り始めた物と、決まった文は作る
   const bad = fakeDesk(() => { throw new Error("x"); }), again = createPreparer(bad, "r"); a.equal(await again([..."いろはにほ"].map((x) => line(x))), false); a.equal(said(bad), "いろは"); await again([line("へ")]); a.equal(said(bad), "いろはへ");
   const off = fakeDesk(() => ({ error: "daily_limit" })); a.equal(await createPreparer(off, "r")([line("い"), line("ろ")]), false); a.equal(said(off), "い");
 });

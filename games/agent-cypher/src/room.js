@@ -197,7 +197,7 @@ export class AgentCypherRoom extends DurableObject {
       if (!validStats(body.stats)) throw no(400, "bad_stats", "能力は1つ10〜30、合計100にしてください");
       type = body.type; stats = Object.fromEntries(STATS.map((k) => [k, body.stats[k]]));
     }
-    p.loadout = { type, stats, text, rules: src.rules, by: src.by ?? "preset", missed: src.missed ?? [] };
+    p.loadout = { type, stats, text, rules: src.rules, by: src.by ?? "preset", missed: src.missed ?? [] }; p.draft = null; // 前に読み取っただけの文が、保存した作戦より先に出ないようにする
     if (typeof body.consent === "boolean") p.consent = body.consent;
     await this.commit();
   }
@@ -281,7 +281,7 @@ export class AgentCypherRoom extends DurableObject {
   async redo() {
     const r = this.room; if (r.phase !== "result") throw no(409, "wrong_phase", "結果の画面でだけできます");
     if (!r.cup) return this.fight();
-    r.match.ranking = null; r.match.dq = []; this.go("ready", null, [this.intro()]); await this.commit(); // 大会では、紹介からやり直して、司会者の合図で始める
+    this.preparer.drop(`${r.match.no}-`); r.match.ranking = null; r.match.dq = []; this.go("ready", null, [this.intro()]); await this.commit(); // 大会では、紹介からやり直して、司会者の合図で始める
   }
   // 反則にする・取り消すを、はっきり指定して受け取る。二重に届いても結果は変わらない
   async dq(body) {
@@ -350,7 +350,9 @@ export class AgentCypherRoom extends DurableObject {
       r.nextAt = null;
     }
     if (Date.now() >= r.expiresAt) { for (const ws of this.ctx.getWebSockets()) ws.close(4004, "expired"); this.room = null; return this.ctx.storage.deleteAll(); }
-    const cues = this.takeCues(); if (cues.length) { this.save(); this.tell(cues); }
+    const from = r.say?.next ?? 0, cues = this.takeCues(), shown = r.say?.cues.slice(from, r.say.next).some((c) => c.show); // 表彰で、発表の時刻が来た物を、画面へ送る
+    if (shown) { r.rev++; this.save(); this.broadcast(); } else if (cues.length) this.save();
+    this.tell(cues);
     await this.schedule();
   }
 

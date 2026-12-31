@@ -43,6 +43,8 @@ t("言葉の一致: 条件を読み取れない文は「いつでも」にせず
   // 打ち消しの文を、逆の行動にしない
   for (const s of ["敵が近くても格闘しない", "ミサイルは撃つな", "絶対に攻撃しない", "回復は取らない", "敵が近ければ攻撃しません", "HPが50以下でなければ撃つ", "円の外でないなら撃つ"]) a.deepEqual(readWords(s), { rules: [], missed: [s] });
   for (const [s, ...want] of [["敵が近ければ攻撃せずに離れる", "retreat"], ["敵が見えたら逃げないで撃つ", "shoot"], ["HPが30以下なら動かない", "wait"], ["必ず撃つ", "shoot"], ["敵の攻撃に当たらないように避ける", "dash_side"], ["熱くなったら休む", "wait"], ["まず壁に隠れる", "hide"], ["敵が見えないなら探す", "search"], ["敵がいなければ中央へ向かう", "go_center"], ["電力が足りないなら格闘する", "melee"]]) a.deepEqual(readWords(s).rules.map((r) => r.do), want, s);
+  for (const s of ["敵が射程内でなければ近づく", "ミサイルが残っていなければ逃げる", "ミサイルがなければ逃げる", "HPが減っていなければ撃つ", "撃たれていなければ撃つ", "オーバーヒートしなければ撃つ", "円の外に出ないように中央へ"]) a.deepEqual(readWords(s), { rules: [], missed: [s] });
+  for (const [s, ...want] of [["敵が近くなかったら撃つ", "enemy_far>shoot"], ["敵が見えていなければ探す", "no_enemy>search"], ["敵が近くなったら殴る", "enemy_close>melee"], ["格闘しない\n敵が見えたら撃つ", "enemy_visible>shoot"], ["攻撃しない\n逃げる", "always>retreat"], ["ミサイルを撃たず逃げる", "always>retreat"], ["攻撃しないように逃げる", "always>retreat"], ["ミサイルをまず撃つ", "always>missile"]]) a.deepEqual(readWords(s).rules.map((r) => `${r.when[0].kind}>${r.do}`), want, s);
   const many = readWords(Array.from({ length: 12 }, (_, i) => `HPが${20 + i}以下なら逃げる`).join("。")); a.equal(many.rules.length, 10); a.equal(many.missed.length, 2);
 });
 t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、余計な項目は残さない", () => {

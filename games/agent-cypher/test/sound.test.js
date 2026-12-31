@@ -17,7 +17,19 @@ t("効果音の一覧: 全部に音のファイルと、作り直すための合
   a.deepEqual(Object.keys(SYNTH).filter((n) => !names.includes(n)), []);
 });
 
-t("対戦の音: 時刻の順に並び、再生の長さに収まり、一覧にある音だけを使う。大事な音は必ず入る", () => {
+// mp3 の各フレームには、音の中身の量（part2_3_length）が書いてある。無音のフレームでは 0 になる
+function loudFrames(b) {
+  const RATES = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]; let at = 0, n = 0, all = 0;
+  while (at + 40 < b.length) {
+    if (b[at] !== 0xff || (b[at + 1] & 0xfe) !== 0xfa) { at++; continue; } // MPEG1 Layer3
+    const size = Math.floor((144000 * RATES[b[at + 2] >> 4]) / 44100) + ((b[at + 2] >> 1) & 1), mono = b[at + 3] >> 6 === 3; a.ok(mono && size > 0, "モノラル・44.1kHz の mp3");
+    all++; n += (((b[at + 6] & 0x3f) << 6) | (b[at + 7] >> 2)) > 60; at += size;
+  }
+  return n / all;
+}
+t("効果音は、無音ではない", () => { for (const name of names) a.ok(loudFrames(fs.readFileSync(new URL(`../public/sfx/${name}.mp3`, import.meta.url))) > 0.3, name); });
+
+t("対戦の音:時刻の順に並び、再生の長さに収まり、一覧にある音だけを使う。大事な音は必ず入る", () => {
   const used = new Set(SCENES);
   for (let n = 0; n < 60; n++) {
     const crew = [0, 1, 2, 3].map((i) => practiceBot(n + i * (1 + (n % 2)))), rec = simulate(crew, n * 7919 + 1), track = soundTrack(rec, crew), count = (name) => track.filter((x) => x.name === name).length;
