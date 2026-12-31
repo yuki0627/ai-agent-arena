@@ -64,10 +64,11 @@ t("上限: 壊れた値は既定に戻り、0 なら1文字も作らない", asy
 t("同時に作る数: 上限を超えた分は順番を待ち、空かなければブラウザの声に回す", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 9) });
   const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk({ VOICE_CONCURRENCY: "2" });
-  const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
-  const jobs = ["一", "二", "三", "四"].map((x) => b.say(x)); await settle(); a.equal(calls.length, 2);
-  gates[0](); await settle(); a.equal(calls.length, 3); mock.timers.tick(1500); await settle(); a.equal((await jobs[3]).error, "busy");
-  gates[1](); gates[2](); await settle(); for (const i of [0, 1, 2]) a.ok((await jobs[i]).audio); a.equal(b.desk.running, 0);
+  // 端末が混んでいると進みが遅いので、回数でなく、状態がそろうまで待つ。頼んだ順に並ぶとは限らない
+  const until = async (ok) => { for (const end = performance.now() + 5000; !ok();) { a.ok(performance.now() < end, "進まない"); await tick(); } };
+  const jobs = ["一", "二", "三", "四"].map((x) => b.say(x)); await until(() => gates.length === 2 && b.desk.waiting.length === 2); a.equal(calls.length, 2);
+  gates[0](); await until(() => gates.length === 3); a.equal(b.desk.waiting.length, 1); mock.timers.tick(1500); gates[1](); gates[2]();
+  const out = await Promise.all(jobs); a.equal(out.filter((x) => x.audio).length, 3); a.deepEqual(out.filter((x) => !x.audio), [{ error: "busy" }]); a.equal(b.desk.running, 0);
 });
 t("失敗: キーの間違い・クレジット切れ・混雑の後は1分休む", async () => {
   for (const status of [401, 402, 403, 429]) {

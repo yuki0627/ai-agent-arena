@@ -99,7 +99,7 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
     const seen = await r.state(foe); a.equal(seen.game.dice[first], null); a.ok(!("truth" in seen.game.bids[0])); a.equal(seen.options.low, null); a.equal(seen.options.canDoubt, true);
     a.equal((await r.move(foe, { action: "bid", count: 6, face: 6 })).body.error.code, "not_higher");
     v = (await r.move(foe, { action: "doubt" })).body; rounds++;
-    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 5600); await r.ring(); }
+    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 5600); a.equal(v.left, 5600); await r.ring(); }
   }
   const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 5600); a.equal(v.stats.aiStats.calls, 0); idle(r);
 });

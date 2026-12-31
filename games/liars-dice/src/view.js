@@ -89,6 +89,7 @@ export function buildClientView(room, role, info = {}) {
     roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
     players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
+  if (phase === "reveal") view.left = room.nextAt - view.now; // 次のラウンドまでの残り（ミリ秒）。途中から見た画面が、演出を省くために使う
   if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g) });
   else if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   return view;
