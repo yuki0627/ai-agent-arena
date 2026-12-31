@@ -24,8 +24,9 @@ function make(loud) {
   return seat;
 }
 // 「すぐ遊ぶ」を押した瞬間（通信を待つ前）に呼ぶ。共通の部品はこの押した合図で音の出口を開ける。部屋を開くまで、曲は聞こえない大きさにする
-export function prepareSound() { ready ??= make(true); sound.bgm.level(0); }
-// 部屋を作れなかった時は、作った道具を取っておき、もう一度押した時に使い回す。押すたびに作ると、画面に登録した処理が増え続ける
+export function prepareSound() { if (ready) sound.resume(); else ready = make(true); sound.bgm.level(0); }
+// 部屋を作れなかった時に呼ぶ。曲を止めて道具は取っておき、もう一度押した時に続きから使う。押すたびに作ると、画面に登録した処理が増え続ける
+export function restSound() { sound?.pause(); }
 
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
 export function soundPanel({ room, token, loud }) {
