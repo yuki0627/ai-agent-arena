@@ -1,0 +1,16 @@
+// 以前からある Worker（liars-dice-online）を、このリポジトリの内容で更新する時だけ使う設定。
+// 普段の公開は wrangler.jsonc で行い、既存の Worker はそのまま残しておけばよい。
+// 違いは3つ: 名前、旧 URL を受け付ける入口、当時のままの Durable Object のクラス名（部屋を引き継ぐため）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liars-dice-online",
+  "main": "worker/legacy.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "build": { "command": "node scripts/assemble.js", "watch_dir": ["site", "games"] },
+  "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },
+  "durable_objects": { "bindings": [{ "name": "LIARS_DICE_ROOM", "class_name": "MatchRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom"] }],
+  "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500" }
+}

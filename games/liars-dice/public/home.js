@@ -1,0 +1,47 @@
+// 入口の画面。タイトル、部屋づくり、できた3つのURL。
+import { api, copyButton, h, toast } from "./util.js";
+import { BASE } from "./base.js";
+import { beast, cupScene, logo } from "./art.js";
+import { choices, fighterForm } from "./form.js";
+import { PRESETS } from "./presets.js";
+
+export const RULES = [["rounds", "2本先取"], ["dice", "サイコロ減少"]];
+export const RULE_NOTE = { rounds: "先に2ラウンド取った方が勝ち。すぐに終わります。", dice: "負けるたびにサイコロが1個減り、0個になったら負け。じっくり戦えます。" };
+
+export function home(root) {
+  let mode = "rounds";
+  const ruleNote = h("p", { class: "note" }, RULE_NOTE[mode]), keyNote = h("p", { class: "note warn", hidden: true });
+  const blue = fighterForm("blue", { ...PRESETS[0], kind: "ai" }, { title: "プレイヤーA（青）" }), red = fighterForm("red", { ...PRESETS[1], kind: "ai" }, { title: "プレイヤーB（赤）" });
+  const go = h("button", { type: "submit", class: "btn gold big" }, "対戦ルームを作る");
+  const form = h("form", {
+    class: "glass", id: "make", onsubmit: async (e) => {
+      e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
+      try { made(form, (await api(`${BASE}/api/rooms`, { mode, blue: blue.value(), red: red.value() })).urls); } catch (err) { toast(err.message); }
+      go.disabled = false; go.textContent = "対戦ルームを作る";
+    },
+  }, h("h2", {}, "対戦カードを組む"), choices("ルール", RULES, mode, (m) => { mode = m; ruleNote.textContent = RULE_NOTE[m]; }), ruleNote, h("div", { class: "versus" }, blue.el, red.el), keyNote, go);
+
+  root.className = "home";
+  root.replaceChildren(
+    h("header", { class: "hero" },
+      h("a", { class: "exit", href: "/" }, "← ゲーム一覧"),
+      h("h1", {}, logo("wide"), logo("tall")),
+      h("p", { class: "lead" }, "あなたの作戦で、AIがウソをつく。"), h("p", { class: "sub" }, "騙し切るか。見破るか。"),
+      h("div", { class: "faceoff" }, beast("blue"), cupScene(), beast("red")),
+      h("a", { class: "btn gold big", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView(); } }, "対戦をはじめる")),
+    h("main", {}, form,
+      h("section", { class: "rules" }, h("h2", {}, "遊び方"),
+        h("p", {}, "2人がサイコロを3個ずつ振り、自分の出目だけを見ます。「5が2個以上」のように、2人の合計で何個あるかを交互に宣言します。ウソでもかまいません。"),
+        h("p", {}, "次の人は、個数を増やすか、同じ個数で大きい目に上げます。ウソだと思ったら「ダウト！」。全部を開けて、宣言が本当なら宣言した側、ウソならダウトした側の勝ちです。"))));
+  api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { keyNote.textContent = "いまはAIにつながっていません。AIを選んだ側は、練習プログラムが代わりに戦います。"; keyNote.hidden = false; } }).catch(() => {});
+}
+
+const CARDS = [["spectator", "📺 観戦用", "両方の出目と本音が見えます。試合の開始と設定もここから。"], ["blue", "🔵 プレイヤーA用", "青の手元。相手に見せないでください。"], ["red", "🔴 プレイヤーB用", "赤の手元。相手に見せないでください。"]];
+function made(form, urls) {
+  const title = h("h2", { tabindex: -1 }, "対戦ルームができました");
+  form.replaceWith(h("section", { class: "glass made" }, title, h("p", { class: "note" }, "3つのURLはこの画面でしか確認できません。閉じる前に、渡す相手ごとにコピーしてください。"),
+    h("div", { class: "links" }, CARDS.map(([role, label, text]) => h("article", { class: `link ${role}` }, h("h3", {}, label), h("p", {}, text),
+      h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label}のURL`, onfocus: (e) => e.target.select() }),
+      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: "btn small plain", href: urls[role] }, "この画面で開く")))))));
+  title.scrollIntoView({ block: "center" }); title.focus({ preventScroll: true });
+}

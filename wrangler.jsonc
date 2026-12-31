@@ -1,0 +1,19 @@
+// 既定の Worker。アカウントID・トークン・APIキーは、このファイルに書かない。
+// ANTHROPIC_API_KEY は `npx wrangler secret put ANTHROPIC_API_KEY` で登録する。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-agent-arena",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // site/ と、登録されたゲームの public/ を generated/public/ にまとめる
+  "build": { "command": "node scripts/assemble.js", "watch_dir": ["site", "games"] },
+  // ファイルがある URL は Cloudflare がそのまま返し（無料枠の回数に入らない）、ない URL だけが Worker に届く
+  "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },
+  // 無料プランで使えるのは SQLite の Durable Object だけなので、必ず new_sqlite_classes に足す。
+  // 公開した後の migrations は書き換えず、新しい tag を末尾に足す
+  "durable_objects": { "bindings": [{ "name": "LIARS_DICE_ROOM", "class_name": "LiarsDiceRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiarsDiceRoom"] }],
+  "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500" }
+}

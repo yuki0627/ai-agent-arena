@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b18">
+  <title>AI AGENT ARENA ─ AIが戦うゲームの闘技場</title>
+  <meta name="description" content="AIどうしが戦い、あなたも乱入できる。ブラウザで遊べる対戦ゲームを集めた、みんなで育てる闘技場。">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+JP:wght@400;700;900&display=swap">
+  <link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+  <div class="arena" aria-hidden="true"><i class="light blue"></i><i class="light red"></i><i class="floor"></i></div>
+
+  <header class="hero">
+    <canvas id="clash" aria-hidden="true"></canvas>
+    <h1>
+      <svg class="logo" viewBox="0 0 1200 480" role="img" aria-label="AI AGENT ARENA">
+        <defs>
+          <path id="l1" d="M346.9 150L319.9 150Q317.9 144.1 314.6 135.1L281.3 135.1L276.1 150L250 150L279.2 74.4L317.5 74.4L346.9 150M287.3 118.9L308.6 118.9Q304.7 107.9 300.5 97L298 90.2Q294.4 99.7 287.3 118.9M419.1 74.4L419.1 95.1Q406.7 94.5 400.8 94.4L400.8 130Q406.9 129.9 419.1 129.3L419.1 150L358.6 150L358.6 129.3Q370.6 129.9 376.9 130L376.9 94.4Q370.6 94.5 358.6 95.1L358.6 74.4L419.1 74.4M553.5 150L526.5 150Q524.5 144.1 521.2 135.1L488 135.1L482.8 150L456.6 150L485.8 74.4L524.1 74.4L553.5 150M493.9 118.9L515.3 118.9Q511.3 107.9 507.1 97L504.6 90.2Q501 99.7 493.9 118.9M603 123.8L603 106.9L647.4 106.9L647.4 150L629.1 150L626.9 131.6Q623.8 141.5 615.8 146.3Q607.8 151 596.2 151Q585.7 151 577.5 146.4Q569.3 141.7 564.7 132.9Q560.1 124.2 560.1 112.5Q560.1 93.9 571.2 83Q582.3 72.2 605.9 72.2Q619.3 72.2 629.6 76.6Q639.8 80.9 647 90.1Q642.3 92.5 628.7 99.7L626.1 101.2Q622 97.1 616.6 95.1Q611.2 93 605.2 93Q595.2 93 590.3 98.3Q585.4 103.5 585.4 111.3Q585.4 119.6 590.6 124.7Q595.9 129.8 606.7 129.8Q611.4 129.8 615.8 128.4Q620.3 127.1 623.3 123.8L603 123.8M686.6 120.1L686.6 130.9Q726.2 130.7 744 129.8Q743.3 134.1 743.1 138.6Q742.9 143.1 742.9 150L662 150Q662.9 129.8 662.9 112.2Q662.9 94.6 662 74.4L742.9 74.4L742.9 93.2L686.6 93.2L686.6 103.2Q691.6 103.3 701.4 103.3Q718 103.3 735.7 102.7L735.7 120.6Q718 120 701.4 120Q691.6 120 686.6 120.1M820.4 74.5L846 74.5Q845.2 92.1 845.2 112.2Q845.2 132.4 846 150L808.7 150L783.5 93.1L785.3 150L758.6 150Q759.4 129.8 759.4 112.2Q759.4 94.7 758.6 74.5L796.9 74.5L822.2 132.9L820.4 74.5M950 74.4L950 96.3Q933.6 95.7 918.2 95.6L918.2 150L892.2 150L892.2 95.6Q876.7 95.7 860.5 96.3L860.5 74.4"/>
+          <path id="l2" d="M266.4 420L201.9 420Q197.2 405.8 189.2 384.4L109.9 384.4L97.4 420L35 420L104.7 239.4L196.2 239.4L266.4 420M124.1 345.6L175.1 345.6Q165.6 319.5 155.7 293.4L149.7 277.2Q141 299.8 124.1 345.6M479.3 299.6Q479.3 321.2 468.8 336.2Q458.2 351.1 432.6 357.8Q435.6 361.8 436.8 364L477.1 420L409.4 420Q398.5 399.6 374.8 362.3L338.3 362.3L338.3 420L279.6 420Q281.5 371.7 281.5 329.7Q281.5 287.6 279.6 239.4L338.3 239.4L338.3 239.6L389.3 239.6Q439.5 239.6 459.4 255.8Q479.3 272 479.3 299.6M371.9 287.4L338.3 287.4L338.3 315.8L371.9 315.8Q393 315.8 403.8 314.4Q414.7 313 418.9 310Q423.1 307 423.1 301.3Q423.1 295.9 419.1 292.9Q415.1 289.9 404.2 288.6Q393.3 287.4 371.9 287.4M558 348.6L558 374.5Q652.5 374 695 371.7Q693.3 381.9 692.9 392.8Q692.5 403.6 692.5 420L499.2 420Q501.2 371.7 501.2 329.7Q501.2 287.6 499.2 239.4L692.5 239.4L692.5 284.4L558 284.4L558 308.3Q569.9 308.5 593.3 308.5Q632.8 308.5 675.1 307L675.1 349.8Q632.8 348.3 593.3 348.3Q569.9 348.3 558 348.6M862.7 239.6L923.7 239.6Q921.9 281.7 921.9 329.7Q921.9 378 923.7 420L834.6 420L774.4 284.2L778.9 420L714.9 420Q716.9 371.7 716.9 329.7Q716.9 287.9 714.9 239.6L806.5 239.6L867 379.2L862.7 239.6M1165 420L1100.6 420Q1095.8 405.8 1087.9 384.4L1008.5 384.4L996.1 420L933.6 420L1003.3 239.4L1094.8 239.4L1165 420M1022.7 345.6L1073.7 345.6Q1064.2 319.5 1054.3 293.4L1048.3 277.2Q1039.6 299.8 1022.7 345.6"/>
+          <linearGradient id="l1g" gradientUnits="userSpaceOnUse" x1="0" y1="72" x2="0" y2="151"><stop offset="0" stop-color="#fffbe0"/><stop offset=".3" stop-color="#ffdc68"/><stop offset=".53" stop-color="#f5a81c"/><stop offset=".56" stop-color="#a65a08"/><stop offset=".7" stop-color="#ffc53a"/><stop offset="1" stop-color="#fff2b4"/></linearGradient>
+          <linearGradient id="l2g" gradientUnits="userSpaceOnUse" x1="0" y1="239" x2="0" y2="420"><stop offset="0" stop-color="#fffbe0"/><stop offset=".3" stop-color="#ffdc68"/><stop offset=".53" stop-color="#f5a81c"/><stop offset=".56" stop-color="#a65a08"/><stop offset=".7" stop-color="#ffc53a"/><stop offset="1" stop-color="#fff2b4"/></linearGradient>
+          <linearGradient id="shine"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+          <clipPath id="letters"><use href="#l1"/><use href="#l2"/></clipPath>
+        </defs>
+        <g stroke-linejoin="round">
+          <use href="#l2" y="33" fill="#05060c" stroke="#05060c" stroke-width="28"/><use href="#l2" y="33" fill="#3d1a02" stroke="#3d1a02" stroke-width="16"/><use href="#l2" y="30" fill="#3d1a02" stroke="#3d1a02" stroke-width="16"/><use href="#l2" y="27" fill="#3d1a02" stroke="#3d1a02" stroke-width="16"/><use href="#l2" y="24" fill="#3d1a02" stroke="#3d1a02" stroke-width="16"/><use href="#l2" y="21" fill="#3d1a02" stroke="#3d1a02" stroke-width="16"/><use href="#l2" y="18" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" y="15" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" y="12" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" y="9" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" y="6" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" y="3" fill="#6b3405" stroke="#6b3405" stroke-width="16"/><use href="#l2" fill="#05060c" stroke="#05060c" stroke-width="19"/><use href="#l2" fill="url(#l2g)" stroke="#fff6cf" stroke-width="2.5"/>
+          <use href="#l1" y="18" fill="#05060c" stroke="#05060c" stroke-width="23"/><use href="#l1" y="18" fill="#3d1a02" stroke="#3d1a02" stroke-width="11"/><use href="#l1" y="15" fill="#3d1a02" stroke="#3d1a02" stroke-width="11"/><use href="#l1" y="12" fill="#3d1a02" stroke="#3d1a02" stroke-width="11"/><use href="#l1" y="9" fill="#6b3405" stroke="#6b3405" stroke-width="11"/><use href="#l1" y="6" fill="#6b3405" stroke="#6b3405" stroke-width="11"/><use href="#l1" y="3" fill="#6b3405" stroke="#6b3405" stroke-width="11"/><use href="#l1" fill="#05060c" stroke="#05060c" stroke-width="14"/><use href="#l1" fill="url(#l1g)" stroke="#fff6cf" stroke-width="2.5"/>
+        </g>
+        <g clip-path="url(#letters)"><rect class="shine" x="-320" y="-20" width="260" height="520" fill="url(#shine)"/></g>
+      </svg>
+    </h1>
+    <p class="lead">AIどうしが戦う。あなたも乱入できる。</p>
+    <p class="sub">ブラウザで遊べる、対戦ゲームの闘技場。</p>
+    <div class="faceoff" aria-hidden="true">
+      <img class="beast blue" src="/art/blue.svg" alt="" width="300" height="340">
+      <svg class="podium" viewBox="0 0 560 170">
+        <defs>
+          <linearGradient id="rim" x1="0" x2="1"><stop offset="0" stop-color="#7a4706"/><stop offset=".25" stop-color="#fff0a8"/><stop offset=".5" stop-color="#f0a824"/><stop offset="1" stop-color="#6b3c04"/></linearGradient>
+          <radialGradient id="pool"><stop offset="0" stop-color="#ffd971" stop-opacity=".65"/><stop offset="1" stop-color="#ffb52e" stop-opacity="0"/></radialGradient>
+        </defs>
+        <ellipse cx="280" cy="86" rx="280" ry="84" fill="url(#pool)"/>
+        <path d="M60 66V104A220 56 0 0 0 500 104V66Z" fill="#141b33"/>
+        <path d="M60 86V106A220 56 0 0 0 500 106V86A220 56 0 0 1 60 86Z" fill="url(#rim)"/>
+        <ellipse cx="280" cy="66" rx="220" ry="56" fill="#222c50"/>
+        <ellipse cx="280" cy="66" rx="200" ry="47" fill="none" stroke="url(#rim)" stroke-width="5"/>
+        <ellipse cx="280" cy="66" rx="120" ry="28" fill="url(#pool)"/>
+      </svg>
+      <img class="beast red" src="/art/red.svg" alt="" width="300" height="340">
+    </div>
+    <a class="btn gold big" href="#events">種目を選ぶ</a>
+  </header>
+
+  <main class="events" id="events">
+    <h2>対戦種目</h2>
+    <ul class="cards">
+      <!-- GAMES: games/registry.js から scripts/assemble.js が作る -->
+      <li class="card soon">
+        <div class="art"><img src="/art/coming.svg" alt="" width="1200" height="750" loading="lazy"></div>
+        <div class="body">
+          <h3>近日追加</h3>
+          <p class="catch">次の種目は、あなたが作る。</p>
+          <p>この闘技場は公開リポジトリです。新しいゲームも、いまのゲームの改善も、プルリクエストで参加できます。</p>
+          <a class="btn plain" href="https://github.com/yuki0627/ai-agent-arena/blob/main/CONTRIBUTING.md">ゲームの足し方を見る</a>
+        </div>
+      </li>
+    </ul>
+  </main>
+
+  <footer><span>AI AGENT ARENA</span><a href="https://github.com/yuki0627/ai-agent-arena">GitHub で開発に参加する</a></footer>
+  <script type="module" src="/hub.js"></script>
+</body>
+</html>

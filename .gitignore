@@ -1,0 +1,28 @@
+# 秘密情報
+.dev.vars*
+!.dev.vars.example
+.env*
+*.pem
+*.key
+
+# 依存と生成物
+node_modules/
+.wrangler/
+generated/
+coverage/
+
+# ログ
+logs/
+*.log
+
+# 個人の設定
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp

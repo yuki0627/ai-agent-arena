@@ -1,0 +1,55 @@
+// 試合前の画面: 外からの変更の反映を待つのは、フォーカスのある欄だけであること。本物の enterRoom を動かし、WebSocket の配信から確かめる。
+import t, { mock } from "node:test";
+import a from "node:assert/strict";
+import { element } from "./dom.js";
+import { enterRoom } from "../public/room.js";
+
+mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+const settle = async () => { mock.timers.tick(1); await new Promise((ok) => setImmediate(ok)); };
+
+async function open(role) {
+  const player = { name: "元の名前", kind: "ai", strategy: role === "spectator" ? undefined : "元の作戦", summary: "", catch: "", ready: false, connected: true };
+  let view = { rev: 1, phase: "lobby", mode: "rounds", matchNo: 0, game: null, aiReady: true, players: { blue: player, red: { ...player } } }, ws;
+  const sent = [], next = (blue, rest = {}) => { view = { ...view, ...rest, rev: view.rev + 1, players: { ...view.players, blue: { ...view.players.blue, ...blue } } }; };
+  globalThis.WebSocket = class { constructor() { ws = this; this.readyState = 1; } send() {} close() {} };
+  globalThis.fetch = async (path, init) => {
+    if (init.method === "POST") { const patch = JSON.parse(init.body); sent.push(patch); next(role === "spectator" ? patch.blue : patch); }
+    return { ok: true, status: 200, json: async () => view };
+  };
+  document.activeElement = document.body;
+  const root = element("div"); enterRoom(root, "room", role, "token"); await settle();
+  const form = root.all().find((e) => e.className === "fighter blue"), inputs = form.querySelectorAll("input"), radios = inputs.filter((e) => e.attrs.type === "radio");
+  return {
+    root, sent, brain: form.all().find((e) => e.className === "brain"), name: inputs.find((e) => e.attrs.type === "text"), plan: form.querySelectorAll("textarea")[0],
+    radio: (k) => radios.find((e) => e.value === k), kind: () => radios.filter((e) => e.checked).map((e) => e.value).join(),
+    push(blue, rest) { next(blue, rest); ws.onmessage({ data: JSON.stringify({ type: "state", view }) }); },
+    async save() { mock.timers.tick(600); await settle(); },
+  };
+}
+
+t("名前欄にいる間も、作戦と種別にはすぐ反映し、名前だけを離れた時に合わせる", async () => {
+  const p = await open("blue"); a.deepEqual([p.name.value, p.plan.value, p.kind()], ["元の名前", "元の作戦", "ai"]);
+  p.name.focus(); await settle(); p.push({ name: "外の名前", strategy: "外の作戦", kind: "program" });
+  a.deepEqual([p.name.value, p.plan.value, p.kind(), p.brain.hidden], ["元の名前", "外の作戦", "program", true]);
+  p.name.blur(); await settle(); a.equal(p.name.value, "外の名前"); await p.save(); a.deepEqual(p.sent, []);
+});
+t("名前欄から作戦欄へ移って書き足しても、外からの新しい作戦を古い作戦で上書きしない", async () => {
+  const p = await open("blue"); p.name.focus(); p.name.type("自分の名前"); p.push({ strategy: "外の作戦" });
+  p.plan.focus(); a.equal(p.plan.value, "外の作戦"); await settle(); p.plan.type(`${p.plan.value}に追記`); await p.save();
+  a.deepEqual(p.sent, [{ name: "自分の名前", strategy: "外の作戦に追記" }]); a.deepEqual([p.name.value, p.plan.value], ["自分の名前", "外の作戦に追記"]);
+});
+t("作戦欄にいる間は作戦を書き換えず、欄も消さない。名前欄へ移ると作戦だけが追いつく", async () => {
+  const p = await open("blue"); p.plan.focus(); p.push({ name: "外の名前", strategy: "外の作戦", kind: "human" });
+  a.deepEqual([p.name.value, p.plan.value, p.kind(), p.brain.hidden], ["外の名前", "元の作戦", "human", false]);
+  p.name.focus(); await settle(); a.deepEqual([p.plan.value, p.brain.hidden], ["外の作戦", true]);
+});
+t("種別ボタンにいる間は種別だけを守り、離れると追いつく", async () => {
+  const p = await open("blue"); p.radio("ai").focus(); p.push({ name: "外の名前", strategy: "外の作戦", kind: "program" });
+  a.deepEqual([p.name.value, p.plan.value, p.kind()], ["外の名前", "外の作戦", "ai"]); p.name.focus(); await settle(); a.equal(p.kind(), "program");
+});
+t("ホスト画面でも、名前欄にいる間に種別とルールへ反映し、変えた項目だけを送る", async () => {
+  const p = await open("spectator"); p.name.focus(); p.name.type("ホストが変更"); p.push({ kind: "human" }, { mode: "dice" });
+  a.deepEqual([p.name.value, p.kind()], ["ホストが変更", "human"]);
+  a.equal(p.root.querySelectorAll("input").find((e) => e.value === "dice").checked, true);
+  await p.save(); a.deepEqual(p.sent, [{ blue: { name: "ホストが変更" } }]);
+});

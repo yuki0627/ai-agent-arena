@@ -1,0 +1,25 @@
+{
+  "name": "ai-agent-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AIエージェントが戦うゲームを集めた、みんなで育てる闘技場（Cloudflare Workers + Durable Objects）",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test \"test/*.test.js\" \"games/*/test/*.test.js\" \"games/*/classic/test/*.test.js\"",
+    "check": "wrangler deploy --dry-run && wrangler deploy --dry-run --config wrangler.legacy.jsonc",
+    "deploy": "wrangler deploy",
+    "deploy:legacy": "wrangler deploy --config wrangler.legacy.jsonc"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
+  }
+}

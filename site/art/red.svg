@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 340" class="r"><style>.eye{fill:#fff}.r .eye{fill:#ffe46b}</style>
+  <path d="M112 86 Q50 74 36 2 Q74 52 138 60Z" fill="#ffd9a0"/><path d="M112 86 Q50 74 36 2 Q58 62 120 74Z" fill="#c98a4a"/><polygon points="52,150 10,132 40,206" fill="#7d0f33"/><g transform="matrix(-1 0 0 1 300 0)"><path d="M112 86 Q50 74 36 2 Q74 52 138 60Z" fill="#ffd9a0"/><path d="M112 86 Q50 74 36 2 Q58 62 120 74Z" fill="#c98a4a"/><polygon points="52,150 10,132 40,206" fill="#7d0f33"/></g>
+  <polygon points="150,58 96,78 52,140 50,232 100,304 150,332" fill="#d81f50"/><polygon points="150,58 204,78 248,140 250,232 200,304 150,332" fill="#940f38"/>
+  <polygon points="60,146 140,184 138,204 66,172" fill="#4a0520"/><polygon class="eye" points="74,184 134,210 116,222 82,208"/><polygon points="52,228 92,240 100,304" fill="#5c0828" opacity=".8"/><g transform="matrix(-1 0 0 1 300 0)"><polygon points="60,146 140,184 138,204 66,172" fill="#4a0520"/><polygon class="eye" points="74,184 134,210 116,222 82,208"/><polygon points="52,228 92,240 100,304" fill="#5c0828" opacity=".8"/></g>
+  <polygon points="150,86 164,132 150,172 136,132" fill="#ffcf4a"/><polygon points="150,192 172,232 128,232" fill="#5c0828"/>
+  <polygon points="88,248 212,248 190,300 110,300" fill="#1a0210"/>
+  <polygon points="100,300 122,300 104,232" fill="#fff3dc"/><polygon points="126,248 146,248 136,266" fill="#fff3dc"/><g transform="matrix(-1 0 0 1 300 0)"><polygon points="100,300 122,300 104,232" fill="#fff3dc"/><polygon points="126,248 146,248 136,266" fill="#fff3dc"/></g>
+</svg>

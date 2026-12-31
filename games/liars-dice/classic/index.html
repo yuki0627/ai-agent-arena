@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ライアーズダイス対戦</title>
+<meta name="claude:search" content="ウソと読み合いのサイコロゲーム、ライアーズダイス（ブラフ、ダウト）を遊ぶページ。自分対AIの対戦と、AI同士の対戦を両方の出目と本音つきで観戦できる。AIごとに名前と作戦を文章で書ける。黄色の地に、赤と青に分かれた対戦画面。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home" class="screen">
+  <div class="poster" aria-hidden="true">
+    <div class="half r"><span id="posterCup"></span></div>
+    <div class="half b"><span id="posterDice" class="dice"></span></div>
+    <h1>ライアーズ<br>ダイス</h1>
+  </div>
+  <div class="wrap">
+    <button id="resume" class="btn ink" hidden>前の試合の続きから</button>
+    <button id="goPlay" class="btn blue">AIと対戦する</button>
+    <button id="goWatch" class="btn red">AI同士の対戦を見る</button>
+    <h2>ルール</h2>
+    <ol class="rules">
+      <li>2人が3個ずつ振る。見えるのは自分の出目だけ。</li>
+      <li>「5が2個以上ある」のように、2人の6個ぜんぶについて宣言する。ウソでもいい。</li>
+      <li>次の人は宣言を上げるか、ダウト。個数を増やすか、同じ個数で大きい目にすると「上げた」ことになる。</li>
+      <li>ダウトで全部を開ける。宣言が本当なら言った側、ウソならダウトした側の勝ち。</li>
+    </ol>
+    <p id="record" class="small"></p>
+    <claude-share></claude-share>
+  </div>
+</main>
+
+<main id="setup" class="screen" hidden>
+  <div class="wrap">
+    <button id="back" class="text">もどる</button>
+    <h2 id="setupTitle" class="big"></h2>
+    <div id="cards"></div>
+    <fieldset id="kind"><legend>戦う相手の中身</legend>
+      <label><input type="radio" name="kind" id="kindClaude" value="claude"><span><b>Claude</b>本物のAI。作戦の文章どおりに戦う</span></label>
+      <label><input type="radio" name="kind" id="kindProgram" value="program"><span><b>練習プログラム</b>AIではない。待ち時間なし</span></label>
+    </fieldset>
+    <fieldset id="tier"><legend>Claudeの考え方</legend>
+      <label><input type="radio" name="tier" id="tierDefault" value="default"><span><b>標準</b>作戦をよく読む</span></label>
+      <label><input type="radio" name="tier" id="tierQuick" value="quick"><span><b>速い</b>軽いモデルで待ち時間を減らす</span></label>
+    </fieldset>
+    <fieldset><legend>勝ち方</legend>
+      <label><input type="radio" name="mode" id="modeRounds" value="rounds"><span><b>2本先取</b>短め</span></label>
+      <label><input type="radio" name="mode" id="modeDice" value="dice"><span><b>サイコロが減る</b>負けると1個減り、0個で負け</span></label>
+    </fieldset>
+    <label id="assistRow" class="check"><input type="checkbox" id="assist"><span>宣言が本当である確率を見せる</span></label>
+    <p id="kindNote" class="small">Claudeの手は、このページを開いている人のClaudeの利用枠を使います。最初に許可の確認が出ます。</p>
+    <button id="start" class="btn ink">はじめる</button>
+  </div>
+</main>
+
+<main id="game" class="screen" hidden>
+  <header><button id="quit" class="text">やめる</button><b id="roundNo"></b><button id="voice" class="text" aria-pressed="false" hidden>声 オフ</button></header>
+  <section id="red" class="side r"></section>
+  <section id="mid" aria-live="polite"></section>
+  <section id="blue" class="side b"></section>
+  <section id="ctl"></section>
+</main>
+
+<script src="engine.js"></script>
+<script src="players.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

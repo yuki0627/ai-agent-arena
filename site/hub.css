@@ -1,0 +1,111 @@
+/* ゲーム一覧。ライアーズダイスの闘技場と同じ世界: 左の青い照明、右の赤い照明、その間で金の文字だけが光る */
+:root {
+  --night: #070b18; --line: #2b3657; --paper: #eef3ff; --mute: #a3b0cf;
+  --blue: #00d4ff; --red: #ff3366; --gold: #ffcf4a; --ink: #1c1204;
+  --display: "Dela Gothic One", "Noto Sans JP", "Hiragino Kaku Gothic StdN", "Yu Gothic", sans-serif;
+  --text: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --px: 0; --py: 0; /* ポインターの位置（-1〜1）。hub.js が書き換える */
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body { min-height: 100svh; background: var(--night); color: var(--paper); font: 400 16px/1.75 var(--text); overflow-x: hidden; }
+svg, img, canvas { display: block; }
+a { color: inherit; }
+h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.35; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
+
+/* ---------- 闘技場の背景 ---------- */
+.arena { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(#070b18, #111827 62%, #0a0f1f); }
+.light { position: absolute; top: -14%; width: 78vw; height: 130%; filter: blur(22px); opacity: .55; }
+.light.blue { left: -16vw; transform-origin: 20% 0; background: linear-gradient(155deg, #00d4ff, #00d4ff33 45%, transparent 72%); clip-path: polygon(16% 0, 25% 0, 100% 100%, 26% 100%); }
+.light.red { right: -16vw; transform-origin: 80% 0; background: linear-gradient(205deg, #ff3366, #ff336633 45%, transparent 72%); clip-path: polygon(84% 0, 75% 0, 0 100%, 74% 100%); }
+.floor { position: absolute; left: -60%; right: -60%; bottom: -8%; height: 52%; overflow: hidden; transform: perspective(520px) rotateX(64deg); transform-origin: 50% 100%; mask-image: linear-gradient(transparent, #000 60%); -webkit-mask-image: linear-gradient(transparent, #000 60%); }
+.floor::before { content: ""; position: absolute; inset: -90px 0 0; background: linear-gradient(90deg, #7f9be055 2px, transparent 2px) 50% 0 / 90px 90px, linear-gradient(#7f9be055 2px, transparent 2px) 50% 0 / 90px 90px; }
+
+/* ---------- 部品 ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 22px; border-radius: 10px; font: 700 1rem/1.3 var(--text); text-decoration: none; }
+.btn.gold { background: linear-gradient(#ffe891, #ffcf4a 48%, #f0a51f 52%, #ffc53a); color: var(--ink); box-shadow: 0 5px 0 #8a4f07; }
+.btn.plain { box-shadow: inset 0 0 0 2px #5b688d; }
+.btn.big { min-height: 62px; padding: 10px 38px; font: 400 1.25rem/1.3 var(--display); }
+.btn:hover, .card:hover .btn { filter: brightness(1.1); }
+.btn:active { transform: translateY(3px); }
+
+/* ---------- オープニング ---------- */
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 100svh; padding: clamp(18px, 5svh, 56px) 16px clamp(18px, 3.4svh, 36px); text-align: center; overflow: hidden; }
+.hero h1 { width: min(900px, 76svh, 100%); }
+.logo { width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 18px 26px #000c); }
+.lead, .sub { position: relative; z-index: 1; } /* ロゴの影より手前 */
+.lead { margin-top: 1.2svh; font: 400 clamp(1.15rem, 2vw, 2.1rem)/1.5 var(--display); text-shadow: 0 3px 0 #000a; }
+.sub { color: var(--gold); font-weight: 900; font-size: clamp(.98rem, 1.2vw, 1.35rem); }
+#clash { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.faceoff { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; width: min(100%, 1560px); min-height: 200px; margin: 0 0 3svh; }
+.faceoff .beast { width: min(25vw, 33svh); height: auto; }
+.beast.blue { filter: drop-shadow(0 0 34px #00d4ff77); transform: translate(calc(var(--px) * -14px), calc(var(--py) * -8px)) rotate(-3deg); }
+.beast.red { filter: drop-shadow(0 0 34px #ff336677); transform: translate(calc(var(--px) * -14px), calc(var(--py) * -8px)) rotate(3deg); }
+.podium { justify-self: center; width: min(92%, 520px); height: auto; overflow: visible; }
+.hero > .btn { position: relative; }
+
+/* ---------- 種目 ---------- */
+.events { display: grid; gap: 28px; width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 40px 0 88px; scroll-margin-top: 0; }
+.events h2 { font-size: clamp(1.6rem, 3.2vw, 2.6rem); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 28px; padding: 0; list-style: none; }
+.card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 22px; background: #0d1428; box-shadow: 0 0 0 1px #ffffff24, 0 26px 60px #0009; overflow: hidden; }
+.card.open { box-shadow: 0 0 0 3px #d9982a, 0 26px 60px #0009; }
+.card .art { overflow: hidden; background: var(--night); }
+.card .art img { width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; }
+.card .body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: clamp(18px, 2.4vw, 30px); }
+.card h3 { font-size: clamp(1.45rem, 2.4vw, 2rem); }
+.card .catch { color: var(--gold); font-weight: 900; font-size: 1.05rem; }
+.card .facts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 0; list-style: none; }
+.card .facts li { padding: 3px 12px; border-radius: 8px; background: #1b2543; font-weight: 700; font-size: .86rem; }
+.card .btn { align-self: flex-start; margin-top: auto; }
+.card .btn::after { content: ""; position: absolute; inset: 0; } /* カードのどこを押しても開く */
+.card.soon .art img { filter: saturate(.75) brightness(.85); }
+.card.open:focus-within { outline: 3px solid var(--paper); outline-offset: 4px; }
+
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; padding: 22px 16px 34px; border-top: 1px solid var(--line); background: #070b18cc; color: var(--mute); font-size: .9rem; }
+footer a { padding: 8px 0; }
+
+.lost { display: grid; gap: 18px; justify-items: start; width: min(560px, calc(100% - 32px)); margin: 18svh auto 0; padding: clamp(22px, 4vw, 40px); border: 1px solid #ffffff24; border-radius: 22px; background: #0d1428e6; }
+.lost h1 { font: 400 1.6rem/1.4 var(--display); }
+
+/* ---------- 動き。照明が青・赤の順に点き、2体が入場し、ロゴが落ちてくる ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .light.blue { animation: lamp .5s .1s steps(1) backwards, sweep-blue 11s 1.2s ease-in-out infinite alternate; }
+  .light.red { animation: lamp .5s .4s steps(1) backwards, sweep-red 13s 1.2s ease-in-out infinite alternate; }
+  .floor::before { animation: march 5s linear infinite; }
+  .faceoff .beast.blue { animation: enter-left .6s .25s cubic-bezier(.2, .9, .3, 1) backwards; }
+  .faceoff .beast.red { animation: enter-right .6s .5s cubic-bezier(.2, .9, .3, 1) backwards; }
+  .podium { animation: appear .5s .7s backwards; }
+  .hero h1 { animation: slam .42s .85s cubic-bezier(.3, 1.35, .5, 1) backwards; }
+  .shine { animation: shine 6s 1.6s ease-in-out infinite; }
+  .lead, .sub, .hero > .btn { animation: appear .5s 1.35s backwards; }
+  .card .art img { transition: transform .5s cubic-bezier(.2, .8, .3, 1); }
+  .card.open:hover .art img { transform: scale(1.05); }
+}
+@keyframes lamp { from { opacity: 0; } 60% { opacity: .25; } }
+@keyframes sweep-blue { from { transform: rotate(3deg); } to { transform: rotate(-7deg); } }
+@keyframes sweep-red { from { transform: rotate(-3deg); } to { transform: rotate(7deg); } }
+@keyframes march { to { transform: translateY(90px); } }
+@keyframes enter-left { from { translate: -70vw 0; } }
+@keyframes enter-right { from { translate: 70vw 0; } }
+@keyframes slam { from { transform: scale(2.4); opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes shine { 0% { transform: translateX(0); } 28%, 100% { transform: translateX(1800px); } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* 縦長の画面では、2体が上でにらみ合い、手前に舞台を置く。hub.js の STACKED と同じ条件 */
+@media (max-width: 640px), (max-aspect-ratio: 4/5) {
+  .hero { padding-top: 7svh; }
+  .hero h1 { width: min(100%, 760px); }
+  .lead { font-size: clamp(1.15rem, 3.4vw, 1.9rem); }
+  .sub { font-size: clamp(.98rem, 2.2vw, 1.25rem); }
+  .lead { margin-top: 3svh; }
+  .faceoff { grid-template-columns: 1fr 1fr; align-content: center; justify-items: center; gap: 0; margin: 2svh 0; }
+  .faceoff .beast { width: min(42vw, 28svh); }
+  .faceoff .beast.red { grid-column: 2; grid-row: 1; }
+  .podium { grid-column: 1 / -1; grid-row: 2; width: min(66vw, 38svh); margin-top: 1svh; }
+  .hero > .btn { width: 100%; max-width: 420px; }
+}
+@media (max-width: 640px) { .card .btn { align-self: stretch; } }
