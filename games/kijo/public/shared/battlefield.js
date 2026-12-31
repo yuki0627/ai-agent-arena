@@ -76,14 +76,14 @@ export class Battlefield {
   }
   // middle の近くで、置いても道をふさがない所。bad(p) が true の所は避ける。random は 0〜1 の乱数
   dropPlace(size, middle, random, bad = () => false) {
-    const [, , h] = size, list = [];
+    const [, , h] = size, list = [], r = (v) => Math.round(v * 1000) / 1000; // r: 画面へ送る時と同じ丸め方（battle.js の snapshot）。先に丸めておくと、画面でも同じ升目になる
     // 正面の弾を防ぐよう横向きに置く。狭くて入らない時のために、ほかの向き（turn 1）も後ろに並べておく
-    for (const turn of [0, 1]) for (let i = -8; i <= 8; i++) for (let j = -6; j <= 6; j++) { const p = { x: middle.x + i * 0.05, z: middle.z + j * 0.05 }; list.push({ ...p, yaw: (random() - 0.5) * (turn ? Math.PI : 0.9), rank: turn * 9 + Math.hypot(p.x - middle.x, (p.z - middle.z) * 1.6) + random() * 0.12 }); }
+    for (const turn of [0, 1]) for (let i = -8; i <= 8; i++) for (let j = -6; j <= 6; j++) { const p = { x: r(middle.x + i * 0.05), z: r(middle.z + j * 0.05) }; list.push({ ...p, yaw: r((random() - 0.5) * (turn ? Math.PI : 0.9)), rank: turn * 9 + Math.hypot(p.x - middle.x, (p.z - middle.z) * 1.6) + random() * 0.12 }); }
     const before = this.area; let tries = 0;
     for (const { x, z, yaw } of list.sort((a, b) => a.rank - b.rank)) {
       if (bad({ x, z })) continue;
       const cells = this.dropCells(x, z, yaw, size);
-      if (!cells.length || cells.some((k) => !this.play[k] || this.H[k] > 0.02)) continue;
+      if (!cells.length || cells.some((k) => !this.play[k] || this.H[k] > 0.02 || this.walls.some((w) => w.cells.includes(k)))) continue; // 置いたばかりの土のうは、まだ高さに出ない
       if (++tries > 6) return null;
       for (const k of cells) this.H[k] = h; // 歩ける広さだけを、置いた形で数え直して、すぐ戻す
       this.findWalkable(); const open = this.area > (before - cells.length * 3) * 0.95; // 周りの1升ぶんは、体が入らないので歩けなくなる

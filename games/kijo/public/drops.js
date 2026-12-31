@@ -63,6 +63,7 @@ export class Drops {
       if (left) { if (q.down) { q.down = q.still = false; changed = true; } q.at = now + left; } else if (!q.down) { q.down = true; q.at = Math.min(q.at, now); changed = true; }
     }
     for (const [id, q] of this.items) if (!seen.has(id)) { this.remove(q); this.items.delete(id); changed ||= q.down; }
+    const coming = [...this.items.values()].filter((q) => !q.down).flatMap((q) => q.cells); s.field.kept = coming.length ? coming : null; // サーバーと同じく、落ちてくる所には土のうを置けない（battle.js の drop）
     if (changed) { s.field.drops = [...this.items.values()].filter((q) => q.down); s.field.remap(); s.plan = null; }
   }
 
@@ -100,5 +101,5 @@ export class Drops {
   tidy(at, r) { for (const q of this.items.values()) if (Math.hypot(q.x - at.x, q.z - at.z) < r + q.size[0] / 2) q.away = true; }
 
   remove(q) { q.root.removeFromParent(); for (const m of [q.shade, q.line]) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } for (const m of q.root.children) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } }
-  clear() { for (const q of this.items.values()) this.remove(q); this.items.clear(); this.stage.field.drops = []; }
+  clear() { for (const q of this.items.values()) this.remove(q); this.items.clear(); this.stage.field.drops = []; this.stage.field.kept = null; }
 }

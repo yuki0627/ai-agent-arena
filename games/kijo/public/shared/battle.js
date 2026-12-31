@@ -398,7 +398,9 @@ export class Battle {
         Object.assign(u, { x: p.x, z: p.z, y: f.floor(p.x, p.z), peek: null, phase: 0, wait: 0.5 });
         if (u.state !== "move") u.home = { ...p };
       } else if (this.team[u.side].aim?.shooter === u && !f.ok(this.team[u.side].aim.place.x, this.team[u.side].aim.place.z)) this.endAim(u.side);
+      const { job } = u; // 道を選び直しても、土のうを積む仕事は続ける
       if (u.state === "move" && !this.moveUnit(u, u.home)) { u.state = "hold"; u.path = null; u.home = { ...(f.near(u.x, u.z) ?? u) }; }
+      u.job = job;
       if (u.peek && !f.ok(u.peek.x, u.peek.z)) { u.peek = null; u.phase = 0; }
     }
     this.settle(); this.emit("landed", d.id, d.kind, pushed);

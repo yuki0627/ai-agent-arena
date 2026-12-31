@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
+import { Fans, SEEN } from "../src/fans.js";
+import { DROP } from "../public/shared/rules.js";
 
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
 const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
@@ -82,6 +84,39 @@ test("続けて次の試合を始めても、前の試合の発表は抜けず�
   await room.post("spectator", "start"); await run(room, () => room.obj.room.phase === "over");
   await room.post("spectator", "rematch"); await settle();
   assert.deepEqual(crowd.asked.filter(([m]) => m === "show" || m === "ask").map(([m, x]) => `${m} ${x.id ?? x}`), ["ask fan-1", "ask win-1", "show fan-1", "show win-1", "ask fan-2"]);
+});
+
+// 観客席の返事が遅い時。hold に書いた頼みごとは、free() するまで返ってこない
+function slowSeats(hold = "") {
+  const asked = [], gate = [], out = { ask: { here: 2, total: 2 }, close: { total: 2, counts: { sugar: 2 }, top: ["sugar"], people: [] } }, slow = { hold };
+  const fans = new Fans({ CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { const id = `${m} ${a[0]?.id ?? a[0]}`; asked.push(id); if (id === slow.hold) await new Promise((go) => gate.push(go)); return out[m] ?? {}; } }) } }, "x".repeat(22));
+  return { fans, asked, slow, free: async () => { slow.hold = ""; gate.splice(0).forEach((go) => go()); await settle(); } };
+}
+const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
+
+test("次の試合へ進んだら、順番を待っていた前の試合の投票と予想は開かない", async (t) => {
+  clock(t);
+  const { fans, asked, free } = slowSeats("tell slow"), told = []; fans.run(() => fans.crowd.tell("slow")); await settle();
+  fans.guess(1); mock.timers.tick(SEEN); fans.vote(1, 1, [], () => told.push("begin"), (x) => told.push(x)); fans.settle(); fans.ask(2); await free(); await pass(12000);
+  assert.deepEqual(asked.filter((x) => /drop-1|win-1/.test(x) && !x.startsWith("clear")), []); assert.deepEqual(told.filter(Boolean), []);
+});
+
+test("前の試合の投票の返事が、次の試合が始まってから届いても、新しい投票を片付けず、前の結果も出さない", async (t) => {
+  clock(t);
+  for (const late of ["ask drop-1-1", "close drop-1-1"]) {
+    const { fans, asked, free } = slowSeats(late), old = [], now = []; fans.vote(1, 1, [], () => old.push("begin"), (x) => old.push(x)); await settle(); if (late.startsWith("close")) await pass(DROP.vote * 1000 + 300);
+    fans.settle(); fans.vote(2, 1, [], () => now.push("begin"), (x) => (now.push(x), true)); old.length = 0; await free(); assert.deepEqual(now, ["begin"]); const from = asked.length;
+    await pass(DROP.vote * 1000 - 100); assert.deepEqual(asked.slice(from), [], `${late}: 新しい投票の間に、前の試合の片付けが割り込まない`); assert.deepEqual(old, []);
+    await pass(SEEN + 2500); assert.deepEqual(asked.slice(from), ["close drop-2-1", "show drop-2-1", "clear drop-2-1"]); assert.deepEqual(now, ["begin", "sugar"]);
+  }
+  const { fans, asked, free } = slowSeats("close win-1"); fans.guess(1); await pass(SEEN + 9500); assert.ok(asked.includes("close win-1")); fans.settle(); fans.vote(2, 1, [], () => {}, () => true); await free(); const from = asked.length;
+  await pass(5000); assert.deepEqual(asked.slice(from), [], "前の試合の予想の片付けが、新しい投票を消さない");
+});
+
+test("落とさなかった時は、投票の結果をスマホに出さない", async (t) => {
+  clock(t);
+  const { fans, asked } = slowSeats(); fans.vote(1, 1, [], () => {}, () => false); await pass(DROP.vote * 1000 + SEEN + 2500);
+  assert.deepEqual(asked, ["ask drop-1-1", "close drop-1-1", "clear drop-1-1"]);
 });
 
 test("仕掛けがオフの時と、観客席がない時・落ちている時は、推しなしで最後まで戦う", async (t) => {

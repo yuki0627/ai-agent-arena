@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { Battle } from "../public/shared/battle.js";
-import { cellIndex, dist } from "../public/shared/battlefield.js";
+import { Battlefield, cellIndex, dist } from "../public/shared/battlefield.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DESKS } from "../public/shared/desks.js";
 import { SAMPLES, planFromWords } from "../public/shared/plan.js";
@@ -51,18 +51,18 @@ test("動き回っている試合の途中で2回落としても、最後まで�
 
 /* ---------- 部屋と観客席のつなぎ ---------- */
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
-// 1試合を最後まで進める。counts は投票の結果、here は見ている人数。down なら、投票だけ失敗する
-async function match(t, { counts = {}, here = 3, down = false, tricks = { drop: true, fan: false } } = {}) {
+// 1試合を最後まで進める。counts は投票の結果、here は見ている人数。down なら、投票だけ失敗する。each は、0.1秒進めるたびに呼ぶ
+async function match(t, { counts = {}, here = 3, down = false, tricks = { drop: true, fan: false }, each = () => {} } = {}) {
   mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) });
   try {
     const asked = [], answer = { setup: () => ({ screen: "s".repeat(22) }), ask: (q) => { if (down && !q.stay) throw new Error("down"); return { here, total: here }; }, close: () => { const left = asked.findLast(([m, q]) => m === "ask" && !q.stay)[1].options.map((o) => o.id).filter((k) => counts[k]); return { total: here, counts, top: left.filter((k) => counts[k] === Math.max(...left.map((x) => counts[x]))), people: [] }; } };
     const env = { CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { asked.push([m, ...a]); return (answer[m] ?? (() => ({})))(...a); } }) } };
     const camp = { kind: "ai", strategy: "守る" }, room = await makeRoom(makeServer(env), { blue: camp, orange: camp, tricks }), wide = await room.join("spectator"), man = await room.join("blue"); await settle();
     await room.post("spectator", "start"); const kept = room.obj.battle;
-    for (let i = 0; i < 4000 && room.obj.battle; i++) { mock.timers.tick(100); if (i % 5 === 0) await settle(); }
+    for (let i = 0; i < 4000 && room.obj.battle; i++) { await each(room, wide, man, i); mock.timers.tick(100); if (i % 5 === 0) await settle(); }
     assert.equal(room.obj.room.phase, "over"); await settle();
     const events = (who) => who.received.filter((m) => m.type === "frame").flatMap((m) => m.events);
-    return { votes: asked.filter(([m, q]) => m === "ask" && !q.stay).map(([, q]) => q), stays: asked.filter(([m, q]) => m === "ask" && q.stay).length, events: events(wide), player: events(man), drops: kept.field.drops };
+    return { asked, votes: asked.filter(([m, q]) => m === "ask" && !q.stay).map(([, q]) => q), stays: asked.filter(([m, q]) => m === "ask" && q.stay).length, events: events(wide), player: events(man), drops: kept.field.drops };
   } finally { mock.timers.reset(); }
 }
 
@@ -81,4 +81,55 @@ test("部屋: オフ・だれも答えない・だれも見ていない・観客
   assert.equal((await match(t, { tricks: { drop: false, fan: false } })).votes.length, 0);
   for (const how of [{ counts: {} }, { here: 0, counts: { sugar: 1 } }, { down: true }]) { const r = await match(t, how); assert.equal(r.drops.length, 0); assert.ok(!r.events.some(([n]) => n === "shadow")); }
   const quiet = await match(t, { here: 0 }); assert.ok(!quiet.events.some(([n]) => n === "vote"), "だれも見ていなければ、投票の知らせも出さない");
+});
+
+test("部屋: 観戦の画面が全部閉じている間は、聞かず、投票の途中で閉じたら、物も落とさない。開き直すと、また聞く", async (t) => {
+  const shadow = (r) => r.player.filter(([n]) => n === "shadow").length, counts = { sugar: 2 }, voting = (man) => man.received.some((m) => m.type === "frame" && m.events.some(([n]) => n === "vote"));
+  const gone = await match(t, { counts, each: (room, wide, man, i) => i === 0 && wide.leave() }); assert.deepEqual([gone.votes.length, shadow(gone)], [0, 0], "始まってすぐ閉じた");
+  let left = false; const cut = await match(t, { counts, each: (room, wide, man) => { if (!left && voting(man)) { left = true; return wide.leave(); } } });
+  assert.ok(left); assert.deepEqual([cut.votes.length, shadow(cut)], [1, 0], "投票の途中で閉じた"); assert.ok(cut.asked.some(([m, id]) => m === "clear" && id === cut.votes[0].id), "スマホの投票も片付ける");
+  let at = 0; const back = await match(t, { counts, each: async (room, wide, man, i) => { if (!at && voting(man)) { at = i; await wide.leave(); } else if (at && i === at + 20) await room.join("spectator"); } });
+  assert.ok(back.votes.length >= 2 && shadow(back) >= 1, `${back.votes.length}回聞いて、${shadow(back)}個落ちた`); assert.equal(new Set(back.votes.map((v) => v.id)).size, back.votes.length);
+});
+
+/* ---------- 端末（public/drops.js）とそろえる ---------- */
+// 絵を描く所だけを代用品にした、端末の側
+async function phone(desk) {
+  const pen = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => {}), set: () => true }); globalThis.document ??= { createElement: () => ({ getContext: () => pen }) };
+  const { Drops } = await import("../public/drops.js"), { Scene } = await import("../public/vendor/three.module.min.js"), stage = { field: new Battlefield(desk), scene: new Scene(), plan: 1 }; return { field: stage.field, drops: new Drops(stage) };
+}
+
+test("端末: 影が出ている間は、サーバーと同じ所に土のうを置けない。落ちた後・消えた後も、サーバーと同じ", async () => {
+  const b = new Battle({ seed: 3 }), { field, drops } = await phone(b.field.desk), see = () => { const f = b.snapshot(); drops.set(f.drops, f.t); }; b.step(); see(); assert.ok(b.drop("eraser")); const { x, z } = b.falling;
+  const lines = Array.from({ length: 200 }, (_, i) => { const a = i * 0.7, r = (i % 20) * 0.012, c = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r }; return [{ x: c.x - Math.cos(i) * 0.08, z: c.z - Math.sin(i) * 0.08 }, { x: c.x + Math.cos(i) * 0.08, z: c.z + Math.sin(i) * 0.08 }]; });
+  const same = (when) => { see(); assert.deepEqual(lines.map(([p, q]) => !!field.wallCells(p, q)), lines.map(([p, q]) => !!b.field.wallCells(p, q)), when); };
+  assert.ok(lines.some(([p, q]) => !b.field.wallCells(p, q)) && lines.some(([p, q]) => b.field.wallCells(p, q))); same("影が出ている間"); wait(b, DROP.warn + 0.1); assert.equal(b.field.drops.length, 1); same("落ちた後");
+  drops.set([], 0); assert.equal(field.kept, null); drops.clear(); assert.equal(field.kept, null);
+});
+
+test("端末: 送られてきた場所と向きから、サーバーと同じ升目になる", () => {
+  for (const desk of Object.keys(DESKS)) for (const kind of Object.keys(DROP.things)) for (let seed = 1; seed <= 25; seed++) {
+    const b = new Battle({ seed, desk }); if (!b.drop(kind)) continue; const [, , x, z, yaw] = b.snapshot().drops[0];
+    assert.deepEqual(b.field.dropCells(x, z, yaw, DROP.things[kind].size), b.falling.cells, `${desk} ${kind} ${seed}`);
+  }
+});
+
+test("置いたばかりで、まだ積み上がっていない土のうの上には、落とさない", () => {
+  let near = 0;
+  for (const desk of Object.keys(DESKS)) for (let seed = 1; seed <= 12; seed++) {
+    const a = new Battle({ seed, desk }), b = new Battle({ seed, desk }); if (!a.drop("eraser")) continue; const { x, z } = a.falling, wall = b.field.addWall({ x: x - 0.08, z }, { x: x + 0.08, z }, "blue"); if (!wall) continue;
+    near++; if (b.drop("eraser")) assert.ok(!b.falling.cells.some((k) => wall.cells.includes(k)), `${desk} ${seed}`);
+  }
+  assert.ok(near > 10, `${near}`);
+});
+
+test("物が落ちても、離れた所で土のうを作りに向かっている兵士は、そのまま積みに行く", () => {
+  let kept = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const b = new Battle({ seed }); b.hurt = () => {}; b.step(); assert.ok(b.drop("sugar")); wait(b, DROP.warn - 0.5);
+    const u = b.alive("blue")[seed % 5], at = b.field.near(u.x, u.z - 0.3, 0.2); if (!at || !b.order("blue", { type: "wall", ax: at.x - 0.09, az: at.z, bx: at.x + 0.09, bz: at.z }).ok) continue;
+    const [wall] = b.field.walls, worker = b.units.find((v) => v.job === wall); if (worker.state !== "move") continue;
+    b.falling.at = b.time; b.land(); assert.equal(worker.job, wall, `${seed}: やめてしまった`); wait(b, 8); assert.ok(wall.hp > 60, `${seed}: ${wall.hp}`); kept++;
+  }
+  assert.ok(kept > 4, `${kept}`);
 });

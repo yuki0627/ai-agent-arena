@@ -384,12 +384,13 @@ export class KijoRoom extends DurableObject {
   // しばらくだれも倒れない時、机に落とす物を観客に聞く（仕掛け）。だれも見ていない・答えない時は、何も起こさず、また後で聞く
   askDrop(b) {
     const v = this.vote;
-    if (!this.tricks.drop || !this.room.seat || this.picking || v.open || b.result || b.falling || v.made >= DROP.times) return;
+    if (!this.tricks.drop || !this.room.seat || !this.sockets("spectator").length || this.picking || v.open || b.result || b.falling || v.made >= DROP.times) return;
     if (b.time - Math.max(b.quietFrom, v.at) < DROP.quiet || RULES.timeLimit - b.time < DROP.last) return;
     v.open = true;
     this.ctx.waitUntil(this.crew.vote(this.room.matchNo, ++v.asked, b.field.drops.map((d) => d.kind), () => { if (this.battle === b) b.emit("vote", 0, DROP.vote); }, (kind) => {
       v.open = false; v.at = b.time;
-      if (kind && this.battle === b && b.drop(kind)) v.made++;
+      if (!kind || this.battle !== b || !this.sockets("spectator").length || !b.drop(kind)) return false;
+      v.made++; return true;
     }).then(() => { if (!this.crew.voted) v.open = false; }));
   }
 
@@ -555,6 +556,8 @@ export class KijoRoom extends DurableObject {
   async leave(ws) {
     try { ws.close(1000); } catch { /* すでに閉じている */ }
     if (!this.room) return;
+    // 観戦の画面が全部閉じたら、机に落とす物の投票をやめる。会場の画面に影が出ないのに、試合にだけ物が落ちるのを防ぐ
+    if (this.battle && this.vote.open && !this.sockets("spectator").length) { Object.assign(this.vote, { open: false, at: this.battle.time }); this.crew.putAway(); }
     if (this.allSet()) await this.beginIfSet(); else this.broadcast();
   }
 }
