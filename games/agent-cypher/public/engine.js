@@ -5,8 +5,8 @@ import { STANDARD } from "./rules.js";
 
 export const TICK = 20; // 1秒の刻み
 export const RULE = {
-  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25,
-  MISSILES: 3, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
+  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
+  MISSILES: 3, HIDE_SECONDS: 15, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
@@ -36,8 +36,11 @@ export function random(seed) { // mulberry32
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-export function zoneRadius(seconds) {
-  const p = Math.min(1, Math.max(0, (seconds - RULE.ZONE_START) / (RULE.ZONE_STOP - RULE.ZONE_START)));
+// 観客の差し入れ。その1戦だけ、ルールの数字を変える。4機とも同じ条件で戦う
+export const GIFTS = { heal: { ITEM_HEAL: 60 }, zone: { ZONE_START: 12, ZONE_STOP: 57 }, items: { ITEM_AT: [10, 20, 30, 40, 50, 60, 70, 80] } };
+export const ruleOf = (gift) => (Object.hasOwn(GIFTS, gift ?? "") ? { ...RULE, ...GIFTS[gift] } : RULE);
+export function zoneRadius(seconds, rule = RULE) {
+  const p = Math.min(1, Math.max(0, (seconds - rule.ZONE_START) / (rule.ZONE_STOP - rule.ZONE_START)));
   return TUNE.zoneFrom + (TUNE.zoneTo - TUNE.zoneFrom) * p;
 }
 
@@ -119,7 +122,7 @@ function look(s, b) {
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
-    t, tick: s.tick, r, zone: zoneRadius(t), foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
+    t, tick: s.tick, r, zone: zoneRadius(t, s.rule), shrinks: t >= (s.rule ?? RULE).ZONE_START, foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
     hp: Math.ceil(b.hp / 100), energy: (b.energy / b.d.energy) * 100, hurt: s.tick - b.hurtAt <= TICK,
   };
 }
@@ -141,6 +144,7 @@ const TEST = {
   overheated: (b) => b.jam > 0,
   missile_left: (b) => b.ammo > 0,
   under_fire: (b, v) => v.hurt, incoming: (b, v) => v.incoming,
+  zone_shrinks: (b, v) => v.shrinks,
   time_after: (b, v, n) => v.t > n, time_before: (b, v, n) => v.t <= n,
   alive_at_most: (b, v, n) => v.alive <= n,
 };
@@ -204,7 +208,8 @@ const PLAN = {
   dash_in: (b, v, e) => (e && e.d > 3 && canDash(b, v) ? { dash: go(b, e), at: e } : null),
   approach: (b, v, e) => (e ? { go: e.d > 2.6 ? go(b, e) : STOP, at: e } : null),
   retreat: (b, v, e) => (e ? { go: backward(b, e, v), at: e } : null),
-  hide: (b, v, e) => { const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
+  // 隠れられるのは、1戦で合計 HIDE_SECONDS 秒まで。上限が無いと、隠れ続けて弱った最後の1機だけを倒す作戦が、4機の戦いで8割以上勝ってしまう
+  hide: (b, v, e) => { if ((b.hid ?? 0) >= RULE.HIDE_SECONDS * TICK) return null; const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
   search: (b, v, e, r, rnd) => {
     if (e) return null; // 見つけたら、次の行へ
     const m = recent(b, v);
@@ -250,8 +255,8 @@ function blowTo(b, e, zone) {
 
 /* ---------- 1戦 ---------- */
 // fighters: 4機ぶんの { stats, rules, slot }。slot は出発位置 0〜3（省くと並び順）
-export function simulate(fighters, seed) {
-  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, f.slot ?? i)), shots: [], item: false };
+export function simulate(fighters, seed, gift = null) {
+  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, f.slot ?? i)), shots: [], item: false, rule: ruleOf(gift) };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
   let nextId = 1;
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
@@ -264,7 +269,7 @@ export function simulate(fighters, seed) {
   while (s.tick < last) {
     s.tick++;
     const now = s.tick, hits = [];
-    if (RULE.ITEM_AT.includes(now / TICK) && !s.item) { s.item = true; add("item"); }
+    if (s.rule.ITEM_AT.includes(now / TICK) && !s.item) { s.item = true; add("item"); }
 
     // 1. 全機が同じ瞬間の様子を見て、行動を決める（0.1秒ごと）
     if (now % 2 === 1) {
@@ -275,10 +280,11 @@ export function simulate(fighters, seed) {
     // 2. 全機が動く
     for (const b of alive()) {
       const p = plans[b.i];
+      if (p.act === "hide") b.hid = (b.hid ?? 0) + 1;
       b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
       if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
-        add("dash", { by: b.i });
+        add("dash", { by: b.i, row: b.row });
       }
       let wx = 0, wy = 0, grip = 0.32;
       b.dodge = b.dash > 0; // この瞬間にダッシュで動いた機体は、最後の一歩まで攻撃をよける
@@ -298,18 +304,18 @@ export function simulate(fighters, seed) {
       if (b.swing) { // 振りかぶった後、当たる距離に残っていれば命中
         if (--b.swing === 0) {
           const e = s.bots[b.prey], ok = e.outAt === null && !e.dodge && gap(b, e) <= T.melee.range + 0.4 && clear(b, e);
-          if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false });
+          if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false, row: b.swingRow });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
-        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
+        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
         const gun = p.fire === "gun" && now >= b.gunAt, missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
           const w = gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
           const u = unit(p.at.x + p.at.vx * lead - b.x, p.at.y + p.at.vy * lead - b.y), j = gun ? (rnd() + rnd() - 1) * T.gun.spread : 0, d = unit(u.x - u.y * j, u.y + u.x * j);
-          const m = { id: nextId++, kind: p.fire, by: b.i, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
+          const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
           s.shots.push(m); b.firedAt = now; b.heat += w.heat;
           if (gun) b.gunAt = now + sec(w.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
-          m.log = { id: m.id, kind: m.kind, by: b.i, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
+          m.log = { id: m.id, kind: m.kind, by: b.i, row: b.row, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
           add("shot", { shot: m.log });
           if (b.heat >= RULE.HEAT_MAX) { b.heat = RULE.HEAT_MAX; b.jam = sec(RULE.OVERHEAT_SECONDS); add("overheat", { by: b.i }); }
         }
@@ -322,10 +328,10 @@ export function simulate(fighters, seed) {
     for (const e of new Set(landed.map(([, to]) => to))) {
       const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, strong = chain < T.melee.chain ? null : by[by.length > 1 ? Math.floor(rnd() * by.length) : 0];
       for (const b of by) {
-        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", blow });
-        pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
+        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
+        pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
         if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
-        add("swing", { by: b.i, to: e.i, hit: true, ...(blow && { blow }) });
+        add("swing", { by: b.i, to: e.i, hit: true, row: b.swingRow, ...(blow && { blow }) });
       }
       e.chain = strong ? 0 : chain; e.chainAt = now;
     }
@@ -355,7 +361,7 @@ export function simulate(fighters, seed) {
       const done = best || wall !== null || now >= m.ends, k = best || wall !== null ? at : 1;
       m.x += (nx - m.x) * k; m.y += (ny - m.y) * k;
       if (m.log.path && (now % 2 === 0 || done)) m.log.path.push(now, r2(m.x), r2(m.y));
-      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind });
+      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind, row: m.row });
       if (done) Object.assign(m.log, { end: now, ex: r2(m.x), ey: r2(m.y), hit: best ? best.i : wall !== null ? "wall" : null });
       return !done;
     });
@@ -363,21 +369,26 @@ export function simulate(fighters, seed) {
     // 5. 同じ瞬間の攻撃をすべて反映 → 円の外のダメージ → 生き残りの確認
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
-      if (len(b.x, b.y) > zoneRadius(now / TICK)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row }); }
+      if (len(b.x, b.y) > zoneRadius(now / TICK, s.rule)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null }); } // row は倒れた側の行、how は倒した側が攻撃を始めた時の行
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
       const near = alive().filter((b) => len(b.x, b.y) <= T.itemReach), low = Math.min(...near.map((b) => b.hp)), ties = near.filter((b) => b.hp === low);
-      if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }
+      if (ties.length) { const b = ties.length > 1 ? ties[Math.floor(rnd() * ties.length)] : ties[0], from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + s.rule.ITEM_HEAL * 100); s.item = false; add("heal", { who: b.i, amount: Math.round((b.hp - from) / 100) }); }
     }
     const left = alive().length;
+    // 7. 敵を倒した機体は回復する。戦わずに逃げ続けるのが一番強い、とならないように。最後の1機を決めた一撃では回復しない（残りHPの見え方を変えないため）
+    if (left > 1) for (const e of s.bots) {
+      const b = e.outAt === now && e.ko ? s.bots[e.ko.by] : null; if (!b || b.outAt !== null) continue;
+      const from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.KILL_HEAL * 100); if (b.hp > from) add("spoil", { who: b.i, amount: Math.round((b.hp - from) / 100) });
+    }
     if (now % 2 === 0 || left <= 1) snap();
     if (left <= 1) break;
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];
@@ -396,8 +407,8 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     for (const h of mine) { h.share = Math.floor((real * h.dmg) / sum); rest -= h.share; }
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
-    for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
-    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind }; s.bots[winner.by].kills++; }
+    for (const h of mine) { const from = s.bots[h.by]; from.damage += h.share; if (h.row >= 0) { from.dealt ??= []; from.dealt[h.row] = (from.dealt[h.row] ?? 0) + h.share; } add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10, ...(h.blow && { blow: true }) }); }
+    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind, row: winner.row }; s.bots[winner.by].kills++; }
   }
 }
 
