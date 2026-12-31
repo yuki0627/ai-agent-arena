@@ -14,7 +14,7 @@ const mine = (v, id) => (v.me?.id === id ? " mine" : "");
 export function resultTable(v) {
   return h("ol", { class: "result" }, v.match.rows.map((r) => {
     const e = who(v, r.id);
-    return h("li", { class: `r${r.rank}${mine(v, r.id)}${r.dq ? " dq" : ""}`, vars: { c: colorOf(v, r.id) } }, h("b", { class: "place" }, r.rank), robot(e.type, colorOf(v, r.id), r.outAt === null ? 0 : 3),
+    return h("li", { class: `r${r.rank}${mine(v, r.id)}${r.dq ? " dq" : ""}`, vars: { c: colorOf(v, r.id) } }, h("b", { class: "place" }, r.rank), robot(e.type, colorOf(v, r.id), r.outAt === null || (r.rank === 1 && !r.dq) ? 0 : 3),
       h("div", { class: "who" }, h("strong", {}, e.name), h("small", {}, `${typeName(e.type)}　${r.dq ? "反則" : r.outAt === null ? `生存 HP${r.hp}` : `${(r.outAt / 20).toFixed(1)}秒で脱落`}`), e.plan && h("q", {}, e.plan.text)),
       h("dl", {}, h("div", {}, h("dt", {}, "撃破"), h("dd", {}, r.kills)), h("div", {}, h("dt", {}, "与ダメージ"), h("dd", {}, r.damage)), v.cup && h("div", { class: "pt" }, h("dt", {}, "順位点"), h("dd", {}, r.points))),
       r.drawn && h("em", {}, "抽選で決定"));
@@ -32,19 +32,28 @@ export const lineup = (v, ids = v.match.players) => h("div", { class: "lineup st
 
 export function tableView(v) {
   const c = v.cup, t = c.table;
-  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], 1), h("p", { class: "note" }, "1位は準決勝へ。2位は、全5組の2位のうち成績の良い3人が準決勝へ進みます。")];
+  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], 1), h("p", { class: "note" }, `1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
   if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
   if (t.kind === "finalists") return [h("h2", {}, "決勝へ進む4人"), lineup(v, c.finalists), h("div", { class: "two" }, c.semi.map((s, i) => h("section", {}, h("h3", {}, `準決勝 ${LETTER[i]}組`), standings(v, s.rows, 2))))];
   return [];
 }
 // 表彰。優勝者と、決勝3戦の合計点は、ここで初めて見せる。練習機が優勝した時は、人の中の最高順位もたたえる
-export function championView(v) {
+// 予想の名人 → 人気賞 → 優勝の順に、実況に合わせて出す。後から開いた画面では、もう発表した物は最初から見える
+export function championView(v, now) {
   const c = v.cup, e = who(v, c.champion), fav = c.favorites, best = e.bot ? bestPerson(v) : null, prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x);
-  return h("div", { class: "champion" }, !calm() && h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
-    robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text),
-    h("div", { class: "prizes" }, best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)), prize("人気賞", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"),
-      c.seers && prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.ids.length > 3 ? `ほか${c.seers.ids.length - 3}人　` : ""}${c.seers.count}戦的中`)),
-    h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, c.final, 1)));
+  const view = h("div", { class: "champion" }), wait = (key) => (c.award?.[key] ?? 0) - now(), at = (key, el) => { if (el && wait(key) > 0) { el.classList.add("hush"); setTimeout(() => { el.classList.remove("hush"); el.classList.add("told"); if (view.isConnected) play(key === "champion" ? "champion" : "reveal"); }, wait(key)); } return el; };
+  const crown = h("div", { class: "crown" }, !calm() &&h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
+    robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text), best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)));
+  const finals = h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, c.final, 1)), teaser = wait("champion") > 0 && h("p", { class: "teaser" }, wait("drum") > 0 ? "表彰" : "優勝は？"); if (teaser) { setTimeout(() => { teaser.textContent = "優勝は？"; }, wait("drum")); setTimeout(() => teaser.remove(), wait("champion")); }
+  view.append(...[teaser, at("champion", crown), h("div", { class: "prizes" },
+    c.seers && at("seers", prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.ids.length > 3 ? `ほか${c.seers.ids.length - 3}人　` : ""}${c.seers.count}戦的中`)),
+    at("favorite", prize("人気賞", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"))), at("champion", finals)].filter(Boolean));
+  return view;
+}
+// 投票の手がかり。その機体が、準決勝までに何をしたか
+export function feat(v, id) {
+  const c = v.cup, all = [...c.qual, ...c.semi.map((s) => s.rows)].flat().filter((r) => r.id === id), kills = all.reduce((n, r) => n + r.kills, 0), damage = all.reduce((n, r) => n + r.damage, 0);
+  return `${c.finalists?.includes(id) ? "決勝進出　" : all.length > 1 ? "準決勝進出　" : ""}${kills ? `${kills}機を撃破` : `与ダメージ${damage}`}`;
 }
 function bestPerson(v) {
   const c = v.cup, person = (id) => !who(v, id).bot, final = c.final.find((r) => person(r.id));
@@ -73,6 +82,7 @@ export function advice(row, used) {
 export function guessBox(v, send) {
   const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
   const mine = v.me.guess;
+  if (v.phase === "battle" && mine) return h("p", { class: "callout picked", vars: { c: colorOf(v, mine) } }, `あなたの予想　${who(v, mine).name}`);
   if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine && !v.match.rows[0].dq ? [h("span", {}, "予想が当たり！"), h("small", {}, `これまで${v.me.hits}戦的中`)] : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
   return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));
 }

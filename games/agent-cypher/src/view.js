@@ -1,7 +1,7 @@
 // 役割ごとに、見せてよいものだけを組み立てる。作戦を守る境目はここ。
 //   作戦の文と行動の一覧は、本人と、本人が公開に同意した時にだけ出す。
 //   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
-import { guessHits, guessMatch, matchLabel, qualifiers, scored, stageMatches, totals, favorites, STAGE } from "./cup.js";
+import { guessHits, guessMatch, matchLabel, qualifiers, scored, seers, stageMatches, totals, favorites, STAGE } from "./cup.js";
 
 const planIsOpen = (r, id) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id);
 
@@ -24,10 +24,7 @@ function cupView(r) {
   // 優勝者と合計点は、表彰まで画面へ送らない。最後の戦いの結果の画面では、その戦いの順位だけを出す
   if (r.phase === "vote" || (r.phase === "result" && c.at === 14)) v.final = [];
   if (r.phase === "vote") v.voted = Object.keys(c.votes).length;
-  if (r.phase === "champion") {
-    const hits = guessHits(c), top = Math.max(0, ...Object.values(hits));
-    Object.assign(v, { champion: c.champion, favorites: favorites(c.votes), seers: top ? { count: top, ids: Object.keys(hits).filter((id) => hits[id] === top) } : null });
-  }
+  if (r.phase === "champion") Object.assign(v, { champion: c.champion, favorites: favorites(c.votes), seers: seers(c), award: r.award }); // award は、それぞれを発表する時刻
   const open = guessMatch(c, r.phase, r.editing), m = open ?? (["battle", "result"].includes(r.phase) ? c.matches[c.at] : null);
   if (m) { // 誰が誰を選んだかは、本人にしか見せない。みんなには、それぞれ何人が選んだかだけ
     const picks = Object.values(m.guesses ?? {}), players = r.phase === "edit" ? r.editing : m.players; v.guess = { open: !!open, players, count: Object.fromEntries(players.map((id) => [id, picks.filter((x) => x === id).length])) };

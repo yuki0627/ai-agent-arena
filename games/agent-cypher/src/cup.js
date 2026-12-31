@@ -102,6 +102,9 @@ export function guessHits(cup) {
   return hits;
 }
 
+// 一番多く当てた人。誰も当てていなければ null
+export function seers(cup) { const hits = guessHits(cup), count = Math.max(0, ...Object.values(hits)); return count ? { count, ids: Object.keys(hits).filter((id) => hits[id] === count) } : null; }
+
 // 人気賞。最多得票、同票なら共同受賞
 export function favorites(votes) {
   const count = {}; for (const id of Object.values(votes)) count[id] = (count[id] ?? 0) + 1;

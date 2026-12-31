@@ -1,43 +1,33 @@
-// 効果音と曲。音の一覧は ../sfx.json、音のファイルは sfx/、対戦中にいつ鳴らすかは track.js、曲は music.js。
-// 鳴らす・音量・入切は、3つのゲーム共通の部品（/sfx.js）が受け持つ。声の間に下げるのも、共通の部品がする。
-import { createSfx } from "/sfx.js";
+// 音。声・効果音・BGM の入切と音量は、3つのゲーム共通の「音」のパネル（/sound.js）が受け持つ。
+// 効果音の一覧は ../sfx.json、ファイルは sfx/、対戦中にいつ鳴らすかは track.js。声は ElevenLabs で、作れない時や遅い時は、その文だけブラウザの声になる。
+import { createSound } from "/sound.js";
 import { BASE } from "./base.js";
-import { createMusic } from "./music.js";
-import { h } from "./util.js";
 
-// 名前: [続けて鳴らす最短の間隔（ミリ秒）, 同時に鳴る数, 長さ（ミリ秒）]。書いていない音は OTHER。撃ち合いで音が埋まらないようにする
-const EACH = { gun: [90, 2, 180], "gun-heavy": [90, 2, 220], hit: [100, 2, 150], wall: [140, 1, 150], dash: [120, 2, 300], whiff: [150, 1, 300], burn: [250, 1, 400] }, OTHER = [130, 2, 1200];
-const SCENE = { draw: "reveal", table: "reveal", result: "result", edit: "bell", vote: "bell", champion: "champion" }; // 場面が変わった時の音
-const MUSIC = { battle: "battle", champion: null }; // 書いていない場面は lobby
+const SCENE = { draw: "reveal", table: "reveal", result: "result", edit: "bell", vote: "bell", champion: "bell" }; // 場面が変わった時の音。優勝の音は、発表の時に鳴らす（parts.js）
+const CALM = 0.55, MOOD = [0, 0.75, 0.9, 1]; // BGM の大きさ。対戦のほかの場面と、対戦の 決着・始まり・円が縮む・残り2機
 
-let sfx = null, music = null;
-const last = {}, live = {};
-export const mood = (n) => music?.layer(n); // 戦いの曲の厚さ。0 = 決着、1 = 始まり、2 = 円が縮む、3 = 残り2機
-export function play(name, { pan = 0, gain = 1 } = {}) {
-  if (!sfx || document.hidden) return false;
-  const [every, most, length] = EACH[name] ?? OTHER, now = performance.now();
-  if (now - (last[name] ?? -1e9) < every || (live[name] ?? 0) >= most) return false;
-  if (!sfx.play(name, { volume: gain, pan: Math.max(-0.8, Math.min(0.8, pan)) })) return false;
-  last[name] = now; live[name] = (live[name] ?? 0) + 1; setTimeout(() => { live[name]--; }, length);
-  return true;
-}
+let sound = null;
+export const mood = (n) => sound?.bgm.level(MOOD[n]);
+export const play = (name, { pan = 0, gain = 1 } = {}) => !!sound && !document.hidden && sound.sfx.play(name, { volume: gain, pan: Math.max(-0.8, Math.min(0.8, pan)) });
 // 画面が一度も押されていないと、ブラウザは音を出させない
 export const silent = () => !navigator.userActivation?.hasBeenActive;
 
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
-export function soundPanel(loud) {
-  sfx = createSfx({ base: `${BASE}/sfx/`, audience: loud });
-  music = createMusic(); const state = () => { const on = sfx.el.querySelector("button")?.getAttribute("aria-pressed") === "true"; return on ? Number(sfx.el.querySelector("input")?.value ?? 70) / 100 : 0; };
-  let step = null, count = 0, song = "lobby"; const sync = () => music.set(loud ? song : null, state());
-  for (const type of ["click", "keydown", "input"]) addEventListener(type, () => setTimeout(sync)); // 入切と音量を、曲にも合わせる
+export function soundPanel({ room, token, loud }) {
+  sound = createSound({
+    audience: loud, sfx: { base: `${BASE}/sfx/` }, bgm: { track: "rock" },
+    voice: { hello: { id: "hello", voice: "host", text: "実況を始めます。", local: true }, get: (line, signal) => fetch(`${BASE}/api/rooms/${room}/voice/${line.id}`, { signal, headers: { authorization: `Bearer ${token}` } }) },
+  });
+  const { voice, sfx, bgm } = sound; let step = null, count = 0;
   return {
-    el: h("div", { class: "sounds" }, sfx.el),
-    end() { song = null; sync(); sfx.stop(); }, // 部屋がなくなった時
+    el: sound.el, voice,
+    end() { voice.hush(); sfx.stop(); bgm.level(0); }, // 部屋がなくなった時
     // 部屋の様子が届くたびに呼ぶ
     scene(v) {
       if (v.phase === "lobby" && step === v.step && v.count > count) play("join");
       if (step !== null && step !== v.step && SCENE[v.phase]) play(SCENE[v.phase]);
-      step = v.step; count = v.count; song = v.phase in MUSIC ? MUSIC[v.phase] : "lobby"; sync();
+      if (step !== v.step && v.phase !== "battle") bgm.level(CALM); // 対戦の間は、arena.js が mood で変える
+      step = v.step; count = v.count;
     },
   };
 }

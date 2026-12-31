@@ -1,10 +1,14 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, readWords, ruleText, wordRules } from "../public/rules.js";
+import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords, ruleText, wordRules } from "../public/rules.js";
 import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
 import { ACT } from "../public/engine.js";
 
 const brief = (list) => list.map((r) => `${r.when.map((c) => c.kind + (c.value ?? "")).join("+")}>${r.do}${r.move ? `/${r.move}` : ""}${r.target ? `@${r.target}` : ""}`);
+t("足す文は、「それ以外は」の前に入り、どの見本でも順番が回ってくる", () => {
+  a.equal(insertPlan("", "弱った敵を撃つ。"), "弱った敵を撃つ。"); a.equal(insertPlan("敵が近ければ格闘する。", "弱った敵を撃つ。"), "敵が近ければ格闘する。\n弱った敵を撃つ。");
+  for (const { text } of Object.values(TYPES)) { const { rules } = readWords(insertPlan(text, "残り2機ならダッシュで近づく。")), at = rules.findIndex((r) => r.when[0].kind === "alive_at_most"); a.ok(at >= 0 && at < rules.findIndex(isAlways), text); }
+});
 const same = (text, want) => a.deepEqual(brief(wordRules(text)), want, text);
 
 t("言葉の一致: よくある書き方", () => {
@@ -35,6 +39,10 @@ t("言葉の一致: 条件を読み取れない文は「いつでも」にせず
   const { rules, missed } = readWords("気分が乗ったらミサイルを撃つ。敵が近ければ格闘する。やばくなったら逃げる");
   a.deepEqual(rules.map((r) => r.do), ["melee", "retreat"]); a.equal(rules[1].when[0].kind, "hp_below"); a.equal(missed.length, 1); a.match(missed[0], /気分が乗ったら/);
   a.deepEqual(readWords("敵が近ければ格闘する。無理なら撃つ").missed, []);
+  a.deepEqual(readWords("敵が近くなければ撃つ。敵が遠くないなら殴る。敵が近くにいなければ探す").rules.map((r) => r.when[0].kind), ["enemy_far", "enemy_close", "enemy_far"]);
+  // 打ち消しの文を、逆の行動にしない
+  for (const s of ["敵が近くても格闘しない", "ミサイルは撃つな", "絶対に攻撃しない", "回復は取らない", "敵が近ければ攻撃しません", "HPが50以下でなければ撃つ", "円の外でないなら撃つ"]) a.deepEqual(readWords(s), { rules: [], missed: [s] });
+  for (const [s, ...want] of [["敵が近ければ攻撃せずに離れる", "retreat"], ["敵が見えたら逃げないで撃つ", "shoot"], ["HPが30以下なら動かない", "wait"], ["必ず撃つ", "shoot"], ["敵の攻撃に当たらないように避ける", "dash_side"], ["熱くなったら休む", "wait"], ["まず壁に隠れる", "hide"], ["敵が見えないなら探す", "search"], ["敵がいなければ中央へ向かう", "go_center"], ["電力が足りないなら格闘する", "melee"]]) a.deepEqual(readWords(s).rules.map((r) => r.do), want, s);
   const many = readWords(Array.from({ length: 12 }, (_, i) => `HPが${20 + i}以下なら逃げる`).join("。")); a.equal(many.rules.length, 10); a.equal(many.missed.length, 2);
 });
 t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、余計な項目は残さない", () => {

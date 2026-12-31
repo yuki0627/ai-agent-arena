@@ -88,11 +88,22 @@ export function battleCues(rec, no, names) {
 export const resultCue = (no, rows, cut, names) => ({ at: 0, cut, lines: [line(`${no}-rank${rows.map((r) => r.who + (r.dq ? "x" : "")).join("")}`, [rows.map((r, i) => (r.dq ? `${names[r.who]}は、反則。` : i < 2 ? `${i + 1}位、${names[r.who]}。` : "")).join("")])] });
 export const tableCue = (kind) => (TABLE[kind] ? { at: 0, cut: true, lines: [line(`cup-${kind}`, TABLE[kind])] } : null);
 export const voteCue = () => ({ at: 0, cut: true, lines: [line("cup-vote", VOTE)] });
-export const championCue = (name, type) => ({ at: 0, cut: true, lines: [line("cup-champion", hot(`優勝は、${spoken(name, type)}！ おめでとうございます！`))] });
+const CEREMONY = ["お待たせしました。表彰です！"], DRUM = ["そして、優勝は……"];
+const some = (names) => `${names.slice(0, 2).join("と、")}${names.length > 2 ? "、ほか" : ""}`;
+// 表彰。予想の名人 → 人気賞 → 優勝の順に発表する。名前は、声に出す名前。show は、その時に画面へ出す物（parts.js）
+export function awardCues({ champion, favorites = [], seers = [] }) {
+  let at = 0; const cues = [], add = (id, says, show = null, gap = 900) => { cues.push({ at, cut: !cues.length || show === "champion", show, lines: [line(`cup-${id}`, says)] }); at += speakMs(says[0]) + gap; };
+  add("ceremony", CEREMONY);
+  if (seers.length) add("seers", [`予想の名人は、${some(seers)}！`], "seers");
+  if (favorites.length) add("favorite", [`人気賞は、${some(favorites)}！`], "favorite");
+  add("drum", DRUM, "drum", 1200);
+  add("champion", hot(`${champion}！ おめでとうございます！`), "champion");
+  return cues;
+}
 
 // 名前の入らない、どの試合でも使い回す文の全部。先に音声を作っておくため（say.js）
 export function fixedLines() {
   // 続けて読む文は battleCues と同じく別々の文。勝者の名前が続く「決着」は、ここには入らない
-  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, ...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE];
+  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, ...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE, CEREMONY, DRUM];
   return list.map((says, i) => line(`fixed-${i}`, says));
 }

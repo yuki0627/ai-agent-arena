@@ -23,8 +23,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .btn.ghost { background: transparent; color: var(--bone); border-color: var(--line); box-shadow: none; font-weight: 700; }
 .btn:disabled { opacity: .5; cursor: wait; }
 .mini { min-height: 36px; padding: .2rem .7rem; background: transparent; border: 2px solid var(--line); font-size: .85rem; font-weight: 700; }
-.sound { min-height: 44px; min-width: 5.6em; padding: 0 .8rem; background: transparent; border: 2px solid var(--line); font-weight: 700; font-size: .85rem; }
-.sound[aria-pressed="true"] { border-color: var(--go); color: var(--go); }
+/* 「音」のパネルは共通の部品（/sound.css）。色・角と、下の帯では上へ開くことだけを変える */
+.sound { --gold: var(--go); } .sound > summary { min-height: 44px; padding: 0 .9rem; background: transparent; color: var(--go); border: 2px solid var(--line); box-shadow: none; font-size: .85rem; } .sound .sound-panel { border: 3px solid var(--line); border-radius: 0; background: var(--deep); } .sound .sound-panel select { border-radius: 0; background: var(--panel); }
 .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 #toast { position: fixed; left: 50%; bottom: 1.2rem; z-index: 90; width: max-content; max-width: calc(100vw - 2rem); padding: .8rem 1.2rem; background: var(--bone); color: var(--deep); font-weight: 700; border: 3px solid var(--hot); visibility: hidden; transform: translate(-50%, 160%); transition: transform .2s; }
 #toast.on { visibility: visible; transform: translate(-50%, 0); }
@@ -67,7 +67,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 
 /* 参加者の画面 */
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: .8rem; padding: .4rem 1rem; background: var(--deep); border-bottom: 3px solid var(--line); }
-.bar strong { font-weight: 900; } .bar span { color: var(--dim); font-size: .85rem; } .bar .sound { margin-left: auto; }
+.bar strong { font-weight: 900; } .bar > span { color: var(--dim); font-size: .85rem; }
 .phone { display: grid; gap: 1.2rem; max-width: 680px; margin: auto; padding: 1.2rem 1rem 7rem; }
 .phone > * { min-width: 0; }
 .phone.wide { padding: 0 0 4rem; gap: .6rem; }
@@ -149,7 +149,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 @media (max-width: 899px) { .result li { grid-template-columns: 2.4rem 58px 1fr; } .result dl { grid-column: 3; justify-content: flex-start; } .result dl div { display: flex; gap: .3rem; align-items: baseline; } .result dd { font-size: 1.3rem; } }
 
 /* みんなで見る画面 */
-.stagepage { font-size: clamp(15px, 1.05vw, 26px); overflow-x: hidden; } .stagepage #app { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; } .stagepage small { font-size: .85em; }
+.stagepage { font-size: clamp(15px, 1.15vw, 28px); overflow-x: hidden; } .stagepage #app { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; } .stagepage small { font-size: .85em; }
 .hall { padding: clamp(1rem, 2.2vw, 3rem) clamp(1rem, 3.4vw, 5rem); display: grid; gap: 1.2em; align-content: center; min-width: 0; } .hall > * { min-width: 0; } .hall.battle { padding: 0; align-content: stretch; } .hall h2 { font-size: 2.3em; } .hall .huge { font: 400 4.6em/1.1 var(--shout); color: var(--go); text-align: center; } .hall .note { font-size: 1.1em; } .hall h3 { font-size: 1.4em; }
 .desk { display: flex; align-items: center; gap: 1rem; padding: .5rem 1.2rem; background: var(--deep); border-top: 3px solid var(--line); min-height: 60px; } .desk .row { margin-left: auto; justify-content: flex-end; } .desk .btn { font-size: 16px; } .desk .sound { font-size: 14px; } .pos { color: var(--dim); font-weight: 700; font-size: 16px; }
 .gate { display: grid; gap: 2em; align-items: center; } .entrance { background: var(--bone); color: var(--deep); padding: 1.2em; text-align: center; justify-self: center; font-weight: 900; display: grid; gap: .4em; justify-items: center; } .qr { width: min(22em, 70vw); image-rendering: pixelated; } .seats { font: 800 2em/1 var(--num); } .seats b { font-size: 1.8em; }
@@ -178,14 +178,12 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .cut strong, .cut span { white-space: nowrap; } .stage .cut { flex-direction: column; gap: 0; } .stage .cut strong { font-size: 1.7em; line-height: 1; } .cut span { font-size: .8em; }
 @media (max-width: 899px) { .cut { flex-direction: column; gap: 0; } }
 .voice { display: flex; align-items: center; gap: .5rem; } .voice .btn { min-height: 44px; padding: 0 .8rem; background: transparent; color: inherit; border: 2px solid var(--line); box-shadow: none; font-weight: 700; font-size: .85rem; } .voice .btn[aria-pressed="true"] { border-color: var(--go); color: var(--go); } .voice input { width: 5.5rem; min-height: 44px; accent-color: var(--go); } .voice input[hidden] { display: none; }
-.desk .voice .btn { font-size: 14px; } .bar { gap: .5rem; flex-wrap: wrap; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; }
+.desk .sound .btn { font-size: 14px; } .bar { gap: .5rem; flex-wrap: wrap; } @media (min-width: 641px) { .desk .sound-panel { top: auto; bottom: calc(100% + 8px); } }
 
 /* 撃破の帯は、戦いを隠さないよう一番下に出す。同じ内容の1行は、その間だけ消す。名前は、型と別の行にして全部見せる */
 @media (min-width: 900px) { .stage .cut { inset-block-end: .4em; } .stage:has(.cut.on) .feed { visibility: hidden; } .stage .cut strong { font-size: 1.35em; } .stage .unit header { flex-wrap: wrap; gap: 0 .4em; } .stage .unit header strong { flex: 1 0 100%; font-size: 1.4em; } }
 
-/* 声・効果音・曲の操作 */
-.audio { display: flex; align-items: center; gap: .4rem; margin-left: auto; } .bar .audio .voice, .overlay .audio .voice { margin: 0; } .audio .btn, .desk .sounds .btn { white-space: nowrap; }
-@media (max-width: 599px) { .bar > span { display: none; } .audio { flex-wrap: wrap; justify-content: flex-end; } .audio .voice input { display: none; } .audio .btn { min-height: 40px; font-size: .75rem; padding: 0 .5rem; } }
+.audio { margin-left: auto; } @media (max-width: 599px) { .bar > span { display: none; } }
 .asksound { position: fixed; z-index: 70; left: 50%; bottom: 5rem; transform: translateX(-50%); display: grid; gap: .2em; justify-items: center; padding: 1em 2em; background: var(--go); color: var(--deep); border: 5px solid var(--deep); box-shadow: 10px 10px 0 rgba(0, 0, 0, .6); font-size: 1.6em; max-width: 92vw; } .asksound b { font: 400 1.5em/1.3 var(--shout); } .asksound small { color: var(--deep); } [data-phase="battle"] .asksound { font-size: 1em; }
 
 /* 作戦の読み取りで、使われなかった文 */
@@ -205,8 +203,14 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .pos small { display: block; font-size: 13px; }
 
 /* 表彰 */
-.champion { position: relative; } .champion > :not(.confetti) { position: relative; z-index: 2; } .prizes { display: grid; gap: .5em; justify-items: center; } .champion .fav { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .8em; } .champion .fav span { color: var(--dim); font: 700 .8em "Zen Kaku Gothic New", sans-serif; } .finals { width: min(46em, 94vw); }
+.champion { position: relative; } .champion > :not(.confetti) { position: relative; z-index: 2; } .prizes { display: grid; gap: .5em; justify-items: center; } .champion .fav { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .8em; } .champion .fav span { color: var(--dim); font: 700 .8em "Zen Kaku Gothic New", sans-serif; } .finals { width: min(46em, 100%); }
 .confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; } .confetti i { position: absolute; top: -5vh; left: var(--x); width: .7em; height: 1.1em; background: var(--c); animation: fall var(--s) var(--d) linear infinite; } @keyframes fall { to { transform: translateY(112vh) rotate(720deg); } }
+
+.crown { display: grid; justify-items: center; gap: .3rem; position: relative; } .crown > :not(.confetti) { position: relative; z-index: 2; } .champion .standings .robot { width: 44px; } .hall .champion .standings .robot { width: 3em; }
+.hush { visibility: hidden; } .hush .confetti { display: none; } .told { animation: pop .45s cubic-bezier(.2, 1.4, .4, 1); } .champion .teaser { position: absolute; inset: 0 0 auto; margin: auto; top: 28%; font-size: 3.4rem; } .hall .champion .teaser { font-size: 7em; } .hall .champion .prizes .fav { font-size: 2.1em; margin-top: 0; }
+.read .dead { opacity: .55; } .read .dead small { color: #a02800; font-weight: 700; } .editbar { flex-wrap: wrap; } .editbar small { color: var(--deep); flex-basis: 100%; text-align: center; line-height: 1.2; }
+.callout.picked { border-left: 12px solid var(--c); background: var(--panel); margin: 0 .4rem; } .votebtn small { display: block; font-weight: 500; } .votebtn[aria-pressed="true"] small { color: var(--deep); } .everyone small { display: block; line-height: 1.3; }
+.hall .standings { max-width: 56em; justify-self: center; } .hall.table > :is(h2, .note) { justify-self: center; } .hall small, .hall .note { color: #d6d2ca; } .hall .result .r1 small { color: #5d5a55; }
 
 /* 会場の後ろからも読めるように、観戦画面では名前・HP・いまの行動だけを大きく出す */
 @media (min-width: 900px) { .stage .sub { display: none; } .stage .unit:not(.out) .rowno { display: none; } .stage .now { font-size: 1.7em; } .stage .unit strong { font-size: 1.6em; } .stage .hpnum { font-size: 2.7em; white-space: nowrap; } .stage .hp { grid-template-columns: 1fr auto; } .hall .champion .robot { width: min(24em, 38dvh); } .hall .champion p { line-height: 1.3; } }

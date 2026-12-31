@@ -9,7 +9,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+JP:wght@400;700;900&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="/hub.css">
 </head>
 <body>
@@ -52,23 +52,18 @@
       </svg>
       <img class="beast red" src="/art/red.svg" alt="" width="300" height="340">
     </div>
-    <a class="btn gold big" href="#events">種目を選ぶ</a>
+    <div class="start">
+      <!-- WATCH: 見本の試合があるゲームから scripts/assemble.js が作る -->
+      <a class="btn plain big" href="#events">種目を選ぶ</a>
+    </div>
   </header>
 
   <main class="events" id="events">
     <h2>対戦種目</h2>
     <ul class="cards">
       <!-- GAMES: games/registry.js から scripts/assemble.js が作る -->
-      <li class="card soon">
-        <div class="art"><img src="/art/coming.svg" alt="" width="1200" height="750" loading="lazy"></div>
-        <div class="body">
-          <h3>近日追加</h3>
-          <p class="catch">次の種目は、あなたが作る。</p>
-          <p>この闘技場は公開リポジトリです。新しいゲームも、いまのゲームの改善も、プルリクエストで参加できます。</p>
-          <a class="btn plain" href="https://github.com/yuki0627/ai-agent-arena/blob/main/CONTRIBUTING.md">ゲームの足し方を見る</a>
-        </div>
-      </li>
     </ul>
+    <p class="join">次の種目は、あなたが作る。この闘技場は公開リポジトリで、新しいゲームも、いまのゲームの改善も、プルリクエストで参加できます。<a href="https://github.com/yuki0627/ai-agent-arena/blob/main/CONTRIBUTING.md">ゲームの足し方を見る</a></p>
   </main>
 
   <footer><span>AI AGENT ARENA</span><a href="https://github.com/yuki0627/ai-agent-arena">GitHub で開発に参加する</a></footer>

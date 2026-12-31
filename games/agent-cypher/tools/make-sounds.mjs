@@ -76,9 +76,10 @@ log.textContent += "\\nできました"; document.title = "done"; fetch("/done",
 
 const server = http.createServer(async (req, res) => {
   // ほかのページから書き込まれないよう、この道具のページからの依頼だけを受ける
-  const mine = `127.0.0.1:${PORT}`, writes = /^\/(save\/|done)/.test(req.url);
+  let url; try { url = decodeURIComponent(req.url); } catch { res.writeHead(400); return res.end(); }
+  const mine = `127.0.0.1:${PORT}`, writes = /^\/(save\/|done)/.test(url);
   if (req.headers.host !== mine || (writes && (req.method !== "POST" || req.headers.origin !== `http://${mine}`))) { res.writeHead(403); return res.end(); }
-  const url = decodeURIComponent(req.url), send =(type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
+  const send = (type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
   const seconds = JSON.parse(fs.readFileSync(path.join(HERE, "../sfx.json"), "utf8"));
   if (url === "/") return send("text/html", page);
   if (url === "/synth.js") return send("text/javascript", fs.readFileSync(path.join(HERE, "synth.js")));
@@ -92,7 +93,10 @@ const server = http.createServer(async (req, res) => {
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "f32le", "-ar", RATE, "-ac", 1, "-i", raw, "-map_metadata", "-1", "-c:a", "libmp3lame", "-sample_fmt", "s16p", "-b:a", "80k", file].map(String)); fs.unlinkSync(raw);
     return send("text/plain", `${Math.round(fs.statSync(file).size / 1024)}KB`);
   }
-  if (url === "/done") { send("text/plain", "ok"); console.log("できました"); return server.close(() => process.exit(0)); }
+  if (url === "/done") {
+    // 出どころを、一覧にも書いておく（公開ファイルをまとめる時に確かめられる）
+    const row = ([name, { prompt, ...x }]) => [name, { ...x, source: `自作の合成音${mixOf(name).slice(1).map(([f]) => ` + ${f.replace(/^([siu]):/, (_, k) => `${PACK[k]}/`)}`).join("")}${mixOf(name).length > 1 ? "（Kenney、CC0 1.0）" : ""}` }];
+    fs.writeFileSync(path.join(HERE, "../sfx.json"), `{\n${Object.entries(seconds).map(row).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",\n")}\n}\n`); send("text/plain", "ok"); console.log("できました"); return server.close(() => process.exit(0)); }
   res.writeHead(404); res.end();
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`http://127.0.0.1:${PORT}/`));
