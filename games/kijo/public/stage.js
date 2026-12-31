@@ -33,7 +33,8 @@ export class Stage {
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
-    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.quiet = false;
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
+    this.at = -1; this.prize = null; // prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
     this.setupScene();
@@ -165,7 +166,7 @@ export class Stage {
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.gone(g);
-    this.director.reel.clear(); this.blast = null; this.slowly = 0;
+    this.director.reel.clear(); this.blast = null; this.slowly = 0; this.at = -1; this.prize = null; this.struck = this.fine = false; // at: 描き終えた場面の時刻
     this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.walls = null; this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
@@ -174,7 +175,7 @@ export class Stage {
     if (this.last && frame.t < this.last.t) this.reset(); // 次の試合が始まった
     // 隠れたタブでは描画が止まる。通信が切れていた時も同じで、たまった演出は流さず、最新の場面から描き直す
     const skipped = document.hidden || this.frames.length > 40 || (this.last && frame.t - this.last.t > 1);
-    if (skipped) { this.frames = []; this.history = []; this.first = false; frame = { ...frame, events: [] }; this.director.reel.forget(frame.t); }
+    if (skipped) { this.frames = []; this.history = []; this.first = false; frame = { ...frame, events: [] }; this.director.reel.forget(frame.t); this.onskip(); }
     this.history.push(frame); if (this.history.length > 40) this.history.shift(); // 決着の後に、もう一度見せる分
     this.frames.push(frame); this.last = frame; this.lastAt = performance.now();
     if (this.now === null || Math.abs(frame.t - DELAY - this.now) > (this.me ? 0.5 : 1)) this.now = frame.t - DELAY;
@@ -207,7 +208,9 @@ export class Stage {
     }
     for (const [id, g] of this.nades) if (!seen.has(id)) { this.gone(g); this.nades.delete(id); }
     if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
+    this.drawing = f.t;
     for (const e of f.events) this.play(e);
+    if (this.prize !== null && f.t > this.prize + 0.5) this.prize = null; // 当たった場面を飛ばした。次の狙い撃ちには付けない
     // 見ていない間に倒れた兵士は、演出なしで倒れた姿にする
     for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { Object.assign(u, u.to, { dead: 1, to: null }); u.skin.play("dieB", 0); u.skin.t = 9; paint(u); }
     // どちらかが最後の1人になったら、その兵士の肩越しに見せる
@@ -246,7 +249,8 @@ export class Stage {
       fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]); this.table.flash({ x: u.x, y: 0.09, z: u.z }, a[4] ? 0.5 : 0.09);
       if (a[4]) { // 狙い撃ち。当たった時だけ、一瞬止める
         this.struck = a[3] === "body";
-        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = this.prize ? 0.26 : 0.11; this.director.kick = 1; } if (this.prize) this.sounds.play("perfect", { delay: 0.05 }); } // prize: 自分の狙い撃ちが、ぴったりだった
+        this.fine = this.struck && this.prize !== null && u.side === this.me && this.drawing > this.prize; if (this.fine) this.prize = null; // fine: いま描いたのが、ぴったりだった自分の狙い撃ち
+        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = this.fine ? 0.26 : 0.11; this.director.kick = 1; } if (this.fine) this.sounds.play("perfect", { delay: 0.05 }); }
       }
     }
     else if (name === "hit" && u) {
@@ -254,7 +258,7 @@ export class Stage {
       const by = this.blast && this.now - this.blast.at < 0.15 ? this.blast : this.shooter ?? u, far = Math.max(0.01, dist(u, by));
       if (!(u.reel?.t < 0.15)) u.reel = { t: 0, x: (u.x - by.x) / far, z: (u.z - by.z) / far, deep: this.struck || lost > 1 ? 0.42 : 0.24 };
       fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) });
-      this.pops.push({ x: u.x, y: u.y + this.tall * 1.25, z: u.z, text: `-${lost}`, big: this.struck, prize: this.struck && this.prize, side: u.side, t: 0 }); if (this.struck) this.prize = false; this.struck = false;
+      this.pops.push({ x: u.x, y: u.y + this.tall * 1.25, z: u.z, text: `-${lost}`, big: this.struck, prize: this.struck && this.fine, side: u.side, t: 0 }); this.struck = this.fine = false;
     }
     else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); u.skin.rate = 1.35; u.fade = 0.32; this.fell = { x: u.x, z: u.z }; this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
     else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
@@ -341,6 +345,7 @@ export class Stage {
     this.lens.render(this.scene, this.cam, { focus, blur: this.director.mode === "home" ? 0.25 : 0.75, punch: this.director.calm ? 0 : Math.max(0, this.fx.shake - 0.4), fade: this.dark, spot: this.hush > 0 && this.spot ? [this.spot[0] / this.W, 1 - this.spot[1] / this.H, this.hush * 0.72] : null });
     this.pen.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.pen.clearRect(0, 0, this.W, this.H);
     if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawLesson(); this.drawGuide(); this.drawAim(); }
+    else if (this.finale?.step === 0) { this.pops = this.pops.filter((p) => p.prize); this.drawPops(real); } // 最後の一発がぴったりだった時の、金の輪だけは見せる
   }
 
   // 弾が当たった兵士は、撃たれた向きへ、台座ごと傾いて戻る

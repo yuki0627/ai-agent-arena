@@ -11,7 +11,7 @@ import { SIDES } from "./shared/rules.js";
 
 const open = (body) => api(`${BASE}/api/rooms`, { body, extra: passHeader() }); // 部屋を作る
 
-const sideForm =(side, title, start) => {
+const sideForm = (side, title, start) => {
   const value = { ...start }, brain = strategyField(value.strategy, (v) => { value.strategy = v; });
   const hint = h("p", { class: "note" }), show = () => {
     brain.hidden = value.kind !== "ai";
@@ -25,19 +25,21 @@ const sideForm =(side, title, start) => {
 export function home(root) {
   const blue = sideForm("blue", "青軍", { name: "青軍", kind: "human", strategy: SAMPLES[0].text }), orange = sideForm("orange", "橙軍", { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text });
   const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
+  // 部屋を作っている間は、入口のほかのボタンも押せなくする。続けて押すと、2つの部屋が同じ画面で動いてしまう
+  const lock = (on) => { for (const b of root.querySelectorAll("button.way, .make button[type=submit]")) b.disabled = on; };
   let desk = "turn"; const field = deskField(desk, (v) => { desk = v; });
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
-      e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
+      e.preventDefault(); if (go.disabled) return; lock(true); go.textContent = "作っています…";
       try { made(form, await open({ blue: blue.value, orange: orange.value, desk }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
-      go.disabled = false; go.textContent = "対戦の部屋を作る";
+      lock(false); go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
   }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, warn, go);
 
   // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
   const quick = (label, text, cls, role, sides) => {
     const b = h("button", { type: "button", class: cls, onclick: async () => {
-      b.disabled = true;
+      lock(true);
       try {
         const { roomId, urls } = await open({ ...sides, desk });
         try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
@@ -47,7 +49,7 @@ export function home(root) {
         const { enterRoom } = await import("./room.js");
         history.pushState(null, "", to.href); scrollTo(0, 0); enterRoom(root, roomId, role, to.hash.slice(1));
         root.click(); // 音の部品は「画面が押された時」に音を出し始める。部品ができる前に押されているので、もう一度知らせる
-      } catch (err) { toast(err.message); b.disabled = false; }
+      } catch (err) { toast(err.message); lock(false); }
     } }, h("b", {}, label), h("small", {}, text));
     return b;
   };

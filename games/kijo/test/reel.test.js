@@ -36,4 +36,5 @@ test("撮る予定: 1つの画面に入らない時は、1人ずつに分けて�
 
 test("撮る予定: 飛ばした場面の分は捨て、これからの分は残す", () => {
   const reel = new Reel(); reel.book(man(5)); reel.book(man(9)); reel.forget(6); assert.deepEqual(reel.films.map((f) => f.men[0].t), [9]);
+  const both = new Reel(); both.book(man(5)); both.book(man(5.5)); both.forget(5.2); assert.deepEqual(both.films.map((f) => [f.men.map((m) => m.t), f.from]), [[[5.5], 5.5 - BEFORE]], "一緒に撮る予定でも、飛ばした人は外す");
 });

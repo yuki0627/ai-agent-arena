@@ -28,8 +28,14 @@ export class Reel {
     this.films.unshift(...groups.map((g, i) => ({ from: starts[i], to: starts[i + 1] ?? to, men: g, soft: false, view: null })));
     return this.films[0];
   }
-  // clock までに倒れた分の予定を捨てる（隠れたタブで、場面を飛ばした時）
-  forget(clock) { this.films = this.films.filter((f) => f.men.at(-1).t > clock); }
+  // clock までに倒れた分の予定を捨てる（隠れたタブで、場面を飛ばした時）。一緒に撮る予定だった人が残れば、残った人に合わせて撮り直す
+  forget(clock) {
+    this.films = this.films.filter((f) => {
+      const men = f.men.filter((m) => m.t > clock);
+      if (men.length && men.length < f.men.length) Object.assign(f, { men, from: Math.max(f.from, men[0].t - BEFORE), view: null });
+      return men.length > 0;
+    });
+  }
 
   // いま映す物。終わった予定は捨てる
   now(clock) {

@@ -106,15 +106,16 @@ test("勝敗: 全滅、時間切れの人数差、体力差、引き分け", () 
 });
 
 test("にらみ合い: 残りが少なく、だれも撃たない時だけ秒読みをして、その時の人数で決める。撃てば止まる。差が無ければ始めない", () => {
-  const still = (gone, seconds, shotAt = null) => {
+  const still = (gone, seconds, shotAt = null, event = ["shot"]) => {
     const b = new Battle(); b.stepUnit = () => {};
     for (const s of SIDES) for (const u of b.alive(s).slice(0, gone[s])) Object.assign(u, { hp: 0, dead: true });
-    for (let t = 0; t < seconds && !b.result; t += STEP) { if (shotAt !== null && Math.abs(t - shotAt) < STEP / 2) b.emit("shot"); b.step(); }
+    for (let t = 0; t < seconds && !b.result; t += STEP) { if (shotAt !== null && Math.abs(t - shotAt) < STEP / 2) b.emit(...event); b.step(); }
     return b;
   };
   let b = still({ blue: 3, orange: 4 }, 10); assert.ok(b.closeAt > 0 && !b.result); assert.equal(b.snapshot().closeAt, Math.round(b.closeAt * 1000) / 1000);
   b = still({ blue: 3, orange: 4 }, 25); assert.deepEqual([b.result.winner, b.result.reason, b.result.early], ["blue", "soldiers", true]); assert.ok(b.result.time < CALM.wait + CALM.count + 1);
   b = still({ blue: 3, orange: 4 }, 18.5, 12); assert.equal(b.result, null, "撃てば、秒読みはやり直し"); assert.equal(b.closeAt, 0);
+  assert.equal(still({ blue: 3, orange: 4 }, 18.5, 12, ["throw", 1, 1, "frag"]).closeAt, 0, "手榴弾は、爆発する前の、投げた時に止める"); assert.ok(still({ blue: 3, orange: 4 }, 18.5, 12, ["throw", 1, 1, "smoke"]).closeAt > 0, "煙幕では止めない");
   assert.equal(still({ blue: 4, orange: 4 }, 30).result, null, "人数も体力も同じ間は、始めない");
   assert.equal(still({ blue: 2, orange: 3 }, 30).result, null, "まだ5人いる間は、始めない");
 });

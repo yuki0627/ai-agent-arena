@@ -126,6 +126,7 @@ export class KijoRoom extends DurableObject {
   configure(role, body) {
     const r = this.room;
     this.needLobby();
+    if ([body, ...SIDES.map((s) => body[s])].some((x) => x?.rival !== undefined)) throw new HttpError(403, "forbidden", "勝ち抜きの相手は、部屋を作る時にだけ決められます");
     if (role === "spectator") {
       // 作戦文は書いた本人のもの。部屋を作った後は、観戦の画面からは名前と種別だけを変えられる
       if (SIDES.some((s) => body[s]?.strategy !== undefined)) throw new HttpError(403, "forbidden", "作戦を書けるのは、その側の人だけです");
@@ -180,9 +181,9 @@ export class KijoRoom extends DurableObject {
     if (edit !== true) this.needPlayers();
     // 勝ち抜きの相手に、人が勝った後は、次の相手に替わる。最後の相手の次は、1人目に戻る
     const r = this.room, won = r.last?.winner, lost = won && other(won), rival = lost && r.config[lost].rival;
-    if (isRival(rival) && r.config[won].kind === "human") r.config = { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) };
-    if (edit !== true) return this.begin();
-    Object.assign(this.room, { phase: "lobby", ready: { blue: false, orange: false } });
+    const config = isRival(rival) && r.config[won].kind === "human" ? { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) } : r.config;
+    if (edit !== true) return this.begin(config);
+    Object.assign(this.room, { config, phase: "lobby", ready: { blue: false, orange: false } });
     this.commit();
   }
 
@@ -226,9 +227,10 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 試合 ---------- */
   // 待つ処理・人数の確認・保存が全部済んでから、時計を動かす。途中で失敗したら、始める前の状態に丸ごと戻す
-  async begin() {
-    const r = this.room, { phase, matchNo, last, desk } = r;
-    this.starting = true;
+  // next は、この試合からの設定（再戦で相手が替わる時）。始められなければ、これも元へ戻す
+  async begin(next = this.room.config) {
+    const r = this.room, { config, phase, matchNo, last, desk } = r;
+    this.starting = true; r.config = next;
     try {
       await this.prepare(SIDES);
       await this.ctx.storage.setAlarm(Date.now() + WATCH);
@@ -237,7 +239,7 @@ export class KijoRoom extends DurableObject {
       this.save();
     } catch (e) {
       this.starting = false;
-      this.stop({ phase, matchNo, last, desk, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
+      this.stop({ config, phase, matchNo, last, desk, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
       throw e;
     }
     this.starting = false;
@@ -428,8 +430,8 @@ export class KijoRoom extends DurableObject {
     if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
-    const out = this.battle.order(role, cmd);
-    try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, ...out })); } catch { /* 切れた */ }
+    const t = this.battle.time, out = this.battle.order(role, cmd); // t: 受けた時刻。結果が写るのは、これより後の場面
+    try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, t, ...out })); } catch { /* 切れた */ }
   }
 
   tooFast(ws) {

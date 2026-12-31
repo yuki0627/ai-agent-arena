@@ -44,7 +44,7 @@ export class Battle {
   }
 
   between(lo, hi) { return lo + this.random() * (hi - lo); }
-  emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom") this.shotAt = this.time; }
+  emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom" || (event[0] === "throw" && event[3] === "frag")) this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
   smoked(a, b) {

@@ -71,7 +71,7 @@ export function enterRoom(root, roomId, role, token) {
   setInterval(() => {
     if (over || ws?.readyState !== 1) return void (link.textContent = LOST);
     const mine = view?.phase === "playing" && heard && performance.now() - heard > 1500, foe = view?.phase === "playing" && me && view.sides[other(me)], gone = foe && foe.kind === "human" && !foe.here;
-    link.textContent = !mine && gone ? "相手の通信が切れました。戻るのを待っています" : LOST; link.hidden = !mine && !gone;
+    link.textContent = !mine && gone ? "相手の通信が切れました。試合は続いています" : LOST; link.hidden = !mine && !gone;
   }, 500);
   function lost() { hush(); gap = true; for (const id of late) clearTimeout(id); late.clear(); stage.director.reel.clear(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
@@ -92,11 +92,19 @@ export function enterRoom(root, roomId, role, token) {
   for (const name of ["pageshow", "online"]) addEventListener(name, () => probe(3000));
 
   // 絵は、届いた場面を少し遅らせて描いている。見出し・字幕・声は、その出来事が描かれた後に出す（先に出すと、倒れる前に結果が分かる）
-  function inStep(work) {
-    const due = (stage.last?.t ?? 0) + 0.08, until = performance.now() + 1500, wait = { id: 0 };
-    const look = () => { if (stage.now !== null && stage.now < due && performance.now() < until && !stage.finale) { wait.id = setTimeout(look, 30); return; } steps.delete(wait); work(); };
+  // drawn() は、その出来事を描き終えたか。keep は、場面を飛ばした時も出す物（決着の文）。ほかは、飛ばした場面と一緒に捨てる
+  function inStep(work, { keep = false, drawn } = {}) {
+    if (document.hidden) { if (keep) work(); return; }
+    const due = stage.last?.t ?? 0, until = performance.now() + 3000, wait = { id: 0, keep }, run = () => { steps.delete(wait); work(); };
+    drawn ??= () => stage.at >= due;
+    const look = () => {
+      if (drawn() || stage.finale?.step > 0) wait.id = setTimeout(run, 60);
+      else if (performance.now() < until) wait.id = setTimeout(look, 30);
+      else if (keep) run(); else steps.delete(wait);
+    };
     steps.add(wait); look();
   }
+  stage.onskip = () => { for (const s of steps) if (!s.keep) { clearTimeout(s.id); steps.delete(s); } };
 
   // 実況。字幕と声、流れの変わり目の大きな文字
   function told(m) {
@@ -111,13 +119,13 @@ export function enterRoom(root, roomId, role, token) {
   function receive(m) {
     if (m.type === "state") { cameAt = m.at; return show(m.view); }
     if (m.type === "frame") { gap = false; stage.push(m); return clockSound(Math.ceil(leftOf(m))); }
-    if (m.type === "say") return inStep(() => told(m));
+    if (m.type === "say") return inStep(() => told(m), { keep: !!m.cut });
     if (m.type === "mine") { stage.aim = m.aim; stage.goals = new Map(m.goals.map(([id, x, z]) => [id, { x, z }])); H.mine(m); return; }
     if (m.type === "reply") {
       if (!m.ok) { sounds.play("ui-no"); H.say(m.reason, "warn"); }
       else if (m.order === "fire") {
-        if (m.perfect) stage.prize = true; // 当たった場面で、光と音を足す
-        inStep(() => H.big(m.perfect ? "ぴったり！" : m.hit ? "命中！" : m.when === "early" ? "早い！" : m.when === "late" ? "遅い！" : "外れた…", { sub: m.perfect ? "" : m.hit ? "輪が重なった瞬間なら、もっと効く" : m.when ? "輪が重なった瞬間に押す" : "物の陰か煙で、見えなくなった", tone: m.perfect ? "gold prize" : m.hit ? me : "miss", weight: m.perfect ? 5 : 3, seconds: 1.4 }));
+        if (m.perfect) stage.prize = m.t; // この時刻より後の、自分の狙い撃ちが当たった場面で、光と音を足す
+        inStep(() => H.big(m.perfect ? "ぴったり！" : m.hit ? "命中！" : m.when === "early" ? "早い！" : m.when === "late" ? "遅い！" : "外れた…", { sub: m.perfect ? "" : m.hit ? "輪が重なった瞬間なら、もっと効く" : m.when ? "輪が重なった瞬間に押す" : "物の陰か煙で、見えなくなった", tone: m.perfect ? "gold prize" : m.hit ? me : "miss", weight: m.perfect ? 5 : 3, seconds: 1.4 }), { drawn: () => stage.at > m.t }); // 返事は、撃った場面より先に届く
       }
       else if (m.order === "move") { taught = true; stage.lesson = null; sounds.play("ui-ok"); }
       else { stage.lesson = null; sounds.play(m.order === "aim" ? "ui-aim" : "ui-ok"); }

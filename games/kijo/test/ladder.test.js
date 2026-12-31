@@ -30,6 +30,9 @@ test("部屋: 人が勝った後の再戦で、次の相手に替わる。負け
   assert.deepEqual(now(), [4, RIVALS[4].name]);
   await room.post("blue", "ready"); end("orange"); await room.post("blue", "rematch"); assert.deepEqual(now(), [4, RIVALS[4].name]);
   end("blue"); assert.equal(now()[0], 4, "結果の画面では、倒した相手のまま");
+  const { setAlarm } = room.ctx.storage; room.ctx.storage.setAlarm = async () => { throw new Error("down"); };
+  for (let i = 0; i < 2; i++) assert.equal((await room.post("blue", "rematch")).status, 500);
+  room.ctx.storage.setAlarm = setAlarm; assert.equal(now()[0], 4, "始められなければ、相手は替わらない");
   await room.post("blue", "rematch"); assert.deepEqual(now(), [5, RIVALS[5].name]); assert.equal(room.obj.commanders[0].skill, RIVALS[5].skill);
   end("blue"); await room.post("blue", "rematch", { edit: true }); assert.deepEqual(now(), [0, RIVALS[0].name]);
 });
@@ -38,16 +41,19 @@ test("部屋: 一覧に無い相手と、練習相手でない側への指定は
   const server = makeServer(), make = async (orange) => (await server.call("POST", "/api/rooms", { body: { blue: human, orange } })).status;
   for (const rival of [-1, 6, 1.5, "1", null]) assert.equal(await make(foe(rival)), 400, String(rival));
   assert.equal(await make({ kind: "human", rival: 1 }), 400);
+  const room = await makeRoom(server, { blue: human, orange: { kind: "program" } }); // ふつうの対戦の部屋を、後から勝ち抜きにはできない
+  assert.equal((await room.post("spectator", "config", { orange: foe(5) })).status, 403); assert.equal((await room.post("orange", "config", foe(5))).status, 403); assert.equal((await room.state("blue")).sides.orange.rival, undefined);
 });
 
 test("進み具合: 勝つと次の相手へ進み、同じ結果を開き直しても変わらない。全員に勝つと1人目へ戻る", () => {
   const s = store(); assert.deepEqual(progress(s), { at: 0, best: 0 });
-  beat(0, s); beat(0, s); assert.deepEqual(progress(s), { at: 1, best: 1 }); assert.match(invite(progress(s)), /^2人目 /);
-  beat(5, s); assert.deepEqual(progress(s), { at: 0, best: 6 }); assert.match(invite(progress(s)), /全部勝った/);
-  beat(0, s); assert.deepEqual(progress(s), { at: 1, best: 6 }); assert.match(invite(progress(s)), /^2人目 /);
+  beat(0, "a", 1, s); beat(0, "a", 1, s); assert.deepEqual(progress(s), { at: 1, best: 1 }); assert.match(invite(progress(s)), /^2人目 /);
+  beat(1, "b", 1, s); beat(2, "b", 2, s); beat(0, "a", 1, s); assert.deepEqual(progress(s), { at: 3, best: 3 }, "前に勝った部屋の結果を開き直しても、戻らない");
+  beat(5, "b", 5, s); assert.deepEqual(progress(s), { at: 0, best: 6 }); assert.match(invite(progress(s)), /全部勝った/);
+  beat(0, "b", 6, s); assert.deepEqual(progress(s), { at: 1, best: 6 }); assert.match(invite(progress(s)), /^2人目 /);
 });
 
 test("進み具合: 保存した物が壊れていても、保存できなくても、1人目から遊べる", () => {
   for (const text of ["{", "[]", "3", "null", '{"at":9,"best":"x"}', '{"at":-1,"best":99}']) assert.equal(progress(store(text)).at, 0, text);
-  assert.equal(progress(undefined).at, 0); assert.doesNotThrow(() => beat(0, undefined));
+  assert.equal(progress(undefined).at, 0); assert.doesNotThrow(() => beat(0, "a", 1, {}));
 });

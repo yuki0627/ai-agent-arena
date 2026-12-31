@@ -177,7 +177,6 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .ladder { display: grid; gap: 6px; } .ladder ol { display: flex; align-items: center; gap: 0; } .ladder li { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--rule); border-radius: 50%; color: var(--mute); font-weight: 900; }
 .ladder li + li { margin-left: 16px; position: relative; } .ladder li + li::before { content: ""; position: absolute; right: calc(100% + 3px); width: 16px; height: 3px; background: var(--rule); } .ladder .done { border-color: var(--ink); background: var(--ink); color: var(--paper); } .ladder .done + li::before { background: var(--ink); } .ladder .now { border-color: #e0560f; background: #ffe1c7; color: #8a3103; }
 .ladder p { line-height: 1.45; } .ladder p b { margin-right: 10px; font-weight: 900; } .ladder p span { display: inline-block; color: var(--mute); font-size: .92rem; }
-@media (max-width: 560px) { .room[data-phase="over"] .panel { padding-top: 31dvh !important; } .result { gap: 12px; } }
 .shout.huge { top: 15%; } [data-scene="winner"] .shout.huge { top: auto; bottom: 9%; } [data-scene="winner"] .caption { visibility: hidden; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
 .shout.long:not(.huge) b { font-size: clamp(1.7rem, 3.8vw, 4.2rem); }
 .room:not(.spectator) .shout:not(.huge) { top: 20%; } .room:not(.spectator) .shout:not(.huge) b { font-size: clamp(2rem, 9vw, 4rem); }
@@ -207,8 +206,8 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .room:not(.spectator) .bottom { padding: 8px 128px calc(8px + env(safe-area-inset-bottom, 0px)) var(--edge); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
   .room:not(.spectator) .bottom > :not(.tools, .aim) { grid-column: 1 / -1; } .tool { min-height: 44px; padding: 2px 8px; } .tool svg { width: 24px; } .tool b { font-size: 1.1rem; }
-  .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room[data-phase="over"] .panel { padding: 14dvh 0 0; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; } .room[data-phase="over"] .paper { margin-bottom: 0; }
-  .room:not(.spectator) .count { gap: 2px; padding-bottom: 66px; } .count b { font-size: 3.6rem; } .count p { font-size: 1.05rem; } .count .foe b { font-size: 1.3rem; } .room:has(.count:not([hidden])) .caption { visibility: hidden; }
+  .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
+  .room:has(.count:not([hidden])) .caption { visibility: hidden; }
   .title { margin-top: -34px; } .title h1 { font-size: 3.7rem; } .title .lead { margin-top: 2px; font-size: 1rem; } .hero { background-position: center, 50% 78%; } /* 題字を、兵士の絵の上の空いた所に収める */
   .room:not(.spectator) :is(.camp .kind, .camp .wins) { display: none; } .room:not(.spectator) .top { gap: 3px; padding-top: 4px; padding-bottom: 10px; } .room:not(.spectator) .camp strong { font-size: 2rem; }
   .room:not(.spectator) .caption { top: 78px; padding: 2px 12px; font-size: .82rem; } .room:not(.spectator):has(.shout.show) .caption { visibility: hidden; } /* 高さが足りないので、大きな文字が出ている間は、字幕を引っこめる */
@@ -229,7 +228,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
 @keyframes near { to { transform: scale(1.35); } }
 .room:has(.opening:not(.gone)) .laying { place-content: end center; padding-bottom: 14dvh; background: none; text-shadow: 0 2px 10px #000; }
-.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; white-space: nowrap; border-radius: 6px; }
+.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; text-align: center; border-radius: 6px; pointer-events: none; }
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }
@@ -283,4 +282,12 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
   .fired li { grid-template-columns: 1fr auto; } .fired b { grid-row: 2; }
 }
 @media (max-width: 380px) { .score, .camp { gap: 5px; } .camp strong { font-size: 1.9rem; } .clock time { font-size: 1.5rem; } .men { gap: 2px; } .men li { width: 15px; } .items { gap: 3px; } .items li { gap: 1px; } }
+/* 画面の大きさごとの、結果の紙と秒読みの置き方。上の共通の指定より後に置かないと、効かない */
+@media (max-width: 560px) { .room[data-phase="over"] .panel { padding-top: 31dvh; } .result { gap: 12px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .room:not(.spectator) .count { gap: 2px; padding-bottom: 66px; } .room .count b { font-size: 3.6rem; } .room .count p { font-size: 1.05rem; } .room .count .foe { padding: 3px 14px; } .room .count .foe b { font-size: 1.3rem; }
+  .room[data-phase="over"] .paper { margin-bottom: 0; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }
+@media (max-width: 380px) { .ladder li { width: 28px; height: 28px; border-width: 2px; } .ladder li + li { margin-left: 10px; } .ladder li + li::before { right: calc(100% + 2px); width: 10px; } }
 @media (prefers-reduced-motion: reduce) { *,*::before, *::after { transition: none !important; animation: none !important; } }

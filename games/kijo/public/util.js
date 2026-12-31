@@ -35,6 +35,14 @@ export async function api(path, { body, token, extra } = {}) { // extra: 足す�
   return data;
 }
 
+// この端末の保存場所。ブラウザの設定で断られる時は、触っただけで例外になる。その時は undefined（覚えないだけで、遊べる）
+export const shelf = () => { try { return globalThis.localStorage; } catch { return undefined; } };
+// 部屋の中の何試合目まで数えたか（seen）に、この試合を足す。もう数えてあれば null。古い結果を開き直しても、二重に数えないため
+export function count(seen, room, matchNo) {
+  const rows = (Array.isArray(seen) ? seen : []).filter((x) => Array.isArray(x)), old = rows.find(([id]) => id === room);
+  return old?.[1] >= matchNo ? null : [...rows.filter((x) => x !== old), [room, matchNo]].slice(-300);
+}
+
 export function copyButton(label, text, cls = "btn small") {
   const b = h("button", { type: "button", class: cls }, label);
   b.addEventListener("click", async () => {
