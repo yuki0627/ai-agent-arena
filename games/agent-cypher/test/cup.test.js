@@ -1,6 +1,7 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { advance, drawGroups, favorites, newCup, qualifiers, scored, sortRows, stageMatches, totals } from "../src/cup.js";
+import { cupShape } from "../public/presets.js";
+import { advance, cupMatches, cupSize, drawGroups, favorites, newCup, qualifiers, scored, sortRows, stageMatches, totals } from "../src/cup.js";
 import { random } from "../public/engine.js";
 
 const ids = (n, p = "p") => Array.from({ length: n }, (_, i) => `${p}${i}`);
@@ -25,6 +26,13 @@ t("大会の順番: 予選10戦 → 準決勝2戦 → 決勝3戦。修正は、�
   a.equal(c.semis.filter((id) => c.groups.some((g) => g[1] === id)).length, 3);
   a.deepEqual(stageMatches(c, "qual", 0).map((m) => m.slots), [[0, 1, 2, 3], [2, 3, 0, 1]]); // 2戦目は反対側
   a.deepEqual(stageMatches(c, "final").map((m) => m.slots), [[0, 1, 2, 3], [1, 2, 3, 0], [2, 3, 0, 1]]); // 時計回りに1つずつ
+});
+t("小さい大会: 8機は2組の予選から上位2人ずつが決勝へ。4機は決勝だけ。画面の案内も同じ区切り", () => {
+  const run = (n) => { const rnd = random(n), c = newCup(ids(n), [], rnd), log = []; let phase = "ready"; while (phase !== "vote") { const m = c.matches[c.at]; if (phase === "ready") { finish(m, [0, 1, 2, 3]); log.push(m.id); phase = "result"; } else phase = advance(c, phase, rnd).phase; } return { c, log }; };
+  const eight = run(8), four = run(4), last = ["final-0-0", "final-0-1", "final-0-2"];
+  a.deepEqual(eight.log, ["qual-0-0", "qual-0-1", "qual-1-0", "qual-1-1", ...last]); a.deepEqual([...eight.c.finalists].sort(), eight.c.groups.flatMap((g) => g.slice(0, 2)).sort()); a.equal(cupMatches(eight.c), 7);
+  a.deepEqual(four.log, last); a.equal(cupMatches(four.c), 3); a.deepEqual(four.c.matches.map((m) => m.slots), [[0, 1, 2, 3], [1, 2, 3, 0], [2, 3, 0, 1]]);
+  for (let n = 1; n <= 20; n++) a.ok(cupSize(n) >= n && cupSize(n) % 4 === 0 && cupShape(n).includes({ 4: "全3戦", 8: "全7戦", 20: "全15戦" }[cupSize(n)]), `${n}人`);
 });
 t("同点: 合計点 → 撃破数 → 与ダメージ → 最終戦の順位 → 抽選", () => {
   const row = (id, points, kills, damage, last) => ({ id, points, kills, damage, last }), lots = { a: 3, b: 1, c: 2, d: 0, e: 9 };

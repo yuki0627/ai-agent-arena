@@ -118,15 +118,17 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
   }
   // 取りに行くのは、読む順番が来た文と、その次の文だけ。試合が速くて読まれずに捨てる文に、文字数を使わないため
   const fetchOnce = (job) => { if (job) job.sound ??= load(job); return job?.sound; };
-  const tell = (speaking) => { try { window.dispatchEvent(new window.CustomEvent("arena-voice", { detail: { speaking } })); } catch { /* 効果音の音量が下がらないだけ */ } };
+  let told = false;
+  const tell = (speaking) => { if (speaking === told) return; told = speaking; try { window.dispatchEvent(new window.CustomEvent("arena-voice", { detail: { speaking } })); } catch { /* 効果音の音量が下がらないだけ */ } };
   async function run() {
-    busy = true; tell(true);
+    busy = true;
     while (queue.length) {
       const job = current = queue.shift(), sound = fetchOnce(job); fetchOnce(queue[0]);
+      tell(job.from - Date.now() <= 800); // 長く待つ間は、BGM と効果音の大きさを戻しておく
       const buffer = await sound;
       if (!job.dead && job.from > Date.now()) await new Promise((done) => { const timer = setTimeout(done, job.from - Date.now()); stop = () => { clearTimeout(timer); done(); }; }).then(() => { stop = null; });
       if (job.dead) continue;
-      job.started = true;
+      job.started = true; tell(true);
       const begin = () => { if (!job.dead) try { job.onstart?.(job.line); } catch (e) { console.error(e); } }; // 画面側の失敗で、声を止めない
       try { await (buffer && open() ? ring(buffer, begin) : browserSay(job.line, volume, (f) => { stop = f; }, begin)); } catch { /* 声が出ないだけ */ }
       stop = null;

@@ -5,7 +5,7 @@ import { createVoice } from "./voice.js";
 
 // audience: 会場で映す画面なら true。最初から鳴るのは、この画面だけ
 // voice・sfx・bgm: それぞれの部品に渡す設定。voice を省くと、声なし
-// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品、close() = パネルを閉じる（見せ場や自分の番で、画面を隠さないため）、end() = 部屋に入れなくなった時に全部止める
+// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品、close() = パネルを閉じる（見せ場や自分の番で、画面を隠さないため）、pause() = いまの音を止め、BGM は resume() まで始めない、resume() = 読み込めなかった物を取り直して、BGM をまた始める、end() = 部屋に入れなくなった時に全部止める（もう始めない）
 export function createSound({ audience = false, voice: voiceOptions = null, sfx: sfxOptions, bgm: bgmOptions = {} }) {
   if (!document.querySelector('link[href="/sound.css"]')) document.head?.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/sound.css" }));
   const voice = voiceOptions && createVoice({ audience, ...voiceOptions }), sfx = createSfx({ audience, ...sfxOptions }), bgm = createBgm({ audience, ...bgmOptions });
@@ -26,5 +26,5 @@ export function createSound({ audience = false, voice: voiceOptions = null, sfx:
   let idle = 0; const close = () => { el.open = false; }, touch = () => { clearTimeout(idle); if (el.open) idle = setTimeout(close, 12000); };
   for (const type of ["toggle", "input", "click", "keydown"]) el.addEventListener(type, touch);
   draw();
-  return { el, voice, sfx, bgm, close, end() { voice?.hush(); sfx.stop(); bgm.end(); } };
+  return { el, voice, sfx, bgm, close, pause() { voice?.hush(); sfx.stop(); bgm.pause(); }, resume() { sfx.reload(); bgm.resume(); draw(); }, end() { voice?.hush(); sfx.stop(); bgm.end(); } };
 }

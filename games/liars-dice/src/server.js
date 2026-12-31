@@ -10,8 +10,9 @@ const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|start|move|standin|rematc
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 // 1つの部屋が使う Durable Object の呼び出しの見積もり。1試合（平均4.1ラウンド、200試合で計算）は、読み上げが52文×2（部屋と受付）、進行が19、AI の回数の確認が約17、用意が約10で、約150。
-// それに、観客席（worker/crowd/）の約22と、観客のスマホ1台につき3（状態・接続・予想）。MATCH は、観客20人の1試合で約230。room は少ない観客で3試合ほど、watch は1試合と少しの分
-const COST = { room: 500, watch: 200 }, MATCH = 230;
+// それに、観客席（worker/crowd/）の約25と、観客のスマホ1台につき約8（状態・接続・名乗り・予想と、ダウトのたびの答え）。
+// MATCH は、観客20人の1試合。平均で約350（AI の回数の確認を含む）。room は観客4人までで3試合ほど、watch は1試合と少しの分
+const COST = { room: 500, watch: 200 }, MATCH = 350;
 async function countRoom(request, env, kind) { const full = await takeRoom(env, request, { cost: COST[kind], match: MATCH }); if (full) throw new HttpError(429, full.code, full.message); }
 
 // 「いま1試合見る」。練習プログラムどうしの部屋を作り、すぐ始める。渡すのは観戦の URL だけ。
