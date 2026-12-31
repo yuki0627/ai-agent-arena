@@ -213,7 +213,7 @@ export function readWords(text) {
   const good = rules.filter((r) => { const ok = cleanRules([r]).length; if (!ok) missed.push(r.source ?? ""); return ok; });
   return { rules: cleanRules(good), missed: tidy([...missed, ...good.slice(MAX_RULES).map((r) => r.source ?? "")]) };
 }
-const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 6).map((x) => [...x].slice(0, 60).join(""));
+const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 40).map((x) => [...x].slice(0, 60).join(""));
 // AI が読み取った時に、どの行の元にもなっていない文
 export function unusedText(text, rules) {
   const flat = (x) => x.normalize("NFKC").replace(/[\s、。！!？?「」]+/g, ""), used = rules.map((r) => flat(r.source ?? "")).filter(Boolean);

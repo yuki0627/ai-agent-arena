@@ -17,7 +17,8 @@ const neat = (t) => t.map(({ id, points, kills, damage, last, each, place, drawn
 function cupView(r) {
   const c = r.cup, done = (m) => m.ranking && !(m === c.matches[c.at] && r.phase === "battle");
   const sum = (stage, g) => neat(totals(stageMatches(c, stage, g).filter(done), c.lots));
-  const v = { groups: c.groups, qual: c.groups.map((_, g) => sum("qual", g)), semi: [0, 1].map((g) => ({ players: c.semis?.slice(g * 4, g * 4 + 4) ?? [], rows: sum("semi", g) })), finalists: c.finalists, final: sum("final"),
+  // 準決勝の組と、準決勝・決勝の開始位置は、その戦いの紹介まで画面へ送らない。作戦を直す人が、位置を知ってから書けてしまう
+  const v = { groups: c.groups, qual: c.groups.map((_, g) => sum("qual", g)), semi: [0, 1].map((g) => ({ players: c.at >= 10 ? c.semis.slice(g * 4, g * 4 + 4) : [], rows: sum("semi", g) })), finalists: c.finalists, final: sum("final"),
     table: c.table && { kind: c.table.kind, group: c.table.group }, matchNo: c.at + 1, matchTotal: 15 };
   if (c.table?.kind === "qualified") { const q = qualifiers(c); Object.assign(v.table, { firsts: q.firsts, seconds: q.seconds, race: neat(q.race) }); }
   // 優勝者と合計点は、表彰まで画面へ送らない。最後の戦いの結果の画面では、その戦いの順位だけを出す
@@ -29,7 +30,7 @@ function cupView(r) {
   }
   const open = guessMatch(c, r.phase, r.editing), m = open ?? (["battle", "result"].includes(r.phase) ? c.matches[c.at] : null);
   if (m) { // 誰が誰を選んだかは、本人にしか見せない。みんなには、それぞれ何人が選んだかだけ
-    const picks = Object.values(m.guesses ?? {}); v.guess = { open: !!open, players: m.players, count: Object.fromEntries(m.players.map((id) => [id, picks.filter((x) => x === id).length])) };
+    const picks = Object.values(m.guesses ?? {}), players = r.phase === "edit" ? r.editing : m.players; v.guess = { open: !!open, players, count: Object.fromEntries(players.map((id) => [id, picks.filter((x) => x === id).length])) };
   }
   return v;
 }

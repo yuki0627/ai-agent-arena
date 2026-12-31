@@ -92,7 +92,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const fell = h("p", { class: "fell" }, ""); if (me >= 0) root.firstChild.after(fell); // 中身は、脱落した時に初めて書く
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
 
-  const size = () => { const b = cv.getBoundingClientRect(); D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
+  let clockSize = 0;
+  const size = () => { const b = cv.getBoundingClientRect(); clockSize = parseFloat(getComputedStyle(clock).fontSize) || 0; D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
   const watch = new ResizeObserver(size); watch.observe(cv);
 
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
@@ -137,8 +138,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   function draw(t, ms) {
     const cam = camera(t), w = Math.max(54, cam.k * 6), fs = Math.max(11, cam.k * 1.02);
     x.font = `700 ${fs}px "Zen Kaku Gothic New", sans-serif`;
-    const up = lifts(t, cam.k, roster.map((_, i) => Math.max(w + 4, x.measureText(label(i)).width + fs * 1.6)), fs * 1.4 + Math.max(6, cam.k * 0.5) + 6);
-    cam.y -= (Math.max(...up) * 0.7) / (cam.k * TILT); // 積み上がった名札が、上の時計に隠れないだけ下げる
+    const wides = roster.map((_, i) => Math.max(w + 4, x.measureText(label(i)).width + fs * 1.6)), up = lifts(t, cam.k, wides, fs * 1.4 + Math.max(6, cam.k * 0.5) + 6);
+    cam.y -= (Math.max(...up) * 0.7) / (cam.k * TILT); // 積み上がった名札の分だけ下げる
+    // 名札が上の時計にかかる時は、一番下の機体が切れない所まで、さらに下げる。時計に近づくほど効くので、急には動かない
+    const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
+    const under = 8 + clockSize * 1.4, room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
+    const press = Math.max(0, ...here.map((p) => clamp((clockSize * 0.62 + wides[p.i] / 2 - Math.abs(p.x)) / (cam.k * 2) + 1, 0, 1) * Math.max(0, under - (p.y - cam.k * 7.4 - up[p.i] - fs * 1.4))));
+    cam.y -= Math.min(room, press) / (cam.k * TILT);
     const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
     let sx = 0, sy = 0;
     if (!quiet) for (const e of [...near(outs, 14).map((e) => [e.t, 14, 1.1]), ...near(ends, 8).map((e) => [e.t, 8, 0.5]), ...near(hits, 5).filter((e) => e.kind === "melee").map((e) => [e.t, 5, 0.28])]) { const a = (1 - (t - e[0]) / e[1]) * e[2] * cam.k; sx += Math.sin(t * 9.1) * a * 0.35; sy += Math.cos(t * 7.7) * a * 0.35; }
@@ -167,12 +173,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     if (itemOn) jobs.push([0, () => { const s = K * 1.15, yy = Y(0) - K * (1.7 + (quiet ? 0 : Math.sin(t / 5) * 0.25)); x.fillStyle = "#7fe0ae"; x.strokeStyle = INK; x.lineWidth = K * 0.22; x.beginPath(); const c = X(0), q = s * 0.36; for (const [a, b] of [[-q, -s], [q, -s], [q, -q], [s, -q], [s, q], [q, q], [q, s], [-q, s], [-q, q], [-s, q], [-s, -q], [-q, -q]]) x.lineTo(c + a, yy + b); x.closePath(); x.stroke(); x.fill(); }]);
 
     // 格闘が当たった瞬間は、当てた側も受けた側も0.1秒だけ止め、すぐ追いつかせる。手応えを出すための見せ方で、記録は変えない
-    const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => q.kind === "melee" && (q.by === i || q.to === i) && t >= q.t && t < q.t + 5); return e ? e.t + Math.max(0, t - e.t - 2) * (5 / 3) : t; };
-    const S = 8.4 * K, aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = held(i); const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + aside[i], y: by }; });
+    //   腕を伸ばしきった形（1.5刻み目）まで一気に進め、そこで2刻み止め、5刻み目で元の時刻に戻る。HPや撃破の時刻は変えない
+    const held = (i) => { if (quiet) return t; const e = hits.findLast((q) => q.kind === "melee" && (q.by === i || q.to === i) && t >= q.t && t < q.t + 5); if (!e) return t; const d = t - e.t; return e.t + (d < 0.5 ? d * 3 : d < 2.5 ? 1.5 : 1.5 + (d - 2.5) * 1.4); };
+    const S = 8.4 * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = u === t ? b : read.bot(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
     state.forEach((b, i) => {
       jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
         const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = b.dead ? (falling < 3 && !quiet ? 0 : 3) : swing && t >= swing.t ? 2 : b.speed > 1.6 ? 1 : 0, img = bodies[i][pose];
-        const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1.6 : 4)) || falling < 3, run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, t, swing, falling);
+        const hurt = hits.some((e) => e.to === i && t >= e.t && t < e.t + (e.kind === "gun" ? 1.6 : 4)) || falling < 3, run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, at[i], swing, falling);
         if (run && !b.dead) for (let q = 1; q < 4; q++) { const p = read.bot(i, Math.max(0, t - q * 3)), f = q / 4; x.globalAlpha = 0.3 * (1 - f); x.fillStyle = "#cfc8ba"; x.beginPath(); x.arc(X(p.x) - b.dir * K, Y(p.y) + K * 0.4 - f * K * 0.5, K * (0.35 + f * 0.6), 0, 7); x.fill(); } x.globalAlpha = 1;
         x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6, K * 1.15, 0, 0, 7); x.fill();
         if (!b.dead) { x.strokeStyle = COLORS[i]; x.lineWidth = Math.max(2, K * (i === me ? 0.36 : 0.22)); x.beginPath(); x.ellipse(px, py, K * 2.7, K * 1.25, 0, 0, 7); x.stroke(); }

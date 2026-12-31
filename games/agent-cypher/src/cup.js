@@ -76,7 +76,7 @@ export function advance(cup, phase, rnd) {
     // 次の戦いの4機は、修正が始まる時に決める。修正の60秒の間に、紹介の声を作っておける
     if (kind === "qualified") {
       for (const g of [0, 1]) cup.matches.push(make("semi", g, 0, cup.semis.slice(g * 4, g * 4 + 4), [0, 1, 2, 3]));
-      cup.table = null; return { phase: "edit", who: cup.semis };
+      const { firsts, seconds } = cup.table; cup.table = null; return { phase: "edit", who: [...firsts, ...seconds] }; // 組と位置は紹介まで伏せるので、予選の順に並べて返す
     }
     if (kind === "finalists") { // 最初の位置は抽選で、次の戦いからは時計回りに1つずつ
       const four = shuffle(cup.finalists, rnd);

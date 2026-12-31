@@ -334,7 +334,7 @@ export function simulate(fighters, seed) {
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko ?? null }); }
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row }); }
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
@@ -367,7 +367,7 @@ export function settle(s, hits, now, rnd, add = () => {}) {
     winner.share += rest;
     b.hp -= real; b.hurtAt = now; b.hurtBy = winner.by;
     for (const h of mine) { s.bots[h.by].damage += h.share; add("hit", { by: h.by, to: b.i, kind: h.kind, dmg: Math.round(h.share / 10) / 10 }); }
-    if (b.hp <= 0) { b.ko = winner.by; s.bots[winner.by].kills++; }
+    if (b.hp <= 0) { b.ko = { by: winner.by, kind: winner.kind }; s.bots[winner.by].kills++; }
   }
 }
 
