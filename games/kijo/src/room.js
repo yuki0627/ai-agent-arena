@@ -280,7 +280,9 @@ export class KijoRoom extends DurableObject {
       }
       if (!this.tricks.fan || this.starting || (this.battle && !this.picking)) return; // 締め切った後の試合中は、待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;
-      if (r.asked !== no && await this.crew.ask(no)) { r.asked = no; r.askedAt = Date.now(); this.save(); }
+      if (r.asked === no) return;
+      if (!await this.crew.ask(no)) return retry(); // 返事だけが消えて、もう開いているかもしれない。聞き直すと前の答えが消えるが、開いているかを確かめる口が無いので、答えがたまる前に聞き直す
+      r.asked = no; r.askedAt = Date.now(); this.save();
     });
   }
 
