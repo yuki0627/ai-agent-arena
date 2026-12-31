@@ -148,7 +148,7 @@ export class Stage {
     if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
     for (const e of f.events) this.play(e);
     // 見ていない間に倒れた兵士は、演出なしで倒れた姿にする
-    for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { u.dead = 1; u.to = null; u.skin.play("dieB", 0); }
+    for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { Object.assign(u, u.to, { dead: 1, to: null }); u.skin.play("dieB", 0); }
     this.at = f.t;
   }
 

@@ -145,7 +145,30 @@ test("始める手続きが途中で失敗しても、試合前のままで、�
   const room = await makeRoom(makeServer(), { blue: program, orange: program }), set = room.ctx.storage.setAlarm;
   await room.join("spectator"); room.ctx.storage.setAlarm = async () => { throw new Error("storage"); };
   assert.equal((await room.post("spectator", "start")).status, 500); assert.equal(room.obj.room.phase, "lobby"); assert.equal(room.obj.battle, null);
-  room.ctx.storage.setAlarm = set; assert.equal((await room.post("spectator", "start")).status, 200); assert.equal(room.obj.room.phase, "playing");
+  room.ctx.storage.setAlarm = set;
+  room.obj.save = () => { throw new Error("disk"); };
+  assert.equal((await room.post("spectator", "start")).status, 500); assert.equal(room.obj.battle, null, "保存できなければ試合も進めない"); assert.equal(room.obj.timer, null); assert.equal(room.obj.room.matchNo, 0); assert.equal(room.ctx.alarmAt, null);
+  delete room.obj.save; assert.equal((await room.post("spectator", "start")).status, 200); assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.matchNo, 1);
+});
+
+test("自動で始まる時に失敗したら、準備完了を取り消して理由を出し、押し直せる", async (t) => {
+  clock(t); t.mock.method(console, "error", () => {});
+  const room = await makeRoom(makeServer(), { blue: human, orange: human }), blue = await room.join("blue"), orange = await room.join("orange"), set = room.ctx.storage.setAlarm;
+  await room.post("blue", "ready"); await blue.leave(); await room.post("orange", "ready");
+  room.ctx.storage.setAlarm = async () => { throw new Error("storage"); }; await room.join("blue"); await new Promise(setImmediate);
+  const v = orange.last("state").view; assert.equal(v.phase, "lobby"); assert.equal(v.sides.orange.ready, false); assert.match(v.notice, /もう一度/);
+  room.ctx.storage.setAlarm = set; await room.post("blue", "ready"); await room.post("orange", "ready"); assert.equal(room.obj.room.phase, "playing");
+});
+
+test("作戦を変換している間に人がいなくなったら、始めない", async (t) => {
+  clock(t);
+  let answer; t.mock.method(globalThis, "fetch", () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify(DEFAULT_PLAN) }] })); }));
+  for (const [orange, who] of [[program, "spectator"], [human, "orange"]]) {
+    const room = await makeRoom(makeServer({ ANTHROPIC_API_KEY: "test-key" }), { blue: ai(), orange }), seats = { spectator: await room.join("spectator") };
+    if (who === "orange") seats.orange = await room.join("orange");
+    const start = room.post("spectator", "start"); await new Promise((r) => setImmediate(r)); await seats[who].leave(); answer();
+    assert.equal((await start).status, 409); assert.equal(room.obj.room.phase, "lobby"); assert.equal(room.obj.battle, null); assert.equal(room.obj.room.matchNo, 0);
+  }
 });
 
 test("だれも見ていない試合は始めず、途中で全員いなくなったら少し待って中断する", async (t) => {

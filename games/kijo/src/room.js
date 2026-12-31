@@ -201,11 +201,34 @@ export class KijoRoom extends DurableObject {
   }
 
   /* ---------- 試合 ---------- */
+  // 待つ処理・人数の確認・保存が全部済んでから、時計を動かす。途中で失敗したら、始める前の状態に丸ごと戻す
   async begin() {
-    const r = this.room;
+    const r = this.room, { phase, matchNo, last } = r;
     this.starting = true;
-    // 待つ処理はここで全部済ませる。どれかが失敗しても試合前のままなので、もう一度押せばよい
-    try { await this.prepare(SIDES); await this.ctx.storage.setAlarm(Date.now() + WATCH); } finally { this.starting = false; }
+    try {
+      await this.prepare(SIDES);
+      await this.ctx.storage.setAlarm(Date.now() + WATCH);
+      this.needPlayers(); // 作戦を変換している間に、画面を閉じた人がいるかもしれない
+      this.setUp();
+      this.save();
+    } catch (e) {
+      this.starting = false;
+      this.stop({ phase, matchNo, last, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
+      throw e;
+    }
+    this.starting = false;
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.tick(), TICK);
+    this.broadcast();
+    this.sendFrame();
+  }
+  // 全員がそろって自動で始まる時。失敗の理由は begin() が画面に配るので、ここでは記録だけする
+  async beginIfSet() {
+    if (this.allSet()) await this.begin().catch((e) => { if (!(e instanceof HttpError)) console.error("kijo_begin_error", e?.name); });
+  }
+
+  setUp() {
+    const r = this.room;
     this.battle = new Battle({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
@@ -214,10 +237,6 @@ export class KijoRoom extends DurableObject {
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
-    clearInterval(this.timer);
-    this.timer = setInterval(() => this.tick(), TICK);
-    this.commit();
-    this.sendFrame();
   }
 
   tick() {
@@ -252,7 +271,9 @@ export class KijoRoom extends DurableObject {
     this.timer = null; this.battle = null; this.commanders = [];
     Object.assign(this.room, change);
     this.ctx.storage.deleteAlarm().catch(() => {}); // 消せなくても、試合のない部屋が1回起きるだけ
-    this.commit();
+    // 保存できなくても、画面には止まったことを配る（保存は次の変更でやり直される）
+    try { this.save(); } catch (e) { console.error("kijo_save_error", e?.name); }
+    this.broadcast();
   }
 
   // 試合の途中でサーバーが入れ替わると、alarm が新しい側を起こす。load() が中断にした状態を、画面へ配る
@@ -268,7 +289,7 @@ export class KijoRoom extends DurableObject {
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
     if (this.battle) { this.sent = {}; this.sendFrame(false); }
     // 準備完了の後に切れた人が戻ってきて、これで全員そろうことがある。接続の返事は待たせない
-    else if (this.allSet()) this.begin().catch((e) => console.error("kijo_begin_error", e?.name));
+    else this.beginIfSet();
     return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": PROTOCOL } });
   }
 
@@ -330,7 +351,7 @@ export class KijoRoom extends DurableObject {
   async leave(ws) {
     try { ws.close(1000); } catch { /* すでに閉じている */ }
     if (!this.room) return;
-    if (this.allSet()) await this.begin(); else this.broadcast();
+    if (this.allSet()) await this.beginIfSet(); else this.broadcast();
   }
 }
 

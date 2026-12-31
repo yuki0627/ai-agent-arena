@@ -12,7 +12,7 @@ import { RULES, SIDES, other } from "./shared/rules.js";
 export function enterRoom(root, roomId, role, token) {
   const me = role === "spectator" ? null : role, call = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}`, { body, token });
   const act = async (button, work) => { button.disabled = true; try { await work(); } catch (e) { toast(e.message); } button.disabled = false; };
-  let view = null, screen = null, ws = null, retry = 0, waiting = 0, heard = 0, over = false;
+  let view = null, screen = null, ws = null, retry = 0, waiting = 0, checking = 0, over = false;
 
   const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, "つなぎ直しています…");
   let stage;
@@ -32,17 +32,22 @@ export function enterRoom(root, roomId, role, token) {
     clearTimeout(waiting);
     const s = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`, ["kijo", `t.${token}`]));
     s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; } };
-    s.onmessage = (e) => { if (s !== ws) return; heard++; if (e.data !== "pong") receive(JSON.parse(e.data)); };
+    s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else receive(JSON.parse(e.data)); };
     s.onclose = () => { if (s === ws) lost(); };
   }
   function lost() { if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
-    const s = ws, before = heard;
+    const s = ws, from = Date.now();
+    clearTimeout(checking);
     if (over || !s || s.readyState === 0) return;
     if (s.readyState > 1) { retry = 0; return connect(); }
     s.send("ping");
-    setTimeout(() => { if (s !== ws || heard !== before) return; ws = null; s.close(); lost(); }, limit);
+    checking = setTimeout(() => {
+      if (s !== ws) return;
+      if (Date.now() - from > limit + 1000) return probe(3000); // 端末が眠っていて遅れた。もう一度確かめる
+      ws = null; s.close(); lost();
+    }, limit);
   }
   setInterval(() => { if (ws?.readyState === 1) probe(8000); }, 25000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) probe(3000); });
@@ -72,8 +77,8 @@ export function enterRoom(root, roomId, role, token) {
       else startMatch();
       fill(panel, screen?.el); panel.hidden = !screen; panel.scrollTop = 0;
       document.getElementById("toast").classList.remove("show");
-      if (view.notice) toast(view.notice);
     }
+    if (view.notice && (before?.notice !== view.notice || before.phase !== view.phase)) toast(view.notice);
     screen?.update(view);
   }
 
@@ -120,11 +125,11 @@ export function enterRoom(root, roomId, role, token) {
     const own = { kind: view.sides[me].kind, name: view.sides[me].name, strategy: view.mine.strategy };
     const rival = h("p", { class: "seat", role: "status" }), plan = h("div", { class: "plan", "aria-live": "polite" }), kindBox = h("div", {});
     // saved はサーバーが受け取った値。保存は1つずつ順番に送り、待っている間の書きかけも続けて送る
-    let saved = { ...own }, timer = 0, shownKind = null, seenKind = own.kind, line = Promise.resolve();
+    let saved = { ...own }, timer = 0, shownKind = null, seenKind = own.kind, picked = false, line = Promise.resolve();
     const changed = () => Object.keys(own).filter((k) => own[k] !== saved[k]);
     const save = () => {
       clearTimeout(timer);
-      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); await call("config", patch); saved = { ...saved, ...patch }; } };
+      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); await call("config", patch); saved = { ...saved, ...patch }; } picked = false; };
       return (line = line.then(work, work));
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(() => save().catch((e) => toast(e.message)), 900); refresh(); };
@@ -142,10 +147,10 @@ export function enterRoom(root, roomId, role, token) {
     }
     return {
       el, update() {
-        // 観戦の画面で種別が変えられた時は、こちらの表示も合わせる
+        // 観戦の画面で種別が変えられた時は、こちらの表示も合わせる。本人が選び直して保存が済むまでは、本人の選んだ方を残す
         const { kind } = view.sides[me];
-        if (kind !== seenKind) { seenKind = kind; if (own.kind === saved.kind) own.kind = kind; saved.kind = kind; }
-        if (shownKind !== own.kind) { shownKind = own.kind; fill(kindBox, choices("だれが戦う？", [["human", "自分で動かす"], ["ai", "AIに任せる"], ["program", "練習プログラム"]], own.kind, (k) => { own.kind = shownKind = k; later(); })); }
+        if (kind !== seenKind) { seenKind = kind; if (!picked) own.kind = kind; saved.kind = kind; }
+        if (shownKind !== own.kind) { shownKind = own.kind; fill(kindBox, choices("だれが戦う？", [["human", "自分で動かす"], ["ai", "AIに任せる"], ["program", "練習プログラム"]], own.kind, (k) => { own.kind = shownKind = k; picked = true; later(); })); }
         rival.textContent = `相手: ${view.sides[other(me)].name}（${KIND[view.sides[other(me)].kind]}） ─ ${seat(other(me))}`;
         refresh();
       },
