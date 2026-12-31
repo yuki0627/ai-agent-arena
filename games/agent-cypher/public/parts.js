@@ -51,7 +51,7 @@ export const lineup = (v, ids = v.match.players, note = (id) => typeName(who(v, 
 export function tableView(v) {
   const c = v.cup, t = c.table;
   if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], c.groups.length > 2 ? 1 : 2), h("p", { class: "note" }, `${c.groups.length > 2 ? "1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。" : "上位の2人が決勝へ進みます。"}順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
-  if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
+  if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type, tint(v, id)), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
   if (t.kind === "finalists" && !v.me) { // 会場の画面では、4機を大きく。細かい表は手元の画面で読める
     const from = c.semi.length ? c.semi.map((s) => s.rows) : c.qual, word = (id) => { const i = from.findIndex((g) => g.some((r) => r.id === id)), r = from[i].find((x) => x.id === id); return `${c.semi.length ? "準決勝" : "予選"}${LETTER[i]}組 ${r.place}位　${r.points}点　${r.kills}機撃破`; };
     return [h("h2", { class: "huge" }, "決勝へ進む4機"), lineup(v, c.finalists, word)];
@@ -66,13 +66,15 @@ export function championView(first, now) {
   // 発表までは、決勝の4機を影だけで見せておく
   const four = first.cup.finalists?.length ? first.cup.finalists : first.match?.players ?? [], shades = h("div", { class: "shades", "aria-hidden": "true" }, four.map((id) => robot(who(first, id).type, COLORS[2], 2)));
   const teaser = h("p", { class: "teaser" }, "表彰"), prizes = h("div", { class: "prizes" }), el = h("div", { class: "champion" }, teaser, shades, prizes), shown = new Set();
-  const prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x), drum = (first.cup.award?.drum ?? 0) - now(); setTimeout(() => { teaser.textContent = "優勝は？"; }, Math.max(0, drum));
+  const prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x), drum = (first.cup.award?.drum ?? 0) - now();
+  // 発表の直前（drum）からは「優勝は？」。途中から開いた画面では、もう過ぎた予約をせず、最初からそう出す
+  let final = drum <= 0; if (final) teaser.textContent = "優勝は？"; else setTimeout(() => { final = true; teaser.textContent = "優勝は？"; }, drum);
   const tell = (v, key, make) => { if (!v.cup[key] || shown.has(key)) return; shown.add(key); for (const x of make(v, v.cup)) if (v !== first) x.classList.add("told"); if (v !== first) play(key === "champion" ? "champion" : "reveal"); };
   // 決勝の点を伏せていた時。2戦目までの点を積んだ棒に、3戦目の点を、下の順位から1人ずつ足す
   const board = h("ol", { class: "race" }), opened = new Set(); let race = false;
   const grow = (v) => {
     const r = v.cup.race; if (!r?.on) return;
-    if (!race) { race = true; shades.remove(); teaser.textContent = "決勝3戦目の点は？"; board.replaceChildren(...r.rows.map(({ id, each }) => h("li", { "data-id": id }, h("b", { class: "place" }, ""), robot(who(v, id).type, tint(v, id)), h("strong", {}, who(v, id).name), h("div", { class: "track" }, each.map((n, i) => h("i", { vars: { n }, title: `${i + 1}戦目` }, n)), h("i", { class: "shut" }, "？")), h("em", {}, each.reduce((a, b) => a + b, 0))))); el.append(board, h("p", { class: "note legend" }, "左から、1戦目・2戦目・3戦目の順位点")); }
+    if (!race) { race = true; shades.remove(); if (!final) teaser.textContent = "決勝3戦目の点は？"; board.replaceChildren(...r.rows.map(({ id, each }) => h("li", { "data-id": id }, h("b", { class: "place" }, ""), robot(who(v, id).type, tint(v, id)), h("strong", {}, who(v, id).name), h("div", { class: "track" }, each.map((n, i) => h("i", { vars: { n }, title: `${i + 1}戦目` }, n)), h("i", { class: "shut" }, "？")), h("em", {}, each.reduce((a, b) => a + b, 0))))); el.append(board, h("p", { class: "note legend" }, "左から、1戦目・2戦目・3戦目の順位点")); }
     for (const li of board.children) { const x = r.open[li.dataset.id]; if (!x || opened.has(li.dataset.id)) continue; opened.add(li.dataset.id); li.className = `open p${x.place}`; li.querySelector(".place").textContent = `${x.place}位`; li.querySelector(".shut").replaceWith(h("i", { class: "now", vars: { n: x.last } }, x.last)); li.querySelector("em").textContent = x.points; if (v !== first && x.place > 2) play("reveal"); }
     if (r.tie && !el.querySelector(".tie")) board.after(h("p", { class: "note tie" }, `同じ点が並んだので、${r.tie}で優勝が決まりました。`));
   };

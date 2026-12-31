@@ -116,7 +116,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   if (planRows) root.append(h("section", { class: "myplan" }, h("h3", {}, "いま動いている作戦"), h("ol", {}, planRows, std)));
 
   let clockSize = 0;
-  const size = () => { const b = cv.getBoundingClientRect(); clockSize = parseFloat(getComputedStyle(clock).fontSize) || 0; D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
+  const size = () => { const b = cv.getBoundingClientRect(); clockSize = clock.getBoundingClientRect().top < b.top ? 0 : parseFloat(getComputedStyle(clock).fontSize) || 0; D = Math.min(2, devicePixelRatio || 1); W = b.width; H = b.height; if (stage && W * D > 1920) D = 1920 / W; cv.width = Math.max(1, W * D); cv.height = Math.max(1, H * D); };
   let asleep = false; const wake = () => { if (asleep) { asleep = false; requestAnimationFrame(frame); } };
   const watch = new ResizeObserver(() => { size(); wake(); }); watch.observe(cv);
 
@@ -128,19 +128,19 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const n = 6, at = shot.who.flatMap((i) => Array.from({ length: n }, (_, j) => read.bot(i, clamp(t - 9 + j * 4, 0, rec.ticks)))); if (!fits(at)) return base;
     const xs = at.map((p) => p.x), ys = at.map((p) => p.y), mid = (list) => list.reduce((a, b) => a + b, 0) / list.length, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     // これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。ゆっくりの見せ直しでも同じ
-    const room = stage && W > 900 ? W * 0.6 : W, k = Math.max(base.k, Math.min(room / Math.max(36, x1 - x0 + 24), H / (Math.max(36, y1 - y0 + 33) * TILT))); if (!replaying) close = shot.k;
-    return { x: lerp(base.x, mid(xs), shot.k), y: lerp(base.y, mid(ys) + (replaying ? 5 : -1), shot.k), k: lerp(base.k, k, shot.k) };
+    const room = stage && W > 900 ? W * 0.6 : W, least = replaying ? 28 : 36, k = Math.max(base.k, Math.min(room / Math.max(least, x1 - x0 + (replaying ? 16 : 24)), H / (Math.max(least, y1 - y0 + (replaying ? 25 : 33)) * TILT))); if (!replaying) close = shot.k;
+    return { x: lerp(base.x, mid(xs), shot.k), y: lerp(base.y, mid(ys) + (replaying ? (stage && W > 900 ? -2 : 5) : -1), shot.k), k: lerp(base.k, k, shot.k) };
   }
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
   function wide(t) {
-    let cx = 0, cy = 0, k = 0; const n = 12, wide = stage && W > 900 ? W * 0.6 : W, low = Math.min(wide / 60, H / (66 * TILT)); // 左右の表示に隠れない幅
+    let cx = 0, cy = 0, k = 0; const n = 12, wide = stage && W > 900 ? W * 0.9 : W, low = Math.min(wide / 60, H / (66 * TILT));
     for (let j = 0; j < n; j++) {
       const u = clamp(t - 36 + j * 5, 0, rec.ticks); let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
       roster.forEach((_, i) => { if (focus && !focus.includes(i)) return; const b = read.bot(i, u); if (!focus && b.dead && u - b.out > 16) return; x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); });
       const sx = Math.max(24, x1 - x0 + 11), sy = Math.max(24, y1 - y0 + 21); cx += (x0 + x1) / 2; cy += (y0 + y1) / 2 - 4; k += clamp(Math.min(wide / sx, H / (sy * TILT)), low, low * (stage ? 1.7 : 2.6));
     }
     const c = { x: cx / n, y: cy / n, k: k / n };
-    // 戦っている機体は、左右の表示の間に必ず入れる
+    // 戦っている機体は、画面の中に必ず入れる
     const xs = roster.map((_, i) => ({ i, b: read.bot(i, Math.min(t, rec.ticks)) })).filter(({ i, b }) => (focus ? focus.includes(i) : !b.dead)).map(({ b }) => b.x), x0 = Math.min(...xs), x1 = Math.max(...xs);
     if (xs.length) { c.k = Math.min(c.k, wide / (x1 - x0 + 10)); const half = wide / c.k / 2 - 5; c.x = clamp(c.x, x1 - half, x0 + half); }
     // 決着の後は、倒れる機体へ寄る
@@ -188,6 +188,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     cam.y -=(Math.max(...up) * 0.7) / (cam.k * TILT); // 積み上がった名札の分だけ下げる
     // 名札が上の時計にかかる時は、一番下の機体が切れない所まで、さらに下げる。時計に近づくほど効くので、急には動かない
     const moved = apart(t), here = alive4(t).map(({ i, b }) => ({ i, x: (b.x + moved[i] - cam.x) * cam.k, y: H / 2 + (b.y - cam.y) * cam.k * TILT }));
+    // 会場の大きな画面では、時計は絵の上の帯にあるので、よけなくてよい（clockSize は0）
     const under = 8 + clockSize * (zoneNote.textContent ? 1.4 : 1), room = Math.max(0, H - cam.k * 1.5 - Math.max(...here.map((p) => p.y)));
     const press = Math.max(0, ...here.map((p) => clamp((clockSize * 0.62 + wides[p.i] / 2 - Math.abs(p.x)) / (cam.k * 2) + 1, 0, 1) * Math.max(0, under - (p.y - cam.k * 7.4 - up[p.i] - fs * 1.4))));
     cam.y = level + (eased.y = ease(eased.y, cam.y - Math.min(room, press) / (cam.k * TILT) - level, 700));
@@ -309,7 +310,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   }
   // 寄っている間に、離れた機体を見失わないための、全体の小さな地図
   function atlas(t, alpha) {
-    const r = Math.min(W * 0.055, H * 0.13), cx = (W > 900 ? W * 0.205 : 8) + r + 6, cy = H - r * TILT - 14, z = zoneRadius(t / TICK, rule) / 48; x.save(); x.globalAlpha = alpha * 0.92;
+    const r = Math.min(W * 0.055, H * 0.13), cx = (W > 900 ? 16 : 8) + r + 6, cy = H - r * TILT - 14, z = zoneRadius(t / TICK, rule) / 48; x.save(); x.globalAlpha = alpha * 0.92;
     x.fillStyle = INK; x.beginPath(); x.ellipse(cx, cy, r + 5, r * TILT + 5, 0, 0, 7); x.fill(); x.fillStyle = "#3a1512"; x.beginPath(); x.ellipse(cx, cy, r, r * TILT, 0, 0, 7); x.fill(); x.fillStyle = "#33333b"; x.beginPath(); x.ellipse(cx, cy, Math.min(1, z) * r, Math.min(1, z) * r * TILT, 0, 0, 7); x.fill();
     alive4(t).forEach(({ i, b }) => { x.beginPath(); x.arc(cx + (b.x / 48) * r, cy + (b.y / 48) * r * TILT, Math.max(4, r * 0.11), 0, 7); x.fillStyle = COLORS[i]; x.lineWidth = 2; x.strokeStyle = "#fff"; x.fill(); x.stroke(); }); x.restore();
   }

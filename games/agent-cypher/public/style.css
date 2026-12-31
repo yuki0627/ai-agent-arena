@@ -204,7 +204,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .voices { position: relative; background: var(--deep); height: 1.5em; font-size: .75rem; overflow: hidden; } .voices i { position: absolute; inset: 0; background: var(--c); transform-origin: left; transform: scaleX(var(--n)); transition: transform .3s; } .voices b { position: relative; display: block; padding: 0 .6em; font-weight: 900; line-height: 1.5em; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; white-space: nowrap; }
 .stage .voices { font-size: 1.15em; } .unit.roar { outline: .4em solid var(--go); } .unit.roar .voices b::after { content: "　大声援！"; color: var(--go); }
 .top .gift { margin-top: .25em; padding: .05em .7em; background: var(--bone); color: var(--deep); font-weight: 900; font-size: .8rem; } .stage .top .gift { font-size: 1.25em; }
-.offers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2em; } .offer { display: grid; justify-items: center; align-content: center; gap: .3em; padding: 1.2em; background: var(--c); color: #fff; text-align: center; } .offer i { font-style: normal; font-size: 3.6em; line-height: 1.1; } .offer b { font-size: 2em; font-weight: 900; } .offer small { font-size: 1.15em; font-weight: 700; } .offer em { font-style: normal; font-size: 2em; font-weight: 900; } .offer em:empty { display: none; } .offer.lost { opacity: .25; } .offer.picked { outline: .35em solid var(--go); animation: pop .4s; } .hall.gift { grid-template-rows: auto auto auto 1fr; align-content: start; } .hall.gift .huge { font-size: 3em; } .hall.gift .hugetimer { min-height: 5em; } .hall.gift .crowd-board :is(header, .crowd-clock) { display: none; }
+.offers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2em; } .offer { display: grid; justify-items: center; align-content: center; gap: .3em; padding: 1.2em; background: var(--c); color: #fff; text-align: center; } .offer i { font-style: normal; font-size: 3.6em; line-height: 1.1; } .offer b { font-size: 2em; font-weight: 900; } .offer small { font-size: 1.15em; font-weight: 700; } .offer em { font-style: normal; font-size: 2em; font-weight: 900; } .offer em:empty { display: none; } .offer.picked { outline: .35em solid var(--go); animation: pop .4s; } .hall.gift { grid-template-rows: auto auto auto 1fr; align-content: start; } .hall.gift .huge { font-size: 3em; } .hall.gift .hugetimer { min-height: 5em; } .hall.gift .crowd-board :is(header, .crowd-clock) { display: none; }
 .late { display: flex; align-items: center; gap: 1.5em; flex-wrap: wrap; } .late:empty { display: none; } .late > p { font-weight: 700; } .late .qr { width: 96px; } .late .crowd-join p, .late .crowd-join strong { font-size: 1.1em; }
 .given { font-weight: 900; font-size: 1.1rem; } .seat:empty { display: none; } .seat .crowd-phone { padding: .4rem .8rem; }
 .phone:is(.cheering, .giving) .crowd-phone { gap: 6px; } .phone:is(.cheering, .giving) .crowd-phone header { display: none; } .phone:is(.cheering, .giving) .crowd-phone .crowd-tag { --tag: 1rem; } .phone:is(.cheering, .giving) .crowd-phone h1 { font-size: 1.1rem; }
@@ -228,7 +228,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .arena:has(.intro.show) .top { visibility: hidden; } .pos { white-space: nowrap; }
 .victor p, .victor h1, .asksound b, .winner h2 { text-wrap: balance; word-break: auto-phrase; }
 .intro .count b { white-space: nowrap; }
-.hall.gift { grid-template-rows: auto; align-content: center; } .hall.gift .hugetimer:empty { display: none; } .hall.gift .offer { padding: 2em 1.2em; } .hall.gift .offer.lost { opacity: .4; }
+.hall.gift { grid-template-rows: auto; align-content: center; } .hall.gift .hugetimer:empty { display: none; } .hall.gift .offer { padding: 2em 1.2em; } .hall.gift .offer.passed { opacity: .4; }
 .hand .top { width: 100%; } .hand .top .gift { position: absolute; left: .3rem; top: .3rem; margin: 0; padding: 0 .4rem; font-size: .7rem; }
 /* 発表までの影 */
 .shades { display: flex; justify-content: center; gap: 1em; } .champion .shades .robot { width: min(19em, 21vw); filter: brightness(0) drop-shadow(0 0 2px var(--go)); }
@@ -266,6 +266,25 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 
 /* 会場の後ろからも読めるように、観戦画面では名前・HP・いまの行動だけを大きく出す */
 @media (min-width: 900px) { .stage .sub { display: none; } .stage .unit:not(.out) .rowno { display: none; } .stage .now { font-size: 1.7em; } .stage .unit strong { font-size: 1.6em; } .stage .hpnum { font-size: 2.7em; white-space: nowrap; } .stage .hp { grid-template-columns: 1fr auto; } .hall .champion .robot { width: min(24em, 38dvh); } .hall .champion p { line-height: 1.3; } }
+/* 会場の戦いの画面。HPの札と時計は、絵の上の帯に1列で並べる。機体の上には重ねない */
+@media (min-width: 900px) {
+  .stage { --band: 9em; background: var(--deep); }
+  .stage .view { inset: var(--band) 0 0; z-index: 1; overflow: visible; background: none; clip-path: inset(calc(-1 * var(--band)) 0 0 0); }
+  .stage .view > :is(.intro, .again, .finish) { top: calc(-1 * var(--band)); }
+  .stage .intro.show { background: linear-gradient(rgba(12, 12, 16, .5), rgba(12, 12, 16, .86)), url("art/floor.webp") center / cover; }
+  .stage .top { top: calc(-1 * var(--band)); height: var(--band); align-content: center; justify-self: center; left: 50%; right: auto; width: 12em; margin-left: -6em; } .stage .top .clock { font-size: 5em; } .stage .top :is(.zonenote, .gift) { font-size: 1.05em; white-space: nowrap; }
+  .stage .side { height: var(--band); bottom: auto; width: calc(50% - 6em); grid-template-columns: 1fr 1fr; align-content: stretch; gap: .7em; padding: .6em; }
+  .stage .unit { position: relative; grid-template-columns: 5.6em 1fr; border-top: 0; border-bottom: .45em solid var(--c); background: var(--panel); } .stage .unit .face { height: 100%; background: linear-gradient(105deg, var(--c) 82%, transparent 83%); } .stage .unit .face .robot { width: 6.4em; margin: .2em 0 0 -.5em; }
+  .stage .unit .info { padding: .3em .7em .2em .3em; gap: .15em; align-content: center; } .stage .unit header { flex-wrap: nowrap; } .stage .unit header strong { flex: 1 1 0; font-size: 1.35em; } .stage .unit header small { display: none; } .stage .hpnum { font-size: 2.5em; } .stage .now { font-size: 1.35em; }
+  .stage .voices { position: absolute; left: 0; bottom: 0; width: 6.4em; font-size: .95em; } .stage .unit.roar .voices { width: 100%; }
+}
+/* 会場の、20人ぶんの組み分けと、準決勝の進出者を1画面に収める */
+@media (min-width: 900px) {
+  .hall .groups:has(> :nth-child(5)) { grid-template-columns: repeat(5, 1fr); } .hall .groups:has(> :nth-child(5)) li { font-size: 1.3em; gap: 1.2em; }
+  .hall .eight { grid-template-columns: repeat(4, 1fr); } .hall .chip { font-size: 1.15em; } .hall.table:has(.eight) { gap: .6em; } .hall.table:has(.eight) .standings td { font-size: 1.3em; } .hall.table:has(.eight) .standings td.big { font-size: 1.7em; } .hall.table:has(.eight) .standings .robot { width: 2.8em; }
+}
+/* 受付。9人を超えたら、遊び方を3つの手順だけにして、20人の名前まで1画面に入れる */
+@media (min-width: 900px) { .hall.lobby:has(.people > :nth-child(9)) { gap: .7em; padding-block: 1em; } .hall.lobby:has(.people > :nth-child(9)) .howto dl { display: none; } .hall.lobby:has(.people > :nth-child(9)) .qr { width: 17em; } .hall.lobby:has(.people > :nth-child(9)) .entrance { padding: .8em 1.2em; } }
 /* パソコンの入口でも、「すぐ遊ぶ」までを最初の画面に入れる */
 @media (min-width: 900px) { .hero { min-height: min(38dvh, 420px); } .start .types { grid-template-columns: repeat(6, 1fr); } .start .types b { font-size: .85rem; white-space: nowrap; } .start .stack { grid-template-columns: 1fr 1fr; } }
 .lineup .entry small, .hall .lineup .entry small, .stage .intro .entry small, .chip small, .hall .chip small { color: inherit; }

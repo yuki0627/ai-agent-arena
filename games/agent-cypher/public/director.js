@@ -2,6 +2,7 @@
 import { TICK } from "./engine.js";
 
 const LINK = 2.2 * TICK, REST = 2.5 * TICK, LEAD = 14, TAIL = 16; // 打撃の間がこれより空いたら別の場面／次に寄るまでに、必ず引いて見せる時間／前後の余白
+const SEEN = 10, FELL = 24; // 写っていない機体が倒れる、これだけ前に引き終え、これだけ後まで引いたままにする
 const FAR = 20; // 殴り合う機体どうしがこれより離れていたら、寄っても入らない
 
 // 寄る場面の一覧 [{ from, to, who: [番号] }]。3回以上の打撃が続いた所だけ
@@ -12,11 +13,13 @@ export function brawls(rec) {
     const s = list.findLast((x) => e.t - x.last <= LINK && (x.who.has(e.by) || x.who.has(e.to)));
     if (s) { s.last = e.t; s.n++; s.who.add(e.by).add(e.to); } else list.push({ first: e.t, last: e.t, n: 1, who: new Set([e.by, e.to]) });
   }
-  const out = [];
+  const out = [], falls = rec.events.filter((e) => e.type === "out");
   for (const s of list) {
     if (s.n < 3) continue;
-    const from = Math.max(0, s.first - LEAD, (out.at(-1)?.to ?? -REST) + REST), to = Math.min(rec.ticks, s.last + TAIL);
-    if (to - from >= 2 * TICK) out.push({ from, to, who: [...s.who] });
+    let from = Math.max(0, s.first - LEAD, (out.at(-1)?.to ?? -REST) + REST); const end = Math.min(rec.ticks, s.last + TAIL);
+    // 寄っている間に、写っていない機体が倒れると、見えない所で撃破が起きる。その前に引き、倒れ終わるまで寄らない
+    for (const e of falls.filter((x) => !s.who.has(x.who))) { if (e.t < from - FELL || e.t > end) continue; if (e.t - SEEN - from >= 2 * TICK) { out.push({ from, to: e.t - SEEN, who: [...s.who] }); from = Math.max(e.t + FELL, e.t - SEEN + REST); } else from = Math.max(from, e.t + FELL); }
+    if (end - from >= 2 * TICK) out.push({ from, to: end, who: [...s.who] });
   }
   return out;
 }

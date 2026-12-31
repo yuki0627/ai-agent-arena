@@ -2,7 +2,7 @@
 import { crowdPhone } from "/crowd.js";
 import { createArena, createReplay, robot } from "./arena.js";
 import { closePractice, createEditor, usedView } from "./editor.js";
-import { advice, championView, countdown, feat, groupsView, guessBox, lineup, nominees, resultTable, tableView, who } from "./parts.js";
+import { advice, championView, countdown, feat, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
 import { ruleText } from "./rules.js";
 import { giftOf } from "./shows.js";
 import { msAt } from "./timeline.js";
@@ -87,7 +87,7 @@ export function enterPlayer(root, room, token) {
     },
     vote(main, v) {
       const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。"), list);
-      return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.append(robot(e.type), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
+      return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.append(robot(e.type, tint(n, e.id)), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
     },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el, h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ"))); return c.update; },
   };

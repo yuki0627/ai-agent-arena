@@ -4,7 +4,7 @@ import { finisher } from "./director.js";
 import { TICK } from "./engine.js";
 export const INTRO_MS = 5200; // 機体の紹介と 3・2・1
 export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せるまで
-export const REPLAY_MS = 6000; // 決まり手の見せ直し
+export const REPLAY_MS = 4800; // 決まり手の見せ直し
 export const OUTRO_MS = 3000; // 勝者の画面
 export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
 // 同じ瞬間に落ちた機体が、互いに倒し合ったか。円の外などで一緒に落ちただけなら false
@@ -35,12 +35,12 @@ export const fallenMs = (rec) => INTRO_MS + fightMs(rec) + FALL_MS;
 export const winMs = (rec) => fallenMs(rec) + replayMs(rec);
 export const showMs = (rec) => Math.ceil(winMs(rec) + OUTRO_MS);
 // 見せ直しの始まりからのミリ秒 → 記録の中の刻み。一撃までをゆっくり見せ、当たった所で止め、倒れる所をまたゆっくり見せる
-export const HIT_AT = 2600; const RUN_UP = 26, HOLD = 1500;
+export const HIT_AT = 2100; const RUN_UP = 21, HOLD = 900, NAME_AT = 450; // 決まり手の名前は、当たる瞬間を見せてから出す
 export function replayTick(rec, ms) {
   const e = finisher(rec); if (ms < HIT_AT) return Math.max(0, e.t - RUN_UP * (1 - ms / HIT_AT));
   return e.t + (ms < HIT_AT + HOLD ? Math.min(0.4, (ms - HIT_AT) / 100) : 0.4 + ((ms - HIT_AT - HOLD) / 1000) * TICK * 0.45);
 }
-export const replayHit = (ms) => ms >= HIT_AT;
+export const replayHit = (ms) => ms >= HIT_AT + NAME_AT;
 // 明るく光らせてよい当たり。会場の大きな画面で強い点滅にならないよう、1機につき0.5秒に1回まで。撃破、大きな当たり、銃の順に選ぶ
 export const LIT_GAP = TICK / 2;
 export function brightHits(rec) {

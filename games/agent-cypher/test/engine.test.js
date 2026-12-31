@@ -144,7 +144,7 @@ t("敵を倒した機体は、HPが40まで回復する。最後の1機を決め
 });
 t("逃げ続ける・隠れ続けるだけの作戦が、いちばん強くならない", () => {
   const w = (kind, value) => [{ kind, ...(value !== undefined && { value }) }], plans = [[{ when: w("always"), do: "hide" }], [{ when: w("outside_zone"), do: "return_zone" }, { when: w("alive_at_most", 2), do: "shoot" }, { when: w("enemy_visible"), do: "retreat" }, { when: w("no_enemy"), do: "wait" }]];
-  for (const rules of plans) { let win = 0; for (let s = 0; s < 40; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 22, `${win} / 40`); } // 直す前は8割
+  for (const rules of plans) { let win = 0; for (let s = 0; s < 40; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 20, `${win} / 40`); } // 直す前は8割
 });
 t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
   const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
@@ -161,6 +161,13 @@ t("ダッシュで動いた瞬間は、最後の一歩まで弾も格闘も当�
     for (const d of r.events) if (d.type === "dash") { dashes++; const end = d.t + Math.round(TUNE.dash.seconds * TICK); a.ok(!r.events.some((e) => e.type === "hit" && e.to === d.by && e.t >= d.t && e.t < end), `種${5000 + i} ${d.t}`); }
   }
   a.ok(dashes > 200);
+});
+t("「円が縮み始めた後」は、縮み始めた時から当てはまる。早く縮む差し入れでは、その分だけ早い", () => {
+  const rules = [{ when: [{ kind: "zone_shrinks" }], do: "go_center" }, { when: [{ kind: "always" }], do: "wait" }];
+  for (const [gift, start] of [[null, RULE.ZONE_START], ["zone", 12]]) {
+    const { frames } = simulate([0, 1, 2, 3].map(() => ({ stats: STANDARD_LOADOUT.stats, rules })), 1, gift), first = frames.findIndex((f) => f[0]?.[7] === 0) * 2;
+    a.ok(Math.abs(first - start * TICK) <= 3, `${gift} ${first}`);
+  }
 });
 t("「円の外にいる」は、ダメージを受ける位置とぴったり同じ。電力の割合は画面の数字と同じ", () => {
   const watch = (kind, value) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind, value }], do: "go_center" }, { when: [{ kind: "always" }], do: "wait" }] }), r = simulate([watch("outside_zone"), still(), still(), still()], 1);

@@ -19,12 +19,17 @@ t("寄る場面: 重ならず、必ず2.5秒は引いて見せ、戦いの中に
   for (let i = 0; i < 60; i++) { const r = fight(i), list = brawls(r); some += list.length > 0; list.forEach((s, k) => { a.ok(s.from >= 0 && s.to <= r.ticks && s.who.length >= 2); if (k) a.ok(s.from - list[k - 1].to >= 50); }); }
   a.ok(some >= 50, `${some}`);
 });
+t("寄る場面: 寄っている間に、写っていない機体は倒れない", () => {
+  let falls = 0;
+  for (let i = 0; i < 200; i++) { const r = fight(i); for (const e of r.events) if (e.type === "out") { falls++; for (const s of brawls(r)) a.ok(e.t < s.from || e.t > s.to || s.who.includes(e.who), `種${i} ${e.t} ${JSON.stringify(s)}`); } }
+  a.ok(falls > 400, `${falls}`);
+});
 t("時計: 演出を入れても、刻みと時刻は行き来でき、後戻りしない。倒れる瞬間だけ長くなる", () => {
   for (let i = 0; i < 20; i++) {
     const r = fight(i), plain = fight(i, undefined); let was = -1;
     for (let k = 0; k <= r.ticks; k++) { const at = msAt(r, k); a.ok(at > was); was = at; a.ok(Math.abs(tickAt(r, at) - k) < 1e-6); }
     a.equal(tickAt(r, 0), 0); a.equal(tickAt(r, 1e9), r.ticks); const more = fallenMs(r) - fallenMs(plain); a.ok(more >= 0 && more < 3000, `${more}`);
-    a.equal(showMs(r) - Math.ceil(fallenMs(r)) >= 9000, !!finisher(r));
+    a.equal(showMs(r) - Math.ceil(fallenMs(r)) >= REPLAY_MS + 3000,!!finisher(r));
   }
 });
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
@@ -127,8 +132,22 @@ t("差し入れ: 自動の締め切りの返事が遅れても、司会者が先
   const v = await r.view(host); a.equal(v.step, was.step); a.equal(v.match.no, was.match.no); a.equal(v.match.startsAt, was.match.startsAt);
 }));
 t("作戦の言葉: 前の作りの同意しかない人の画面では、同意の欄は空。今の欄で選んだ時だけ、戦闘中に出る", () => cup(async (r, host) => {
-  const p = await enter(r, "ア", true); a.equal((await r.view(p)).me.consent, true); delete r.entry.obj.room.players[0].live; a.equal((await r.view(p)).me.consent, false); await r.run("start", host);
+  const p = await enter(r, "ア", true); a.equal((await r.view(p)).me.consent, true); delete r.entry.obj.room.players[0].live; const { me } = await r.view(p); a.equal(me.consent, false);
+  // 画面は、受け取った同意の欄をそのまま送る。保存し直しただけの人の文は、戦闘中に出ない
+  const again = await r.post("save", p, { text: MINE, type: "gorilla", stats: me.loadout.stats, consent: me.consent }); a.equal(again.status, 200, JSON.stringify(again.body));
+  await r.run("start", host); await r.run("next", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); a.equal(r.entry.obj.room.say.cues.filter((c) => c.words).length, 0);
 }));
+t("作戦の言葉: 格闘とダッシュの文も、動きに合わせて出る", () => {
+  const stats = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }, seen = { melee: 0, dash: 0 };
+  const rules = [{ when: [{ kind: "enemy_close" }], do: "melee", source: "近ければ格闘する" }, { when: [{ kind: "enemy_far" }], do: "dash_in", source: "遠ければダッシュで近づく" }, { when: [{ kind: "always" }], do: "approach", source: "近づく" }];
+  for (let s = 0; s < 40; s++) {
+    const rec = simulate([{ stats, rules }, ...[0, 0, 0].map(() => ({ stats, rules: [] }))], s);
+    for (const { at, words } of wordCues(rec, [{ open: true, rules }, ...[0, 0, 0].map(() => ({ open: false, rules: [] }))])) {
+      const type = words.final ? null : words.text.includes("格闘") ? "melee" : words.text.includes("ダッシュ") ? "dash" : null; if (!type) continue;
+      seen[type]++; const now = tickAt(rec, at); a.ok(rec.events.some((e) => (type === "dash" ? e.type === "dash" : e.type === "swing") && e.by === 0 && Math.abs(e.t - now) <= 9), `種${s} ${type}`);
+    }
+  } a.ok(seen.melee > 5 && seen.dash > 5, JSON.stringify(seen));
+});
 t("作戦の言葉: 撃つ・殴る・ダッシュの文は、本当にその動きが始まるまで出ない", () => {
   const fire = [{ when: [{ kind: "time_after", value: 6 }], do: "missile", source: "6秒以降ミサイルを撃つ" }, { when: [{ kind: "enemy_close" }], do: "melee", source: "敵が近ければ格闘する" }], stats = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }; let n = 0;
   for (let s = 0; s < 40; s++) {

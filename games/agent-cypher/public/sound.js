@@ -25,14 +25,16 @@ function make(loud) {
 }
 // 「すぐ遊ぶ」を押した瞬間（通信を待つ前）に呼ぶ。共通の部品はこの押した合図で音の出口を開ける。部屋を開くまで、曲は聞こえない大きさにする
 export function prepareSound() { ready ??= make(true); sound.bgm.level(0); }
+// 部屋を作れなかった時。聞こえない音を鳴らし続けない。もう一度押したら、作り直す
+export function dropSound() { sound?.end(); sound = ready = null; }
 
 // loud: 最初から鳴らすか。会場では観戦画面だけ、1人で遊ぶ部屋では、その人の画面
 export function soundPanel({ room, token, loud }) {
   const early = !!ready, seat = ready ?? make(loud); ready = null; Object.assign(seat, { room, token });
-  const { voice, sfx, bgm } = sound; let step = null, count = 0; if (early) bgm.level(1);
+  const { voice, bgm } = sound; let step = null, count = 0; if (early) bgm.level(1);
   return {
     el: sound.el, voice,
-    end() { voice.hush(); sfx.stop(); bgm.level(0); }, // 部屋がなくなった時
+    end() { sound?.end(); }, // 部屋がなくなった時
     // 部屋の様子が届くたびに呼ぶ
     scene(v) {
       if (v.phase === "lobby" && step === v.step && v.count > count) play("join");
