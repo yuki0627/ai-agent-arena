@@ -534,8 +534,8 @@ export class KijoRoom extends DurableObject {
     if (!this.room) return;
     this.broadcast(); this.ctx.waitUntil(this.openSeats());
     // 観客席が止まったままなら、ROUNDS 回でやめる。回数は保存する（起きるたびに、新しいサーバーかもしれない）。次に決着した時と、観戦の画面が開いた時に、数え直す
-    const r = this.room; if (!this.unsettled() || (r.rounds ?? 0) >= ROUNDS) return;
-    r.rounds = (r.rounds ?? 0) + 1; this.save(); await this.ctx.storage.setAlarm(Date.now() + WATCH);
+    const r = this.room; if (!this.unsettled()) return;
+    r.rounds = (r.rounds ?? 0) + 1; this.save(); if (r.rounds < ROUNDS) await this.ctx.storage.setAlarm(Date.now() + WATCH); // いまの1回を数えてから、次を予約する
   }
   // 観客席に、前の試合の点か片付けが残っているか、結果の画面で次の推しをまだ聞いていない（観戦の画面が閉じていれば、開いた時に聞くので、見回らない）
   unsettled() {

@@ -176,7 +176,7 @@ test("だれも見ていないので次の試合を中断した時も、前の�
 test("観客席が止まったままなら、見回りは20回（10分）でやめる。サーバーが入れ替わっても数え直さない。観戦の画面を開くと、また続きをする", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   const { seat, room, venue, scores } = await decided(); seat.fault = () => "lost"; let woke = await sleep(room, 200000); crash(room); woke += await sleep(room, 900000);
-  assert.ok(woke >= 15 && woke <= 21, `${woke}回`); assert.equal(room.ctx.alarmAt, null); assert.ok(room.obj.room.due); seat.fault = () => null; await venue.leave(); await room.join("spectator"); await sleep(room, 3000); assert.deepEqual(scores(), [2, 0]);
+  assert.ok(woke === 20, `${woke}回`); assert.equal(room.ctx.alarmAt, null); assert.ok(room.obj.room.due); seat.fault = () => null; await venue.leave(); await room.join("spectator"); await sleep(room, 3000); assert.deepEqual(scores(), [2, 0]);
 });
 
 test("観客席が期限切れで消えていたら、作り直して新しい鍵を会場の画面に渡し、推しを聞く", async (t) => {
