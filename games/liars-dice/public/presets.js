@@ -18,4 +18,6 @@ export const STAGE_MS = [2000, 3400, 5000, 7600];
 export const STAGE_MIN = [1500, 2500, 3500, 6000];
 // アプリが用意した名前。これ以外は人が自由に付けた名前として、読み上げの上限を分けて数える（src/lines.js）
 export const GIVEN_NAMES = [...PRESETS.map((p) => p.name), "プレイヤーA", "プレイヤーB", "青コーナー", "赤コーナー", "あなた", "練習相手"];
+// 「3本先取」の数
+export const TARGET = 3;
 export const LIMITS = { say: 40, name: 16, intro: 24, strategy: 1000 };

@@ -2,10 +2,9 @@
 import t, { mock } from "node:test";
 import a from "node:assert/strict";
 import { element } from "./dom.js";
-import { live } from "../public/live.js";
 import "../../../test/site-modules.js";
 
-const { enterVote, hitText, share } = await import("../public/vote.js");
+const { live } = await import("../public/live.js"), { enterVote, hitText, share } = await import("../public/vote.js");
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((ok) => setImmediate(ok)); };
@@ -70,9 +69,9 @@ t("予想の画面: 締め切った後に届いた予想は、断られた理由
 });
 t("予想の画面: 宣言とダウトは届くが、判定と優勝は、会場の画面より先に出さない", async () => {
   const play = (rev, story, rest = {}) => ({ ...live1, rev, story: { turn: "red", bid: { by: "blue", count: 3, face: 5 }, doubt: null, ...story }, ...rest }), p = await openVote("ROOM-C", play(2, {})), text = () => p.root.textContent;
-  a.match(text(), /あおの宣言/); const doubt = { by: "red", actual: 1, truth: false, winner: "red", wait: 200 };
+  a.match(text(), /あおの宣言/); const doubt = { by: "red", actual: 1, truth: false, winner: "red", waits: [5200, 7800] };
   p.push(play(3, { turn: null, doubt }, { phase: "match_over", result: { ...live1.result, score: { blue: 0, red: 2 }, winner: "red" } }));
   mock.timers.tick(5100); a.match(text(), /ダウト！/); a.doesNotMatch(text(), /ウソ！|優勝|0 対 2/); a.match(text(), /0 対 1/); mock.timers.tick(200); a.match(text(), /ウソ！/); a.match(text(), /0 対 2/); a.doesNotMatch(text(), /優勝/); mock.timers.tick(2600); a.match(text(), /あかの優勝！/);
-  const q = await openVote("ROOM-C", play(3, { turn: null, doubt: { ...doubt, wait: -4000 } })), seen = () => q.root.textContent; a.doesNotMatch(seen(), /ウソ！/, "途中から開いても、先に見せない"); mock.timers.tick(1000); a.match(seen(), /ウソ！/);
+  const q = await openVote("ROOM-C", play(3, { turn: null, doubt: { ...doubt, waits: [1000, 3600] } })), seen = () => q.root.textContent; a.doesNotMatch(seen(), /ウソ！/, "途中から開いても、先に見せない"); mock.timers.tick(1000); a.match(seen(), /ウソ！/);
 });
 t("当たった割合の書き方", () => { a.deepEqual([share(1, 3), share(0, 0), hitText({ right: 2, total: 3 }), hitText({ right: 0, total: 0 })], ["33%", "0%", "3人中2人が的中（67%）", "予想した人はいませんでした"]); });

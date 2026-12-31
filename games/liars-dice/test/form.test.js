@@ -58,6 +58,12 @@ t("答えを隠した観戦画面: 宣言中も判定の前も、出目・本音
   const votes = { open: false, blue: 0, red: 0, total: 0, right: null }, secret = /ひみつ|ウソ|本当|見えた|確率/; p.push({}, { phase: "bidding", matchNo: 1, votes, lines: [], stats: { matchStartedAt: 0 }, game: { ...base, turn: "blue", score: { blue: 0, red: 0 }, history: [], odds: 0.4 } }); a.doesNotMatch(text(), secret);
   p.push({}, { phase: "reveal", since: 0, game: { ...base, turn: null, odds: null, score: { blue: 1, red: 0 }, history: [{ round: 1, starter: "red", dice, bids: [bid], challenge: { by: "blue", say: "" }, actual: 1, truth: false, winner: "blue" }] } }); mock.timers.tick(4900); a.doesNotMatch(text(), secret); mock.timers.tick(200); a.match(text(), /ひみつの本音/); a.match(text(), /ウソ！/);
 });
+t("カップを1つずつ開ける: 宣言中は会場の画面でも伏せ、開けた分だけ見せて、最後の1個の後に判定する", async () => {
+  const p = await open("spectator"), text = () => p.root.textContent, dice = { blue: [2, 3, 5], red: [3, 1, 1] }, bid = { by: "red", count: 3, face: 3, say: "", think: "ひみつの本音", truth: false, actual: 2 }, base = { round: 1, starter: "red", total: 6, winner: null, dice, count: { blue: 3, red: 3 }, bids: [bid] };
+  const votes = { open: false, blue: 0, red: 0, total: 0, right: null }, secret = /ひみつ|ウソ|本当（|確率/, tricks = { cups: true, tower: true };
+  p.push({}, { phase: "bidding", tricks, matchNo: 1, votes, lines: [], stats: { matchStartedAt: 0 }, game: { ...base, turn: "blue", score: { blue: 0, red: 0 }, history: [], odds: 0.4 } }); a.doesNotMatch(text(), secret);
+  p.push({}, { phase: "reveal", since: 0, game: { ...base, turn: null, odds: null, score: { blue: 1, red: 0 }, history: [{ round: 1, starter: "red", dice, bids: [bid], challenge: { by: "blue", say: "" }, actual: 2, truth: false, winner: "blue" }] } });
+  mock.timers.tick(2100); a.match(text(), /あと3個で「本当」|あと2個で「本当」/); mock.timers.tick(2800); a.match(text(), /最後の1個！/); a.doesNotMatch(text(), secret); mock.timers.tick(1800); a.doesNotMatch(text(), /ウソ！/); mock.timers.tick(2000); a.match(text(), /ウソ！/); a.match(text(), /実際は2個/);});
 t("名前欄にいる間も、作戦と種別にはすぐ反映し、名前だけを離れた時に合わせる", async () => {
   const p = await open("blue"); a.deepEqual([p.name.value, p.plan.value, p.kind()], ["元の名前", "元の作戦", "ai"]);
   p.name.focus(); await settle(); p.push({ name: "外の名前", strategy: "外の作戦", kind: "program" });
