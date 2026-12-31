@@ -2,7 +2,7 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY, makeRoom, makeServer, readCommand } from "./helpers.js";
-import { DEFAULT_PLAN } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, SAMPLES } from "../public/shared/plan.js";
 import { review } from "../public/shared/review.js";
 import { RULES } from "../public/shared/rules.js";
 import { allLines, lineOf } from "../src/commentary.js";
@@ -72,6 +72,41 @@ test("作戦の答え合わせ: 書いた本人がいない側は、部屋を作
   assert.equal((await end()).can, false, "本人が書き直した作戦は、本人しか見せられない"); assert.equal((await room.post("spectator", "reveal")).status, 409); assert.doesNotMatch(JSON.stringify(host.received), /書き直した/);
   await room.post("spectator", "rematch", { edit: true }); assert.equal((await room.post("blue", "config", { tricks: { answer: false } })).status, 403); assert.equal((await room.post("spectator", "config", { tricks: { nothing: true } })).status, 400);
   assert.equal((await room.post("spectator", "config", { tricks: { answer: false } })).status, 200); assert.equal(await end(), null, "オフなら出さない");
+});
+
+// 観客向けの仕掛けができる前に作られ、そのまま引き継いだ部屋。その時に保存していた物だけを残して、サーバーを入れ替える
+function inherit(room) {
+  const { db } = room.ctx, { config: { blue, orange, desk }, plans, ready, phase, matchNo, wins, last, notice } = JSON.parse(db.prepare("SELECT state FROM room").get().state);
+  db.prepare("UPDATE room SET state = ?").run(JSON.stringify({ config: { blue, orange, desk }, plans, ready, phase, matchNo, wins, last, notice })); room.restart();
+}
+
+test("引き継いだ部屋の作戦は、だれが書いたか分からないので、本人が「見せる」を押すまで出さない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: ai("とりあえず守る"), orange: program }); await room.join("blue").then(async (seat) => { await room.post("blue", "config", { strategy: SECRET }); await seat.leave(); }); inherit(room);
+  const host = await room.join("spectator"), end = async () => { await room.post("spectator", "start"); play(room, RULES.timeLimit + 10); return host.last("state").view.answer; };
+  assert.deepEqual(await end(), { need: ["blue"], shown: [], can: false, texts: null }); assert.equal((await room.post("spectator", "reveal")).status, 409); assert.doesNotMatch(JSON.stringify(host.received), /ひみつ/);
+  room.restart(); assert.equal((await room.state("spectator")).answer.can, false, "もう一度入れ替わっても同じ");
+  const blue = await room.join("blue"); assert.equal(blue.last("state").view.answer.can, true); assert.equal((await room.post("blue", "reveal")).status, 200); assert.equal((await room.state("spectator")).answer.texts.blue, SECRET);
+  // 見本のままの作戦は、引き継いだ部屋でも出さない。新しい部屋は、サーバーが入れ替わっても、作った人が見せられる
+  const plain = await makeRoom(makeServer(), { blue: ai(SAMPLES[0].text), orange: program }), fresh = await makeRoom(makeServer(), { blue: ai(), orange: program }); inherit(plain); fresh.restart();
+  for (const [r, can] of [[plain, undefined], [fresh, true]]) { const wide = await r.join("spectator"); await r.post("spectator", "start"); play(r, RULES.timeLimit + 10); assert.equal(wide.last("state").view.answer?.can, can); }
+});
+
+test("引き継いだ部屋は、観客席を数えていないので、閉じたまま始める。後から開くと、増えた分を数える", async (t) => {
+  clock(t);
+  const asked = [], calls = [], crowd = { getByName: () => new Proxy({}, { get: (_, m) => async () => { calls.push(m); return m === "setup" ? { screen: "s".repeat(22) } : { here: 1, total: 1 }; } }) }, settle = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
+  const room = await makeRoom(makeServer({ CROWD_ROOM: crowd, ROOM_DESK: { getByName: () => ({ take: async (x) => { asked.push(x.cost); return null; } }) } }), { blue: ai(), orange: program }); inherit(room); asked.length = 0;
+  const wide = await room.join("spectator"); await settle(); const { fan, drop, camera, answer } = wide.last("state").view.tricks; assert.deepEqual([fan, drop, camera, answer], [false, false, true, true]);
+  await room.post("spectator", "start"); play(room, RULES.timeLimit + 10); await room.post("spectator", "rematch"); await settle(); assert.deepEqual([calls, asked], [[], []], "再戦だけでは開かない");
+  play(room, RULES.timeLimit + 10); await room.post("spectator", "rematch", { edit: true }); assert.equal((await room.post("spectator", "config", { tricks: { fan: true } })).status, 200); await settle();
+  assert.deepEqual(asked, [240]); assert.ok(calls.includes("ask"));
+});
+
+test("答え合わせがオフの時と、勝ち抜きの部屋では、命令の後に倒した人数も出さない", async (t) => {
+  clock(t);
+  const orders = async (orange, tricks) => { const room = await makeRoom(makeServer(), { blue: ai(), orange, tricks }), wide = await room.join("spectator"); await room.post("spectator", "start"); play(room, RULES.timeLimit + 10); return wide.last("state").view.last.sides.blue.orders; };
+  assert.ok((await orders(program, {})).every((o) => o.downs.length === o.at.length));
+  for (const [orange, tricks] of [[program, { answer: false }], [{ kind: "program", rival: 0 }, {}]]) { const list = await orders(orange, tricks); assert.ok(list.length); assert.ok(list.every((o) => o.downs === undefined), JSON.stringify(list)); }
 });
 
 test("命令の後に倒した人数は、直前の命令1つだけに付ける", async () => {
@@ -329,8 +364,16 @@ test("作った後に重い設定へ変えると、増えた分だけを数え�
 
   // 青と橙が同時に「人」に替える。別々に数えた後、2人とも人になった分も数えてから変わる
   const both = await makeRoom(server, light); costs(); slow = true; const work = Promise.all(["blue", "orange"].map((s) => both.post(s, "config", { kind: "human" })));
-  for (let i = 0; i < 40; i++) { await new Promise(setImmediate); gate.splice(0).forEach((go) => go()); } slow = false;
-  assert.deepEqual((await work).map((x) => x.status), [200, 200]); assert.ok(150 + costs().reduce((a, b) => a + b, 0) >= 480); assert.equal(both.obj.room.paid.cost, 480);
+  const turn = async (n = 40) => { for (let i = 0; i < n; i++) { await new Promise(setImmediate); gate.splice(0).forEach((go) => go()); } };
+  await turn(); assert.deepEqual((await work).map((x) => x.status), [200, 200]); assert.equal(150 + costs().reduce((a, b) => a + b, 0), 480, "人どうしの部屋を、最初から作った時と同じ"); assert.equal(both.obj.room.paid.cost, 480);
+
+  // 受付を待っている間に試合が始まったら、どちらの変更も断る。順番を待っていた方は、数えもしない
+  slow = false; const late = await makeRoom(server, light); costs(); await late.join("spectator"); slow = true; const two = Promise.all(["blue", "orange"].map((s) => late.post(s, "config", { kind: "human" })));
+  for (let i = 0; i < 10; i++) await new Promise(setImmediate); assert.equal((await late.post("spectator", "start")).status, 200);
+  await turn(); assert.deepEqual((await two).map((x) => x.status), [409, 409]); assert.deepEqual(costs(), [150]); assert.equal(late.obj.room.phase, "playing"); assert.deepEqual([late.obj.room.config.blue.kind, late.obj.room.config.orange.kind], ["ai", "program"]); clearInterval(late.obj.timer);
+  // 断られた後も、次の人の変更は止まらない。軽い変更は、受付を待っている人を待たない
+  slow = false; const next = await makeRoom(server, light); costs(); slow = true; full = "source"; const wait = next.post("blue", "config", { kind: "human" }); for (let i = 0; i < 10; i++) await new Promise(setImmediate);
+  assert.equal((await next.post("orange", "config", { name: "はやい" })).status, 200); await turn(); assert.equal((await wait).status, 429); full = null; slow = false; assert.equal((await next.post("blue", "config", { kind: "human" })).status, 200); assert.equal(next.obj.room.config.orange.name, "はやい");
 });
 
 test("勝ち抜きの部屋は、作った後に仕掛けをオンにしても、観客席も落とす物も開かず、数える分も増えない。ふつうの部屋に変えると、増えた分を数える", async () => {

@@ -13,6 +13,8 @@ import { DROP, RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { countAfter } from "../public/shared/answer.js";
 import { deskFor } from "../public/shared/desks.js";
 import { RIVALS, isRival } from "../public/shared/rivals.js";
+import { TRICKS } from "../public/tricks.js";
+import { mergeTricks } from "../../../site/tricks.js";
 import { takeRoom } from "../../../worker/rooms/index.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
@@ -49,6 +51,9 @@ export class KijoRoom extends DurableObject {
     const row = sql.exec("SELECT * FROM room WHERE id = 1").toArray()[0];
     if (!row) return;
     this.room = { id: row.room_id, tokens: JSON.parse(row.tokens), ...JSON.parse(row.state), aiCalls: row.ai_calls };
+    // 観客向けの仕掛けができる前に作られた部屋。観客席の分は受付で数えていないので、閉じたまま始める（後から開くと、増えた分を数える）
+    if (!this.room.paid) { const { config } = this.room; config.tricks = mergeTricks(TRICKS, config.tricks, { fan: false, drop: false }); this.room.paid = priceOf(config); }
+    this.room.wrote ??= { blue: "unknown", orange: "unknown" }; // 作戦をだれが書いたか分からない。本人が書いたかもしれないので、本人が「見せる」を押すまで出さない
     // 試合の途中でサーバーが入れ替わると、計算の続きができない。黙って止まらず、やり直せる状態に戻す
     if (this.room.phase === "playing") {
       Object.assign(this.room, { phase: "lobby", ready: { blue: false, orange: false }, notice: "サーバーの都合で試合が中断しました。もう一度始めてください" });
@@ -66,7 +71,7 @@ export class KijoRoom extends DurableObject {
     if (this.room) throw new Error("room already exists");
     const sql = this.ctx.storage.sql;
     sql.exec("CREATE TABLE room (id INTEGER PRIMARY KEY CHECK (id = 1), room_id TEXT NOT NULL, tokens TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, ai_calls INTEGER NOT NULL DEFAULT 0)");
-    const state = { config, paid: priceOf(config), plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
+    const state = { config, paid: priceOf(config), plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null, wrote: {} };
     sql.exec("INSERT INTO room (id, room_id, tokens, created_at, state) VALUES (1, ?, ?, ?, ?)", roomId, JSON.stringify(tokens), Date.now(), JSON.stringify(state));
     this.load();
     this.ctx.waitUntil(this.readyVoice());
@@ -131,10 +136,11 @@ export class KijoRoom extends DurableObject {
 
   // 部屋を作った時に数えた分（paid）より重い設定か。重ければ、増えた分を返す
   extraOf(config) {
-    const r = this.room, need = priceOf(config), paid = (r.paid ??= priceOf(r.config)), cost = need.cost - paid.cost, match = need.match - paid.match;
+    const { paid } = this.room, need = priceOf(config), cost = need.cost - paid.cost, match = need.match - paid.match;
     return cost > 0 || match > 0 ? { need, more: { cost: Math.max(1, cost), match: Math.max(1, match) } } : null;
   }
-  // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ
+  // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ。
+  // 受付が動かない時も、数えた物として進める。takeRoom の返事では失敗を見分けられず、受付のために対戦を止めないのが、全部のゲームに共通の決まりのため
   async charge(request, { need, more }) {
     const full = await takeRoom(this.env, request, more), r = this.room;
     if (full) throw new HttpError(429, full.code, "今日使える分がいっぱいなので、この設定には変えられません。いまの設定のままなら遊べます");
@@ -144,9 +150,23 @@ export class KijoRoom extends DurableObject {
   async configure(role, body, request) {
     this.checkPatch(role, body);
     const r = this.room, make = () => (role === "spectator" ? patchBoth(r.config, body) : { ...r.config, [role]: patchSide(r.config[role], body, role) });
-    // 受付を待つ間に、もう片方の人が設定を変えたり、試合が始まったりすることがある。待つたびに作り直して確かめ、足りていたら、間を空けずに変える
-    let next = make(); for (let extra; (extra = this.extraOf(next)); next = make()) { await this.charge(request, extra); this.needCalm(role); this.needLobby(); }
-    const before = r.config, had = hasSeats(before);
+    if (!this.extraOf(make())) return this.change(role, body, make());
+    // 増えた分を数える時は、見積もりから反映までを1人ずつ行う。2人が同時に来ても、同じ分を2回数えないため。
+    // 受付や順番を待つ間に、もう片方の人が設定を変えたり、試合が始まったりすることがある。待つたびに確かめて作り直し、足りていたら、間を空けずに変える
+    const work = (this.changing ?? Promise.resolve()).then(async () => {
+      for (;;) {
+        this.needCalm(role); this.needLobby();
+        const next = make(), extra = this.extraOf(next);
+        if (!extra) return this.change(role, body, next);
+        await this.charge(request, extra);
+      }
+    });
+    this.changing = work.catch(() => {}); // 断られても、次の人の番は来る
+    return work;
+  }
+
+  change(role, body, next) {
+    const r = this.room, before = r.config, had = hasSeats(before);
     r.config = next;
     if (role === "spectator") { for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false; } else {
       if (r.config[role].strategy !== before[role].strategy) r.wrote = { ...r.wrote, [role]: true }; // 本人が書いた文は、本人が「見せる」を押すまで出さない
@@ -252,7 +272,7 @@ export class KijoRoom extends DurableObject {
   // 部屋を作った人が書いた作戦（その側の人が画面を開いておらず、書き直してもいない）は、観戦の画面から押せる
   canShow(role) {
     const r = this.room, here = this.presence();
-    return SIDES.filter((s) => r.told?.[s] !== undefined && (role === s || (role === "spectator" && !here[s] && !r.wrote?.[s])));
+    return SIDES.filter((s) => r.told?.[s] !== undefined && (role === s || (role === "spectator" && !here[s] && !r.wrote[s])));
   }
 
   reveal(role) {
@@ -411,7 +431,7 @@ export class KijoRoom extends DurableObject {
     if (result.winner) r.wins[result.winner] += 1;
     const sides = Object.fromEntries(SIDES.map((s) => [s, { used: team[s].used, ...team[s].stats, ...this.ordersOf(s) }]));
     // 答え合わせで見せる文。本人が見せると言うまで、ここから出さない。だれも書いていない作戦（空のまま、見本のまま）は、見せ合う物がないので入れない
-    const written = (s) => r.wrote?.[s] || (r.plans[s].strategy && !SAMPLES.some((x) => x.text === r.plans[s].strategy));
+    const written = (s) => r.wrote[s] === true || (r.plans[s].strategy && !SAMPLES.some((x) => x.text === r.plans[s].strategy));
     r.told = Object.fromEntries(SIDES.filter((s) => r.config[s].kind === "ai" && written(s)).map((s) => [s, r.plans[s].strategy]));
     this.stop({ phase: "over", last: { ...result, falls: b.falls, best: b.best(), ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
     // 決着の場面（最後の一発 2.4秒・もう一度 4.6秒・勝ち名乗り 3.8秒）が終わる頃に、一番の働きを発表する。観戦の画面は、試合より2秒遅い
@@ -420,14 +440,14 @@ export class KijoRoom extends DurableObject {
 
   // 結果の画面で全員に見せる、その側の作戦のまとめと、試合で動いた決まり。人が動かした側には無い。
   // 相手に見せてよいのは、試合が終わった後だから（次の試合が始まると last ごと消える）。作戦文の原文は、answerFor() の時だけ出る。
-  // downs は at と同じ並びで、その後に倒した人数
+  // downs は at と同じ並びで、その後に倒した人数。作戦の答え合わせの一部なので、その仕掛けがオフの時と、勝ち抜きの部屋では付けない
   ordersOf(side) {
-    const c = this.commanders.find((v) => v.side === side);
+    const c = this.commanders.find((v) => v.side === side), counted = this.tricks.answer && !SIDES.some((s) => isRival(this.room.config[s].rival));
     if (!c) return {};
     const lines = describe(c.plan).rules, orders = new Map(), after = countAfter(c.log.map(({ rule, at }) => ({ do: c.plan.rules[rule].do, at })), this.battle.falls, side);
     for (const [i, { rule, at }] of c.log.entries()) {
-      if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [], downs: [] });
-      orders.get(rule).at.push(at); orders.get(rule).downs.push(after[i]);
+      if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [], ...(counted && { downs: [] }) });
+      orders.get(rule).at.push(at); orders.get(rule).downs?.push(after[i]);
     }
     return { summary: outline({ ...c.plan, rules: c.plan.rules.filter((_, i) => orders.has(i)) }), orders: [...orders.values()] }; // 動かなかった決まりは、同じ作戦で再戦する時に手の内になるので、まとめにも入れない
   }
