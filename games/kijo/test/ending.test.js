@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "../public/vendor/three.module.min.js";
-import { LOOKS, endingOf } from "../public/ending.js";
+import { LOOKS, endingOf, trace } from "../public/ending.js";
 import { Battlefield, cellIndex } from "../public/shared/battlefield.js";
 import { DESKS } from "../public/shared/desks.js";
 
@@ -32,6 +32,11 @@ test("決着の後: 助けられて戻った兵士を数えに入れる。最後
   const own = endingOf(won([down("orange", 1), down("orange", 2), down("blue", 1), down("blue", 2), ...all({ own: true, cause: "frag", by: { side: "orange", number: 4 } }).slice(2)]), 1);
   assert.equal(own.look, "plain"); assert.equal(own.line, "青軍が、3人を残して勝った"); assert.equal(own.star, undefined);
   assert.equal(endingOf({ winner: null, reason: "draw", falls: [] }, 1), null);
+});
+
+test("決着の後: 最後まで残った両軍の兵士を、記録だけから数える（開き直した画面でも、残った推しを「倒れた」と言わない）", () => {
+  const { up } = trace(won([down("blue", 2, { t: 5 }), down("blue", 4), down("orange", 1)], { reason: "soldiers", rescue: { side: "blue", number: 2, t: 8 } }));
+  assert.deepEqual([...up].sort(), ["blue-1", "blue-2", "blue-3", "blue-5", "orange-2", "orange-3", "orange-4", "orange-5"]);
 });
 
 test("決着の後: 1つの手榴弾で両軍が倒れた時は、まとめてから人数の差を数える。記録の順だけで「差を逆転した」と言わない", () => {

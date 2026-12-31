@@ -3,7 +3,7 @@ import { createAir } from "./air.js";
 import { answerBox, answerShow } from "./answer.js";
 import { BASE } from "./base.js";
 import { Control } from "./control.js";
-import { endingOf } from "./ending.js";
+import { endingOf, trace } from "./ending.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { afterParty, foyer } from "./foyer.js";
 import { guide } from "./guide.js";
@@ -333,8 +333,7 @@ export function enterRoom(root, roomId, role, token) {
       root.append(reel.el);
     };
     const answer = answerBox({ press: (b) => act(b, () => call("reveal")), watch: me ? null : watch });
-    const spot = crowdSpot(), alive = stage.last?.units.filter((u) => u[8] > 0).map(([id]) => { const u = stage.units.get(id); return u && `${u.side}-${u.number}`; });
-    crowd?.result(view.matchNo, last, new Set(alive));
+    const spot = crowdSpot(); crowd?.result(view.matchNo, last, trace(last).up); // 開き直した時は場面が無いので、だれが残ったかは記録から数える
     const el = resultCard(view, me, { again, edit, stay, roomId, answer: answer.el, fans: crowd?.list, seats: spot.el });
     // 次の試合の推しを聞いている間は、入場待ちの画面に替える（foyer.js）
     const next = h("button", { type: "button", class: "btn go big", onclick: () => act(next, () => call("rematch")) }, againLabel(view, me)), place = crowdSpot();
