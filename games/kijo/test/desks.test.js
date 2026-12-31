@@ -48,4 +48,5 @@ test("部屋: 観戦の画面だけが、試合の前に戦場を替えられる
   room.obj.battle.time = 119.9; for (let i = 0; i < 10 && room.obj.room.phase === "playing"; i++) { room.obj.clock = Date.now() - 200; room.obj.tick(); }
   assert.equal(room.obj.room.phase, "over"); assert.equal((await room.post("spectator", "config", { desk: "workshop" })).status, 409, "結果を見ている間は、変えられない");
   assert.equal((await room.state("spectator")).desk.now, "breakfast"); await room.post("spectator", "rematch"); assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.battle.field.desk, "breakfast");
+  room.obj.stop({ phase: "over" }); // 止めないと、試合が終わるまでテストが終わらない
 });
