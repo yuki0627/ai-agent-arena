@@ -11,7 +11,7 @@ const { Director } = await import("../public/director.js");
 
 const setup = (desk = "night", seed = 8) => {
   const b = new Battle({ seed, desk }), d = new Director(true, (x, z) => { const i = cellIndex(x, z); return i < 0 ? 0 : b.field.H[i]; });
-  return { b, d, cam: new T.PerspectiveCamera(), men: b.units.map((u) => ({ x: u.x, z: u.z, y: u.y })) };
+  return { b, d, cam: new T.PerspectiveCamera(), men: b.units.map((u) => ({ side: u.side, x: u.x, z: u.z, y: u.y })) };
 };
 const run = ({ d, cam, men }, from, to, aspect) => { for (let t = from; t < to; t += 1 / 60) { d.clock = t; d.update(cam, 1 / 60, men, aspect, 0); } };
 const inside = (cam, p) => { const v = new T.Vector3(p.x, p.y + 0.07, p.z).project(cam); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1; };
@@ -53,6 +53,17 @@ test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、�
   s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();
   for (let i = 0; i < 90; i++) { body.x += 0.002; body.z -= 0.002; body.y = Math.sin((i / 90) * Math.PI) * 0.18; run(s, 1 + i / 60, 1 + i / 60 + 1 / 120, 16 / 9); assert.ok(inside(s.cam, body), `${i}コマ目で、画面の外`); }
   assert.ok(s.d.eye.distanceTo(eye) < 0.01);
+});
+
+test("カメラ: 5対2の大差がついたら、追いつめられた兵士を、待たせずに大きく映す。互角の間は、全体を長めに見せる", () => {
+  const seen = (men) => { const s = setup(); s.men = men(s.men); let big = 0, first = 9, whip = 0; const dir = new T.Vector3(), old = new T.Vector3(); run(s, 0, 0.1, 16 / 9);
+    for (let i = 0; i < 600; i++) { const eye = s.d.eye.clone(); old.copy(s.d.at).sub(s.d.eye).normalize(); s.d.clock = 0.2 + i / 60; s.d.update(s.cam, 1 / 60, s.men, 16 / 9, 0); dir.copy(s.d.at).sub(s.d.eye).normalize();
+      if (eye.distanceTo(s.d.eye) < 0.12) whip = Math.max(whip, dir.angleTo(old) * 60); // 切り替えではない、動きの速さ
+      if (s.men.some((u) => u.side === "blue" && inside(s.cam, u) && tall(s.cam, u) > 0.2)) { big++; first = Math.min(first, i / 60); } }
+    return { big: big / 600, first, whip }; };
+  const lost = seen((m) => [m[0], m[3], ...m.slice(5)]), even = seen((m) => m);
+  assert.ok(lost.first < 2 && lost.big > 0.6, `大差: ${JSON.stringify(lost)}`); assert.ok(lost.whip < 2.6, `振り回しが速い: ${lost.whip}`);
+  assert.ok(even.first > 3.5, `互角: ${JSON.stringify(even)}`);
 });
 
 test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、どの並びの全員も入る", () => {
