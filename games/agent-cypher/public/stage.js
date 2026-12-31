@@ -111,7 +111,7 @@ export function enterStage(root, room, token) {
     },
     edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "headrow" }, h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), fieldCard(v.edit.arena, null, "次の戦いは")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess && spare(v, v.edit.who) ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
     table(main, v) { main.append(...tableView(v), guessRace(v)); },
-    vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, `票 / ${v.count}人`)), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", { vars: { c: tint(v, e.id) } }, robot(e.type, tint(v, e.id)), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
+    vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。", v.cup.qual.length ? "成績は、決勝より前の分です。" : ""), h("div", { class: "hugetimer" }, n, h("span", {}, `票 / ${v.count}人`)), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", { vars: { c: tint(v, e.id) } }, robot(e.type, tint(v, e.id)), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el); return c.update; },
   };
 }

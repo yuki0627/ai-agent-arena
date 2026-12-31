@@ -395,6 +395,17 @@ body[data-phase="battle"] .desk .audience .fly { display: none; } /* 言葉は�
 @media (min-width: 900px) { .stage .sub { grid-template-columns: auto 1fr; } .stage .sub > :nth-child(n + 3) { display: none; } }
 @media (max-width: 899px) { .hand .units:has(.mine) { grid-template-columns: repeat(3, 1fr); } .hand .units .mine { grid-column: 1 / -1; order: -1; } .hand .units:has(.mine) .unit:not(.mine) :is(.sub, header small, .rowno) { display: none; } .hand .units:has(.mine) .unit:not(.mine) .info { padding: .25rem .35rem; } .hand .units .mine strong { font-size: 1.05rem; } .hand .units .mine .bar { height: 16px; } .hand .units .mine .sub { font-size: .75rem; } .hand .units .mine .sub .bar { height: 7px; } .hand .units .mine .now { font-size: .95rem; } }
 @keyframes nominee { from { opacity: 0; transform: translateY(1.5em); } } @media (prefers-reduced-motion: reduce) { .hall.vote .everyone div { animation: none; } }
+/* 掛け声のボタン。手元の画面の列の中に入れ、戦いの絵・名前・HPを隠さない。背の低いスマホでは、その分だけ絵を低くする */
+.hand .roarseat { gap: .2rem; padding: .35rem .4rem .45rem; border-top-width: .18rem; } .hand .roarseat b { font-size: .8rem; } .hand .roarseat .roarbtn { min-height: 48px; font-size: 1rem; }
+@media (max-width: 899px) and (max-height: 740px) { .phone.wide .hand:has(.mine) .view { height: min(104vw, 100dvh - 332px); } }
+/* 戦っている間の会場の下の帯。応援する人が6人以上なら、名札を2段に並べて全員を出す */
+@media (min-width: 900px) {
+  body[data-phase="battle"] .desk .crowd-seats:has(> :nth-child(6)) { --tag: clamp(.75rem, 1vw, 1.3rem); display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, calc(var(--tag) * 7)); gap: 5px 8px; } body[data-phase="battle"] .desk:has(.crowd-seats > :nth-child(6)) .caption { max-width: 34%; font-size: clamp(16px, 1.45vw, 28px); }
+  /* 受付の人数の説明は、明るい札の上に出るので影を付けない。組み分けの画面では、応援の入口だけを案内する */
+  .hall.lobby .entrance .note.note { text-shadow: none; } .hall.draw .late .crowd-join :is(strong, .count) { display: none; }
+  .hall.draw .groups:not(:has(> :nth-child(3))) li { font-size: 1.4em; } .phone.wide .hand .unit:has(.kills:not(:empty)) header small { display: none; }
+}
+.used li { grid-template-columns: 1.6rem 1fr 4.4rem; } .used em { white-space: nowrap; }
 /* 大技を1発ためている機体の札 */
 .unit.charged { outline: .22em solid var(--go); outline-offset: -.1em; } .unit.charged .now { color: var(--go); } .unit.charged .rowno { background: var(--go); }
 /* 観客の声援の言葉。機体の札の下に出す。戦っている機体には重ねない */
