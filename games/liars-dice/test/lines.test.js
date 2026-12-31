@@ -41,6 +41,11 @@ t("100試合: 番号は重ならず、優勝は最後の1回だけ。本音は1�
     const all = [...seen.values()]; a.ok(all.every((x) => !x.text.includes("undefined"))); a.equal(all.filter((x) => x.text.includes("優勝")).length, 1); a.ok(all.at(-1).text.includes("優勝")); a.ok(!JSON.stringify(all).includes("ほんね")); a.ok(all.every((x) => [...x.text].length <= 120));
   }
 });
+t("人が書いたひとことには、印のない古い試合でも、種別を変えた後でも typed が付く。宣言と、AI のひとことには付かない", () => {
+  const as = (game, kind) => ({ ...room(game), config: { sides: { blue: { name: "あお", kind }, red: { name: "あか", kind } } } }), marks = (r) => ["2-1-1", "2-1-1-say", "2-1-doubt", "2-1-doubt-say"].map((id) => !!findLine(r, id).typed);
+  let s = bid(L.newMatch({ mode: "rounds" }).state, 3, 2, "じゆうな文"); s = L.play(s, s.turn, { action: "doubt", say: "じゆうな文" }).state; a.deepEqual(marks(as(s, "ai")), [false, false, false, false]); a.deepEqual(marks(as(s, "human")), [false, true, false, true]);
+  s.history[0].bids[0].typed = s.history[0].challenge.typed = true; a.deepEqual(marks(as(s, "ai")), [false, true, false, true]);
+});
 t("字幕と札: 画面に出す文には演技の札が入らず、数字を言う文には札を付けない", () => {
   let s = L.newMatch({ mode: "rounds" }).state; const all = [...currentLines(room(s))]; s = bid(s, 3, 3, "どうだ"); all.push(...currentLines(room(s))); s = L.play(s, s.turn, { action: "doubt", say: "" }).state; all.push(...currentLines(room(s)));
   for (const x of all) { a.ok(!/[[\]]/.test(x.text)); if (/[0-9]/.test(x.text)) a.equal(x.tone, undefined, x.text); } a.ok(all.some((x) => x.tone));
@@ -50,8 +55,8 @@ t("音声: 部屋が出した文だけを、鍵のある人に返す。観客・
   const s = makeServer({ ELEVENLABS_API_KEY: "test-key-not-real", VOICE_DESK }), r = await makeRoom(s, { blue: human("あお"), red: human("あか") }); await r.post("spectator", "start");
   const { turn } = (await r.state("spectator")).game; await r.move(turn, { action: "bid", count: 2, face: 3, say: "どうだ" });
   const v = await r.state("spectator"), [line, typed] = v.lines; a.equal(line.text, "3の目が、2個！");
-  a.deepEqual(typed, { id: `${line.id}-say`, voice: turn, text: "どうだ" }); a.deepEqual((await r.state("red")).lines, v.lines); a.ok(!("lines" in (await r.state("audience"))));
-  r.restart(); for (const role of ["spectator", "blue"]) a.equal((await r.send("GET", `voice/${line.id}`, role)).status, 200); a.deepEqual(asked[0], { room: `liars-dice:${r.roomId}`, voice: turn, text: line.text, tone: undefined }); a.equal(asked.length, 2);
+  a.deepEqual(typed, { id: `${line.id}-say`, voice: turn, text: "どうだ", typed: true }); await r.send("GET", `voice/${typed.id}`, "spectator"); a.equal(asked.pop().typed, true, "人が書いた文は、別の上限で数える"); a.deepEqual((await r.state("red")).lines, v.lines); a.ok(!("lines" in (await r.state("audience"))));
+  r.restart(); for (const role of ["spectator", "blue"]) a.equal((await r.send("GET", `voice/${line.id}`, role)).status, 200); a.deepEqual(asked[0], { room: `liars-dice:${r.roomId}`, voice: turn, text: line.text, tone: undefined, typed: false }); a.equal(asked.length, 2);
   a.equal((await r.send("GET", "voice/hello", "spectator")).status, 200);
   a.equal((await r.send("GET", "voice/1-1-9", "spectator")).status, 404); a.equal((await r.send("GET", `voice/${line.id}`, "spectator", "x")).status, 401); a.equal((await r.send("GET", `voice/${line.id}`, "audience", null)).status, 403);
   a.equal((await r.send("POST", `voice/${line.id}`, "spectator", undefined, { text: "好きな文" })).status, 405); a.equal((await r.send("GET", "voice", "spectator")).status, 404); a.equal(asked.length, 3);

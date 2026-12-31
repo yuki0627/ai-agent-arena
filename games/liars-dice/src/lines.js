@@ -29,8 +29,9 @@ function rising(id, bids, i, total) {
 }
 
 // 言ったことの文。宣言とひとことは分ける。宣言は36通りしかないので、作った音声を使い回せる。試合が速い時に捨てるのも、ひとことの方になる。
-// 人が書いたひとこと（40字まで）も、サーバーの声で読む。文は、手として部屋に届いたものだけ。使いすぎは、部屋と1日の上限で止まる
-const spoken = (id, call, x, tone) => [{ id, voice: x.by, text: call, ...(tone && { tone }) }, ...(x.say ? [{ id: `${id}-say`, voice: x.by, text: x.say }] : [])];
+// 人が書いたひとこと（40字まで）には typed を付ける。部屋はだれでも作れるので、受付が、人の文だけの小さい上限（VOICE_TYPED_LIMIT）で数える。
+// typed の印が付く前に保存された試合もあるので、いまの種別が人の時も付ける
+const spoken = (id, call, x, sides, tone) => [{ id, voice: x.by, text: call, ...(tone && { tone }) }, ...(x.say ? [{ id: `${id}-say`, voice: x.by, text: x.say, ...((x.typed || sides[x.by].kind === "human") && { typed: true }) }] : [])];
 
 // 場面ごとの文。1つの場面 = 試合の始まり、宣言1つ、またはダウトから判定まで。
 // ダウトの場面の -open・-count・-verdict は、画面がサイコロを開ける・数える・判定を出す合図にも使う（public/room.js）
@@ -40,9 +41,9 @@ function scenes({ game: g, matchNo, config }) {
   const start = [call(`${matchNo}-start`, "start"), { id: `${matchNo}-names`, voice: "host", text: `${name("blue")}と、${name("red")}の対決！`, tone: "excited" }];
   return [start, ...rounds.flatMap((r, at) => {
     const id = `${matchNo}-${r.round}`, total = r.dice.blue.length + r.dice.red.length;
-    const out = r.bids.map((b, i) => [...spoken(`${id}-${i + 1}`, bidLine(b), b), ...rising(`${id}-${i + 1}`, r.bids, i, total)]);
+    const out = r.bids.map((b, i) => [...spoken(`${id}-${i + 1}`, bidLine(b), b, config.sides), ...rising(`${id}-${i + 1}`, r.bids, i, total)]);
     if (r.challenge) out.push([
-      ...spoken(`${id}-doubt`, "ダウト！", r.challenge, "excited"),
+      ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides, "excited"),
       call(`${id}-open`, "open"),
       { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！" },
       call(`${id}-verdict`, r.truth ? "truth" : "lie"),
