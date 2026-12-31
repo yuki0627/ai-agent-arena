@@ -1,0 +1,124 @@
+// 読み上げの共通部品。どのゲームの画面からも `import { createVoice } from "/voice.js"` で使う。
+// サーバーが作った声（ElevenLabs）を鳴らし、作れない時・遅い時は、その文だけブラウザの声で読む。
+// 文の中身を決めるのはサーバー。画面は { id, voice, text } を受け取り、id で音声を取りに行く。
+export const WAIT_MS = 2500; // サーバーの声を待つ長さ。過ぎたらブラウザの声にする
+const REST_MS = 60000; // キーがない・上限に届いた時に、次に取りに行くまで
+const REST_CODES = ["off", "resting", "room_limit", "daily_limit"];
+const PITCH = { blue: 1.25, red: 0.75 };
+
+/* ---------- ブラウザの声（Web Speech API） ---------- */
+const synth = () => (typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null);
+// 読み終わるか、失敗するか、終わるはずの時刻を過ぎるまで待つ（終わりの通知が来ないブラウザがある）
+function browserSay({ voice, text }, volume, onstop) {
+  return new Promise((done) => {
+    const s = synth(); if (!s) return done();
+    const timer = setTimeout(() => finish(), 1500 + [...text].length * 300);
+    const finish = () => { clearTimeout(timer); done(); };
+    onstop(() => { try { s.cancel(); } catch { /* 止めるものがない */ } finish(); });
+    try {
+      const u = new window.SpeechSynthesisUtterance(text);
+      Object.assign(u, { lang: "ja-JP", rate: 1.15, pitch: PITCH[voice] ?? 1, volume, onend: finish, onerror: finish });
+      s.speak(u);
+    } catch { finish(); }
+  });
+}
+
+const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
+const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 覚えられないだけ */ } };
+
+// get(line, signal): その文の音声を取りに行く fetch。部屋の鍵の付け方はゲームが決める
+// audience: 観戦画面なら true。会場で同じ文があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする
+// hello: 入れた時に読む文（なくてもよい）
+// 返り値: el = ボタンと音量、play(lines) = 新しい場面の文を順番に読む、hush() = 止める
+export function createVoice({ get, audience = false, hello = null }) {
+  const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
+  let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
+  let audio = null, gain = null, touched = false, restUntil = 0, queue = [], current = null, busy = false, stop = null;
+
+  /* ---------- 音の出口。ブラウザは、画面が一度押されるまで音を出させない ---------- */
+  const Context = window.AudioContext ?? window.webkitAudioContext;
+  const open = () => (audio ? audio.state === "running" : touched);
+  function wake() {
+    touched = true;
+    if (!on) return Promise.resolve();
+    if (!audio && Context) try { audio = new Context(); gain = audio.createGain(); gain.gain.value = volume; gain.connect(audio.destination); audio.onstatechange = draw; } catch { audio = null; }
+    return Promise.resolve(audio && audio.state !== "running" ? audio.resume() : null).catch(() => {}).then(draw);
+  }
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { if (on && !open()) wake(); });
+  addEventListener("pagehide", () => hush());
+
+  /* ---------- 操作 ---------- */
+  const button = document.createElement("button"), slider = document.createElement("input"), el = document.createElement("div");
+  el.className = "voice"; button.type = "button"; button.className = "btn small plain";
+  for (const [k, v] of Object.entries({ type: "range", min: "0", max: "100", "aria-label": "読み上げの音量" })) slider.setAttribute(k, v);
+  slider.value = String(Math.round(volume * 100));
+  function draw() {
+    button.textContent = !on ? "🔇 読み上げ OFF" : open() ? "🔊 読み上げ ON" : "🔊 画面を押すと声が出ます";
+    button.setAttribute("aria-pressed", String(on)); slider.hidden = !on;
+  }
+  const save = () => write(key, { on, volume });
+  // 「画面を押すと声が出ます」の時に押されたら、切るのではなく鳴るようにする。
+  // pointerdown が click より先に届いて音の出口が開くので、押す前に閉じていたことを覚えておく
+  let wasShut = false;
+  for (const type of ["pointerdown", "keydown"]) button.addEventListener(type, () => { wasShut = !open(); });
+  button.addEventListener("click", async () => {
+    const off = on && open() && !wasShut; wasShut = false;
+    on = !off; save();
+    if (off) { hush(); return draw(); }
+    await wake(); draw();
+    if (hello) play([hello]);
+  });
+  slider.addEventListener("input", () => { volume = Math.min(1, Math.max(0, Number(slider.value) / 100)); if (gain) gain.gain.value = volume; save(); });
+  el.append(button, slider);
+
+  /* ---------- 順番に読む ---------- */
+  function load(job) {
+    if (!audio || Date.now() < restUntil) return Promise.resolve(null);
+    const timer = setTimeout(() => job.ctl.abort(), WAIT_MS);
+    return (async () => {
+      const res = await get(job.line, job.ctl.signal);
+      if (!res.ok) {
+        const code = (await res.json().catch(() => null))?.error?.code;
+        if (REST_CODES.includes(code)) restUntil = Date.now() + REST_MS;
+        return null;
+      }
+      return await audio.decodeAudioData(await res.arrayBuffer());
+    })().catch(() => null).finally(() => clearTimeout(timer));
+  }
+  function ring(buffer) {
+    return new Promise((done) => {
+      const source = audio.createBufferSource(), finish = () => { clearTimeout(timer); done(); };
+      const timer = setTimeout(finish, buffer.duration * 1000 + 1000);
+      source.buffer = buffer; source.connect(gain); source.onended = finish;
+      stop = () => { try { source.stop(); } catch { /* もう止まっている */ } finish(); };
+      source.start();
+    });
+  }
+  async function run() {
+    busy = true;
+    while (queue.length) {
+      const job = current = queue.shift(), buffer = await job.sound;
+      if (job.dead) continue;
+      job.started = true;
+      try { await (buffer && open() ? ring(buffer) : browserSay(job.line, volume, (f) => { stop = f; })); } catch { /* 声が出ないだけ */ }
+      stop = null;
+    }
+    current = null; busy = false;
+  }
+  // まだ読み始めていない文を捨てる
+  function drop() {
+    for (const job of [...queue, current]) if (job && !job.started) { job.dead = true; job.ctl.abort(); }
+    queue = [];
+  }
+  // 新しい場面の文。前の場面で読み残した文は捨てるので、遅れは「いま読んでいる1文」より長くならない
+  function play(lines) {
+    if (!on || !open()) return;
+    drop();
+    queue = lines.map((line) => { const job = { line, ctl: new AbortController(), dead: false, started: false }; job.sound = load(job); return job; });
+    if (!busy) run();
+  }
+  function hush() { drop(); stop?.(); }
+
+  draw();
+  return { el, play, hush };
+}

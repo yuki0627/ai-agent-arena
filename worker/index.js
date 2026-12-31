@@ -4,4 +4,7 @@ import { route, serve } from "./router.js";
 // Durable Object を使うゲームは、クラスをここから公開する
 export { LiarsDiceRoom } from "../games/liars-dice/src/room.js";
 
+// 読み上げの受付（全部のゲームで共通）
+export { VoiceDesk } from "./voice/desk.js";
+
 export default serve(route);

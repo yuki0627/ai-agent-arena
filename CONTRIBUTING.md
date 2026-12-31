@@ -82,6 +82,38 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 
 有料の API を呼ぶ時は、ライアーズダイスのように、部屋ごとと1日ごとの上限を必ず付けてください。キーがない時も、遊べるか、そうと分かる表示にします。
 
+### 声を付ける
+
+試合の台詞を ElevenLabs の声で読む、共通の部品があります。キーがない時・上限に届いた時・遅い時は、自動でブラウザの声に切り替わります。つなぐ所は3つです。
+
+1. **部屋（Durable Object）が、読む文を自分の状態から組み立てる。** 画面に送る状態に `lines: [{ id, voice, text }]` を入れる。`voice` は `blue`・`red`・`host`（司会）で、`wrangler.jsonc` の `VOICE_CAST` で足せる。数字は「3個」より「三個」と書くと読み間違えにくい
+2. **部屋に、音声を返す道を1つ足す。** 部屋の鍵を確かめた後、届いた `id` の文を、部屋の状態からもう一度組み立てて渡す
+
+   ```js
+   import { voiceResponse } from "../../../worker/voice/index.js";
+   // GET /api/rooms/<部屋>/voice/<id>
+   const line = linesOf(this.room).find((x) => x.id === id);
+   if (!line) return failure(404, "no_line", "この文はありません");
+   return voiceResponse(this.env, { game: "my-game", room: this.room.id, line });
+   ```
+3. **画面で鳴らす。** `voice.el`（入切のボタンと音量）を画面に置き、新しい場面になるたびに `play` を呼ぶ
+
+   ```js
+   import { createVoice } from "/voice.js";
+   const voice = createVoice({
+     audience: role === "spectator", // 会場で重ならないよう、最初から鳴るのは観戦画面だけ
+     get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, headers }),
+   });
+   voice.play(state.lines); // 前の場面で読み残した文は捨てて、最新の場面へ進む
+   ```
+
+守ってほしいこと:
+
+- **画面から届いた文を `voiceResponse` に渡さない。** だれでも好きな文を読み上げさせられる入口になり、料金がかかります。画面から受け取るのは `id` だけにします
+- 読む文は、その役割の人に見せてよいものだけにする。相手に隠している手や本音を入れない
+- 読む文は ElevenLabs に送られ、作った音声は使い回すために最長7日ほどサーバーに残る。個人情報を入れない
+- 画面のコードをテストで読み込む時は、先に `test/site-modules.js` を import する
+
 ## 書き方の目安
 
 - 画面の文は日本語。PC とスマホ（幅390px）の両方で確かめる

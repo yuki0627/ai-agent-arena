@@ -17,6 +17,26 @@ npm run dev      # 表示された URL（http://localhost:8787 など）を開�
 
 APIキーがなくても遊べます。AI を選んだ側は、確率と乱数で動く練習プログラムが代わりに戦います。手元で本物の AI と戦わせる時だけ、`.dev.vars.example` を `.dev.vars` という名前でコピーし、`ANTHROPIC_API_KEY` に自分のキーを書いてください。`.dev.vars` は git に入りません。
 
+## 読み上げ
+
+試合の台詞は、ElevenLabs の声で読み上げられます。`ELEVENLABS_API_KEY` がなければ、ブラウザの声で読みます。仕組みは `worker/voice/`（サーバー）と `site/voice.js`（画面）にあり、全部のゲームで共通です。つなぎ方は [CONTRIBUTING.md](CONTRIBUTING.md#声を付ける) にあります。
+
+- 音声を作るのは、観戦画面などが読み上げを入れて開いている時だけ。同じ文は、部屋が違っても作り直さない
+- 上限は `wrangler.jsonc` の `vars` で変えられる。届いた後はブラウザの声になり、試合は続く。1日の区切りは日本時間の朝9時
+
+| 変数 | 意味 | 既定 |
+|---|---|---|
+| `VOICE_LINE_LIMIT` | 1文の文字数 | 120 |
+| `VOICE_ROOM_LIMIT` | 1部屋の、1日の文字数 | 5000 |
+| `VOICE_DAILY_LIMIT` | 全部の部屋の合計の、1日の文字数。`0` なら ElevenLabs を使わない | 30000 |
+| `VOICE_CONCURRENCY` | 同時に作る数。ElevenLabs のプランの上限以下にする | 4 |
+| `ELEVENLABS_MODEL` | モデル | `eleven_flash_v2_5` |
+| `VOICE_CAST` | 声の名前と ElevenLabs の voice_id | 青・赤・司会 |
+
+モデルは、日本語に対応し、公称の遅れが約100ミリ秒と短く、文字単価が Multilingual v2 の半分の Flash v2.5 にしています（2026-12-31 に[公式の一覧](https://elevenlabs.io/docs/overview/models)で確認）。同じ速さの Eleven v4 Turbo は、WebSocket 専用の入口なので使っていません。
+
+キーは、ElevenLabs の画面で **Text to Speech だけを許可し、クレジットの上限を付けて**作ることを勧めます。無料プランは商用に使えず、既定にしている Voice Library の声を API で呼べないため、有料プラン（Starter 以上）が必要です。
+
 ## テスト
 
 ```bash
