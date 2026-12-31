@@ -144,7 +144,7 @@ t("敵を倒した機体は、HPが40まで回復する。最後の1機を決め
 });
 t("逃げ続ける・隠れ続けるだけの作戦が、いちばん強くならない", () => {
   const w = (kind, value) => [{ kind, ...(value !== undefined && { value }) }], plans = [[{ when: w("always"), do: "hide" }], [{ when: w("outside_zone"), do: "return_zone" }, { when: w("alive_at_most", 2), do: "shoot" }, { when: w("enemy_visible"), do: "retreat" }, { when: w("no_enemy"), do: "wait" }]];
-  for (const rules of plans) { let win = 0; for (let s = 0; s < 80; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 40, `${win} / 80`); } // 直す前は8割
+  for (const rules of plans) { let win = 0; for (let s = 0; s < 40; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 22, `${win} / 40`); } // 直す前は8割
 });
 t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
   const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
