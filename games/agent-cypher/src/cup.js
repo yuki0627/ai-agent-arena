@@ -67,15 +67,14 @@ export function advance(cup, phase, rnd) {
     if (m.stage === "semi" && m.group === 0) { cup.at++; return { phase: "ready" }; }
     if (m.stage === "semi") { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (m.round < 2) return { phase: "edit", who: m.players };
-    cup.table = { kind: "final" }; return { phase: "table" };
+    cup.champion = totals(stageMatches(cup, "final"), cup.lots)[0].id; return { phase: "vote" }; // 合計点と優勝者は、投票の後の表彰で初めて見せる
   }
   if (phase === "table") {
     const { kind } = cup.table; 
     if (kind === "group" && m.group < 4) { cup.table = null; cup.at++; return { phase: "ready" }; }
     if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
     if (kind === "qualified") { cup.table = null; return { phase: "edit", who: cup.semis }; }
-    if (kind === "finalists") { cup.table = null; return { phase: "edit", who: cup.finalists }; }
-    cup.champion = totals(stageMatches(cup, "final"), cup.lots)[0].id; cup.table = null; return { phase: "vote" };
+    cup.table = null; return { phase: "edit", who: cup.finalists };
   }
   if (phase === "edit") {
     if (m.stage === "qual" && m.round === 1) { // 準決勝の前
@@ -87,6 +86,20 @@ export function advance(cup, phase, rnd) {
     cup.at++; return { phase: "ready" };
   }
   throw new Error(`advance: ${phase}`);
+}
+
+// 勝者の予想。出番でない人が、次に始まる1戦の勝者を1機だけ選ぶ。順位にも点にも関わらない
+//   受け付けるのは、戦いの前の紹介と、出る4機が決まっている修正時間だけ
+export function guessMatch(cup, phase, editing) {
+  if (phase === "ready") return cup.matches[cup.at];
+  const next = cup.matches[cup.at + 1];
+  return phase === "edit" && next && editing.length === 4 ? next : null;
+}
+// 参加者ごとの、当てた数。反則や再試合で勝者が変われば、数え直す
+export function guessHits(cup) {
+  const hits = {};
+  for (const m of cup.matches) if (m.ranking && m.guesses) { const [top] = scored(m); for (const [who, id] of Object.entries(m.guesses)) if (id === top.id && !top.dq) hits[who] = (hits[who] ?? 0) + 1; }
+  return hits;
 }
 
 // 人気賞。最多得票、同票なら共同受賞

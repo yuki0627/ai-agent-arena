@@ -1,7 +1,7 @@
 // 実況を、共通の読み上げ（worker/voice/）につなぐ所。
 //   初めて使う文は、作るのに1秒ほどかかる。撃破や決着に間に合わせるため、読む文が決まった時に、サーバーの中だけで先に作っておく。
 //   画面が受け取れるのは、読む時刻が来て配った文の音声だけ（room.js の said）。先に渡すと、結果が分かってしまう。
-import { voiceResponse } from "../../../worker/voice/index.js";
+import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 import { fixedLines } from "./commentary.js";
 
 const GAME = "agent-cypher", SAID = 30; // 配った文を覚えておく数
@@ -19,8 +19,8 @@ export function createPreparer(env, room) {
   async function run() {
     let fails = 0;
     while (queue.length) {
-      const { voice, text } = queue.shift(); let out;
-      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text }); } catch { out = {}; }
+      const { voice, text, tone } = queue.shift(); let out;
+      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text, tone }); } catch { out = {}; } // tone まで同じでないと、作った音声を使い回せない
       if (out.audio) { fails = 0; continue; }
       if (STOP.includes(out.error) || ++fails >= GIVE_UP) { queue = []; return false; }
     }
@@ -28,7 +28,7 @@ export function createPreparer(env, room) {
   }
   // 返り値は、頼んだ文まで作り終えたら true
   return (lines) => {
-    const now = [], same = (p, q) => p.voice === q.voice && p.text === q.text;
+    const now = [], same = (p, q) => p.voice === q.voice && p.text === q.text && p.tone === q.tone;
     for (const l of lines) if (l && !l.local && !now.some((x) => same(x, l))) now.push(l);
     queue = [...now, ...queue.filter((q) => !now.some((x) => same(x, q)))];
     return (running ??= run().finally(() => { running = null; }));
@@ -37,7 +37,8 @@ export function createPreparer(env, room) {
 
 // 決まった文は、サーバーが起きている間に1回だけ作る。できている文は、もう一度作られない（worker/voice/desk.js）
 let fixed = false;
-export async function prepareFixed(add) {
+export async function prepareFixed(env, add) {
+  await warmVoices(env, ["host"]); // 初めて使う声は、最初の1回に10秒以上かかる
   if (fixed) return;
   fixed = true; fixed = await add(fixedLines());
 }

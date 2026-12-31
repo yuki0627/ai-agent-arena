@@ -2,7 +2,7 @@
 import { robot } from "./arena.js";
 import { RULE } from "./engine.js";
 import { typeName } from "./presets.js";
-import { COLORS, h } from "./util.js";
+import { COLORS, button, calm, h } from "./util.js";
 
 export const who = (v, id) => v.entrants.find((e) => e.id === id) ?? { id, name: "？", type: "standard" };
 export const colorOf = (v, id) => { const i = v.match?.players.indexOf(id) ?? -1; return COLORS[i] ?? "#f2f0ea"; };
@@ -10,15 +10,17 @@ export const LETTER = "ABCDE";
 const mine = (v, id) => (v.me?.id === id ? " mine" : "");
 
 // 1戦の結果
-export function resultTable(v, onDq) {
+export function resultTable(v) {
   return h("ol", { class: "result" }, v.match.rows.map((r) => {
     const e = who(v, r.id);
     return h("li", { class: `r${r.rank}${mine(v, r.id)}${r.dq ? " dq" : ""}`, vars: { c: colorOf(v, r.id) } }, h("b", { class: "place" }, r.rank), robot(e.type, colorOf(v, r.id), r.outAt === null ? 0 : 3),
       h("div", { class: "who" }, h("strong", {}, e.name), h("small", {}, `${typeName(e.type)}　${r.dq ? "反則" : r.outAt === null ? `生存 HP${r.hp}` : `${(r.outAt / 20).toFixed(1)}秒で脱落`}`), e.plan && h("q", {}, e.plan.text)),
       h("dl", {}, h("div", {}, h("dt", {}, "撃破"), h("dd", {}, r.kills)), h("div", {}, h("dt", {}, "与ダメージ"), h("dd", {}, r.damage)), v.cup && h("div", { class: "pt" }, h("dt", {}, "順位点"), h("dd", {}, r.points))),
-      r.drawn && h("em", {}, "抽選で決定"), onDq && h("button", { type: "button", class: "mini", onclick: () => onDq(r.id, !r.dq) }, r.dq ? "反則を取り消す" : "反則にする"));
+      r.drawn && h("em", {}, "抽選で決定"));
   }));
 }
+// 反則の操作。ふだんは畳んでおく
+export const foulBox = (v, onDq) => h("details", { class: "foul" }, h("summary", {}, "反則があった時"), h("div", { class: "row" }, v.match.rows.map((r) => h("button", { type: "button", class: "mini", onclick: () => onDq(r.id, !r.dq) }, `${who(v, r.id).name}${r.dq ? "の反則を取り消す" : "を反則にする"}`))));
 // 合計点の表
 export function standings(v, rows, pass = 0) {
   return h("table", { class: "standings" }, h("thead", {}, h("tr", {}, ["順位", "名前", "順位点", "撃破", "与ダメージ"].map((t) => h("th", {}, t)))),
@@ -32,12 +34,49 @@ export function tableView(v) {
   if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], 1), h("p", { class: "note" }, "1位は準決勝へ。2位は、全5組の2位のうち成績の良い3人が準決勝へ進みます。")];
   if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
   if (t.kind === "finalists") return [h("h2", {}, "決勝へ進む4人"), lineup(v, c.finalists), h("div", { class: "two" }, c.semi.map((s, i) => h("section", {}, h("h3", {}, `準決勝 ${LETTER[i]}組`), standings(v, s.rows, 2))))];
-  return [h("h2", {}, "決勝3戦の合計"), standings(v, c.final, 1)];
+  return [];
 }
+// 表彰。優勝者と、決勝3戦の合計点は、ここで初めて見せる。練習機が優勝した時は、人の中の最高順位もたたえる
 export function championView(v) {
-  const e = who(v, v.cup.champion), fav = v.cup.favorites;
-  return h("div", { class: "champion" }, robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text), fav && h("p", { class: "fav" }, "人気賞　", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"));
+  const c = v.cup, e = who(v, c.champion), fav = c.favorites, best = e.bot ? bestPerson(v) : null, prize = (label, ...x) => h("p", { class: "fav" }, h("span", {}, label), ...x);
+  return h("div", { class: "champion" }, !calm() && h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 60 }, (_, i) => h("i", { vars: { x: `${(i * 37) % 100}%`, d: `${((i * 53) % 40) / 10}s`, s: `${3 + (i % 5) * 0.6}s`, c: COLORS[i % 4] } }))),
+    robot(e.type, COLORS[2], 2), h("p", {}, "優勝"), h("h1", {}, e.name), e.plan && h("q", {}, e.plan.text),
+    h("div", { class: "prizes" }, best && prize("参加者の最高成績", h("b", {}, `${who(v, best.id).name}（${best.text}）`)), prize("人気賞", fav.winners.length ? fav.winners.map((id) => h("b", {}, `${who(v, id).name}（${fav.count[id]}票）`)) : "投票がありませんでした"),
+      c.seers && prize("予想の名人", c.seers.ids.slice(0, 3).map((id) => h("b", {}, who(v, id).name)), `${c.seers.count}戦的中`)),
+    h("details", { class: "finals" }, h("summary", {}, "決勝3戦の合計"), standings(v, c.final, 1)));
 }
+function bestPerson(v) {
+  const c = v.cup, person = (id) => !who(v, id).bot, final = c.final.find((r) => person(r.id));
+  if (final) return { id: final.id, text: `決勝${final.place}位` };
+  const semi = c.semi.flatMap((s) => s.rows).filter((r) => person(r.id)).sort((a, b) => b.points - a.points || b.kills - a.kills || b.damage - a.damage)[0];
+  if (semi) return { id: semi.id, text: `準決勝${semi.place}位` };
+  const qual = c.qual.flat().filter((r) => person(r.id)).sort((a, b) => b.points - a.points || b.kills - a.kills || b.damage - a.damage)[0];
+  return qual && { id: qual.id, text: `予選${qual.place}位` };
+}
+// 投票の候補。参加した人がほかに1人もいない時だけ、練習機も出す
+export const nominees = (v, me) => { const all = v.entrants.filter((e) => e.id !== me), people = all.filter((e) => !e.bot); return people.length ? people : all; };
+
+// 負けた時の、次に直す所を1つだけ。row は結果の1行、used は { rules, ticks }
+export function advice(row, used) {
+  if (!row || !used || row.dq) return null;
+  const total = used.ticks.reduce((a, b) => a + b, 0) || 1, idle = used.rules.findIndex((_, i) => !used.ticks[i + 1]);
+  if (row.rank === 1) return "この作戦で勝てました。次は、使われた時間が短い行を入れ替えて試せます。";
+  if (row.damage < 10) return "ほとんど攻撃できませんでした。「敵が見えたら撃つ」を、逃げる行より上に書いてみてください。";
+  if (row.outAt !== null && row.outAt < 25 * 20) return `${Math.round(row.outAt / 20)}秒で脱落しました。「HPが40以下なら敵から離れる」を、一番上に書いてみてください。`;
+  if (used.ticks[0] / total > 0.5) return "半分より長い時間、どの行にも当てはまりませんでした。「敵が見えなければ探す」のような行を足してみてください。";
+  if (idle >= 0) return `${idle + 1}行目は一度も使われませんでした。上の行が先に当てはまるので、使いたいなら上へ動かしてください。`;
+  return "倒しきれずに終わりました。「弱った敵がいれば撃つ」のように、狙う相手も書いてみてください。";
+}
+
+// 勝者の予想。出番でない人だけが選べる
+export function guessBox(v, send) {
+  const g = v.cup?.guess; if (!g || g.players.includes(v.me.id)) return null;
+  const mine = v.me.guess;
+  if (!g.open) return h("p", { class: "callout" }, v.phase === "result" && mine ? (v.match.rows[0].id === mine ? `予想が当たり！　これまで${v.me.hits}戦的中` : `予想は外れ（${who(v, mine).name}）`) : mine ? `あなたの予想　${who(v, mine).name}` : "この戦いは予想していません");
+  return h("section", { class: "guess" }, h("h3", {}, "次の勝者を予想する"), h("div", { class: "votes" }, g.players.map((id, i) => { const e = who(v, id), b = button("", "votebtn", () => send(id)); b.append(robot(e.type, COLORS[i]), h("span", {}, e.name)); b.setAttribute("aria-pressed", String(mine === id)); return b; })), h("p", { class: "note" }, mine ? "始まるまで選び直せます。" : "一番多く当てた人は、表彰の画面に名前が出ます。"));
+}
+// みんなで見る画面に出す、会場の予想の数
+export const guessCount = (v) => { const g = v.cup?.guess, n = g ? Object.values(g.count).reduce((a, b) => a + b, 0) : 0; return n ? h("p", { class: "crowd" }, h("span", {}, "会場の予想"), g.players.map((id, i) => h("b", { vars: { c: COLORS[i] } }, `${who(v, id).name} ${g.count[id]}`))) : ""; };
 export function countdown(until, now) {
   const el = h("b", { class: "timer" }), tick = () => { if (!el.isConnected && el.dataset.seen) return; if (el.isConnected) el.dataset.seen = 1; const n = Math.max(0, Math.ceil((until - now()) / 1000)); el.textContent = n; el.classList.toggle("hurry", n <= 10); setTimeout(tick, 250); };
   tick(); return el;

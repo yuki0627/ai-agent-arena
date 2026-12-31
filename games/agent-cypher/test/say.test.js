@@ -22,12 +22,12 @@ t("声の名前: 記号は読まない。記号だけなら機体の型で呼ぶ
 });
 t("決まった文: 名前が入らず、重ならず、実際の試合で読む文を全部含む", () => {
   const all = new Set(fixedLines().map((l) => l.text)); a.equal(all.size, fixedLines().length); a.ok(![...all].some((x) => [...x].length > 40));
-  for (let i = 0; i < 60; i++) for (const c of battleCues(simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 900 + i), i, ["ア", "イ", "ウ", "エ"])) for (const l of c.lines) if (!l.id.endsWith("-finish")) a.ok(all.has(l.text), l.text);
+  for (let i = 0; i < 60; i++) for (const c of battleCues(simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 900 + i), i, ["ア", "イ", "ウ", "エ"])) for (const l of c.lines) if (!/[アイウエ](?:が、|、|！)/.test(l.text)) a.ok(all.has(l.text), l.text);
 });
 t("先に作る: 1つずつ頼み、同じ文は1回。後から頼まれた文を先に作る。続けて失敗したら残りをやめ、次の試合でまた試す", async () => {
   const line = (text, x) => ({ id: text, voice: "host", text, ...x }), said = (d) => d.asked.map((x) => x.text).join("");
   const ok = fakeDesk(), add = createPreparer(ok, "r"), first = add([line("い"), line("い"), line("ろ"), line("は"), line("人の文", { local: true }), null]); add([line("に"), line("は")]);
-  a.equal(await first, true); a.equal(said(ok), "いにはろ"); a.deepEqual(ok.asked[0], { room: "agent-cypher:r", voice: "host", text: "い" }); a.equal(ok.most(), 1);
+  a.equal(await first, true); a.equal(said(ok), "いにはろ"); a.deepEqual(ok.asked[0], { room: "agent-cypher:r", voice: "host", text: "い", tone: undefined }); a.equal(ok.most(), 1);
   const bad = fakeDesk(() => { throw new Error("x"); }), again = createPreparer(bad, "r"); a.equal(await again([..."いろはにほ"].map((x) => line(x))), false); a.equal(said(bad), "いろは"); await again([line("へ")]); a.equal(said(bad), "いろはへ");
   const off = fakeDesk(() => ({ error: "daily_limit" })); a.equal(await createPreparer(off, "r")([line("い"), line("ろ")]), false); a.equal(said(off), "い");
 });

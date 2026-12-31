@@ -99,12 +99,13 @@ const COND_WORDS = [
   [/(?:安全な|安全)?(?:円|エリア|サークル|安全地帯)の?外/, () => ({ kind: "outside_zone" })],
   [/(?:円|エリア)の(?:端|はし|ふち|縁)/, () => ({ kind: "near_edge" })],
   [/(?:敵|相手)の?(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。]*?(?:以下|未満|より低|を切)/i, (m) => ({ kind: "enemy_hp_below", value: +m[1] })],
+  [/(?:(?:敵|相手)が)?弱そう(?:なら|な(?:とき|時))/, () => ({ kind: "enemy_hp_below", value: 40 })],
   [/(?:弱った|弱っている|瀕死の|HPが低い|体力が低い|HPの低い)(?:敵|相手)がい(?:たら|れば|る)/i, () => ({ kind: "enemy_hp_below", value: 40 })],
   [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満|より低|を切|を下回)/i, (m) => ({ kind: "hp_below", value: +m[1] })],
   [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|より高|あれば|ある)/i, (m) => ({ kind: "hp_above", value: +m[1] })],
   [/(?:HP|体力)が(?:減|少な|低|やば|危な|ピンチ|半分)[^、。]*?(?:たら|れば|とき|時|なら|ときは|時は|と、|けれ)/i, (m) => ({ kind: "hp_below", value: /半分/.test(m[0]) ? 50 : 40 })],
   [/(?:HP|体力)が(?:高|多|十分|満タン)[^、。]*/i, () => ({ kind: "hp_above", value: 60 })],
-  [/ピンチ(?:なら|になったら|の時|のとき)?/, () => ({ kind: "hp_below", value: 35 })],
+  [/ピンチ(?:なら|になったら|の時|のとき)?|(?:やば|ヤバ|危な|あぶな)[^、。]*?(?:たら|れば|とき|時|なら)|(?:死に|負け|やられ)そう[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "hp_below", value: 35 })],
   [/回復(?:アイテム)?が?(?:あれば|出たら|出ていれば|出てい?る|出現したら|ある)/, () => ({ kind: "item_ready" })],
   [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満)/, (m) => ({ kind: "energy_below", value: +m[1] })],
   [/(?:電力|エネルギー)[^、。]*?(?<!\d)(\d+)[^、。\d]*?以上/, (m) => ({ kind: "energy_above", value: +m[1] })],
@@ -161,11 +162,11 @@ function readClause(clause, prev) {
     rest = `${rest.slice(0, m.index)}、${rest.slice(m.index + m[0].length)}`;
   }
   const action = findAction(rest);
-  if (!action) return null;
-  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
+  if (!action) return null;  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
   if (prev && /^(?:もし)?(?:電力|エネルギー|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause) && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
     for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
   }
+  if (!when.length && UNKNOWN_COND.test(rest)) return null; // 条件が分からないまま「いつでも」にすると、書いた人の考えと逆に動く
   const rule = { when: when.length ? when : [{ kind: "always" }], do: action, source: clause };
   if (/離れ(?:ながら|つつ)|下がりながら|逃げながら|引き撃ち/.test(clause)) { rule.move = "away"; if (["retreat", "dash_away"].includes(action)) rule.do = "shoot"; }
   else if (/近づきながら|詰めながら/.test(clause)) { rule.move = "close"; if (action === "approach") rule.do = "shoot"; }
@@ -177,7 +178,9 @@ function readClause(clause, prev) {
   return rule;
 }
 
-const HAS_COND = /(?:たら|れば|なら|とき|時|以外|まで|以降)/;
+// 「勝てそうな時だけ」のように、条件らしいのに読み取れなかった所。「始まったら」「できれば」は、条件がないのと同じに扱う
+const UNKNOWN_COND = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)|(?<!でき|なけ)れば|なら(?!ば?ない)|そうな(?:時|とき)|(?:い|る|た|な|の)(?:時|とき)(?:は|に|だけ|、|$)/;
+const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降)/;
 // 改行は文の終わりとして扱う。ただし「円の外なら（改行）戻る」「止まって（改行）撃つ」のように、続きがある所では次の行へつなぐ
 const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
 function* sentences(text) {
@@ -191,8 +194,10 @@ function* sentences(text) {
     if (now) yield now;
   }
 }
-export function wordRules(text) {
-  const rules = [];
+export const wordRules = (text) => readWords(text).rules;
+// missed は、行動に直せなかった文。画面で「使われません」と知らせる
+export function readWords(text) {
+  const rules = [], missed = [];
   for (const sentence of sentences(zen(String(text ?? "")).slice(0, MAX_TEXT * 2))) {
     const parts = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-]|\d{1,2}(?!\d|\s*(?:秒|対|機|体|人|%|割|発|つ|以)))\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
     // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
@@ -202,7 +207,14 @@ export function wordRules(text) {
       if (done && HAS_COND.test(p)) { clauses.push(now); now = p; } else now = now ? `${now}、${p}` : p;
     }
     if (now) clauses.push(now);
-    for (const c of clauses) { const r = readClause(c, rules.at(-1)); if (r) rules.push(r); }
+    for (const c of clauses) { const r = readClause(c, rules.at(-1)); if (r) rules.push(r); else missed.push(c); }
   }
-  return cleanRules(rules);
+  return { rules: cleanRules(rules), missed: tidy(missed) };
+}
+const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 6).map((x) => [...x].slice(0, 60).join(""));
+// AI が読み取った時に、どの行の元にもなっていない文
+export function unusedText(text, rules) {
+  const flat = (x) => x.normalize("NFKC").replace(/[\s、。！!？?「」]+/g, ""), used = rules.map((r) => flat(r.source ?? "")).filter(Boolean);
+  if (used.length < rules.length) return []; // 元の文が分からない行があるなら、決めつけない
+  return tidy(text.split(/[。！!？?\n]+/).filter((s) => { const x = flat(s); return x && !used.some((u) => u.includes(x) || x.includes(u)); }));
 }
