@@ -99,6 +99,15 @@ test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字
   assert.deepEqual(describe({ ...DEFAULT_PLAN, unread: undefined }).unread, [], "前に保存した作戦");
 });
 
+test("「敵が近づいたら撃つ」: 兵士がもともとしているので、伝わらなかった文にしない。撃たずに待つ命令は、伝わらないまま残す", () => {
+  const of = (text) => { const { unread, fires } = describe(planFromWords(text)); return [fires, unread]; };
+  for (const text of ["敵が近づいたら撃つ", "動かない。敵が近づいたら撃つ。", "敵が見えたら、すぐ撃つ。", "撃つ", "敵が来たら撃て！", "敵が近づくと撃つ"]) assert.deepEqual(of(text), [true, []], text);
+  for (const text of ["敵が近づくまで撃たない", "敵が近づいてから撃つ", "敵を引きつけて撃つ", "敵が近づいたら一斉に撃つ", "敵が近づいて来なかったら撃つ", "残り30秒になったら撃つ", "敵が近づいたら撃つな"]) { const { unread, fires } = describe(planFromWords(text)); assert.equal(fires, false, text); assert.equal(unread.length, 1, text); }
+  assert.deepEqual(of("敵が近づいたら手榴弾を投げる"), [false, []]);
+  const ai = checkPlan({ ...DEFAULT_PLAN, unread: ["敵が近づいたら撃つ", "犬を呼ぶ", "撃つ"] }, "犬を呼ぶ。敵が近づいたら撃つ。"); assert.deepEqual([ai.fires, ai.unread], [true, ["犬を呼ぶ"]], "Claude が読み取った時も同じ");
+  assert.equal(checkPlan(ai).fires, true); assert.equal(describe(DEFAULT_PLAN).fires, false); assert.deepEqual(planFromWords("動かない。敵が近づいたら撃つ。").rules, [], "新しい命令は作らない");
+});
+
 test("自動で足した決まりには印が付き、本人が書いた決まりには付かない", () => {
   const of = (text) => describe(planFromWords(text)).rules.map((r) => r.auto);
   assert.deepEqual(of("手榴弾を使う。撃たれたら煙幕。"), [true, false]);

@@ -3,7 +3,7 @@ import { createAir } from "./air.js";
 import { answerBox, answerShow } from "./answer.js";
 import { BASE } from "./base.js";
 import { Control } from "./control.js";
-import { endingOf } from "./ending.js";
+import { endingOf, trace } from "./ending.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { afterParty, foyer } from "./foyer.js";
 import { guide } from "./guide.js";
@@ -138,14 +138,14 @@ export function enterRoom(root, roomId, role, token) {
     };
     steps.add(wait); look();
   }
-  stage.onskip = drop;
+  stage.onskip = drop; stage.onlast = () => H.caption(null); // 決着の一発へ寄る絵に、前の字幕を残さない
 
   // 実況。字幕と声、流れの変わり目の大きな文字
   function told(m) {
     const speak = () => { voice.play(m.lines, { cut: !!m.quick }); H.caption(m.lines[0], !!m.cut); };
     if (/-(last|duel|flip)-/.test(m.lines[0].id)) { sounds.play("alert"); bgm.level(1); } // 残りひとりなどの山場は、BGM も大きくする
     H.turn(m.lines[0].id);
-    if (!m.cut) return speak();
+    if (!m.cut) return stage.closing ? null : speak(); // 決着の一発へ寄ってからは、決着の文のほかは出さない
     // 決着。いまの声を止め、大きな一打を聞かせてから読む（声の間は、効果音が小さくなるため）
     hush(); closing = true; H.caption(null); bgm.hush(2.2); sounds.finish(); ending = setTimeout(speak, 1100);
   }
@@ -336,8 +336,7 @@ export function enterRoom(root, roomId, role, token) {
       root.append(reel.el);
     };
     const answer = answerBox({ press: (b) => act(b, () => call("reveal")), watch: me ? null : watch });
-    const spot = crowdSpot(), alive = stage.last?.units.filter((u) => u[8] > 0).map(([id]) => { const u = stage.units.get(id); return u && `${u.side}-${u.number}`; });
-    crowd?.result(view.matchNo, last, new Set(alive));
+    const spot = crowdSpot(); crowd?.result(view.matchNo, last, trace(last).up); // 開き直した時は場面が無いので、だれが残ったかは記録から数える
     const el = resultCard(view, me, { again, edit, stay, roomId, answer: answer.el, fans: crowd?.list, seats: spot.el });
     // 次の試合の推しを聞いている間は、入場待ちの画面に替える（foyer.js）
     const next = h("button", { type: "button", class: "btn go big", onclick: () => act(next, () => call("rematch")) }, againLabel(view, me)), place = crowdSpot();

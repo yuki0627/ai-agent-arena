@@ -20,21 +20,21 @@ export const LOOKS = {
 // カメラのいる向き。k は、回り終えた割合（0〜1）
 export const facing = (at, look, flip, k) => (look.back ? at.back : at.face) + flip * (look.turn + look.sweep * k);
 
-// 勝った側から見た、いちばん大きく負けていた時の人数の差と、最後まで残った兵士の番号
-function trace({ falls, winner, rescue }) {
-  const left = { blue: RULES.soldiers, orange: RULES.soldiers }, up = new Set(Array.from({ length: RULES.soldiers }, (_, i) => i + 1)); let behind = 0;
+// 記録から分かる、最後まで残った両軍の兵士（"blue-1" など）と、勝った側から見た、いちばん大きく負けていた時の人数の差
+export function trace({ falls, winner, rescue }) {
+  const left = { blue: RULES.soldiers, orange: RULES.soldiers }, up = new Set(SIDES.flatMap((s) => Array.from({ length: RULES.soldiers }, (_, i) => `${s}-${i + 1}`))); let behind = 0;
   for (const group of [...groupsOf(falls), ...(rescue ? [[{ ...rescue, back: true }]] : [])].sort(([a], [b]) => a.t - b.t)) {
-    for (const e of group) { left[e.side] += e.back ? 1 : -1; if (e.side === winner) up[e.back ? "add" : "delete"](e.number); }
+    for (const e of group) { left[e.side] += e.back ? 1 : -1; up[e.back ? "add" : "delete"](`${e.side}-${e.number}`); }
     behind = Math.max(behind, left[other(winner)] - left[winner]); // 1つの手榴弾で倒れた分は、全員を数え終えてから比べる
   }
-  return { behind, up: [...up] };
+  return { behind, up };
 }
 
 // { look: LOOKS の名前, line: 一言, star: 前に出す兵士の番号, flip: 回り込む側（1 か -1） }。引き分けなら null。試合ごとに、回り込む側を替える
 export function endingOf(last, matchNo) {
   const { winner, reason, left, hp } = last; if (!winner || !Array.isArray(last.falls)) return null;
   const flip = matchNo % 2 ? 1 : -1, n = left[winner], foe = other(winner), army = `${SIDE_NAME[winner]}軍`, both = (v) => SIDES.map((s) => `${SIDE_NAME[s]}軍${v[s]}`).join("・"); // 負けた人の画面にも出るので、どちらの軍のことかを必ず言う
-  const { behind, up } = trace(last); // up: 勝って残った兵士の番号
+  const { behind, up: all } = trace(last), up = [...all].filter((id) => id.startsWith(winner)).map((id) => Number(id.split("-")[1])); // up: 勝って残った兵士の番号
   if (reason !== "wipeout") return { look: "time", flip, up, line: `${last.early ? "にらみ合いの判定" : "時間切れ"}。${reason === "hp" ? `体力の合計は、${both(hp)}` : `残った人数は、${both(left)}`}` };
   const end = last.falls.findLast((f) => f.side === foe), star = end?.by && !end.own ? end.by.number : undefined, made = (look, line, who = star) => ({ look, line, star: who, flip, up });
   if (n === 1) return made("alone", `最後まで残ったのは、${army}${up[0]}番だけ`, up[0]);

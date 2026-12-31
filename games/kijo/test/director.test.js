@@ -69,6 +69,63 @@ test("カメラ: 決着の一発は、遠くから撃たれても、続けて何
   s.d.reel.book({ ...end, t: 5, by, last: true }); run(s, 3, 5, 16 / 9); assert.ok(inside(s.cam, end) && inside(s.cam, by), "近い撃ち合いで、撃った兵士が入っていない");
 });
 
+test("カメラ: 決着の一発を遠くから撃った時は、撃った兵士を先に0.5秒より長く見せ、弾の向きのまま、倒れる側へ切り替える。倒れる瞬間は、必ず倒れる兵士を映す", () => {
+  let far = 0, near = 0;
+  for (const desk of ["night", "breakfast", "workshop"]) for (const aspect of [16 / 9, 390 / 844]) for (const [v, b] of [[0, 7], [4, 9], [8, 2], [2, 5]]) for (const before of [null, 3.7]) { // before: 1つ前に、ほかの兵士が倒れた時刻
+    const s = setup(desk), name = `${desk} 縦横比${aspect.toFixed(1)} ${b + 1}番→${v + 1}番 前${before}`; s.men.forEach((p, i) => { p.id = i; }); const end = s.men[v], by = s.men[b], seen = []; let cuts = 0, eye = null;
+    if (before) s.d.reel.book({ ...s.men[(v + 1) % 5], id: 99, t: before, by: null });
+    s.d.reel.book({ ...end, t: 5, by: { ...by }, last: true }); run(s, 2.6, 3, aspect);
+    for (let t = 3; t < 5; t += 1 / 60) { run(s, t, t + 1e-6, aspect); const on = inside(s.cam, by) && tall(s.cam, by) > 0.13 * Math.min(1, aspect * 1.6); if (on) seen.push(t); if (t > 3.4 && eye?.distanceTo(s.d.eye) > 0.12) cuts++; eye = s.d.eye.clone(); if (before && t < before + 0.35) assert.ok(!s.d.led, `${name}: 前に倒れた兵士を、見せ終わっていない`); }
+    assert.ok(inside(s.cam, end) && tall(s.cam, end) > (aspect < 1 ? 0.19 : 0.25), `${name}: 倒れる瞬間に、倒れる兵士が大きく写っていない`); assert.ok(seen.length / 60 >= 0.5, `${name}: 撃った兵士が ${(seen.length / 60).toFixed(2)}秒しか写らない`); assert.ok(cuts <= 2, `${name}: ${cuts}回も切り替えた`);
+    if (!s.d.film.hero) { near++; continue; } far++;
+    const line = Math.atan2(end.z - by.z, end.x - by.x), side = (a) => Math.sign(Math.sin(a - line)); if (Math.abs(Math.sin(s.d.film.view.side - line)) > 0.3 && Math.abs(Math.sin(s.d.film.hero.side - line)) > 0.3) assert.equal(side(s.d.film.hero.side), side(s.d.film.view.side), `${name}: 弾の向きが、左右逆に見える`);
+  }
+  assert.ok(far > 20, `遠い一発が少ない（${far}・${near}）`);
+  // 撃った兵士がもう倒れている・自分の手榴弾で倒れた・だれが撃ったか分からない時は、ふつうに寄る
+  for (const [name, by, gone] of [["倒れている", 7, true], ["自爆", 0], ["不明", null]]) { const s = setup(); s.men.forEach((p, i) => { p.id = i; }); const end = s.men[0]; s.d.reel.book({ ...end, t: 5, by: by === null ? null : { ...s.men[by] }, last: true }); if (gone) s.men.splice(by, 1); run(s, 2.6, 5, 16 / 9); assert.ok(s.d.film && !s.d.film.hero && inside(s.cam, end), name); }
+});
+
+test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵士が倒れても切り替えない。決着の一発だけは、そちらを映す", () => {
+  const land = 8; let fell = 0;
+  for (const desk of ["night", "breakfast"]) for (let at = land - 1.6; at < land + 1.8; at += 0.1) for (const soft of [true, false]) for (const last of [false, true]) {
+    if (last && (soft || Math.abs(at - land) > 0.4)) continue;
+    const s = setup(desk), [thing] = s.b.field.spots.filter((p) => Math.abs(p.z + 1.1) < 0.3), man = s.men[0], name = `${desk} ${(at - land).toFixed(1)}秒 ${soft ? "命中" : last ? "決着" : "倒れる"}`;
+    s.d.follow({ point: () => ({ ...thing, y: 0 }), to: thing, peak: land, until: land + 1.2, back: () => 1.25, sharp: true }); run(s, 4.5, 5, 16 / 9); s.d.reel.book({ ...man, t: at, by: null, last }, soft);
+    let seen = false; for (let t = 5; t < 10; t += 1 / 60) { run(s, t, t + 1e-6, 16 / 9); if (last) seen ||= !!s.d.film; else if (t > land - 0.29 && t < land + 0.49) assert.ok(s.d.shot?.sharp && inside(s.cam, { ...thing, y: 0 }), `${name}: ${(t - land).toFixed(2)}秒に、落ちる物を映していない`); if (Math.abs(t - at) < 1 / 120 && s.d.film) fell++; }
+    if (last) assert.ok(seen, `${name}: 決着を映していない`);
+  }
+  assert.ok(fell > 20, `着地と離れて倒れた兵士は、これまでどおり映す（${fell}）`);
+});
+
+test("決着の一発へ寄り始めたら、1回だけ知らせる（前の字幕を消す）。途中で倒れた兵士の時は知らせない", () => {
+  let n = 0; const stage = { closing: false, onlast: () => n++, director: { film: null } }, look = (film) => { stage.director.film = film; Stage.prototype.approach.call(stage); return n; };
+  assert.deepEqual([look(null), look({ men: [{}] }), look({ men: [{}, { last: true }] }), look({ men: [{ last: true }] })], [0, 0, 1, 1]);
+});
+
+test("カメラ: 寄る時は、画面の下の端を、手前の箱やふたがふさぐ向きも、なるべく避ける", () => {
+  const mean = (off) => { // 下の端がふさがれる割合の平均。off は、下の端を気にしない時
+    let sum = 0, all = 0;
+    for (const desk of ["night", "breakfast", "workshop"]) {
+      const { b, d } = setup(desk), { spots } = b.field, real = d.cover, feet = [-0.74, -0.92]; d.men = [];
+      for (let i = 0; i < 60; i++) { const p = spots[(i * 37) % spots.length]; if (off) d.cover = function (...a) { return a[4] ? 0 : real.apply(this, a); }; const v = d.compose([p], [], 16 / 9); d.cover = real; if (v) { all++; sum += d.cover(d.stand(p, p, v, 16 / 9), [p], 16 / 9, undefined, feet); } }
+    }
+    assert.ok(all > 100); return sum / all;
+  };
+  const [now, was] = [mean(false), mean(true)]; assert.ok(now < was * 0.8, `下の端のふさがり ${was.toFixed(2)} → ${now.toFixed(2)}`);
+});
+
+test("カメラ: 寄る時は、青が左、橙が右に見える向きを優先する。1人だけを映す時も、もう一方の軍がいる向きで決める", () => {
+  const rate = (alone, off) => { // 青が右に写る割合。off は、左右を気にしない時
+    let swapped = 0, all = 0;
+    for (const desk of ["night", "breakfast", "workshop"]) {
+      const { b, d } = setup(desk), { spots } = b.field, real = d.swapped; if (off) d.swapped = () => false;
+      for (let i = 0; i < 100; i++) { const a = { ...spots[(i * 37) % spots.length], side: "blue" }, o = { ...spots[(i * 53 + 11) % spots.length], side: "orange" }, gap = Math.hypot(a.x - o.x, a.z - o.z); if (gap < 0.2 || gap > 0.6) continue; d.men = [a, o]; const v = d.compose(alone ? [a] : [a, o], [], 16 / 9); if (v && ++all && real.call(d, d.stand(v.a, v.b, v, 16 / 9), [a, o])) swapped++; }
+    }
+    assert.ok(all > 60); return swapped / all;
+  };
+  for (const [alone, less] of [[false, 0.9], [true, 0.7]]) assert.ok(rate(alone, false) < rate(alone, true) * less, `${alone ? 1 : 2}人: 青が右に写る絵が減っていない`);
+});
+
 test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、カメラの場所を変えずに、目で追う", () => {
   const s = setup(), end = { ...s.men[2], blown: true }, body = { ...end };
   s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();
@@ -158,6 +215,13 @@ test("カメラ: 操作する画面・寄らない設定・動きを減らす設
   const e = setup(), q = plan(); e.d.set("last", { point: () => e.men[7], by: null }); e.d.follow(q); run(e, 5, 9, 16 / 9); assert.notEqual(e.d.shot, q, "決着の間は、寄らない");
   const s = setup(); let at = 0; const p = plan(); for (let t = 5; t < 10; t += 0.8) s.d.reel.book({ ...s.men[Math.round(t) % 10], t, by: null });
   run(s, 4, 5, 16 / 9); s.d.follow(p); s.d.tell(p, () => { at = s.d.clock; }); run(s, 5, 9.5, 16 / 9); assert.ok(at > 5 && at < 8, `題字 ${at}`);
+});
+
+test("カメラ: 寄っている間、物がふさいでいないかを見直すのは、1秒に5〜10回。大きな配列は使い回す", () => {
+  const s = setup(); let n = 0; const o = s.d.cover, tops = new Set(); s.d.cover = function (...a) { n++; return o.apply(this, a); };
+  const blank = s.d.blank; s.d.blank = function () { const a = blank.call(this); tops.add(a); return a; };
+  run(s, 0, 0.2, 16 / 9); const p = s.men[2]; s.d.duel(() => p, null, 4, 9); run(s, 0.2, 0.3, 16 / 9); assert.ok(s.d.shot?.view, "寄っている"); n = 0; run(s, 0.3, 2.3, 16 / 9);
+  assert.ok(s.d.shot && n >= 10 && n <= 20, `2秒に${n}回`); assert.equal(tops.size, 1);
 });
 
 test("戦場の絵とカメラ: 関数と同じ名前の値を置かない。置くと、関数が消えて、1コマも描けなくなる", () => {

@@ -154,7 +154,7 @@ export function hud({ me, sounds, onarm }) {
       if (name === "boom") cause = "boom";
       else if (name === "shot") {
         cause = args[4] ? "snipe" : "shot";
-        if (args[4] && !me && args[3] === "body" && unit) big("狙い撃ち 命中", { sub: `撃ったのは${SIDE_NAME[unit.side]}${unit.number}番`, tone: unit.side, weight: 3 });
+        if (args[4] && !me && args[3] === "body" && unit) big("狙い撃ち 命中", { sub: `撃ったのは${SIDE_NAME[unit.side]}${unit.number}番`, tone: `${unit.side} minor`, weight: 3 }); // 1試合に何度も出るので、山場（逆転・最後の1人など）より小さくする
       } else if (name === "throw") {
         const g = stage.nades.get(args[0]), danger = me && args[1] === "frag" && unit?.side !== me && g && stage.list(me).some((u) => dist(u, g) < FRAG.radius + 0.06);
         if (danger && performance.now() - warned < 3500) sounds.warn(); // 続けて投げ込まれた時は、音だけにして、画面の真ん中を空ける

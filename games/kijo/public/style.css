@@ -175,6 +175,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 @keyframes stamp { from { transform: scale(1.7); opacity: 0; } }
 .shout b { font: 400 clamp(2.2rem, 4.8vw, 5.4rem)/1.1 var(--display); color: var(--tone); -webkit-text-stroke: .11em #0b1014; paint-order: stroke fill; filter: drop-shadow(0 6px 16px #000c); }
 .shout span { padding: 2px 16px; border-radius: 5px; background: #0b1014cc; font-weight: 900; font-size: clamp(.9rem, 1.7vw, 1.6rem); line-height: 1.5; } .shout span:empty { display: none; }
+.shout.minor { top: calc(var(--brim, 14%) + 12px); } .shout.minor b { font-size: clamp(1.3rem, 2.3vw, 2.6rem); } .shout.minor span { font-size: clamp(.8rem, 1.1vw, 1.1rem); }
 .shout.prize b { font-size: min(13vw, 14dvh, 6.5rem) !important; }
 .close .act { visibility: hidden !important; opacity: 0 !important; } /* 倒れる所へ寄っている間は、兵士を隠さない */
 .countdown .foe { display: grid; margin-bottom: 4px; padding: 6px 18px; border-radius: 6px; background: #0b1014cc; font-size: clamp(.92rem, 1.7vw, 1.3rem); } .countdown .foe b { font: 400 clamp(1.3rem, 2.8vw, 2.4rem)/1.3 var(--display); color: var(--orange); } .blue .countdown .foe b { color: var(--orange); } .orange .countdown .foe b { color: var(--blue); }
@@ -216,13 +217,14 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room:is([data-phase="lobby"], [data-phase="over"]) .sounds { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 @media (min-width: 901px) { .room[data-phase="playing"] .sound-panel { top: auto; bottom: calc(100% + 8px); } .room[data-scene="card"] .sounds { right: auto; left: var(--edge); } .room[data-scene="card"] .sound-panel { right: auto; left: 0; } }
 @media (max-width: 900px) { .room .panel { padding-top: 58px; } }
+@media (max-width: 900px) and (max-aspect-ratio: 1/1) { .room .panel:not(:has(> .foyer:not([hidden]))) { border-top: calc(54px + env(safe-area-inset-top, 0px)) solid transparent; padding-top: 14px; } } /* 縦長の画面では、紙を送っても、上の端の音のボタンに重ならないよう、紙の見える所をボタンの下からにする */
 /* 横長の画面では、音のボタンの横まで下げて、机を広く見せる。横向きのスマホでは、1列にたたむ */
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .bottom { padding-bottom: 14px; } .room:not(.spectator) .tool { min-height: 52px; } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .room:not(.spectator) .bottom { padding: 8px 128px calc(8px + env(safe-area-inset-bottom, 0px)) var(--edge); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
   .room:not(.spectator) .bottom > :not(.tools, .aim) { grid-column: 1 / -1; } .tool { min-height: 44px; padding: 2px 8px; } .tool svg { width: 24px; } .tool b { font-size: 1.1rem; }
   .room .result > header { order: -2; } .room .result > .why { order: -1; display: grid; padding: 8px 16px; } .why .tip { order: 1; margin-top: 2px; } .why .also { order: 2; } /* 「次は」が、押さずに見えるように、勝敗のすぐ下へ */
-  .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
+  .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .result header > :not(.mark-up) { flex: none; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
   .room:has(.countdown:not([hidden])) .caption { visibility: hidden; }
   .title { margin-top: -34px; } .title h1 { font-size: 3.7rem; } .title .lead { margin-top: 2px; font-size: 1rem; } .hero { background-position: center, 50% 78%; } /* 題字を、兵士の絵の上の空いた所に収める */
   .room:not(.spectator) :is(.camp .kind, .camp .wins) { display: none; } .room:not(.spectator) .top { gap: 3px; padding-top: 4px; padding-bottom: 10px; } .room:not(.spectator) .camp strong { font-size: 2rem; }
@@ -241,7 +243,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
 @media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
 #app:not([class]) { min-height: 100svh; background: url(/games/kijo/hero.jpg) 50% 50% / cover; } @media (max-width: 560px) { #app:not([class]) { background-image: url(/games/kijo/hero-tall.jpg); } } /* 部屋を開いている間も、黒い画面にしない */
-.room[data-phase="playing"]:has(.opening:not(.gone)) :is(.score, .share) { visibility: hidden; } /* 兵士が描けるまでは、点数も出さない。途中から開いた画面で、まだ5対5に見えないように */
+.room:not([data-phase]) :is(.top, .bottom), .room[data-phase="playing"]:has(.opening:not(.gone)) :is(.score, .share) { visibility: hidden; } /* 兵士が描けるまでは、点数も出さない。途中から開いた画面で、まだ5対5に見えないように */
 .room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
 @keyframes near { to { transform: scale(1.35); } }
@@ -296,7 +298,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::before, .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::after { content: ""; position: absolute; left: 0; right: 0; height: 6.5dvh; z-index: 2; background: #000; animation: bars .3s; } /* 映画のような上下の帯 */
 .room::before { top: 0; } .room::after { bottom: 0; }
 @keyframes bars { from { height: 0; } }
-.room[data-phase="over"] .panel { background: none; padding: 38dvh 0 0; } .room[data-phase="over"] .paper { margin-bottom: 24px; } /* 余白を外側に付けると、貼り付いたボタンの下に、後ろの文字がのぞく */
+.room[data-phase="over"] .panel { background: none; padding: 38dvh 0 0; } @media (max-width: 900px) and (max-aspect-ratio: 1/1) { .room[data-phase="over"] .panel:not(:has(> .foyer:not([hidden]))) { padding-top: calc(38dvh - 54px); } } .room[data-phase="over"] .paper { margin-bottom: 24px; } /* 余白を外側に付けると、貼り付いたボタンの下に、後ろの文字がのぞく */
 .room[data-phase="over"] .panel:not([hidden]) .paper { animation: rise .5s cubic-bezier(.2, .9, .3, 1); }
 @keyframes rise { from { transform: translateY(70px); opacity: 0; } }
 .result { gap: 16px; }
@@ -305,12 +307,13 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .also { position: relative; margin-top: 4px; padding-left: 1em; font-weight: 700; } .also::before { content: ""; position: absolute; left: .2em; top: .65em; width: .36em; height: .36em; border-radius: 50%; background: var(--mute); }
 .told { font-weight: 900; font-size: 1.25rem; line-height: 1.5; } .tip { margin-top: 6px; } .tip b { margin-right: 8px; padding: 1px 9px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .85rem; }
 .line h2 { font-size: .95rem; } .line h2 small { margin-left: 10px; font: 700 .78rem/1 var(--text); color: var(--mute); } .line h2 b { color: var(--side-ink); }
-.result footer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; } /* 下に続きがあることを、文字が薄れる所で見せる */
+.result footer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; } /* 下に続きがあることを、文字が薄れる所と、その上のボタンで見せる */
+.result footer:has(.more-below:not([hidden]))::before { height: 64px; background: linear-gradient(transparent, var(--paper) 70%); } .result .more-below { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); min-height: 36px; padding: 2px 18px; border-radius: 99px; background: var(--lamp); color: var(--ink); } .result .more-below:hover { background: #ffe08a; } .result .more-below[hidden] { display: none; } .result > .end { position: absolute; bottom: 0; width: 1px; height: 1px; }
 .track { position: relative; height: calc(var(--lanes, 2) * 25px + 8px); margin: 6px 24px 0; border-bottom: 3px solid var(--ink); }
 .track .mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
 .track .mark.back { padding: 0 5px; border: 1px solid var(--side-ink); background: var(--paper, #f3eddc); color: var(--side-ink); font-size: .78rem; }
 .ends { display: flex; justify-content: space-between; margin: 0 24px; color: var(--mute); font-size: .82rem; }
-.best b { color: var(--side-ink); } .best small { display: block; color: var(--mute); }
+.result .best b { color: var(--side-ink); } .result .best small { display: block; color: var(--mute); }
 .fired { display: grid; } .fired li { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; padding: 5px 0; border-top: 1px solid var(--rule); font-size: .88rem; line-height: 1.45; } .fired em { font-style: normal; color: var(--side-ink); font-weight: 700; }
 .result .summary { font-size: .92rem; }
 .result table { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
@@ -333,7 +336,7 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 }
 @media (max-width: 380px) { .score, .camp { gap: 5px; } .camp strong { font-size: 1.9rem; } .clock time { font-size: 1.5rem; } .men { gap: 2px; } .men li { width: 15px; } .items { gap: 3px; } .items li { gap: 1px; } }
 /* 画面の大きさごとの、結果の紙と秒読みの置き方。上の共通の指定より後に置かないと、効かない */
-@media (max-width: 560px) { .room[data-phase="over"] .panel { padding-top: 31dvh; } .result { gap: 12px; } }
+@media (max-width: 560px) { .room[data-phase="over"] .panel:not(:has(> .foyer:not([hidden]))) { padding-top: calc(31dvh - 54px); } .result { gap: 12px; } }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   .room:not(.spectator) .countdown { gap: 2px; padding-bottom: 66px; } .room .countdown b { font-size: 3.6rem; } .room .countdown p { font-size: 1.05rem; } .room .countdown .foe { padding: 3px 14px; } .room .countdown .foe b { font-size: 1.3rem; }
   .room[data-phase="over"] .paper { margin-bottom: 0; }
