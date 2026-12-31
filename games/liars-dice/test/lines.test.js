@@ -36,6 +36,7 @@ t("実況: 出目だけが違う試合では、開けるまでの文がまった
 });
 t("名前: 人が自由に付けた名前が入る文だけ、別の上限で数える", () => {
   const { state } = L.newMatch({ mode: "rounds" }), at = (blue, red) => currentLines({ ...room(state), config: { sides: { blue: { name: blue }, red: { name: red } } } }).map((x) => x.typed); a.deepEqual(at("ハッタリ番長", "プレイヤーB"), [undefined, undefined]); a.deepEqual(at("ハッタリ番長", "じゆうな名前"), [undefined, true]);
+  let s = { ...state, starter: "blue", turn: "blue", dice: { blue: [1, 1, 1], red: [2, 2, 2] } }; s = L.play(bid(s, 1, 3, ""), "red", { action: "doubt", say: "" }).state; const last = (blue, red) => currentLines({ ...room(s), config: { sides: { blue: { name: blue }, red: { name: red } } } }).at(-1).typed; a.deepEqual([last("ハッタリ番長", "じゆう"), last("じゆう", "ハッタリ番長")], [undefined, true], "文に入る名前だけを見る");
 });
 t("勝者の文: あと1回で決まる時は、それも言う。数字が入る文には札を付けない", () => {
   const win = (mode, dice, face, count) => (s) => { s = { ...s, starter: "blue", turn: "blue", dice }; return L.play(bid(s, face, count, ""), "red", { action: "doubt", say: "" }).state; }, winner = (s) => currentLines(room(s)).at(-1), six = { blue: [1, 1, 1], red: [2, 2, 2] };

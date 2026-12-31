@@ -43,7 +43,6 @@ export class LiarsDiceRoom extends DurableObject {
     this.votes = new Map(); // 端末の番号 → 予想した側
     this.stepping = false;
     this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until, done }。休止で消えても、待たずに進むか、上限の時刻に進むだけなので保存しない
-    this.held = null; // 読み終わるのを待っている手 { rev, move, auto }。画面には渡さない
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -64,11 +63,12 @@ export class LiarsDiceRoom extends DurableObject {
     this.votes = new Map(sql.exec("SELECT voter, side FROM vote").toArray().map((x) => [x.voter, x.side]));
   }
 
+  // held は、読み終わるのを待っている手 { rev, move, auto }。AI をもう一度呼ばないように残す。画面には渡さない
   // usedAt（最後に使った時刻）と covers（作り話用の手）は後から足したので、前からある部屋の記録にはない
   save() {
-    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers, openedAt } = this.room;
+    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held } = this.room;
     this.ctx.storage.sql.exec("UPDATE room SET config = ?, game = ?, stats = ?, progress = ? WHERE id = 1",
-      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers, openedAt }));
+      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -260,7 +260,7 @@ export class LiarsDiceRoom extends DurableObject {
   // 保存・alarm の予約・配信をまとめて行う。保存と予約は同じ区切りで書かれるので、片方だけ残ることはない
   async commit(extra = 0) {
     const r = this.room, g = r.game, kind = g && r.config.sides[g.turn].kind;
-    r.rev += 1; r.nextAt = null; r.usedAt = Date.now(); this.reading = this.held = null;
+    r.rev += 1; r.nextAt = null; r.usedAt = Date.now(); r.held = null; this.reading = null;
     if (g?.phase === "round_over") r.nextAt = Date.now() + PACE.reveal + talkMs(g.history.at(-1).challenge.say);
     else if (g?.phase === "bidding" && kind !== "human") r.nextAt = Date.now() + extra + PACE[kind];
     this.save();
@@ -302,9 +302,10 @@ export class LiarsDiceRoom extends DurableObject {
     if (before?.phase !== "bidding") return;
     const side = before.turn, kind = r.config.sides[side].kind;
     if (kind === "human") return;
-    const { move, auto } = this.held?.rev === r.rev ? this.held : kind === "ai" ? await this.aiMove(side) : { move: programMove(before, side, secureRandom) };
+    const { move, auto } = r.held?.rev === r.rev ? r.held : kind === "ai" ? await this.aiMove(side) : { move: programMove(before, side, secureRandom) };
     if (r.game !== before) return; // 待っている間に状態が変わっていたら、この手は使わない
-    if (this.waitForVoice()) { this.held = { rev: r.rev, move, auto }; return; } // AI には先に考えさせておき、読み終わったらすぐ出す
+    r.held = { rev: r.rev, move, auto };
+    if (this.waitForVoice()) return; // AI には先に考えさせておき、読み終わったらすぐ出す
     this.apply(side, move, auto);
     await this.commit();
   }

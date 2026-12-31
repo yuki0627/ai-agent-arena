@@ -342,3 +342,11 @@ t("読み終わるまで待つ設定: 読んでいる間は次の手を出さず
   await s.r.say(s.ws, "{こわれた"); await s.r.say(s.ws, '{"type":"reading"}'); await s.r.ring(); a.equal(await s.at(), n + 3, "読めない知らせでは待たない");
   s = await open({ VOICE_WAIT: "1" }); n = await s.at(); await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n); await s.r.obj.webSocketClose(s.ws.peer); a.equal(s.r.ctx.alarmAt, Date.now(), "読んでいた画面が閉じたら、すぐ進む");
 });
+t("待っている手: 休止から戻っても、AI をもう一度呼ばずに同じ手を出す。画面には渡さない", async () => {
+  let calls = 0; const real = globalThis.fetch; globalThis.fetch = async () => { calls++; return Response.json({ content: [{ type: "text", text: JSON.stringify({ action: "bid", count: 1, face: 4, say: "ほりゅう中", think: "" }) }] }); };
+  try {
+    const r = await makeRoom(makeServer({ VOICE_WAIT: "1", ANTHROPIC_API_KEY: "test-key-not-real" }), { blue: ai("A"), red: ai("B") }), ws = await r.socket("spectator"); await r.post("spectator", "start"); const v = await r.state("spectator");
+    await r.say(ws, JSON.stringify({ type: "reading", rev: v.rev })); await r.ring(); a.equal(calls, 1); a.ok(!JSON.stringify(await r.state("spectator")).includes("ほりゅう中")); a.equal((await r.state("spectator")).rev, v.rev);
+    r.restart(); await r.ring(); a.equal(calls, 1); a.equal((await r.state("spectator")).game.bids[0].say, "ほりゅう中");
+  } finally { globalThis.fetch = real; }
+});

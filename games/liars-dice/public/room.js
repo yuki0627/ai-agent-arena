@@ -65,8 +65,9 @@ export function enterRoom(root, roomId, role, token) {
     if (fresh) { stageTimers.forEach(clearTimeout); stageTimers = []; stage = opening ? passed : END; }
     if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) { clearShow(); sfx.stop(); }
     render(prev); effects(prev, doubted);
-    stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean);
-    speak(prev, doubted);
+    const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
+    if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean);
+    if (missed) voice.hush(); else speak(prev, doubted);
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
@@ -285,7 +286,7 @@ export function enterRoom(root, roomId, role, token) {
     const scene = v.lines?.[0]?.id;
     if (prev && (prev.matchNo !== v.matchNo || (prev.game && !v.game))) voice.hush(); // 前の試合の声を、次の試合や設定の画面に残さない
     if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) {
-      const from = Date.now(), sooner = (step) => { if (step) stageTimers.push(setTimeout(() => show(step), Math.max(0, STAGE_MIN[step - 1] - (Date.now() - from)))); };
+      const from = Date.now(), sooner = (step) => { if (step && watching) stageTimers.push(setTimeout(() => show(step), Math.max(0, STAGE_MIN[step - 1] - (Date.now() - from)))); };
       const loud = voice.play(v.lines, { cut: doubted, onstart: (line) => { if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
       if (loud && v.waits) { reading = v.rev; tell({ type: "reading", rev: v.rev }); }
     }
