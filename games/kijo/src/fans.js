@@ -15,7 +15,7 @@ export const FIRST = 25; // だれも倒れなくても、試合が始まって�
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
 export const SEEN = 3600;
-const TRIES = 6, AGAIN = 2000; // 締め切りと声援のボタンが観客席に届かなかった時に、やり直す回数と間
+const TRIES = 6; export const AGAIN = 2000; // 締め切りと声援のボタンが観客席に届かなかった時に、やり直す回数と間
 const BET = 5000; // 勝つ方を予想できる長さ。この間は声援を送れないので、短くする
 const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
@@ -39,6 +39,7 @@ export class Fans {
   later(ms, work) { const id = setTimeout(() => { this.timers.delete(id); work(); }, ms); this.timers.add(id); return id; }
 
   async open() { return (await this.crowd.setup({ title: "机上作戦" }))?.screen ?? null; }
+  sweep() { return this.crowd.clear(); } // 出したままの投票・予想・声援を、全部片付ける
   async ask(no) {
     this.likes.clear(); this.bet = null; this.padded = 0; await this.crowd.cheer(null);
     return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "いちばん多く倒せば1点。倒れたら別の兵士を応援できます（点は最初の推しで決まる）", options: SOLDIERS, stay: true, secret: false, points: true });

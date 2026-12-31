@@ -233,6 +233,38 @@ test("本物の観客席を通して: 声援は、その試合で選んだ推し
   const back = await seat.phone("はる", "b"); assert.equal(back.view.cheer.id, "cheer-2"); assert.equal(back.view.me.to, null, "選ばなかった試合に、前の試合の推しが残っている");
 });
 
+const crash = (room) => { for (const id of room.obj.crew.timers) clearTimeout(id); room.restart(); }; // サーバーが入れ替わる。前のサーバーの時計は、全部止まる
+
+test("本物の観客席を通して: 試合の途中や結果の発表中にサーバーが入れ替わったら、前の試合の投票・予想・声援を片付けてから、次の推しを聞く", async (t) => {
+  clock(t);
+  for (const when of ["予想", "声援", "落とす物", "結果"]) {
+    const seat = await realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, tricks: { drop: when === "落とす物" } }); await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await pass(CHOOSE); await room.post("spectator", "start");
+    const b = room.obj.battle, hurt = b.hurt; b.hurt = () => {}; const now = () => yuki.view.poll?.id ?? yuki.view.cheer?.id;
+    await pass(COUNTDOWN + 1000); if (when === "声援") await pass(8000); if (when === "落とす物") for (let i = 0; i < 400 && !/^drop/.test(now()); i++) await pass(100);
+    if (when === "結果") { b.hurt = hurt; for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(2000); assert.equal(room.obj.room.phase, "over"); }
+    assert.match(now(), { 予想: /^win-1$/, 声援: /^cheer-1$/, 落とす物: /^drop-1-1$/, 結果: /^(win|cheer)-1$/ }[when], `${when}: ${now()} ${room.obj.battle?.time}秒`);
+    crash(room); await room.obj.alarm(); await settle(); await pass(300);
+    assert.equal(yuki.view.poll, null, `${when}: 前の試合の投票が残っている`); assert.equal(yuki.view.cheer, null, `${when}: 前の試合の声援が残っている`); assert.equal(yuki.view.stay.id, "fan-2", when); assert.equal(yuki.view.stay.state, "open");
+    await yuki.say({ type: "pick", poll: "fan-2", option: "blue-3" }); crash(room); await room.join("spectator"); await pass(300); assert.equal(yuki.view.stay.pick, "blue-3", `${when}: 準備中にもう一度入れ替わっても、選んだ推しは消さない`);
+  }
+});
+
+test("サーバーが入れ替わった後の片付けが失敗しても、部屋は止まらない。片付けは、届くまでやり直し、その前に次の推しは聞かない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const crowd = seats({ picks: ["blue-1"] }), seat = crowd.env.CROWD_ROOM.getByName, state = { down: false }, env = { CROWD_ROOM: { getByName: (n) => new Proxy({}, { get: (_, m) => async (...a) => { const out = await seat(n)[m](...a); if (state.down && m === "clear" && a[0] === undefined) throw new Error("down"); return out; } }) } };
+  const room = await makeRoom(makeServer(env), sides); await room.join("spectator"); await pass(CHOOSE); await room.post("spectator", "start"); await pass(COUNTDOWN + 1000);
+  state.down = true; crash(room); await room.obj.alarm(); await pass(1000); const fans = () => crowd.of("ask").filter(([, x]) => x.id === "fan-2").length, sweeps = () => crowd.of("clear").filter((x) => x[1] === null || x.length === 2).length;
+  assert.equal(sweeps() > 0, true); assert.equal(fans(), 0); crash(room); // やり直す前に、もう一度入れ替わる
+  assert.equal((await room.post("spectator", "start")).status, 200); await pass(COUNTDOWN + 1000); assert.equal(room.obj.room.phase, "playing"); assert.ok(room.obj.battle); assert.equal(fans(), 0);
+  state.down = false; const n = sweeps(); await pass(4000); assert.equal(sweeps(), n + 1, "やり直していない"); assert.equal(fans(), 1); await pass(10000); assert.equal(sweeps(), n + 1, "届いた後は、くり返さない");
+});
+
+test("試合の直前に推しを聞き、すぐサーバーが入れ替わっても、選ぶ時間（CHOOSE）は変わらない", async (t) => {
+  clock(t);
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides), closed = () => crowd.of("close").length; await room.join("spectator"); await settle(); assert.equal(crowd.of("ask").length, 1);
+  await pass(1000); room.restart(); assert.equal((await room.post("spectator", "start")).status, 200); room.obj.battle.hurt = () => {}; await pass(CHOOSE - 1400); assert.equal(crowd.of("ask").length, 1); assert.equal(closed(), 0, "8秒たつ前に締め切った"); await pass(800); assert.equal(closed(), 1);
+});
+
 test("本物の観客席を通して: 声援を送った直後に別の兵士が倒れ、ボタンを出し直しても、その声援は会場の画面に届く。倒れた兵士への声援だけは届かない", async (t) => {
   clock(t);
   const seat = await realSeats(), fans = new Fans(seat.env, "x".repeat(22)); await fans.open(); const wide = await seat.screen(), yuki = await seat.phone("ゆき"), haru = await seat.phone("はる"); await fans.pad(1); await pass(300);
