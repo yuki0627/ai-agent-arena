@@ -8,7 +8,7 @@ import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
 import { REPLAY_MS, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
-import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, shuffle, stageMatches, totals } from "./cup.js";
+import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, settled, shuffle, stageMatches, totals } from "./cup.js";
 import { awardCues, battleCues, giftAskCue, giftCue, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
 import { audioOf, createPreparer, prepareFixed, remember, voiceReady } from "./say.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
@@ -332,7 +332,7 @@ export class AgentCypherRoom extends DurableObject {
   async skip() { if (this.room.phase === "gift") return this.closeGift(); if (this.room.phase !== "battle") throw no(409, "wrong_phase", "対戦中だけできます"); this.showResult(true); await this.commit(); }
   showResult(cut) { const m = this.room.match; if (m.outs) this.seat((crowd) => crowd.cheer(null)); this.go("result", null, [resultCue(m.no, scored(m), cut, this.voices(m))]); }
   voices(m) { const { players } = this.room; return m.players.map((id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }); } // 出場順の、声に出す名前
-  awards() { const { players, cup } = this.room, call = (id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }; return awardCues({ champion: call(cup.champion), favorites: favorites(cup.votes).winners.map(call), seers: (seers(cup)?.ids ?? []).map(call), losers: this.shows.secret ? totals(stageMatches(cup, "final"), cup.lots).slice(2).reverse().map((x) => call(x.id)) : null }); }
+  awards() { const { players, cup } = this.room, call = (id) => { const p = players.find((x) => x.id === id); return spoken(p.name, p.loadout?.type); }; return awardCues({ champion: call(cup.champion), favorites: favorites(cup.votes).winners.map(call), seers: (seers(cup)?.ids ?? []).map(call), losers: this.shows.secret && !settled(cup) ? totals(stageMatches(cup, "final"), cup.lots).slice(2).reverse().map((x) => call(x.id)) : null }); }
   isOpen(seat) { const { match, players } = this.room; return players.find((p) => p.id === match?.players[seat])?.live === true; } // 戦いの途中で取り消した人の文は、もう出さない
   get shows() { return { ...showDefaults(), ...this.room.show }; }
   // 演出の入り切り。受付の間だけ変えられる

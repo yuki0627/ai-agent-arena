@@ -340,7 +340,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (myEnd) put("fell", t >= myEnd.t, (v) => { fell.classList.toggle("on", v); if (v) fell.replaceChildren(h("b", {}, "あなたは脱落"), myEnd.by === null ? "円の外でHPがなくなりました" : `${roster[myEnd.by].name}にやられました`); if (v && prev > 0) play("you-out"); });
     const gone = outs.filter((e) => e.t <= t), latest = gone.at(-1);
     put("feed", gone.length, () => feed.replaceChildren(...gone.map((e) => h("li", {}, e.by === null ? [h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " が円の外で脱落"] : [h("b", { vars: { c: COLORS[e.by] } }, roster[e.by].name), " が ", h("b", { vars: { c: COLORS[e.who] } }, roster[e.who].name), " を撃破"]))));
-    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
+    put("cut", latest && t - latest.t < 34 && t < rec.ticks ? latest.t * 4 + latest.who : null, (v) => { cut.classList.toggle("on", v !== null); if (v !== null) { dodge(cut); cut.style.setProperty("--c", COLORS[latest.by ?? latest.who]); const run = gone.filter((e) => e.by === latest.by).length, both = gone.filter((e) => e.t === latest.t); if (both.length > 1) return cut.replaceChildren(h("strong", {}, mutual(both) ? "相打ち！" : "同時に脱落！"), h("span", {}, both.map((e) => roster[e.who].name).join(" × "))); cut.replaceChildren(h("strong", {}, latest.by === null ? "円の外で脱落！" : run > 1 ? `${run}機撃破！` : "撃破！"), h("span", {}, latest.by === null ? roster[latest.who].name : `${roster[latest.by].name} → ${roster[latest.who].name}`)); } });
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
@@ -374,10 +374,15 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   requestAnimationFrame(() => { size(); prev = elapsed() < 1500 ? -1 : elapsed(); frame(); });
   // 参加者が書いた作戦の文を、そのとおりに動いた瞬間に出す。文は、動いた時に1行ずつサーバーから届く（公開してよいと答えた人の分だけ）
   //   late は、その動きからもう過ぎた時間。出しておく時間がほとんど残っていなければ、出さない
-  let hush; const speak = ({ who, text, final }, late = 0) => {
+  // 会場の画面の札は、ふだんは下に出す。生きている機体が下の方に多い時は、上に出して、機体を隠さない
+  function dodge(el) {
+    if (!stage || !view.k || !H) return; const t = clamp(tickAt(rec, elapsed()), 0, rec.ticks), at = roster.map((_, i) => read.bot(i, t)).filter((b) => !b.dead).map((b) => 0.5 + ((b.y - view.y) * view.k * TILT) / H);
+    el.classList.toggle("high", at.filter((y) => y > 0.68 && y < 1.1).length > at.filter((y) => y < 0.32 && y > -0.1).length);
+  }
+  let hush; const speak =({ who, text, final }, late = 0) => {
     if (final) return void again.querySelector("q").replaceChildren(text);
     if (late > 1800) return;
-    phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800 - Math.max(0, late));
+    dodge(phrase); phrase.style.setProperty("--c", COLORS[who]); phrase.replaceChildren(h("b", {}, `${roster[who].name}の作戦`), h("q", {}, text)); phrase.classList.remove("on"); void phrase.offsetWidth; phrase.classList.add("on"); clearTimeout(hush); hush = setTimeout(() => phrase.classList.remove("on"), 2800 - Math.max(0, late));
   };
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない

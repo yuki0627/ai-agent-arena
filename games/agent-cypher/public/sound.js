@@ -37,7 +37,7 @@ export function soundPanel({ room, token, loud }) {
     // 部屋の様子が届くたびに呼ぶ
     scene(v) {
       if (v.phase === "lobby" && step === v.step && v.count > count) play("join");
-      bgm.suggest(v.cup && (v.match?.stage === "決勝" || ["vote", "champion"].includes(v.phase)) ? "trance" : null); // 決勝と表彰は、別の曲にする
+      bgm.suggest?.(v.cup && (v.match?.stage === "決勝" || ["vote", "champion"].includes(v.phase)) ? "trance" : null); // 決勝と表彰は、別の曲にする
       if (step !== null && step !== v.step && SCENE[v.phase]) play(SCENE[v.phase]);
       if (step !== v.step && v.phase !== "battle") bgm.level(CALM); // 対戦の間は、arena.js が mood で変える
       step = v.step; count = v.count;

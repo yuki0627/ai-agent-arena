@@ -288,5 +288,11 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 /* パソコンの入口でも、「すぐ遊ぶ」までを最初の画面に入れる */
 @media (min-width: 900px) { .hero { min-height: min(38dvh, 420px); } .start .types { grid-template-columns: repeat(6, 1fr); } .start .types b { font-size: .85rem; white-space: nowrap; } .start .stack { grid-template-columns: 1fr 1fr; } }
 .lineup .entry small, .hall .lineup .entry small, .stage .intro .entry small, .chip small, .hall .chip small { color: inherit; }
+/* 会場の札は、機体が下に集まっている時だけ上に出す */
+@media (min-width: 900px) { .stage .phrase.high { inset-block: .9em auto; } .stage .cut.high { inset-block: .4em auto; } }
+/* 結果の画面: 勝者の名前を色の面から離し、効いた一行は2行まで見せる */
+@media (min-width: 900px) { .victor { background: linear-gradient(115deg, var(--c) 34%, rgba(12, 12, 16, .85) 34.4%); } .ranks .best q { -webkit-line-clamp: 2; } }
+.best q { text-wrap: balance; word-break: auto-phrase; }
+.everyone small { font-size: 1.1em; }
 /* スマホの入口では、名前と「すぐ遊ぶ」までを早く見せる */
 @media (max-width: 599px) { .hero { min-height: 210px; padding-top: 3.2rem; padding-bottom: 1rem; } .hero .lead { font-size: 1rem; } .home { padding-top: .8rem; gap: 2rem; } .start { gap: .6rem !important; } .start h2 { font-size: 1.2rem; } .start .types { grid-template-columns: repeat(6, 1fr); gap: .25rem; } .start .types button { font-size: .6rem; padding-bottom: .2rem; white-space: nowrap; } }

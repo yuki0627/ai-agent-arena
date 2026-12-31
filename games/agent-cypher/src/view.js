@@ -2,7 +2,7 @@
 //   作戦の文と行動の一覧は、本人と、本人が公開に同意した時にだけ出す。
 //   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
 import { showDefaults } from "../public/shows.js";
-import { cupMatches, guessHits, guessMatch, matchLabel, qualifiers, scored, seers, stageMatches, totals, favorites, STAGE } from "./cup.js";
+import { cupMatches, guessHits, guessMatch, matchLabel, qualifiers, scored, seers, settled, stageMatches, totals, favorites, STAGE } from "./cup.js";
 
 const told = (r, key, now) => now >= (r.award?.[key] ?? 0);
 const planIsOpen = (r, id, now) => (r.phase === "result" ? !!r.match?.players.includes(id) : r.phase === "champion" && r.cup.champion === id && told(r, "champion", now));
@@ -65,7 +65,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
     if (r.phase === "result") {
       v.match.rows = rows(m); for (const x of v.match.rows) { const best = x.dq ? null : bestLine(r, m, x.id); if (best) x.best = best; }
-      if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } // 最後の戦いの点は、表彰まで伏せる
+      if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1 && !settled(r.cup)) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } // 最後の戦いの点は、表彰まで伏せる
     }
   }
   if (r.phase === "gift") v.gift = { until: r.nextAt, picked: m.gift ?? null, votes: m.gift ? m.votes : null }; // 途中の割れ方は送らない

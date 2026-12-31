@@ -82,9 +82,19 @@ t("決まり手の見せ直しは、準決勝と決勝だけ。切った部屋�
     a.deepEqual([...seen.qual], [false]); a.deepEqual([...seen.final], [on]);
   });
 });
+// 決勝の2戦目までの順位を書き換えて、優勝が決まっている点差（10点と5点）か、まだ決まっていない点差（8点と6点）にする
+function fixLead(cup, decided) {
+  const [one, two] = cup.matches.filter((m) => m.stage === "final"), ids = [...one.players], order = (m, list) => { const rows = [...m.ranking].sort((x, y) => x.rank - y.rank), old = rows.map((x) => x.who); list.forEach((id, k) => { rows.find((x) => x.who === m.players.indexOf(id)).rank = k + 1; }); m.ranking.sort((x, y) => x.rank - y.rank); a.equal(old.length, 4); };
+  const [w, x, y, z] = ids; order(one, [w, x, y, z]); order(two, decided ? [w, y, x, z] : [x, y, z, w]);
+}
+t("優勝を伏せる: 2戦目までの点差で優勝が決まっている時は、3戦目の点を伏せず、もったいぶらない", () => cup(async (r, host) => {
+  await enter(r, "ア", false); await r.run("start", host); let seen = false;
+  for (let k = 0; k < 60; k++) { const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "ready" && v.cup.matchNo === 3) fixLead(r.entry.obj.room.cup, true); if (v.phase === "result" && v.cup.matchNo === 3) { seen = true; a.ok(!v.match.sealed && v.match.rows.every((x) => x.points > 0)); } if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host); }
+  a.ok(seen); await r.run("next", host); a.equal(r.entry.obj.room.award.race, undefined);
+}));
 t("優勝を伏せる: 3戦目の点は、4位・3位・優勝の発表の時刻まで、どの画面にも送らない", () => cup(async (r, host) => {
   const p = await enter(r, "ア", false); await r.run("start", host);
-  for (let k = 0; k < 60; k++) { const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "result" && v.cup.matchNo === 3) for (const who of [host, p, r.tokens.watch]) { const { match } = await r.view(who); a.ok(match.sealed && match.rows.every((x) => x.points === undefined)); } if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host); }
+  for (let k = 0; k < 60; k++) { const v = await r.view(host); if (v.phase === "vote") break; if (v.phase === "ready" && v.cup.matchNo === 3) fixLead(r.entry.obj.room.cup, false); if (v.phase === "result" && v.cup.matchNo === 3) for (const who of [host, p, r.tokens.watch]) { const { match } = await r.view(who); a.ok(match.sealed && match.rows.every((x) => x.points === undefined)); } if (v.phase === "battle") await r.run("skip", host); else await r.run(v.phase === "ready" ? "start" : "next", host); }
   await r.run("next", host); const { award } = r.entry.obj.room, open = async (who) => Object.values((await r.view(who)).cup.race.open).map((x) => x.place).sort();
   a.ok(award.race < award.place4 && award.place4 < award.place3 && award.place3 < award.drum && award.drum < award.champion); a.equal((await r.view(p)).cup.race.on, false);
   for (const [key, want] of [["race", []], ["place4", [4]], ["place3", [3, 4]], ["drum", [3, 4]], ["champion", [1, 2, 3, 4]]]) { mock.timers.tick(Math.max(0, award[key] - Date.now())); for (const who of [host, p, r.tokens.watch]) a.deepEqual(await open(who), want, key); }
