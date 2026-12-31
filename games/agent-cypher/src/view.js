@@ -66,7 +66,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (m) {
     v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots, arena: m.arena ?? null };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
-    if (r.phase === "battle") v.match.roars = { on: { ...showDefaults(), ...r.show }.roar, list: m.players.flatMap((id, who) => (m.roars?.[id] ? [{ who, ...m.roars[id] }] : [])) };
+    if (r.phase === "battle") v.match.roars = { on: !!m.stands && { ...showDefaults(), ...r.show }.roar, list: m.players.flatMap((id, who) => (m.roars?.[id] ? [{ who, ...m.roars[id] }] : [])) };
     // 最終対決の予想。始まる時刻までは、残る2機が分かってしまうので送らない。誰が誰を選んだかは、本人にしか見せない
     if (r.phase === "battle" && m.duel && now >= m.duel.from) { const picks = Object.values(m.calls ?? {}); v.match.duel = { ...m.duel, count: m.duel.bots.map((id) => picks.filter((x) => x === id).length) }; }
     if (r.phase === "result") {

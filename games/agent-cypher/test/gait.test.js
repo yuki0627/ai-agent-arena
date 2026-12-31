@@ -2,7 +2,7 @@ import a from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test as t } from "node:test";
 import { RUN, RUNS, STAND, STRIDE, WALK, WALKS, footing, gaits, stride } from "../public/gait.js";
-import { gunOf } from "../public/guns.js";
+import { bullet, gunOf } from "../public/guns.js";
 import { TYPE_IDS } from "../public/presets.js";
 
 // 1秒に speed 進む。dir は向き
@@ -23,6 +23,10 @@ t("足の運び: 歩く間、足は地面の同じ所に止まり、体だけが
   // 同じ絵が出ている間、絵のずれ（x）は、進んだ分だけ後ろへ戻る
   const at = (way) => stride({ mode: WALK, way, flat: 1 }), p = at(1), q = at(1.4); a.equal(p.body, q.body); a.ok(Math.abs(1 + p.x - (1.4 + q.x)) < 1e-9);
   a.equal(at(0).body, WALKS[0]); a.equal(stride({ mode: RUN, way: 0, flat: 1 }).body, RUNS[0]); a.equal(stride({ mode: STAND, way: 3, flat: 1 }).body, 0);
+});
+t("弾: どの型も、撃ってから届くまで、数でない座標を描かない", () => {
+  let drawn = 0; const ctx = new Proxy({}, { get: (o, k) => o[k] ?? ((...v) => { drawn++; a.ok(v.every((n) => typeof n !== "number" || Number.isFinite(n)), String(k)); }), set: (o, k, v) => { o[k] = v; return true; } });
+  for (const id of [...TYPE_IDS, "standard"]) for (const go of [0, 0.01, 0.5, 1]) { drawn = 0; bullet(ctx, gunOf(id), { px: 100, py: 50, ux: 0.6, uy: -0.8, K: 12, far: 200, go, t: 40, color: "#f00", ink: "#000", core: "#fff" }); a.ok(drawn > 0, id); }
 });
 t("絵と弾: どの型にも、歩きと走りの絵と、その型だけの弾の形がある", () => {
   for (const id of [...TYPE_IDS, "standard"]) for (const p of [...WALKS, ...RUNS]) a.ok(readFileSync(new URL(`../public/art/${id}-${p}.webp`, import.meta.url)).length > 1000);

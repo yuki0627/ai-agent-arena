@@ -498,9 +498,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない
   //   人数が多い時は、長くて10秒ぶんがまとめて届く（site/crowd.js）。数字が跳ねないよう、少しずつ足す
-  const cries = roster.map(() => null), CRY = 2000, crying = (i) => { const f = cries[i] ? (performance.now() - cries[i].from) / CRY : 1; return f < 1 ? f : null; }; // 戦っている人の掛け声。出しているのは2秒
-  // list は、これまでに出た掛け声の全部。途中から見た画面では、古い物は出さない
-  const roars = (list) => { for (const { who, word, at } of list) { if (cries[who]) continue; const fresh = elapsed() - at < 2500; cries[who] = { word: ROARS[word], from: fresh ? performance.now() : -1e9 }; if (!fresh) continue; const pan = { pan: 0 }; play("entry", pan); play(`melee-${roster[who].type}`, pan); } };
+  const cries = roster.map(() => null), CRY = 2000, crying = (i) => { // 戦っている人の掛け声。出しているのは2秒
+    const c = cries[i]; if (!c || versus.classList.contains("on")) return null; // 最終対決の紹介で隠れている間は、終わるまで待つ
+    if (c.from === null) { c.from = performance.now(); const pan = { pan: 0 }; play("entry", pan); play(`melee-${roster[i].type}`, pan); }
+    const f = (performance.now() - c.from) / CRY; return f < 1 ? f : null;
+  };
+  // list は、これまでに出た掛け声の全部。画面を開いた時にもう出ていた物は、残りの時間だけ、音なしで出す
+  let opened = false; const roars = (list) => { for (const { who, word, at } of list) cries[who] ??= { word: ROARS[word], from: opened ? null : performance.now() - (elapsed() - at) }; opened = true; };
   const ROAR = 40, cheers = roster.map(() => ({ n: 0, wait: 0, at: -9999 })); // n は札に出ている数、wait はこれから足す数
   const cheer = (i, n = 1, word = "") => {
     const c = cheers[i]; if (!c) return; const had = c.n + c.wait; c.wait += n; if (Math.floor((had + n) / ROAR) > Math.floor(had / ROAR)) roar(c, cards[i].root); c.at = performance.now(); if (word && stage) { const old = cards[i].root.querySelector(".shoutout"); old?.remove(); const el = h("b", { class: "shoutout", onanimationend: () => el.remove() }, word); cards[i].root.append(el); } if (!c.pour) { c.pour = setInterval(() => pour(i), 200); pour(i); }

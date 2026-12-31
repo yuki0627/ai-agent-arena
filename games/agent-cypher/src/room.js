@@ -402,10 +402,11 @@ export class AgentCypherRoom extends DurableObject {
     const r = this.room, m = r.match, at = Date.now() - r.startsAt;
     if (r.phase !== "battle" || !m || !this.shows.roar || at < INTRO_MS) throw no(409, "wrong_phase", "いまは掛け声を出せません");
     if (!m.players.includes(p.id)) throw no(400, "not_fighting", "掛け声を出せるのは、戦っている人だけです");
-    if (!ROARS[body.word]) throw no(404, "no_word", "掛け声を選んでください");
+    if (body.step !== r.step) throw no(409, "stale", "前の戦いの掛け声です。いまの戦いで、もう一度押してください"); // 遅れて届いた前の戦いの分で、この戦いの1回を使わない
+    if (!Number.isInteger(body.word) || !ROARS[body.word]) throw no(404, "no_word", "掛け声を選んでください");
     if (m.roars?.[p.id]) throw no(409, "already", "掛け声は、1戦に1回だけです");
     if (at >= (m.stands?.[p.id] ?? 0)) throw no(409, "fallen", "機体が動いている間だけ、掛け声を出せます");
-    m.roars = { ...m.roars, [p.id]: { word: Number(body.word), at } }; await this.commit();
+    m.roars = { ...m.roars, [p.id]: { word: body.word, at } }; await this.commit();
   }
 
   async commit() {
