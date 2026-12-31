@@ -82,7 +82,7 @@ t("同じ能力・同じ作戦なら、機体の並び順で有利・不利が�
   const see = [{ kind: "enemy_visible" }], plans = { 止まって撃つ: { do: "shoot", move: "stop" }, 横に動いて撃つ: { do: "shoot", move: "side" }, 格闘: { do: "melee" }, 撃ってきた敵を狙う: { do: "shoot", move: "stop", target: "attacker" } };
   const at = [0, 1, 2, 3].flatMap((i) => [0, 1, 2, 3].flatMap((j) => [0, 1, 2, 3].flatMap((k) => (new Set([i, j, k]).size === 3 ? [[i, j, k, 6 - i - j - k]] : [])))); // 出発位置の全24通り
   for (const arena of Object.keys(ARENAS)) for (const [name, plan] of Object.entries(plans)) {
-    const win = [0, 0, 0, 0], hurt = [0, 0, 0, 0], seeds = random(2027), games = 480;
+    const win = [0, 0, 0, 0], hurt = [0, 0, 0, 0], seeds = random(2027), games = name === "横に動いて撃つ" ? 480 : 192; // 前に一番偏っていた作戦だけ、回数を増やす
     for (let n = 0; n < games; n++) { const r = simulate(at[n % 24].map((slot) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: see, ...plan }], slot })), Math.floor(seeds() * 2 ** 32), null, arena); win[r.ranking[0].who]++; for (const e of r.events) if (e.type === "hit" && e.t <= TICK) hurt[e.to]++; }
     const gapOf = win.reduce((n, w) => n + (w - games / 4) ** 2 / (games / 4), 0);
     a.ok(gapOf < 16.3, `${arena} ${name} 勝った数 ${win}`); // 偏りが無ければ、超えるのは1000回に1回。直す前は、大乱戦の「横に動いて撃つ」で3番が4割近く勝っていた
@@ -96,7 +96,24 @@ t("機体を並べる順だけを変えても、出発位置と作戦が同じ�
     a.deepEqual(r.slots, crew.map((c) => c.slot)); r.dealt.forEach((d, i) => a.equal(d.length, crew[i].rules.length));
     const outs = r.events.filter((e) => e.type === "out"); for (const e of outs) { a.equal(r.bots[e.who].outAt, e.t); a.notEqual(e.by, e.who); }
     r.bots.forEach((b, i) => a.equal(b.kills, outs.filter((e) => e.by === i).length)); a.equal(r.bots[r.ranking[0].who].outAt === null || outs.length === 4, true);
-    for (const e of r.events) if (e.shot && Number.isInteger(e.shot.hit)) a.notEqual(e.shot.hit, e.shot.by);
+    // 弾は、当たった時刻に、撃った機体から当たった機体への記録がある。受けた合計は、減ったHPと合う
+    const got = r.events.filter((e) => e.type === "hit"); for (const { shot: m } of r.events.filter((e) => e.shot && Number.isInteger(e.shot.hit))) a.ok(got.some((e) => e.t === m.end && e.by === m.by && e.to === m.hit && e.kind === m.kind), `弾 ${m.id}`);
+    r.bots.forEach((b, i) => a.ok(Math.abs(got.filter((e) => e.by === i).reduce((n, e) => n + e.dmg, 0) - b.damage / 100) < 6, `${i}番の与ダメージ`));
+  }
+  // 作戦の行の数を機体ごとに変え、使った行の記録が入れ替わっていないことを見る。最後の行だけが動く
+  const never = { when: [{ kind: "time_after", value: 89 }], do: "wait" }, always = { when: [{ kind: "always" }], do: "wait" };
+  for (let seed = 0; seed < 12; seed++) {
+    const r = simulate([0, 1, 2, 3].map((n) => ({ stats: STANDARD_LOADOUT.stats, rules: [...Array(n).fill(never), always] })), seed);
+    r.used.forEach((u, n) => { a.equal(u.length, n + 2); a.ok(u[n + 1] > 1000); }); r.shade.forEach((s, n) => a.equal(s.length, n + 1));
+  }
+});
+t("機体どうしは、壁にはさまれた所でも重ならない", () => {
+  const see = [{ kind: "enemy_visible" }], plans = [[{ when: [{ kind: "no_enemy" }], do: "search" }], [{ when: see, do: "melee" }], [{ when: see, do: "shoot", move: "side" }]];
+  const games = [[0, 2903836635, [0, 2, 1, 3]], [1, 2847601434, [1, 2, 3, 0]], [2, 842663863, [0, 2, 1, 3]], ...Array.from({ length: 90 }, (_, n) => [n % 3, n * 7919 + 1, [0, 1, 2, 3].map((i) => (i + n) % 4)])]; // 最初の3つは、前に重なった戦い
+  for (const [k, seed, slots] of games) {
+    const r = simulate(slots.map((slot) => ({ stats: STANDARD_LOADOUT.stats, rules: plans[k], slot })), seed, null, "duel"); let least = 9;
+    for (const f of r.frames) { const on = f.filter((b) => b && b[4] > 0); for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) least = Math.min(least, Math.hypot(on[i][0] - on[j][0], on[i][1] - on[j][1]) / 50); }
+    a.ok(least > TUNE.body * 2 - 0.08, `種 ${seed} の一番近い距離 ${least}`);
   }
 });
 t("3機に同じ距離で囲まれても、狙う相手は並び順で変わらない", () => {

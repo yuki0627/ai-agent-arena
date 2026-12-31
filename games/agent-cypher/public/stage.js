@@ -26,9 +26,10 @@ export function enterStage(root, room, token) {
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
   // 場面の変わり目は、4色の帯を1回だけ通す。画面を覆った時に、下の場面を入れ替える（先に入れ替えると、次の場面が見えた後で帯が通ってしまう）
-  let turning = 0, next = null;
+  let turning = 0, next = null, held = []; // held は、戦闘の画面ができる前に届いた声援
+  const cheerOn = (v, { option, n, word }) => arena.cheer(v.match.players.indexOf(option), n, word);
   const turn = (v) => {
-    if (turning) { next = v; return; }
+    if (turning) { if (v.step !== next.step || v.phase !== next.phase) { voice.hush(); if (caption) caption.textContent = ""; } next = v; return; } // 覆う間に、さらに次の場面へ進んだ時は、飛ばした場面の実況を残さない
     if (`${v.phase}|${v.step}` === key) return draw(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
     if (!key || calm()) return draw(v);
@@ -37,7 +38,7 @@ export function enterStage(root, room, token) {
   };
   const draw = (v) => {
     sounds.scene(v); document.body.dataset.phase = v.phase;
-    if (v.crowd?.key && !board) { board = crowdBoard({ game: "agent-cypher", room, key: v.crowd.key, oncheer: ({ option, n, word }) => arena?.cheer(api.view.match.players.indexOf(option), n, word) }); document.querySelector(".desk .audience")?.append(board.seats); } // 観客席の鍵は、受付を締め切った後に届く
+    if (v.crowd?.key && !board) { board = crowdBoard({ game: "agent-cypher", room, key: v.crowd.key, oncheer: (c) => { const at = `${api.view.phase}|${api.view.step}`; if (arena && !turning) cheerOn(api.view, c); else if (api.view.phase === "battle") held.push({ at, c }); } }); document.querySelector(".desk .audience")?.append(board.seats); } // 観客席の鍵は、受付を締め切った後に届く
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
@@ -91,7 +92,7 @@ export function enterStage(root, room, token) {
       main.append(h("div", { class: "waitroom" }, h("h2", { class: "huge" }, v.match.label), lineup(v))); // 記録を読み込むまでの間も、出場する機体を見せる
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       const drawn = Promise.race([prepare(v.match.players.map((id) => who(v, id))), new Promise((done) => setTimeout(done, 2500))]); // 絵がそろってから始める。遅い時は待ちすぎない
-      get().then(async (rec) => { await drawn; if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
+      get().then(async (rec) => { await drawn; if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; for (const { at, c } of held.splice(0)) if (at === key) cheerOn(v, c); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
     },
     result(main, v) {
       const box = h("div", {}), foul = h("div", {}); main.append(h("h2", {}, `${v.match.label} の結果`), box, foul); let open = false;
