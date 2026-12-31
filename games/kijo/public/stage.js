@@ -395,7 +395,8 @@ export class Stage {
     g.strokeStyle = GOLD; g.lineWidth = 4; g.lineCap = "round"; g.setLineDash([2, 9]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
     g.globalAlpha = k > 0.88 ? (1 - k) / 0.12 : 1; // 指先
     g.fillStyle = "#fff"; g.strokeStyle = "#0b0f12"; g.lineWidth = 3; g.save(); g.translate(x, y); g.rotate(-0.35); g.beginPath(); g.roundRect(-9, -4, 18, 46, 9); g.fill(); g.stroke(); g.beginPath(); g.arc(0, 5, go > 0 && go < 1 ? 15 : 9, 0, 7); g.lineWidth = 2; g.strokeStyle = "#ffffffcc"; g.stroke(); g.restore();
-    g.globalAlpha = 1; this.tag("引っぱって、物の陰で離す", (a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 62);
+    const low = Math.max(a[1], b[1]) + 62; // 横向きのスマホでは、下のボタンの帯に沈むので、行き先の右に出す
+    g.globalAlpha = 1; if (low < this.H - 90) this.tag("引っぱって、物の陰で離す", (a[0] + b[0]) / 2, low); else this.tag("引っぱって、物の陰で離す", Math.max(a[0], b[0]) + 130, b[1]);
   }
 
   text(t, x, y, size, color) {
