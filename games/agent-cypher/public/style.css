@@ -298,7 +298,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 @media (max-width: 599px) { .hero { min-height: 210px; padding-top: 3.2rem; padding-bottom: 1rem; } .hero .lead { font-size: 1rem; } .home { padding-top: .8rem; gap: 2rem; } .start { gap: .6rem !important; } .start h2 { font-size: 1.2rem; } .start .types { grid-template-columns: repeat(6, 1fr); gap: .25rem; } .start .types button { font-size: .6rem; padding-bottom: .2rem; white-space: nowrap; } }
 /* 決勝の戦場の案内 */
 .fieldcard { display: flex; align-items: center; justify-content: center; gap: 1em; justify-self: center; background: var(--panel); border: 3px solid var(--deep); padding: .5em 1.2em .5em .6em; } .fieldcard canvas { width: 6em; height: 6em; } .fieldcard div { display: grid; line-height: 1.35; } .fieldcard b { font-size: 1.4em; font-weight: 900; color: var(--go); } .fieldcard span { font-weight: 700; }
-.hall .fieldcard { font-size: 1.5em; }
+.hall .fieldcard { font-size: 1.3em; padding-block: .2em; } .hall .fieldcard canvas { width: 4.6em; height: 4.6em; } .hall.ready .note, .hall.edit .note { font-size: 1.35em; } .headrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 3em; justify-self: center; }
 /* 熱と電力の説明 */
 .lesson { position: absolute; inset: .7rem 0 auto; margin-inline: auto; width: fit-content; max-width: 94%; display: none; z-index: 4; background: var(--deep); color: var(--bone); border-left: .5em solid var(--c); padding: .25em .9em .35em; line-height: 1.35; } .lesson.on { display: grid; } .lesson b { font-weight: 900; } .lesson span { font-weight: 700; }
 .hand .lesson { inset-block: auto .5rem; font-size: .85rem; } .replay .lesson, .arena:has(.cut.on, .finish.on, .again.on) .lesson { display: none; }

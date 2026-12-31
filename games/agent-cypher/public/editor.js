@@ -26,8 +26,9 @@ export function rulesView(d, last = null) {
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
 let closeNow = null;
 export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
-export function practice(loadout, name) {
-  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed), from = performance.now();
+//   field は戦場。決勝の修正中は、次の戦場で練習する
+export function practice(loadout, name, field) {
+  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? "cross"), from = performance.now();
   let arena; const close = () => { arena.stop(); settle(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる
@@ -45,7 +46,7 @@ export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) ||
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない
 // start: 部屋を作った人だけに渡す、対戦を始める関数。保存だけのボタンの代わりに「保存して対戦を始める」を出す
-export function createEditor({ api, me, locked, room = "", start = null }) {
+export function createEditor({ api, me, locked, room = "", start = null, field = null }) {
   const solo = !!start;
   const old = me.loadout ?? (locked ? null : store.get("loadout")), base = old && Object.hasOwn(TYPES, old.type) && validStats(old.stats) ? old : presetLoadout("gorilla");
   const s = { type: locked ? me.loadout?.type ?? "standard" : base.type, stats: { ...(locked && me.loadout ? me.loadout.stats : base.stats) }, read: me.loadout ? { text: me.loadout.text, rules: me.loadout.rules, by: me.loadout.by, missed: me.loadout.missed } : null };
@@ -70,7 +71,7 @@ export function createEditor({ api, me, locked, room = "", start = null }) {
     status.textContent = "上の順番で動きます。合っていたら保存してください。"; paint(); return true;
   };
   const show = () => out.scrollIntoView({ behavior: "smooth", block: "start" }), readBtn = button("作戦を読み取る", "", async () => { if (await read()) show(); });
-  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!r) return void (status.textContent = CHANGED); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name); });
+  const tryBtn = button("練習する", "", async () => { if (!known() && !(await read())) return; const r = known(); if (!r) return void (status.textContent = CHANGED); if (!validStats(s.stats)) return toast("能力を合計100にしてください"); practice({ type: s.type, stats: { ...s.stats }, rules: r.rules }, me.name, field); });
   let savedRules = me.loadout?.rules, saved = me.loadout && !unsaved && { type: s.type, stats: { ...s.stats }, text: me.loadout.text, consent: me.consent };
   const now = () => ({ type: s.type, stats: { ...s.stats }, text: text.value, consent: agree.checked }), same = () => JSON.stringify([saved, savedRules]) === JSON.stringify([now(), known()?.rules]);
   // 保存できたら true。書きかけのまま始めてしまわないよう、開始のボタンからも呼ぶ

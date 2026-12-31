@@ -76,7 +76,7 @@ export function enterPlayer(root, room, token) {
     },
     edit(main, v) {
       const mine = v.edit.who.includes(v.me.id); main.append(h("div", { class: "editbar" }, h("span", {}, mine ? "作戦を直せます。残り" : "作戦の修正中。残り"), countdown(v.edit.until, api.now), h("span", {}, "秒"), mine && h("small", {}, "保存しなければ、前の作戦のまま出場します")), mine && coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "");
-      main.append(fieldCard(v.edit.arena, null, "次の戦いは"), mine ? createEditor({ api, me: v.me, locked: true, room }) : h("p", { class: "note" }, "いまは、次の戦いに出る人が作戦を直しています。")); if (mine) return;
+      main.append(fieldCard(v.edit.arena, null, "次の戦いは"), mine ? createEditor({ api, me: v.me, locked: true, room, field: v.edit.arena }) : h("p", { class: "note" }, "いまは、次の戦いに出る人が作戦を直しています。")); if (mine) return;
       const guess = h("div", {}); main.append(guess, v.cup.guess ? "" : lineup(v, v.edit.who)); return (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? "");
     },
     table(main, v) {

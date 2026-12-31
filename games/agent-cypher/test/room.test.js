@@ -150,6 +150,9 @@ t("決勝の最後の戦いから投票が終わるまで、優勝者も合計�
   for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
     if (v.phase === "result" && v.match.id === "final-0-2") { checked++; for (const k of [host, p, r.tokens.watch]) a.deepEqual((await r.view(k)).cup.final, []); }
     const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
+    // 決勝だけ戦場が変わる。直前の修正の時間に知らせ、記録にも残す
+    if (v.phase === "edit") a.equal(v.edit.arena, [null, null, null, null, null, null, null, null, null, null, null, "cross", "duel", "core"][cup.at] ?? null);
+    if (v.phase === "battle") { const want = ["cross", "duel", "core"][cup.at - 12]; a.equal(v.match.arena, want ?? null); a.equal((await r.record(v.match.no, host)).body.arena, want === "cross" ? undefined : want); }
     if (cup.at === 9) a.deepEqual(v.cup.semi.map((x) => x.players), [[], []]); // 準決勝の組と位置は、紹介まで分からない
     if (cup.at === 10) { a.equal(v.cup.semi[0].players.length, 4); a.deepEqual(v.cup.semi[1].players, []); } // B組は、B組の紹介まで
     if (v.phase === "edit" && cup.at === 9) { const q = v.edit.who; a.deepEqual(q.slice(0, 5), v.cup.qual.map((g) => g[0].id)); }
