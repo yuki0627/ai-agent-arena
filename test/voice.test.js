@@ -100,11 +100,11 @@ t("文: タグと制御文字を除く。空の文と、知らない声は断る
   const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5");
   a.equal((await b.say("<break/>")).error, "empty"); for (const voice of ["narrator", "__proto__", "constructor", undefined]) a.equal((await b.desk.speak({ room: "g:1", voice, text: "あ" })).error, "unknown_voice"); a.equal(calls.length, 0);
 });
-t("片付け: 7日使われない音声と、前の日の記録を消し、空になれば予約をやめる", async () => {
+t("片付け: 30日使われない音声と、前の日の記録を消し、空になれば予約をやめる", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); eleven(); const b = makeDesk(), rows = (table) => b.db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n;
-  await b.say("古い"); a.equal(b.alarm, Date.UTC(2027, 0, 10)); mock.timers.setTime(Date.UTC(2027, 0, 13)); await b.say("新しい");
-  mock.timers.setTime(Date.UTC(2027, 0, 17)); b.alarm = null; await b.desk.alarm(); a.deepEqual([rows("clips"), rows("usage")], [1, 0]); a.ok(b.alarm);
-  mock.timers.setTime(Date.UTC(2027, 0, 21)); b.alarm = null; await b.desk.alarm(); a.equal(rows("clips"), 0); a.equal(b.alarm, null);
+  await b.say("古い"); a.equal(b.alarm, Date.UTC(2027, 0, 10)); mock.timers.setTime(Date.UTC(2027, 0, 20)); await b.say("新しい");
+  mock.timers.setTime(Date.UTC(2027, 1, 9)); b.alarm = null; await b.desk.alarm(); a.deepEqual([rows("clips"), rows("usage")], [1, 0]); a.ok(b.alarm);
+  mock.timers.setTime(Date.UTC(2027, 1, 20)); b.alarm = null; await b.desk.alarm(); a.equal(rows("clips"), 0); a.equal(b.alarm, null);
 });
 t("応答: 音声は MP3、作れない時は 503。キーも読む文も、応答と記録に出さない", async () => {
   const seen = quiet(); eleven((n) => (n === 1 ? mp3() : new Response(`secret ${KEY}`, { status: 401 }))); const b = makeDesk(), line = { voice: "blue", text: "ひみつの台詞" };

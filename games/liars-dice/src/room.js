@@ -1,5 +1,6 @@
 // 1部屋 = 1 Durable Object。状態の保存、進行（alarm で1手ずつ）、リアルタイム配信を受け持つ。
 import { DurableObject } from "cloudflare:workers";
+import { talkMs } from "../public/presets.js";
 import { SIDES, RuleError, newMatch, nextRound, play } from "./engine.js";
 import { claudeMove, programMove, readMove } from "./players.js";
 import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.js";
@@ -21,7 +22,8 @@ export const MAX_AUDIENCE = 300; // 観客の画面の数と、投票できる�
 // WebSocket を閉じる理由（public/live.js も同じ番号を見る）
 export const CLOSED = { auth: 4401, gone: 4404, late: 4408, full: 4429 };
 const VOTER = /^[\w-]{22}$/;
-export const PACE = { ai: 900, program: 700, reveal: 2500, versus: 2400, deal: 900 };
+// reveal は、実況がサイコロを開けて勝者を言い終わるまでの長さ。ダウトのひとことの分（talkMs）を足して使う。画面の順番は public/room.js の STAGE_MS
+export const PACE = { ai: 900, program: 700, reveal: 5600, versus: 2400, deal: 900 };
 // 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
@@ -249,7 +251,7 @@ export class LiarsDiceRoom extends DurableObject {
   async commit(extra = 0) {
     const r = this.room, g = r.game, kind = g && r.config.sides[g.turn].kind;
     r.rev += 1; r.nextAt = null; r.usedAt = Date.now();
-    if (g?.phase === "round_over") r.nextAt = Date.now() + PACE.reveal;
+    if (g?.phase === "round_over") r.nextAt = Date.now() + PACE.reveal + talkMs(g.history.at(-1).challenge.say);
     else if (g?.phase === "bidding" && kind !== "human") r.nextAt = Date.now() + extra + PACE[kind];
     this.save();
     const scheduled = this.ctx.storage.setAlarm(this.dueAt());

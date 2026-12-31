@@ -148,6 +148,7 @@ input::placeholder, textarea::placeholder { color: #8492b5; }
 .badge.lie, .log em.lie { background: var(--lie); }
 .slots { --d: clamp(40px, 4vw, 74px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .verdict { font: 400 clamp(3.2rem, 7vw, 8rem)/1.1 var(--display); -webkit-text-stroke: .1em #05060c; paint-order: stroke fill; }
+.verdict.hold, .winner.hold { visibility: hidden; }
 .verdict.true { color: var(--true); } .verdict.lie { color: var(--lie); }
 .winner { font: 400 clamp(1.1rem, 1.7vw, 1.8rem)/1.4 var(--display); color: var(--gold); }
 

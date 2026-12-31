@@ -10,22 +10,37 @@ const sides = { blue: { name: "あお" }, red: { name: "あか" } };
 const room = (game) => ({ game, matchNo: 2, config: { sides } });
 const bid = (s, face, count, say) => L.play(s, s.turn, { action: "bid", face, count, say, think: "本音です" }).state;
 
-t("宣言・ダウト・判定の文: 数字は読み間違えない書き方で、言った人の声になる。判定は司会", () => {
-  let s = L.newMatch({ mode: "rounds" }).state; a.deepEqual(currentLines(room(s)), []); a.deepEqual(currentLines(room(null)), []);
+t("宣言・ダウト・判定の文: 数字は読み間違えない書き方で、言った人の声になる。始まりと判定は実況", () => {
+  let s = L.newMatch({ mode: "rounds" }).state; a.deepEqual(currentLines(room(s)).map((x) => [x.id, x.voice]), [["2-start", "host"], ["2-names", "host"]]); a.equal(findLine(room(s), "2-names").text, "あおと、あかの対決！"); a.deepEqual(currentLines(room(null)), []);
   const first = s.turn, second = L.other(first);
   s = bid(s, 3, 1, "どうだ"); a.deepEqual(currentLines(room(s)), [{ id: "2-1-1", voice: first, text: "さんが、1個！ どうだ" }]);
   s = bid(s, 4, 2, ""); a.deepEqual(currentLines(room(s)), [{ id: "2-1-2", voice: second, text: "よんが、にこ！" }]);
   s = L.play(s, s.turn, { action: "doubt", say: "ウソだね", think: "本音です" }).state; const h = s.history[0];
-  a.deepEqual(currentLines(room(s)), [{ id: "2-1-doubt", voice: first, text: "ダウト！ ウソだね" }, { id: "2-1-result", voice: "host", text: `宣言は、${h.truth ? "本当" : "ウソ"}！ ${sides[h.winner].name}の勝ち！` }]);
+  const [doubt, open, count, verdict, winner, ...rest] = currentLines(room(s)); a.deepEqual(rest, []); a.deepEqual(doubt, { id: "2-1-doubt", voice: first, text: "ダウト！ ウソだね" }); a.deepEqual([open.id, open.voice], ["2-1-open", "host"]); a.match(open.text, /オープン/);
+  a.equal(count.text, h.actual ? `あったのは、${["", "1個", "にこ", "さんこ", "よんこ", "ごこ", "ろっこ"][h.actual]}！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！` });
+  s = L.nextRound(s).state; a.deepEqual(currentLines(room(s)), [], "次のラウンドの始まりで、勝者を読む声を止めない");
   a.equal(findLine(room(s), "2-1-1").text, "さんが、1個！ どうだ"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
+});
+t("実況: 出目だけが違う試合では、開けるまでの文がまったく同じ。種類は番号で決まり、偏らない", () => {
+  const moves = [[1, 1], [2, 1], [3, 1], [4, 2], [5, 3], [6, 3], [6, 6]], seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const texts = [[[1, 1, 1], [6, 6, 6]], [[2, 3, 4], [2, 5, 5]]].map(([blue, red]) => {
+      let s = L.newMatch({ mode: "rounds" }).state; s = { ...s, starter: "blue", turn: "blue", dice: { blue, red } }; const out = [];
+      for (const [face, count] of moves) { s = bid(s, face, count, ""); out.push(currentLines({ ...room(s), matchNo: i })); }
+      return out;
+    });
+    a.deepEqual(texts[0], texts[1]); a.deepEqual(texts[0].map((x) => x.filter((y) => y.voice === "host").length), [0, 0, 0, 1, 1, 0, 0]);
+    for (const x of texts[0].flat()) if (x.voice === "host") seen.add(x.text);
+  }
+  a.equal(seen.size, 6);
 });
 t("人が書いたひとことは、印のない古い試合でも、種別を変えた後でも、サーバーの声で読む文に入らない", () => {
   const as = (game, kind) => ({ ...room(game), config: { sides: { blue: { name: "あお", kind }, red: { name: "あか", kind } } } });
   let s = bid(L.newMatch({ mode: "rounds" }).state, 3, 2, "じゆうな文"); s = L.play(s, s.turn, { action: "doubt", say: "じゆうな文", think: "" }).state;
-  const served = (r) => ["2-1-1", "2-1-1-say", "2-1-doubt", "2-1-doubt-say", "2-1-result"].map((id) => findLine(r, id)?.text ?? null);
+  const served = (r) => ["2-1-1", "2-1-1-say", "2-1-doubt", "2-1-doubt-say", "2-1-winner"].map((id) => findLine(r, id)?.text ?? null);
   const safe = ["さんが、にこ！", null, "ダウト！", null]; a.deepEqual(served(as(s, "human")).slice(0, 4), safe);
   s.history[0].bids[0].typed = s.history[0].challenge.typed = true; a.deepEqual(served(as(s, "ai")).slice(0, 4), safe);
-  a.deepEqual(currentLines(as(s, "ai")).map((x) => [x.id, !!x.local]), [["2-1-doubt", false], ["2-1-doubt-say", true], ["2-1-result", false]]);
+  a.deepEqual(currentLines(as(s, "ai")).map((x) => [x.id, !!x.local]), [["2-1-doubt", false], ["2-1-doubt-say", true], ["2-1-open", false], ["2-1-count", false], ["2-1-verdict", false], ["2-1-winner", false]]);
 });
 t("100試合: 番号は重ならず、優勝は最後の1回だけ。本音は1文字も入らない", () => {
   for (let i = 0; i < 100; i++) {

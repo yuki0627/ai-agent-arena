@@ -31,7 +31,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // get(line, signal): その文の音声を取りに行く fetch。部屋の鍵の付け方はゲームが決める
 // audience: 観戦画面なら true。会場で同じ文があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする
 // hello: 入れた時に読む文（なくてもよい）
-// 返り値: el = ボタンと音量、play(lines) = 新しい場面の文を順番に読む、hush() = 止める
+// 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める
 export function createVoice({ get, audience = false, hello = null }) {
   const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
@@ -109,6 +109,7 @@ export function createVoice({ get, audience = false, hello = null }) {
       const buffer = await sound;
       if (job.dead) continue;
       job.started = true;
+      try { job.onstart?.(job.line); } catch (e) { console.error(e); } // 画面側の失敗で、声を止めない
       try { await (buffer && open() ? ring(buffer) : browserSay(job.line, volume, (f) => { stop = f; })); } catch { /* 声が出ないだけ */ }
       stop = null;
     }
@@ -117,11 +118,15 @@ export function createVoice({ get, audience = false, hello = null }) {
   function drop(jobs) { for (const job of jobs) if (job && !job.started) { job.dead = true; job.ctl.abort(); } }
   // 新しい場面の文。前の場面で読み残した文は捨てるので、遅れは「いまの1文」より長くならない。
   // 順番が来て音声を待っている文は捨てない。捨てると、試合が速い時に取り消しが続いて、ずっと無音になる
-  function play(lines) {
-    if (!on || !open()) return;
-    drop(queue);
-    queue = lines.map((line) => ({ line, ctl: new AbortController(), dead: false, started: false }));
+  // cut: いまの文も止めて、すぐに始める（割り込みの場面だけに使う）
+  // onstart(line): その文を読み始めた時に呼ぶ。画面の演出を声に合わせるために使う。捨てられた文では呼ばないので、待つ側は上限を決めておく
+  // 声を出せない時は false を返す
+  function play(lines, { cut = false, onstart = null } = {}) {
+    if (!on || !open()) return false;
+    if (cut) hush(); else drop(queue);
+    queue = lines.map((line) => ({ line, onstart, ctl: new AbortController(), dead: false, started: false }));
     if (!busy) run();
+    return true;
   }
   function hush() { drop([...queue, current]); queue = []; stop?.(); }
 

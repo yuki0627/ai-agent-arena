@@ -8,4 +8,6 @@ export const PRESETS = [
 ];
 // 読み上げを入れた時に、音の大きさを確かめるための文
 export const HELLO = { id: "hello", voice: "host", text: "読み上げを始めます" };
+// ダウトのひとことを読み終えるまでに足す時間（ミリ秒）。公開中の長さ（src/room.js）と、画面の演出（room.js）の両方で使う
+export const talkMs = (say) => Math.min(60, [...(say ?? "")].length) * 110;
 export const LIMITS = { name: 16, intro: 24, strategy: 1000 };

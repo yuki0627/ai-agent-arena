@@ -34,6 +34,11 @@ function stage({ reply = (l) => new Response(l.id), state = "running", web = tru
     play: async (...lines) => { voice.play(lines); await flush(); },
   };
 }
+t("割り込み: cut を付けると、いまの声を止めてすぐ始める。onstart は、読み始めた文でだけ呼ぶ", async () => {
+  const s = stage(), started = [], onstart = (l) => { started.push(l.id); if (l.id === "c") throw new Error("画面側の失敗"); }; mock.method(console, "error", () => {}); a.equal(s.voice.play([line("x")], { onstart }), false); await s.touch();
+  a.equal(s.voice.play([line("a"), line("b")], { onstart }), true); await flush(); a.deepEqual(started, ["a"]);
+  s.voice.play([line("c"), line("d")], { cut: true, onstart }); await flush(); a.deepEqual([s.heard, started], [["el:a", "stop", "el:c"], ["a", "c"]]);
+});
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
 t("観戦画面は最初から入っていて、画面を一度押すと鳴り始める", async () => {

@@ -5,11 +5,11 @@ import { DurableObject } from "cloudflare:workers";
 import { DEFAULT_MODEL, VoiceError, recipe, synthesize } from "./elevenlabs.js";
 
 const DAY_MS = 86_400_000;
-const KEEP_MS = 7 * DAY_MS; // 使われなくなった音声を消すまで
+const KEEP_MS = 30 * DAY_MS; // 使われなくなった音声を消すまで
 const REST_MS = 60_000; // キーの間違いやクレジット切れの後、次に試すまで
 const FAILS = 3; // ほかの失敗も、これだけ続いたら休む。障害の間に、1日の文字数を使い切らないため
 const QUEUE_MS = 1500; // 同時に作れる数がいっぱいの時に、空きを待つ長さ
-export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 5000, VOICE_DAILY_LIMIT: 30000, VOICE_CONCURRENCY: 4 };
+export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 5000, VOICE_DAILY_LIMIT: 40000, VOICE_CONCURRENCY: 4 };
 
 const limitOf = (env, name) => { const n = Number.parseInt(env[name], 10); return Number.isInteger(n) && n >= 0 ? n : LIMITS[name]; };
 const today = () => new Date().toISOString().slice(0, 10); // 世界標準時。日本時間の朝9時に変わる
