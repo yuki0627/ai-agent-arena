@@ -122,7 +122,7 @@ export class Fans {
   }
   // 試合が終わった。会場の画面で結果の紙が出る頃に、一番の働きと、勝った側を発表する。next は、読み終わる頃に呼ぶ
   end(no, best, winner, wait, next) {
-    this.later(2000, () => this.shut()); // 予想をまだ受け付けていたら、会場の画面で勝ち負けが見える直前（早くて2.14秒後）に締め切る。今すぐ閉じると、終わったことがスマホで先に分かる
+    this.shut(); // 予想をまだ受け付けていたら、すぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えられる。スマホに出るのは、時間切れと同じ「締め切り」だけ
     const show = () => {
       this.rest = null; this.padded = 0; this.closing = null;
       return this.run(async () => {

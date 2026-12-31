@@ -147,8 +147,8 @@ test("最初の1人が倒れたのと同時に決着した時も、会場の画�
   clock(t);
   const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await settle(); await room.post("spectator", "start"); await pass(5000); const b = room.obj.battle; assert.equal(b.falls.length, 0);
   for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(SEEN - 200); assert.equal(room.obj.room.phase, "over"); assert.equal(crowd.of("close").length, 0, "決着したことが、スマホで先に分かる"); await pass(600); assert.equal(crowd.of("close").length, 1);
-  // 受付中の予想は、会場の画面で決着が見える（2.14秒後）直前に締め切る。すぐ閉じると、終わったことが先に分かる
-  const { fans, asked } = slowSeats(); fans.run(() => fans.guess(1)); await pass(500); fans.end(1, null, "blue", 9000, () => {}); await pass(1700); assert.ok(!asked.includes("close win-1"), "予想がすぐ閉じる"); await pass(400); assert.ok(asked.includes("close win-1"));
+  // 受付中の予想は、決着したらすぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えて1点を取れる
+  const { fans, asked } = slowSeats(); fans.run(() => fans.guess(1)); await pass(500); fans.end(1, null, "blue", 9000, () => {}); await pass(100); assert.ok(asked.includes("close win-1"), "決着の後も、予想を変えられる");
 });
 
 // 本物の観客席（worker/crowd/room.js）を、部屋とつなぐ。phone(名前) で観客が入る
