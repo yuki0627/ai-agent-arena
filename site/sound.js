@@ -5,7 +5,7 @@ import { createVoice } from "./voice.js";
 
 // audience: 会場で映す画面なら true。最初から鳴るのは、この画面だけ
 // voice・sfx・bgm: それぞれの部品に渡す設定。voice を省くと、声なし
-// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品
+// 返り値: el = 「音」のボタンとパネル、voice・sfx・bgm = それぞれの部品、end() = 部屋に入れなくなった時に全部止める
 export function createSound({ audience = false, voice: voiceOptions = null, sfx: sfxOptions, bgm: bgmOptions = {} }) {
   if (!document.querySelector('link[href="/sound.css"]')) document.head?.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/sound.css" }));
   const voice = voiceOptions && createVoice({ audience, ...voiceOptions }), sfx = createSfx({ audience, ...sfxOptions }), bgm = createBgm({ audience, ...bgmOptions });
@@ -21,6 +21,7 @@ export function createSound({ audience = false, voice: voiceOptions = null, sfx:
   for (const type of ["click", "keydown", "change"]) addEventListener(type, () => { draw(); setTimeout(draw, 300); });
   addEventListener("click", (e) => { if (el.open && !el.contains(e.target)) el.open = false; });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && el.open) { el.open = false; head.focus(); } });
+  addEventListener("visibilitychange", () => setTimeout(draw, 300)); // スマホは、裏に回ると音の出口を閉じることがある
   draw();
-  return { el, voice, sfx, bgm };
+  return { el, voice, sfx, bgm, end() { voice?.hush(); sfx.stop(); bgm.end(); } };
 }

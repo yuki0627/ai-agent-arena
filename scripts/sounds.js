@@ -29,14 +29,15 @@ export function manifest(gameDir) {
   return list && Object.fromEntries(Object.entries(list).map(([name, { synth, volume, every, max }]) => [name, { synth, volume, every, max, ...(made(gameDir, name) && { file: `${name}.mp3` }) }]));
 }
 
-export function readTracks(dir) {
+// made: mp3 がそろっているかも見る。これから作る時（make-sound.js）は false
+export function readTracks(dir, { made = true } = {}) {
   const list = JSON.parse(fs.readFileSync(path.join(dir, "tracks.json"), "utf8")), seen = new Set();
   for (const x of list) {
     const bad = (why) => { throw new Error(`bgm/tracks.json の ${x.id}: ${why}`); };
     if (!/^[a-z0-9][a-z0-9-]*$/.test(x.id) || x.id === "none" || seen.has(x.id)) bad("id は、ほかと重ならない英小文字・数字・ハイフンで書きます"); seen.add(x.id);
     for (const key of ["name", "author", "page", "license"]) if (typeof x[key] !== "string" || !x[key].trim()) bad(`${key} がありません`);
     if (!/^https:\/\//.test(x.page)) bad("page は、曲を配っているページの URL です");
-    if (!/^[\w-]+\.mp3$/.test(x.file) || !fs.existsSync(path.join(dir, x.file))) bad("file の mp3 が site/bgm/ にありません");
+    if (!/^[\w-]+\.mp3$/.test(x.file) || (made && !fs.existsSync(path.join(dir, x.file)))) bad("file の mp3 が site/bgm/ にありません");
     if (x.loop && !(x.loop.length === 2 && x.loop[0] >= 0 && x.loop[1] > x.loop[0])) bad("loop は [繰り返しの始まり, 終わり]（秒）です");
   }
   return list;

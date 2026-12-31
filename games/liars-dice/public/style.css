@@ -334,7 +334,7 @@ button.pick:active:not(:disabled) { transform: translateY(3px); }
   .shout { grid-template-columns: 100%; }
   .room:not(.watch) .center { min-height: 96px; gap: 4px; }
   [data-turn="mine"] { padding-bottom: 92px; }
-  [data-turn="mine"] .bar { gap: 4px 10px; padding: 6px 12px; } [data-turn="mine"] .bar .logo, [data-turn="mine"] .bar .row, [data-turn="mine"] .kind, [data-turn="mine"] .corner .note { display: none; }
+  [data-turn="mine"] .bar { gap: 4px 10px; padding: 6px 12px; } [data-turn="mine"] .bar .logo, [data-turn="mine"] .bar .row > :not(.sound), [data-turn="mine"] .kind, [data-turn="mine"] .corner .note { display: none; }
   [data-turn="mine"] .ring { gap: 8px; padding: 8px 12px; }
   [data-turn="mine"] .corner { gap: 6px; padding: 8px 10px; }
   [data-turn="mine"] .corner:not(.active) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } [data-turn="mine"] .corner:not(.active) .say, [data-turn="mine"] .corner:not(.active) .think { grid-column: 1 / -1; padding: 6px 10px; }

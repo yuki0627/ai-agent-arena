@@ -17,7 +17,7 @@ t.afterEach(() => mock.restoreAll());
 
 const LIST = { boom: { synth: "hit", file: "boom.mp3", volume: 0.5 }, tap: { synth: "click" } };
 async function stage({ list = LIST, web = true, saved, audience = true, missing = false, synth = {} } = {}) {
-  const { window } = new JSDOM("<body></body>", { url: "https://arena.test/" }), heard = [], asked = []; let duck = null;
+  const { window } = new JSDOM("<body></body>", { url: "https://arena.test/", pretendToBeVisual: true }), heard = [], asked = []; let duck = null;
   const param = (value = 1) => ({ value, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime(v) { this.value = v; } }), node = (extra) => ({ connect() {}, disconnect() { heard.push("cut"); }, ...extra });
   class Context {
     constructor() { this.state = "suspended"; this.currentTime = 0; this.sampleRate = 100; }
@@ -58,9 +58,9 @@ t("鳴らし方: 音ごとの間隔と同時の数、左右、ゲーム専用の
 /* ---------- BGM とパネル ---------- */
 const TRACKS = [{ id: "one", name: "いち", file: "one.mp3", loop: [0.25, 9] }, { id: "two", name: "に", file: "two.mp3" }];
 async function music({ audience = true, saved, web = true, missing = false, make = (x) => createBgm(x), track } = {}) {
-  const { window } = new JSDOM("<body></body>", { url: "https://arena.test/" }), sources = [], gains = [], asked = [], param = (value = 1) => ({ value, setTargetAtTime(v) { this.value = v; } });
+  const { window } = new JSDOM("<body></body>", { url: "https://arena.test/", pretendToBeVisual: true }), sources = [], gains = [], asked = [], param = (value = 1) => ({ value, setTargetAtTime(v) { this.value = v; } });
   class Context {
-    constructor() { this.state = "suspended"; this.currentTime = 0; } async resume() { this.state = "running"; } createGain() { const g = { gain: param(), connect() {}, disconnect() {} }; gains.push(g.gain); return g; } async decodeAudioData() { return { duration: 9 }; }
+    constructor() { this.state = "suspended"; this.currentTime = 0; } async resume() { this.state = "running"; } async suspend() { this.state = "suspended"; } createGain() { const g = { gain: param(), connect() {}, disconnect() {} }; gains.push(g.gain); return g; } async decodeAudioData() { return { duration: 9 }; }
     createBufferSource() { const s = { connect() {}, start(...x) { this.started = x; }, stop() { this.stopped = true; } }; sources.push(s); return s; }
   }
   if (web) window.AudioContext = Context; Object.assign(globalThis, { window, document: window.document, addEventListener: window.addEventListener.bind(window) }); Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
@@ -78,6 +78,12 @@ t("BGM: 曲を選べて、なしにもでき、選んだ内容が残る。スマ
   select.value = "one"; await s.fire(select, "change"); a.equal(s.asked.at(-1), "/bgm/one.mp3"); a.equal(s.sources[0].stopped, true); a.deepEqual(s.stored(), { on: true, volume: 0.35, track: "one" }); select.value = NONE; await s.fire(select, "change"); a.equal(s.sources[1].stopped, true); a.equal(s.stored().on, false); a.equal(s.made.on(), false);
   await s.fire(s.made.el.children[0]); a.equal(select.value, "one", "入れ直すと、前の曲に戻る"); const again = await music({ saved: '{"on":true,"volume":0.8,"track":"two"}' }); await again.touch(); a.equal(again.asked.at(-1), "/bgm/two.mp3"); a.equal(again.gains[0].value, 0.8);
   const phone = await music({ audience: false }); await phone.touch(); a.equal(phone.sources.length, 0); for (const x of [{ web: false }, { missing: true }]) { const b = await music(x); await b.touch(); b.made.hush(1); b.made.level(1); a.equal(b.sources.length, 0); }
+});
+t("BGM: 裏に回ったら止め、戻ったら続ける。読み込み中に元の曲へ戻したら、後から届いた曲を鳴らさない。部屋が終わったら止まり、設定は残る", async () => {
+  const s = await music(), hide = async (hidden) => { Object.defineProperty(s.window.document, "hidden", { configurable: true, value: hidden }); await s.fire(s.window.document, "visibilitychange"); }; await s.touch();
+  await hide(true); a.equal(s.made.open(), false); await hide(false); a.equal(s.made.open(), true); a.equal(s.sources.length, 1, "重ねて鳴らさない");
+  const select = s.made.el.querySelector("select"), pick = (id) => { select.value = id; select.dispatchEvent(new s.window.Event("change", { bubbles: true })); }; pick("two"); pick("one"); await flush(); a.equal(s.sources.length, 1); a.ok(!s.sources[0].stopped);
+  s.made.end(); a.equal(s.sources[0].stopped, true); await s.touch(); a.equal(s.sources.length, 1); a.equal(s.stored().on, true);
 });
 t("「音」のパネル: 3つを1つにまとめる。まだ鳴らせない時は、押せば鳴ると出す", async () => {
   const s = await music({ make: ({ audience }) => createSound({ audience, voice: { get: async () => new Response("", { status: 503 }) }, sfx: { base: "/games/x/sfx/" } }) }), head = s.made.el.querySelector("summary"); a.match(head.textContent, /押すと音が出ます/); a.equal(s.made.el.querySelectorAll(".sound-panel > .voice").length, 3); await s.touch(); a.equal(head.textContent, "🔊 音");

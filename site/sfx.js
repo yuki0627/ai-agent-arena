@@ -94,7 +94,7 @@ export function createSfx({ base, audience = false, synth = {} }) {
   /* ---------- 鳴らす ---------- */
   function play(name, { gain = 1, volume: loud = gain, rate = 1, delay = 0, pan = 0 } = {}) {
     const sound = Object.hasOwn(list, name) && list[name], now = performance.now() + delay * 1000;
-    if (!on || !open() || !sound || Math.abs(now - (last.get(name) ?? -Infinity)) < (sound.every ?? GAP_MS)) return false;
+    if (!on || !open() || document.hidden || !sound || Math.abs(now - (last.get(name) ?? -Infinity)) < (sound.every ?? GAP_MS)) return false;
     if (sound.max && [...live.values()].filter((x) => x === name).length >= sound.max) return false;
     last.set(name, now);
     try {

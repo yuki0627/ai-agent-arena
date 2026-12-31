@@ -7,5 +7,5 @@
 .sound-panel input[type="range"] { flex: 1 1 90px; width: auto; min-width: 90px; min-height: 32px; accent-color: var(--gold, #ffcf4a); }
 .sound-panel select { flex: 1 1 100px; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line, #ffffff33); border-radius: 8px; background: #18203a; color: #fff; font: inherit; }
 .sound-panel .bgm input[type="range"] { flex-basis: 100%; } .sound-panel .note { margin: 0; font-size: .8rem; opacity: .75; }
-@media (max-width: 640px) { .sound-panel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }
+@media (max-width: 900px) { .sound-panel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }
 @media (prefers-reduced-motion: reduce) { .sound.shut > summary { animation: none; } }

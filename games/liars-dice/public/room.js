@@ -24,7 +24,7 @@ export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
   let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0;
   const { connect, post, refresh, nudge, sound, tell } = live({
-    root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); },
+    root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
 
