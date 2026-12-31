@@ -6,6 +6,7 @@ import { DEFAULT_PLAN, SAMPLES } from "../public/shared/plan.js";
 import { review } from "../public/shared/review.js";
 import { RULES } from "../public/shared/rules.js";
 import { allLines, lineOf } from "../src/commentary.js";
+import { SEEN } from "../src/fans.js";
 
 const SECRET = "ひみつの作戦。最初に煙幕を使う。", human = { kind: "human" }, program = { kind: "program" }, ai = (strategy = SECRET) => ({ kind: "ai", strategy });
 const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
@@ -59,7 +60,7 @@ test("作戦の答え合わせ: 作戦を書いた人が全員「見せる」を
   assert.equal(await press("blue"), 200); assert.deepEqual(view(orange).answer, { need: ["blue", "orange"], shown: ["blue"], can: true, texts: null }); assert.equal(view(blue).answer.can, false);
   for (const seat of [orange, host]) assert.doesNotMatch(JSON.stringify(seat.received), /ひみつ/); for (const seat of [blue, host]) assert.doesNotMatch(JSON.stringify(seat.received), /とっておき/);
   assert.equal(await press("orange"), 200); for (const seat of [blue, orange, host]) assert.deepEqual(view(seat).answer.texts, { blue: SECRET, orange: other });
-  room.restart(); assert.deepEqual((await room.state("spectator")).answer.texts, { blue: SECRET, orange: other }, "開き直しても残る");
+  room.restart(); mock.timers.tick(SEEN); assert.deepEqual((await room.state("spectator")).answer.texts, { blue: SECRET, orange: other }, "開き直しても残る");
   await room.post("spectator", "rematch", { edit: true }); assert.equal((await room.state("spectator")).answer, null);
 });
 
@@ -85,7 +86,7 @@ test("引き継いだ部屋の作戦は、だれが書いたか分からない�
   const room = await makeRoom(makeServer(), { blue: ai("とりあえず守る"), orange: program }); await room.join("blue").then(async (seat) => { await room.post("blue", "config", { strategy: SECRET }); await seat.leave(); }); inherit(room);
   const host = await room.join("spectator"), end = async () => { await room.post("spectator", "start"); play(room, RULES.timeLimit + 10); return host.last("state").view.answer; };
   assert.deepEqual(await end(), { need: ["blue"], shown: [], can: false, texts: null }); assert.equal((await room.post("spectator", "reveal")).status, 409); assert.doesNotMatch(JSON.stringify(host.received), /ひみつ/);
-  room.restart(); assert.equal((await room.state("spectator")).answer.can, false, "もう一度入れ替わっても同じ");
+  room.restart(); mock.timers.tick(SEEN); assert.equal((await room.state("spectator")).answer.can, false, "もう一度入れ替わっても同じ");
   const blue = await room.join("blue"); assert.equal(blue.last("state").view.answer.can, true); assert.equal((await room.post("blue", "reveal")).status, 200); assert.equal((await room.state("spectator")).answer.texts.blue, SECRET);
   // 見本のままの作戦は、引き継いだ部屋でも出さない。新しい部屋は、サーバーが入れ替わっても、作った人が見せられる
   const plain = await makeRoom(makeServer(), { blue: ai(SAMPLES[0].text), orange: program }), fresh = await makeRoom(makeServer(), { blue: ai(), orange: program }); inherit(plain); fresh.restart();
@@ -171,7 +172,7 @@ test("次の試合が始まると、前の試合の作戦のまとめは消え�
   await room.post("spectator", "rematch"); assert.equal(host.last("state").view.last, null);
   play(room, RULES.timeLimit + 10);
   const { last } = room.obj.room; delete last.falls; delete last.best; for (const s of ["blue", "orange"]) { delete last.sides[s].orders; delete last.sides[s].summary; }
-  room.obj.save(); room.restart();
+  room.obj.save(); room.restart(); mock.timers.tick(SEEN);
   const view = await room.state("spectator"); assert.equal(view.phase, "over"); assert.equal(view.last.falls, undefined); assert.equal(review(view.last, "blue", "program"), null);
 });
 

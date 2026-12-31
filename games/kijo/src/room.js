@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
-import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ } from "./fans.js";
+import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ, SEEN } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -65,8 +65,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due }));
+    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, askedAt, messy, due, fresh }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -453,6 +453,7 @@ export class KijoRoom extends DurableObject {
 
   finish() {
     const r = this.room, b = this.battle, { result, team } = b;
+    r.fresh = { no: r.matchNo, at: Date.now() + SEEN, wins: { ...r.wins } }; // 決着したばかりの試合と、その前の勝ち数（viewOf）
     if (result.winner) r.wins[result.winner] += 1;
     const sides = Object.fromEntries(SIDES.map((s) => [s, { used: team[s].used, ...team[s].stats, ...this.ordersOf(s) }]));
     // 答え合わせで見せる文。本人が見せると言うまで、ここから出さない。だれも書いていない作戦（空のまま、見本のまま）は、見せ合う物がないので入れない
@@ -507,7 +508,9 @@ export class KijoRoom extends DurableObject {
   /* ---------- 配信（WebSocket Hibernation API） ---------- */
   connect(role) {
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server, [role]);
+    const r = this.room, wait = role === "spectator" && r.fresh ? r.fresh.at - Date.now() : 0; // 公開までの残り（viewOf）
+    this.ctx.acceptWebSocket(server, wait > 0 ? [role, `late-${r.fresh.no}`] : [role]);
+    if (wait > 0) setTimeout(() => this.broadcast(), wait + 20);
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
     if (role === "spectator") { this.warm(); this.ctx.waitUntil(this.openSeats()); } // 待たない。できていない声は、ブラウザの声で読む
     if (this.battle) { this.sent = {}; this.sendFrame(false); }
@@ -519,11 +522,17 @@ export class KijoRoom extends DurableObject {
   sockets(role) { return this.ctx.getWebSockets(role).filter((ws) => ws.readyState < 2); } // 2以上は閉じかけか、閉じた後
   presence() { return Object.fromEntries(SIDES.map((s) => [s, this.sockets(s).length > 0])); }
   watched() { return ROLES.some((role) => this.sockets(role).length > 0); }
-  send(role, data) {
+  send(role, data, to = this.sockets(role)) {
     const text = typeof data === "string" ? data : JSON.stringify(data);
-    for (const ws of this.sockets(role)) try { ws.send(text); } catch { /* 切れた相手には送れない。close の通知で片付く */ }
+    for (const ws of to) try { ws.send(text); } catch { /* 切れた相手には送れない。close の通知で片付く */ }
   }
-  broadcast() { for (const role of ROLES) if (this.sockets(role).length) this.send(role, { type: "state", view: this.viewOf(role) }); }
+  broadcast() {
+    for (const role of ROLES) for (const late of [false, true]) {
+      const to = this.sockets(role).filter((ws) => this.cameLate(ws) === late);
+      if (to.length) this.send(role, { type: "state", view: this.viewOf(role, late) }, to);
+    }
+  }
+  cameLate(ws) { const { fresh } = this.room; return !!fresh && this.ctx.getTags(ws).includes(`late-${fresh.no}`); } // いちばん新しい決着の後に開いた、観戦の画面
   commit() { this.save(); this.broadcast(); }
 
   // 場面は1回だけ組み立てて配る。狙い撃ち・兵士の行き先・作戦の進み具合は、本人にだけ送る
@@ -573,12 +582,14 @@ export class KijoRoom extends DurableObject {
   }
 
   // 役割ごとに見せてよい物だけを入れる。作戦文と変換結果は本人だけ（全員が「見せる」を押した後の answer は別。last にある作戦のまとめは、終わった試合の物なので全員に見せる）
-  viewOf(role) {
-    const r = this.room, here = this.presence();
+  // late: 決着の後に開いた観戦の画面（と、どの画面か分からない時）。会場の画面に決着が出る頃（fresh.at）までは、試合中と同じ中身だけを渡す。先に見えると、会場で結果を言える。
+  // 試合を映していた画面には、決着の場面を作るため、すぐ渡す
+  viewOf(role, late = true) {
+    const r = this.room, here = this.presence(), hide = late && role === "spectator" && Date.now() < (r.fresh?.at ?? 0), over = r.phase === "over";
     const view = {
-      role, phase: r.phase, matchNo: r.matchNo, wins: r.wins, last: r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
-      countdown: this.battle ? this.startsAt - Date.now() : 0, timeLimit: RULES.timeLimit,
-      tricks: this.tricks, answer: this.answerFor(role),
+      role, phase: hide && over ? "playing" : r.phase, matchNo: r.matchNo, wins: hide ? r.fresh.wins : r.wins, last: hide ? null : r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
+      countdown: this.battle || (hide && over) ? (this.startsAt ?? 0) - Date.now() : 0, timeLimit: RULES.timeLimit,
+      tricks: this.tricks, answer: hide ? null : this.answerFor(role),
       // desk はいま映す戦場、next は次の試合の戦場（先に読み込んでおくため）、choice は選んだ物（「順番に」もある）
       desk: { now: r.phase === "lobby" ? deskFor(r.config.desk, r.matchNo + 1) : r.desk ?? "night", next: deskFor(r.config.desk, r.matchNo + 1), choice: r.config.desk ?? "turn" },
       sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, rival: r.config[s].rival, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
@@ -592,7 +603,7 @@ export class KijoRoom extends DurableObject {
   async webSocketMessage(ws, message) {
     if (!this.room || typeof message !== "string" || message.length > 300) return;
     const role = this.ctx.getTags(ws)[0];
-    if (message === "sync") return void ws.send(JSON.stringify({ type: "state", view: this.viewOf(role) }));
+    if (message === "sync") return void ws.send(JSON.stringify({ type: "state", view: this.viewOf(role, this.cameLate(ws)) }));
     if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
