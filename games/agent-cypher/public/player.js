@@ -2,10 +2,10 @@
 import { crowdPhone } from "/crowd.js";
 import { createArena, createReplay, robot } from "./arena.js";
 import { closePractice, createEditor, usedView } from "./editor.js";
-import { advice, callBox, championView, countdown, feat, fieldCard, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
+import { advice, callBox, callNews, championView, countdown, feat, fieldCard, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
 import { ruleText } from "./rules.js";
 import { giftOf } from "./shows.js";
-import { CALL_MS, lastDuel, msAt } from "./timeline.js";
+import { callTime, lastDuel, msAt } from "./timeline.js";
 import { soundPanel } from "./sound.js";
 import { howItWent, lastBlow } from "./story.js";
 import { qrCanvas } from "./qr.js";
@@ -56,11 +56,12 @@ export function enterPlayer(root, room, token) {
     battle(main, v) {
       let gone = false, drawCall = () => {}; const call = h("div", { class: "callseat" }), cheer = h("div", { class: "seat" }), step = v.step; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
-      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; const out = rec.events.find((e) => e.type === "out" && e.who === me); if (out && v.cup) setTimeout(() => { if (api.view.step === step) api.refresh().catch(() => {}); }, Math.max(0, msAt(rec, out.t) - (api.now() - v.match.startsAt)) + 1500); arena = createArena({ rec, roster: crew, me, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); const last = v.cup && lastDuel(rec);
+      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; const out = rec.events.find((e) => e.type === "out" && e.who === me); if (out && v.cup) setTimeout(() => { if (api.view.step === step) api.refresh().catch(() => {}); }, Math.max(0, msAt(rec, out.t) - (api.now() - v.match.startsAt)) + 1500); arena = createArena({ rec, roster: crew, me, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); const last = v.cup && lastDuel(rec);
         if (last) { // 最終対決の間だけ、「どっちが勝つ？」を出す。戦っている本人には出さない
-          const bots = last.bots.map((i) => v.match.players[i]), now = () => api.now() - v.match.startsAt, from = msAt(rec, last.t), until = Math.min(from + CALL_MS, msAt(rec, rec.ticks) - 1000);
-          drawCall = () => { if (key !== `${v.phase}|${v.step}` || now() < from) return; const open = now() < until; main.classList.toggle("voting", open && !bots.includes(v.me.id)); call.replaceChildren(callBox(api.view, bots, open, (id) => api.post("call", { id })) ?? ""); };
-          for (const at of [from, until]) if (at > now()) setTimeout(() => drawCall(), at - now() + 30); drawCall(); if (!bots.includes(v.me.id) && from > now()) setTimeout(() => { if (key === `${v.phase}|${v.step}`) navigator.vibrate?.(80); }, from - now());
+          const bots = last.bots.map((i) => v.match.players[i]), now = () => api.now() - v.match.startsAt, { from, until } = callTime(rec), mine = !bots.includes(v.me.id); let stage = 0; // 0: 始まる前、1: 選べる、2: 締め切った後
+          drawCall = () => { if (!stage) return; main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(callBox(api.view, bots, stage === 1, (id) => api.post("call", { id })) ?? ""); };
+          // 時計は通信のたびに直るので、先に予約せず、その場の時刻を短い間隔で見る
+          const look = () => { if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const was = stage, t = now(); stage = t < from ? 0 : t < until ? 1 : 2; if (stage !== was) { drawCall(); if (stage === 1 && mine) navigator.vibrate?.(80); } }, timer = setInterval(look, 200); look();
         }
         if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; }).catch((e) => { if (!gone) box.replaceChildren(wait(e.message)); });
       main.append(call, cheer); if (me < 0) main.append(guessBox(v) ?? "");
@@ -71,14 +72,14 @@ export function enterPlayer(root, room, token) {
       const title = h("h2"), guess = h("div", {}), story = h("div", { class: "story" }), me = v.match.players.indexOf(v.me.id); main.append(title, guess);
       // どう勝ったか・なぜ負けたか。記録が届かなくても、順位の表は出す
       if (v.me.used) { main.append(story); api.record(v.match.no).then((rec) => {
-        const blow = lastBlow(rec, me), row = blow?.who === me ? v.me.used.rules[blow.row] : null; if (blow) story.before(createReplay({ rec, roster: roster(v), me, blow }));
+        const blow = lastBlow(rec, me), row = blow?.who === me ? v.me.used.rules[blow.row] : null; if (blow) story.before(createReplay({ rec, roster: roster(v), me, blow, final: v.match.stage === "決勝" }));
         story.replaceChildren(...howItWent(rec, me, roster(v).map((r) => r.name), v.me.used.rules.map(ruleText), v.me.used.ticks).map((x) => h("p", {}, x)));
         if (row && v.canRun) story.append(button(`${blow.row + 1}行目を直す`, "small", () => { fix = row.source; return api.run("again", { edit: true }); }));
       }).catch(() => story.remove()); } const list = h("div", {}), tip = h("p", { class: "tip" }); main.append(list);
       if (v.me.used) main.append(tip, usedView(v.me.used.rules, v.me.used.ticks));
       if (v.canRun) main.append(h("div", { class: "dock two fixed" }, button("作戦を直す", "", () => api.run("again", { edit: true })), button("もう一度戦う", "go", () => api.run("again")))); else main.append(wait(v.cup ? "司会者が次へ進めます。" : "部屋を作った人が「作戦を直す」を押すと、作戦を書き直せます。"));
       // 反則で順位が変わることがあるので、見出しも毎回作り直す
-      return (n) => { const r = n.match.rows.find((x) => x.id === n.me.id); title.className = r?.rank === 1 && !r.dq ? "won" : ""; title.textContent = !r ? `${n.match.label} の結果` : r.dq ? "反則" : r.rank === 1 ? "勝った！" : `${r.rank}位`; list.replaceChildren(resultTable(n)); const hint = r?.dq ? "司会者が反則にしたので、この戦いは0点で、一番下の順位になりました。次の戦いには、いつも通り出られます。" : advice(r, n.me.used); tip.replaceChildren(h("b", {}, r?.dq ? "反則とは" : "次に試すなら"), hint ?? ""); tip.hidden = !hint; coach = r && !r.dq ? hint : null; guess.replaceChildren(guessBox(n, sendGuess) ?? ""); };
+      return (n) => { const r = n.match.rows.find((x) => x.id === n.me.id); title.className = r?.rank === 1 && !r.dq ? "won" : ""; title.textContent = !r ? `${n.match.label} の結果` : r.dq ? "反則" : r.rank === 1 ? "勝った！" : `${r.rank}位`; list.replaceChildren(resultTable(n)); const hint = r?.dq ? "司会者が反則にしたので、この戦いは0点で、一番下の順位になりました。次の戦いには、いつも通り出られます。" : advice(r, n.me.used); tip.replaceChildren(h("b", {}, r?.dq ? "反則とは" : "次に試すなら"), hint ?? ""); tip.hidden = !hint; coach = r && !r.dq ? hint : null; guess.replaceChildren(callNews(n) ?? "", guessBox(n, sendGuess) ?? ""); };
     },
     edit(main, v) {
       const mine = v.edit.who.includes(v.me.id); main.append(h("div", { class: "editbar" }, h("span", {}, mine ? "作戦を直せます。残り" : "作戦の修正中。残り"), countdown(v.edit.until, api.now), h("span", {}, "秒"), mine && h("small", {}, "保存しなければ、前の作戦のまま出場します")), mine && coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "");

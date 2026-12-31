@@ -32,7 +32,9 @@ function table(rec) {
 }
 // 記録の中の刻み → 始まりからのミリ秒。tickAt の逆
 export const msAt = (rec, t) => { const at = table(rec), k = Math.min(rec.ticks, Math.max(0, Math.floor(t))), f = Math.min(1, Math.max(0, t - k)); return INTRO_MS + at[k] + (k < rec.ticks ? (at[k + 1] - at[k]) * f : 0); };
-export const fightMs = (rec) => msAt(rec, rec.ticks) - INTRO_MS;
+// 最終対決の勝者を予想できる時間（始まりからのミリ秒）。サーバーの受付と、会場・手元の画面が同じものを使う
+export function callTime(rec) { const e = lastDuel(rec); if (!e) return null; const from = Math.ceil(msAt(rec, e.t)); return { from, until: Math.min(from + CALL_MS, Math.floor(msAt(rec, rec.ticks)) - 1000) }; }
+export const fightMs =(rec) => msAt(rec, rec.ticks) - INTRO_MS;
 // 決着から後の区切り。倒れる姿 →（決まり手の見せ直し）→ 勝者の画面
 export const replayMs = (rec) => (rec.show?.replay && finisher(rec) ? REPLAY_MS : 0);
 export const fallenMs = (rec) => INTRO_MS + fightMs(rec) + FALL_MS;

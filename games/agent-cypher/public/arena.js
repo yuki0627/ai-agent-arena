@@ -8,7 +8,7 @@ import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
 import { giftOf } from "./shows.js";
-import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
+import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
 const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
@@ -86,11 +86,11 @@ function reader(rec) {
 const LESSON = 3.5 * TICK; // 熱と電力の説明を出しておく時間
 const STILL = { x: 0, up: 0, turn: 0, wide: 1, tall: 1, bend: 0 }; // 動きを減らす設定の時
 // 決め手になった場面だけを、短く見せ直す。blow は story.js の lastBlow。最後の0.5秒はゆっくり
-export function createReplay({ rec, roster, me, blow }) {
+export function createReplay({ rec, roster, me, blow, final = false }) {
   const from = Math.max(0, blow.t - 56), slow = blow.t - 10, to = blow.t + 18; let start = performance.now(); // 倒れ切るまで流す
   const at = (t) => msAt(rec, t) + (Math.max(0, t - rec.ticks) * 1000) / TICK, stop = at(to); // 決着の一撃の後は、記録が無いので時間だけ進める
   const elapsed = () => { const t = from + ((performance.now() - start) * TICK) / 1000; return at(Math.min(to, t < slow ? t : slow + (t - slow) * 0.4)); };
-  const { root, wake } = createArena({ rec, me, elapsed, over: (ms) => ms >= stop - 1, roster: roster.map(({ name, type }) => ({ name, type })), focus: [blow.who, blow.by].filter((i) => i !== null) });
+  const { root, wake } = createArena({ rec, me, elapsed, final, over: (ms) => ms >= stop - 1, roster: roster.map(({ name, type }) => ({ name, type })), focus: [blow.who, blow.by].filter((i) => i !== null) });
   const again = h("button", { type: "button", class: "mini", onclick: () => { start = performance.now(); wake(); } }, "↻ もう一度見る");
   return h("figure", { class: "replay" }, root, h("figcaption", {}, rec.ranking[0].who === me ? "決着の場面" : "倒された場面", again));
 }
@@ -104,7 +104,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
   const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = 0, cue = 0, view = { x: 0, k: 1 }, ended = false;
   roster.forEach((r, i) => posesOf(r.type).forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; wake(); })));
-  const duel = lastDuel(rec), look = final || duel || rec.arena ? LOOKS[rec.arena ?? "cross"] ?? PLAIN : PLAIN; let ground = null; // ground は決勝の競技場の絵。読めない時は、いつもの床で描く
+  const duel = lastDuel(rec), look = final || rec.arena ? LOOKS[rec.arena ?? "cross"] ?? PLAIN : PLAIN; let ground = null; // ground は決勝の競技場の絵。読めない時は、いつもの床で描く
   load("floor").then((f) => { floor = f; wake(); }); if (look.art) load(look.art).then((f) => { ground = f; wake(); });
 
   const track = soundTrack(rec, roster), label = (i) => (i === me ? "あなた" : roster[i].name), myEnd = focus ? null : outs.find((e) => e.who === me); // 色は毎回変わるので、自分の機体は「あなた」と出す
@@ -123,7 +123,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
   const phrase = h("div", { class: "phrase", "aria-live": "polite" }), again = h("div", { class: "again" }, h("span", { class: "tag" }, "決まり手をもう一度"), h("div", { class: "move" }, h("small", {}, "決まり手"), h("strong", {}, finishName(rec) ?? ""), h("q", {})));
   // 決勝の最終対決の始まり。時間が止まっている間、残った2機を左右から向かい合わせて見せる
-  const poll = h("div", { class: "poll" }), versus = h("div", { class: "versus", "aria-live": "polite" }), faceoff = duel && [h("i", { class: "shade" }), duel.bots.map((i, k) => h("div", { class: `half ${k ? "right" : "left"}`, vars: { c: COLORS[i] } }, h("b", {}, label(i)), robot(roster[i].type, COLORS[i], 2), h("small", {}, i === duel.who && duel.amount ? `HP +${duel.amount} 回復` : ""))), h("div", { class: "call" }, h("strong", {}, "最終対決"), h("span", {}, `HPの差は半分に。攻撃は${RULE.LAST_ATTACK}倍！`))];
+  const poll = h("div", { class: "poll" }), versus = h("div", { class: "versus", "aria-live": "polite" }), faceoff = duel && [h("i", { class: "shade" }), duel.bots.map((i, k) => h("div", { class: `half ${k ? "right" : "left"}`, vars: { c: COLORS[i] } }, h("b", {}, label(i)), robot(roster[i].type, COLORS[i], 2))), h("div", { class: "call" }, h("strong", {}, "最終対決"), h("span", {}, `どちらもHP${RULE.LAST_HEAL}回復。攻撃は${RULE.LAST_ATTACK}倍！`))];
   const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, versus, stage && poll, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
   if (look.art) { root.dataset.look = look.art; root.style.setProperty("--look", `url("${art(look.art)}")`); }
@@ -389,15 +389,12 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
  x.globalAlpha = clamp(alpha, 0, 1); x.translate(a, b); x.rotate(turn); if (rim) { const z = Math.max(15, size); x.font = `${z}px ${SHOUT}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round"; for (const [w, col] of [[0.62, INK], [0.48, rim]]) { x.lineWidth = z * w; x.strokeStyle = col; x.strokeText(s, 0, 0); } } text(s, 0, 0, Math.max(15, size), c, "", SHOUT); x.restore(); }
 
   /* ---------- 文字の表示と音 ---------- */
+  let told = []; // 最後に届いた、最終対決の予想の数
   let shown = {}; const put = (key, value, run) => { if (shown[key] !== value) { shown[key] = value; run(value); } };
   function hud(t, state) {
     const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
     put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
     put("zone", duel && t >= duel.t ? 5 : now < 4 ? 0 : now < rule.ZONE_START - 5 ? 4 : now < rule.ZONE_START ? 1 : now < rule.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", "", `最終対決 攻撃${RULE.LAST_ATTACK}倍`][v]; zoneNote.classList.toggle("warn", [1, 2, 5].includes(v)); });
-    if (duel && !focus) {
-      put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
-      put("poll", t >= duel.t && t < rec.ticks, (v) => poll.classList.toggle("on", v));
-    }
     if (!focus) put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= rule.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
     state.forEach((b, i) => {
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;
@@ -437,6 +434,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const ms = elapsed(), end = INTRO_MS + fightMs(rec), t = tickAt(rec, ms), done = ms >= winMs(rec), after = quiet ? 0 : clamp(ms - end - (focus ? 0 : 250), 0, FALL_MS) * TICK / 1000, back = ms - fallenMs(rec);
     replaying = !focus && !done && replayMs(rec) > 0 && back >= 0; // 見せ直しの間も、HPや知らせの表示は、決着した時のままにする
     if (W > 2) { if (replaying) draw(replayTick(rec, back), ms); else hud(t, draw(t + after, ms)); }
+    if (duel && !focus) { // 見せ直しの間に戻ってきた画面でも消えるよう、hud とは別に、毎回決める
+      put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
+      put("poll", t < duel.t || t >= rec.ticks ? "" : ms < callTime(rec).until ? " on open" : " on", (v) => { poll.className = `poll${v}`; votes(...told); }); // 選べる間だけ、呼びかけを出す
+    }
     put("again", replaying ? (replayHit(back) ? 2 : 1) : 0, (v) => { again.className = `again${v ? " on" : ""}${v === 2 ? " hit" : ""}`; });
     if (focus) { if (root.isConnected) return void (over(ms) ? (asleep = true) : requestAnimationFrame(frame)); alive = false; return watch.disconnect(); } // 見せ終わったら、描くのも休む
     opening(ms); noises(prev, ms, view); prev = ms; closing(done);
@@ -473,9 +474,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     card.classList.remove("roar"); void card.offsetWidth; card.classList.add("roar"); if (stage) play("reveal"); clearTimeout(c.off); c.off = setTimeout(() => card.classList.remove("roar"), 2500);
   };
   // 最終対決の「どっちが勝つ？」の割れ方。count は、残った2機それぞれを選んだ人数。asking は、選べる人がいるか
-  const votes = (count, asking = false) => {
-    if (!duel) return; const [a, b] = count ?? [0, 0], n = a + b; poll.classList.toggle("some", n > 0); poll.classList.toggle("asking", asking && !n); poll.style.setProperty("--a", n ? a / n : 0.5);
+  function votes(count, asking = false) {
+    if (!duel) return; told = [count, asking]; const [a, b] = count ?? [0, 0], n = a + b; poll.classList.toggle("some", n > 0); poll.classList.toggle("asking", asking && !n); poll.style.setProperty("--a", n ? a / n : 0.5);
     poll.replaceChildren(h("span", {}, n ? "会場の予想" : "スマホで勝者を予想！"), n ? h("div", { class: "split" }, h("b", { vars: { c: COLORS[duel.bots[0]] } }, `${label(duel.bots[0])} ${a}`), h("b", { vars: { c: COLORS[duel.bots[1]] } }, `${b} ${label(duel.bots[1])}`)) : "");
-  };
-  return { root, wake, speak, cheer, votes, duel: duel?.bots ?? null, voices: () => cheers.map((c) => c.n + c.wait), stop() { alive = false; watch.disconnect(); for (const c of cheers) clearInterval(c.pour); } };
+  }
+  return { root, wake, speak, cheer, votes, duel: duel?.bots ?? null, voices: () => cheers.map((c) => c.n + c.wait), stop() { alive = false; watch.disconnect(); clearTimeout(hush); for (const c of cheers) { clearInterval(c.pour); clearTimeout(c.off); } } };
 }

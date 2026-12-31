@@ -25,6 +25,8 @@ t("言葉の一致: よくある書き方", () => {
   same("敵がいなければ中央へ\n敵が近ければ格闘する", ["no_enemy>go_center", "enemy_close>melee"]);
   a.equal(wordRules("敵がいなければ中央へ\n敵がいる間は撃つ").length, 2);
   same("敵が射程内なら止まって\n敵が倒れるまで撃つ", ["in_range>shoot/stop"]);
+  for (const x of ["中くらいの距離", "中距離", "ほどほどの距離"]) same(`敵が${x}ならミサイルを撃つ`, ["in_range>missile"]);
+  same("敵が中距離でないなら近づく", []);
   same("電力が80%以上なら横へダッシュ。電力が足りなければ殴る。HPが1000以下なら逃げる", ["energy_above80>dash_side", "dash_short>melee", "hp_below100>retreat"]);
   same("円の外なら\n戻る\n敵が見えたら撃つ", ["outside_zone>return_zone", "enemy_visible>shoot"]); // 文の途中の改行
 });

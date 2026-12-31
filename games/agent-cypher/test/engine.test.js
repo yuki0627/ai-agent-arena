@@ -27,15 +27,16 @@ t("能力の働き: 攻撃・速度・装甲・索敵・電力が、それぞれ
 t("円: 30秒までは動かず、75秒で止まる", () => {
   a.equal(zoneRadius(0), zoneRadius(30)); a.ok(zoneRadius(31) < zoneRadius(30)); a.ok(zoneRadius(74) > zoneRadius(75)); a.equal(zoneRadius(75), zoneRadius(90)); a.equal(zoneRadius(90), TUNE.zoneTo);
 });
-t("最終対決: 戦場を渡した決勝だけで、残り2機になると1回起き、HPの差が半分になり、熱と電力が戻る。時間の止まる長さも合う", () => {
+t("最終対決: 戦場を渡した決勝だけで、残り2機になると1回起き、どちらも回復し、熱と電力が戻る。時間の止まる長さも合う", () => {
   let seen = 0;
   for (let i = 0; i < 60; i++) {
     const crew = [i, i + 1, i + 2, i + 3].map(practiceBot), arena = Object.keys(ARENAS)[i % 3], r = simulate(crew, i, null, arena), all = r.events.filter((e) => e.type === "last"); a.ok(all.length <= 1);
     a.ok(simulate(crew, i).events.every((e) => e.type !== "last")); const e = lastDuel(r); if (!e) continue; seen++;
-    a.ok(e.t > RULE.ZONE_START * TICK); a.equal(e.bots.length, 2); a.ok(e.bots.includes(e.who) && e.amount >= 0); a.ok(r.events.filter((x) => x.type === "out" && x.t <= e.t).length === 2);
+    a.ok(e.t > RULE.ZONE_START * TICK); a.equal(e.bots.length, 2); a.ok(
+      e.bots.every((k) => { const [now, was] = [r.frames[e.t / 2][k], r.frames[e.t / 2 - 1][k]]; return now[4] > Math.min(99, was[4]) - 15 && now[4] >= RULE.LAST_HEAL && now[5] === 0 && now[6] === 100 && !(now[9] & 2) && now[10] >= 1; }), "止めた瞬間の記録が、回復した後になっている"); a.equal(e.t % 2, 0); a.ok(r.events.filter((x) => x.type === "out" && x.t <= e.t).length === 2);
     const slack = msAt(r, e.t + 1) - msAt(r, e.t); if (e.t < r.ticks) a.ok(Math.abs(slack - DUEL_MS) < 1);
   }
-  a.ok(seen > 50); a.ok(LAST_NOTE.includes(`${RULE.LAST_ATTACK}倍`));
+  a.ok(seen > 50); for (const x of [`${RULE.LAST_ATTACK}倍`, `HPが${RULE.LAST_HEAL}回復`]) a.ok(LAST_NOTE.includes(x));
 });
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
   for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }

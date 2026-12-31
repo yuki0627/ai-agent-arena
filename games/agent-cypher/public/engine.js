@@ -7,7 +7,9 @@ export const TICK = 20; // 1秒の刻み
 export const RULE = {
   SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
   MISSILES: 3, HIDE_SECONDS: 10, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
-  LAST_ATTACK: 1.5, // 決勝だけの「最終対決」。円が縮み始めた後に残り2機になると始まる。HPの差が半分になり（少ない方が回復する）、どちらも熱が0・電力が満タンに戻り、ミサイルが1発は撃て、攻撃の威力がこの倍になる
+  // 決勝だけの「最終対決」。円が縮み始めた後に残り2機になると始まる。どちらもHPが LAST_HEAL 回復し（100まで）、熱が0・電力が満タンに戻り、ミサイルが1発は撃て、攻撃の威力が LAST_ATTACK 倍になる
+  //   少ない方だけを回復させると、離れて戦いHPを残すチーターが、決勝でほとんど勝てなくなった（22%→11%）。30回復させて攻撃を1.25倍にすると、10戦に1戦は34秒を超えて間延びした
+  LAST_HEAL: 20, LAST_ATTACK: 1.5,
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
@@ -430,12 +432,10 @@ function run(fighters, seed, gift, arena) {
       const from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.KILL_HEAL * 100); if (b.hp > from) add("spoil", { who: b.i, amount: Math.round((b.hp - from) / 100) });
     }
     // 8. 決勝の最終対決。最後の撃破を見せる間を置いてから始める。円が縮む前に2機になっていたら、縮み始めるまで待つ
-    if (arena && left === 2 && lastAt === Infinity) lastAt = Math.max(now + TICK, s.rule.ZONE_START * TICK + TICK);
+    if (arena && left === 2 && lastAt === Infinity) { lastAt = Math.max(now + TICK, s.rule.ZONE_START * TICK + TICK); lastAt += lastAt % 2; } // 様子を残すのは偶数の刻みだけ。そこに合わせ、時間を止めている間に、回復した後の数字が見えるようにする
     if (now === lastAt && left === 2) {
-      boost = RULE.LAST_ATTACK; for (const b of alive()) Object.assign(b, { heat: 0, jam: 0, energy: b.d.energy, ammo: Math.max(1, b.ammo) });
-      // HPが大きく離れたままだと、始まる前から勝ちが見えてしまう。少ない方は、差の半分だけ回復する。多い方の有利は残る
-      const [low, high] = alive().sort((p, q) => p.hp - q.hp), gain = Math.floor((high.hp - low.hp) / 2); low.hp += gain;
-      add("last", { bots: alive().map((b) => b.i), who: low.i, amount: Math.round(gain / 100) });
+      boost = RULE.LAST_ATTACK; for (const b of alive()) Object.assign(b, { hp: Math.min(RULE.HP * 100, b.hp + RULE.LAST_HEAL * 100), heat: 0, jam: 0, energy: b.d.energy, ammo: Math.max(1, b.ammo) });
+      add("last", { bots: alive().map((b) => b.i) });
     }
     if (now % 2 === 0 || left <= 1) snap();
     if (left <= 1) break;

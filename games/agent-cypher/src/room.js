@@ -5,7 +5,7 @@ import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
 import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
-import { CALL_MS, REPLAY_MS, lastDuel, msAt, showMs } from "../public/timeline.js";
+import { REPLAY_MS, callTime, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, settled, shuffle, stageMatches, totals } from "./cup.js";
@@ -291,8 +291,8 @@ export class AgentCypherRoom extends DurableObject {
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));
     this.ctx.storage.sql.exec("DELETE FROM record WHERE CAST(id AS INTEGER) <= ?", m.no - 20);
     r.startsAt = Date.now() + LEAD_MS;
-    const last = r.cup && lastDuel(rec), from = last && r.startsAt + Math.ceil(msAt(rec, last.t)); m.calls = {}; // 再試合では、予想もやり直す
-    m.duel = last ? { bots: last.bots.map((i) => m.players[i]), from, until: Math.min(from + CALL_MS, r.startsAt + Math.floor(msAt(rec, rec.ticks)) - 1000) } : null;
+    const time = r.cup && callTime(rec); m.calls = {}; // 再試合では、予想もやり直す
+    m.duel = time ? { bots: lastDuel(rec).bots.map((i) => m.players[i]), from: r.startsAt + time.from, until: r.startsAt + time.until } : null;
     const cues = battleCues(rec, m.no, this.voices(m)), next = r.cup?.matches[r.cup.at + 1];
     const words = on.words ? wordCues(rec, m.players.map((id, i) => ({ open: !byId.get(id).bot && byId.get(id).live === true, rules: m.rules[i] }))) : [];
     this.openCheer(rec); this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);

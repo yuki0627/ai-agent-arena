@@ -41,7 +41,7 @@ export function enterStage(root, room, token) {
     sounds.scene(v); document.body.dataset.phase = v.phase;
     if (v.crowd?.key && !board) { board = crowdBoard({ game: "agent-cypher", room, key: v.crowd.key, oncheer: (c) => { const at = `${api.view.phase}|${api.view.step}`; if (arena && !turning) cheerOn(api.view, c); else if (api.view.phase === "battle") held.push({ at, c }); } }); document.querySelector(".desk .audience")?.append(board.seats); } // 観客席の鍵は、受付を締め切った後に届く
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
-    key = k; if (arena) { const all = arena.voices(), n = Math.max(...all); loudest = n && v.match ? { no: v.match.no, id: v.match.players[all.indexOf(n)], n } : null; } // 声援の数は、この画面だけが数えている
+    key = k; if (arena) { const all = arena.voices(), n = Math.max(...all); loudest = n && v.match ? { no: v.match.no, ids: v.match.players.filter((_, i) => all[i] === n), n } : null; } // 声援は、この画面に届いた分を数えている
     arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
