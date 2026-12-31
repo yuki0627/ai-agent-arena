@@ -131,7 +131,13 @@ t("壁に隠れていられるのは、1戦で合計15秒まで。その後は�
 t("敵を倒した機体は、HPが40まで回復する。最後の1機を決めた一撃では回復しない", () => {
   let seen = 0;
   for (let s = 0; s < 30; s++) {
-    const r = simulate([s, s + 1, s + 2, s + 4].map(practiceBot), 300 + s), outs = r.events.filter((e) => e.type === "out"), live = (at) => 4 - outs.filter((e) => e.t <= at).length;
+    const r = simulate([s, s + 1, s + 2, s + 4].map(practiceBot), 300 + s);
+    // 倒した機体は、その刻みに生き残っていれば必ず回復する。足りない分だけ（上限100まで）
+    for (const o of r.events) if (o.type === "out" && o.by !== null) {
+      const gone = r.events.filter((e) => e.type === "out" && e.t <= o.t), mate = gone.some((e) => e.who === o.by), got = r.events.filter((e) => e.type === "spoil" && e.t === o.t && e.who === o.by).reduce((n, e) => n + e.amount, 0), k = Math.ceil(o.t / 2), after = r.frames[k]?.[o.by]?.[4];
+      if (mate || gone.length >= 3) a.equal(got, 0); else if (got < RULE.KILL_HEAL && after !== undefined) a.ok(after >= 80, `種${s} ${o.t} ${got} ${after}`);
+    }
+    const outs = r.events.filter((e) => e.type === "out"), live = (at) => 4 - outs.filter((e) => e.t <= at).length;
     for (const e of r.events) if (e.type === "spoil") { seen++; a.ok(e.amount > 0 && e.amount <= RULE.KILL_HEAL * outs.filter((o) => o.t === e.t && o.by === e.who).length); a.ok(live(e.t) > 1); }
   }
   a.ok(seen > 20);

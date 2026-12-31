@@ -260,7 +260,10 @@ export class AgentCypherRoom extends DurableObject {
   async closeGift() {
     const r = this.room, { step, match: m } = r; if (m.gift !== undefined) { this.seat((crowd) => crowd.clear(m.poll)); return this.fight(); }
     r.nextAt = Date.now() + 5000; this.save(); await this.schedule(); // 待っている間に止まっても、5秒後にやり直す
-    const votes = (await this.crowd.close(m.poll))?.people ?? []; // みんなの答えは、観客席では見せない。数えない人の票も混ざるため if (this.room !== r || r.step !== step || m.gift !== undefined) return;
+    // みんなの答えは、観客席では見せない。数えない人の票も混ざるため
+    const votes = (await this.crowd.close(m.poll))?.people ?? [];
+    // 待っている間に、司会者の締め切りや、やり直しの予約が先に済んでいたら、何もしない。同じ戦いを2回始めないため
+    if (this.room !== r || r.match !== m || r.step !== step || m.gift !== undefined) return;
     // 会場のQRコードからは、だれでも、何台でも入れる。出場者が別の端末で選べないよう、大会に登録した、出番でない人の票だけを数える
     const counts = {}; for (const { who, pick } of votes) if (r.players.some((p) => p.id === who) && !m.players.includes(who)) counts[pick] = (counts[pick] ?? 0) + 1;
     const most = Math.max(0, ...Object.values(counts)), top = Object.keys(counts).filter((k) => counts[k] === most);
@@ -430,7 +433,9 @@ export class AgentCypherRoom extends DurableObject {
     if (who.role === "join" || !/^\d+$/.test(no_ ?? "")) throw no(404, "no_record", "その記録は見つかりません");
     const row = this.ctx.storage.sql.exec("SELECT data FROM record WHERE id = ?", no_).toArray()[0];
     if (!row || Number(no_) > r.battles) throw no(404, "no_record", "その記録は見つかりません");
-    return new Response(row.data, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    // 前の作りで保存した記録には、順位点が入っている。表彰まで伏せる物なので、返す時に外す
+    const data = !row.data.includes('"points"') ? row.data : JSON.stringify({ ...JSON.parse(row.data), ranking: JSON.parse(row.data).ranking.map(({ points, ...x }) => x) });
+    return new Response(data, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   // トークンは URL に載せず、つないだ後の最初のメッセージで受け取る
   connect() {

@@ -25,6 +25,7 @@ export const CONDITIONS = {
   missile_left: { label: () => "ミサイルが残っている" },
   under_fire: { label: () => "攻撃を受けた直後" },
   incoming: { label: () => "弾が飛んできている" },
+  zone_shrinks: { label: () => "円が縮み始めた後" },
   time_after: { value: [1, 89, 30], label: (v) => `開始${v}秒より後` },
   time_before: { value: [1, 90, 30], label: (v) => `開始${v}秒まで` },
   alive_at_most: { value: [2, 4, 2], label: (v) => `残り${v}機以下` },
@@ -105,6 +106,7 @@ const COND_WORDS = [
   [/(?:敵|相手)が弱っ(?:たら|てきたら|てたら|ていたら|てい?る(?:なら|時|とき))/, () => ({ kind: "enemy_hp_below", value: 40 })],
   [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以下|未満|より低|を切|を下回)/i, (m) => ({ kind: "hp_below", value: +m[1] })],
   [/(?:HP|体力)[^、。]*?(?<!\d)(\d+)[^、。\d]*?(?:以上|より高|あれば|ある)/i, (m) => ({ kind: "hp_above", value: +m[1] })],
+  [/(?:HP|体力)が?(?:半分|半分くらい)(?:以上|より(?:多|高|上)|(?:は|も)?(?:ある|あれ|あった|残って))[^、。]*?(?:なら|たら|ら|ば|うち|とき|時|間)(?:は|に)?/i, () => ({ kind: "hp_above", value: 50 })],
   [/(?:HP|体力)が(?:減|少な|低|やば|危な|ピンチ|半分)[^、。]*?(?:たら|れば|とき|時|なら|ときは|時は|と、|けれ)/i, (m) => ({ kind: "hp_below", value: /半分/.test(m[0]) ? 50 : 40 })],
   [/(?:HP|体力)が(?:高|多|十分|満タン)[^、。]*/i, () => ({ kind: "hp_above", value: 60 })],
   [/ピンチ(?:なら|になったら|の時|のとき)?|(?:やば|ヤバ|危な|あぶな)[^、。]*?(?:たら|れば|とき|時|なら)|(?:死に|負け|やられ)そう[^、。]*?(?:たら|れば|とき|時|なら)/, () => ({ kind: "hp_below", value: 35 })],
@@ -126,7 +128,7 @@ const COND_WORDS = [
   [/(?:敵が|相手が)?(?:残り|のこり)(\d)(?:機|体|人)/, (m) => ({ kind: "alive_at_most", value: +m[1] })],
   [/(?:一騎打ち|1対1|タイマン)(?:に?なったら|なら|の時|のとき)?/, () => ({ kind: "alive_at_most", value: 2 })],
   [/(?<!(?:敵|相手)(?:が|の))元気(?:な(?:うち|間|とき|時|ら)|だったら)(?:は|に|なら)?/, () => ({ kind: "hp_above", value: 60 })],
-  [/(?:円|エリア|サークル|安全地帯)が(?:狭|せま|小さ|縮)[^、。]{0,8}?(?:たら|れば|とき|時|なら|と、)/, () => ({ kind: "time_after", value: 30 })], // 円が縮み始めるのは30秒
+  [/(?:円|エリア|サークル|安全地帯)が(?:狭|せま|小さ|縮)[^、。]{0,8}?(?:たら|れば|とき|時|なら|と、)/, () => ({ kind: "zone_shrinks" })], // 縮み始める時刻は、差し入れで変わる
   [/(?:攻撃を受け|攻撃され|撃たれ|殴られ|攻められ|狙われ|ボコられ|ダメージを受け|被弾し)(?:たら|れば|た時|たとき|ると|た)|(?:撃って|殴って|攻撃して|攻めて)きたら/, () => ({ kind: "under_fire" })],
   [/(?:弾|ミサイル|攻撃)が(?:飛んで|来|き|迫)[^、。]*?(?:たら|れば|とき|時|なら|と)/, () => ({ kind: "incoming" })],
   [new RegExp(`${FOE}が(?:見え(?:てい?)?な|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" }), true],
@@ -189,6 +191,7 @@ function readClause(clause, prev) {
     for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
   }
   if (!when.length && UNKNOWN_COND.test(rest)) return null; // 条件が分からないまま「いつでも」にすると、書いた人の考えと逆に動く
+  const has = (k) => when.some((c) => c.kind === k); if (has("no_enemy") && SEES.some(has) || (has("enemy_close") && has("enemy_far"))) return null; // 両方は同時に起きない
   const rule = { when: when.length ? when : [{ kind: "always" }], do: action, source: clause };
   if (/離れ(?:ながら|つつ)|下がりながら|逃げながら|引き撃ち/.test(clause)) { rule.move = "away"; if (["retreat", "dash_away"].includes(action)) rule.do = "shoot"; }
   else if (/近づきながら|詰めながら/.test(clause)) { rule.move = "close"; if (action === "approach") rule.do = "shoot"; }
@@ -202,7 +205,7 @@ function readClause(clause, prev) {
 
 // 「勝てそうな時だけ」のように、条件らしいのに読み取れなかった所。「始まったら」「できれば」は、条件がないのと同じに扱う
 const UNKNOWN_COND = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)(?!な)|(?<!でき|なけ)れば|なら(?!ば?ない)|そうな(?:時|とき)|(?:い|る|た|な|の)(?:時|とき|うち)(?:は|に|だけ|、|$)/;
-const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降|(?:やつ|奴|うち)は|(?:遠く|近く|目の前|そば)の(?:敵|相手)は)/;
+const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降|(?:やつ|奴|うち)は|(?:(?:遠く|近く|目の前|そば)の|近い|遠い|離れた|弱った)(?:敵|相手)(?:は|には))/;
 // 改行は文の終わりとして扱う。ただし「円の外なら（改行）戻る」「止まって（改行）撃つ」のように、続きがある所では次の行へつなぐ
 const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
 function* sentences(text) {

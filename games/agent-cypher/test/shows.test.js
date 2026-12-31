@@ -120,6 +120,27 @@ t("差し入れ: 締め切りの途中で部屋が止まっても、次の予約
   await r.run("start", host); await settled(r); const { obj, ctx } = r.entry; mock.timers.tick(10000); let free; const hold = new Promise((done) => { free = done; }), close = desk().obj.close.bind(desk().obj); desk().obj.close = async (...x) => { await hold; return close(...x); };
   ctx.alarmAt = null; const run = obj.alarm(); await new Promise((done) => setImmediate(done)); a.equal(ctx.alarmAt, Date.now() + 5000); free(); await run; a.ok(s);
 }));
+t("差し入れ: 自動の締め切りの返事が遅れても、司会者が先に締め切った戦いを、もう一度始めない", () => party(async ({ r, host, desk }) => {
+  await r.run("start", host); await settled(r); const { obj } = r.entry; mock.timers.tick(10000); let free, first = true; const hold = new Promise((done) => { free = done; }), close = desk().obj.close.bind(desk().obj);
+  desk().obj.close = async (...x) => { if (first) { first = false; await hold; } return close(...x); };
+  const late = obj.alarm(); await new Promise((done) => setImmediate(done)); await r.run("skip", host); const was = await r.view(host); a.equal(was.phase, "battle"); free(); await late;
+  const v = await r.view(host); a.equal(v.step, was.step); a.equal(v.match.no, was.match.no); a.equal(v.match.startsAt, was.match.startsAt);
+}));
+t("作戦の言葉: 前の作りの同意しかない人の画面では、同意の欄は空。今の欄で選んだ時だけ、戦闘中に出る", () => cup(async (r, host) => {
+  const p = await enter(r, "ア", true); a.equal((await r.view(p)).me.consent, true); delete r.entry.obj.room.players[0].live; a.equal((await r.view(p)).me.consent, false); await r.run("start", host);
+}));
+t("作戦の言葉: 撃つ・殴る・ダッシュの文は、本当にその動きが始まるまで出ない", () => {
+  const fire = [{ when: [{ kind: "time_after", value: 6 }], do: "missile", source: "6秒以降ミサイルを撃つ" }, { when: [{ kind: "enemy_close" }], do: "melee", source: "敵が近ければ格闘する" }], stats = { attack: 20, speed: 20, armor: 20, sensor: 20, power: 20 }; let n = 0;
+  for (let s = 0; s < 40; s++) {
+    const rec = simulate([{ stats, rules: fire }, ...[0, 0, 0].map(() => ({ stats, rules: [] }))], s);
+    for (const c of wordCues(rec, [{ open: true, rules: fire }, ...[0, 0, 0].map(() => ({ open: false, rules: [] }))])) if (!c.words.final && c.words.text.includes("ミサイル")) { n++; a.ok(rec.events.some((e) => e.type === "shot" && e.shot.by === 0 && e.shot.kind === "missile" && e.t <= tickAt(rec, c.at) + 1), `種${s}`); }
+  } a.ok(n > 5, `${n}`);
+});
+t("効いた一行: 割合は、標準の動きも含めた全部のダメージに対するもの。同意していない人・反則の人の分は出ない", () => cup(async (r, host) => {
+  const p = await enter(r, "ア", true); await r.run("start", host); await r.run("next", host); await r.run("start", host); await r.run("skip", host); const { room } = r.entry.obj, m = room.match, i = m.players.indexOf("p1");
+  m.stats[i].damage = 1000; m.dealt[i] = m.dealt[i].map((_, k) => (k ? 0 : 400)); const best = async () => (await r.view(host)).match.rows.find((x) => x.id === "p1").best;
+  a.equal((await best()).share, 40); m.dq = [i]; a.equal(await best(), undefined); m.dq = []; await r.post("consent", p, { consent: false }); a.equal(await best(), undefined);
+}));
 t("差し入れ: 投票なしで始めた戦いは、再試合でも投票しない", () => party(async ({ r, host }) => {
   const { obj } = r.entry, was = obj.askGift; obj.askGift = async () => false; await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); obj.askGift = was;
   await r.run("skip", host); await r.run("redo", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle");

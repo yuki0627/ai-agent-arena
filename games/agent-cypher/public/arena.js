@@ -367,6 +367,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (focus) { if (root.isConnected) return void (over(ms) ? (asleep = true) : requestAnimationFrame(frame)); alive = false; return watch.disconnect(); } // 見せ終わったら、描くのも休む
     opening(ms); noises(prev, ms, view); prev = ms; closing(done);
     if (done && !ended) { ended = true; onEnd?.(); }
+    if (done && ms > winMs(rec) + 1000) return void (asleep = true); // 勝者の画面が出た後は動かないので、描くのを休む
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(() => { size(); prev = elapsed() < 1500 ? -1 : elapsed(); frame(); });

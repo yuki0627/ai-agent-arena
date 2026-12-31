@@ -122,7 +122,7 @@ function look(s, b) {
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
-    t, tick: s.tick, r, zone: zoneRadius(t, s.rule), foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
+    t, tick: s.tick, r, zone: zoneRadius(t, s.rule), shrinks: t >= (s.rule ?? RULE).ZONE_START, foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
     hp: Math.ceil(b.hp / 100), energy: (b.energy / b.d.energy) * 100, hurt: s.tick - b.hurtAt <= TICK,
   };
 }
@@ -144,6 +144,7 @@ const TEST = {
   overheated: (b) => b.jam > 0,
   missile_left: (b) => b.ammo > 0,
   under_fire: (b, v) => v.hurt, incoming: (b, v) => v.incoming,
+  zone_shrinks: (b, v) => v.shrinks,
   time_after: (b, v, n) => v.t > n, time_before: (b, v, n) => v.t <= n,
   alive_at_most: (b, v, n) => v.alive <= n,
 };
