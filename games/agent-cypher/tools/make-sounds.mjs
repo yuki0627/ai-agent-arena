@@ -75,7 +75,10 @@ log.textContent += "\\nできました"; document.title = "done"; fetch("/done",
 </script>`;
 
 const server = http.createServer(async (req, res) => {
-  const url = decodeURIComponent(req.url), send = (type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
+  // ほかのページから書き込まれないよう、この道具のページからの依頼だけを受ける
+  const mine = `127.0.0.1:${PORT}`, writes = /^\/(save\/|done)/.test(req.url);
+  if (req.headers.host !== mine || (writes && (req.method !== "POST" || req.headers.origin !== `http://${mine}`))) { res.writeHead(403); return res.end(); }
+  const url = decodeURIComponent(req.url), send =(type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
   const seconds = JSON.parse(fs.readFileSync(path.join(HERE, "../sfx.json"), "utf8"));
   if (url === "/") return send("text/html", page);
   if (url === "/synth.js") return send("text/javascript", fs.readFileSync(path.join(HERE, "synth.js")));
@@ -84,7 +87,7 @@ const server = http.createServer(async (req, res) => {
   if (cc0) return send("audio/ogg", fs.readFileSync(path.join(CC0, PACK[cc0[1]], "Audio", `${cc0[2]}.ogg`)));
   const save = url.match(/^\/save\/([a-z0-9-]+)$/);
   if (save && names.includes(save[1])) {
-    const parts = []; for await (const x of req) parts.push(x);
+    const parts = []; let size = 0; for await (const x of req) { if ((size += x.length) > 4e6) return req.destroy(); parts.push(x); }
     const raw = path.join(os.tmpdir(), `cypher-${save[1]}.f32`), file = path.join(OUT, `${save[1]}.mp3`); fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(raw, Buffer.concat(parts));
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "f32le", "-ar", RATE, "-ac", 1, "-i", raw, "-map_metadata", "-1", "-c:a", "libmp3lame", "-sample_fmt", "s16p", "-b:a", "80k", file].map(String)); fs.unlinkSync(raw);
     return send("text/plain", `${Math.round(fs.statSync(file).size / 1024)}KB`);

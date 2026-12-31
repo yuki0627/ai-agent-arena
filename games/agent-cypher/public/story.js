@@ -2,7 +2,10 @@
 //   言うのは、記録にそのまま残っていることだけ（だれが、何で、いつ、どの行の時に）。推測はしない。
 import { TICK } from "./engine.js";
 
-const WAY = { gun: "射撃", melee: "格闘", missile: "ミサイル" }, LAST = 3 * TICK; // 倒れる前の何刻みを見るか
+// 見せ直す場面。負けたなら自分が倒れた時、勝ったなら最後の1機が倒れた時。時間切れまで残ったなら、ない
+export const lastBlow = (rec, me) => { const outs = rec.events.filter((e) => e.type === "out"); return outs.find((e) => e.who === me) ?? outs.find((e) => e.t === rec.ticks && e.by === me) ?? null; };
+
+const WAY ={ gun: "射撃", melee: "格闘", missile: "ミサイル" }, LAST = 3 * TICK; // 倒れる前の何刻みを見るか
 
 // rec: 対戦の記録、me: 自分の番号、names: 4機の名前、rules: 自分の作戦の文（行ごと）
 export function howItWent(rec, me, names, rules) {

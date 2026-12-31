@@ -85,5 +85,7 @@ export function createEditor({ api, me, locked }) {
     h("div", { class: "actions" }, status, h("div", { class: "row" }, readBtn, tryBtn, saveBtn)),
   ];
   paint();
-  return Object.assign(h("div", { class: "editor" }, body), { ready: async () => same() || save() });
+  // 直したい行の文を選んだ状態にして、その場所を見せる
+  const point = (source) => { const at = text.value.normalize("NFKC").length === text.value.length ? text.value.normalize("NFKC").indexOf(source.normalize("NFKC")) : text.value.indexOf(source); requestAnimationFrame(() => { text.scrollIntoView({ block: "center" }); text.focus({ preventScroll: true }); if (at >= 0) text.setSelectionRange(at, at + source.length); }); };
+  return Object.assign(h("div", { class: "editor" }, body), { ready: async () => same() || save(), point });
 }
