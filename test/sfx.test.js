@@ -34,14 +34,14 @@ async function stage({ list = LIST, web = true, saved, audience = true, missing 
 
 t("画面: 押されるまでは鳴らず、その後は mp3 を、なければ合成音を鳴らす。知らない名前と連打は鳴らさない", async () => {
   const s = await stage(); a.equal(s.sfx.play("boom"), false); a.deepEqual(s.asked, ["/games/x/sfx/sounds.json"], "押されるまで mp3 を取りに行かない"); await s.touch(); a.deepEqual(s.asked.slice(1), ["/games/x/sfx/boom.mp3"]);
-  a.equal(s.sfx.play("boom"), true); a.equal(s.sfx.play("boom"), false, "連打"); a.deepEqual(s.heard, ["mp3"]); a.equal(s.sfx.play("tap"), true); a.ok(s.heard.includes("synth")); for (const x of ["nope", "constructor", undefined]) a.equal(s.sfx.play(x), false);
-  s.heard.length = 0; s.sfx.stop(); a.deepEqual(s.heard, ["cut", "cut"]);
+  a.equal(s.sfx.play("boom"), true); a.equal(s.sfx.play("boom"), false, "連打"); a.deepEqual(s.heard, ["mp3"]); a.equal(s.sfx.play("tap"), true); a.equal(s.sfx.play("tap", { delay: 0.2 }), true, "ずらして鳴らす音は、連打に数えない"); a.ok(s.heard.includes("synth")); for (const x of ["nope", "constructor", undefined]) a.equal(s.sfx.play(x), false);
+  s.heard.length = 0; s.sfx.stop(); a.deepEqual(s.heard, ["cut", "cut", "cut"]);
 });
 t("画面: 声の間だけ音量を下げる", async () => {
   const s = await stage(); await s.touch(); a.equal(s.duck(), 1); const tell = (speaking) => s.window.dispatchEvent(new s.window.CustomEvent("arena-voice", { detail: { speaking } })); tell(true); a.ok(s.duck() < 0.5); tell(false); a.equal(s.duck(), 1);
 });
 t("画面: 最初から鳴るのは会場の画面だけ。切った設定は次も残る。一覧や Web Audio がなくても壊れない", async () => {
-  const p = await stage({ audience: false }); await p.touch(); a.equal(p.sfx.play("boom"), false); await p.press(); a.deepEqual(p.heard, ["mp3"], "入れたら、すぐ1つ鳴る"); await p.press(); a.equal(p.sfx.play("tap"), false);
+  const p = await stage({ audience: false }); await p.touch(); a.equal(p.sfx.chosen(), false); a.equal(p.sfx.play("boom"), false); await p.press(); a.deepEqual(p.heard, ["mp3"], "入れたら、すぐ1つ鳴る"); await p.press(); a.equal(p.sfx.play("tap"), false); a.equal(p.sfx.chosen(), true);
   const off = await stage({ saved: '{"on":false}' }); await off.touch(); a.equal(off.sfx.play("boom"), false);
   for (const x of [{ web: false }, { missing: true }]) { const s = await stage(x); await s.touch(); a.equal(s.sfx.play("boom"), false); s.sfx.stop(); }
 });
@@ -62,5 +62,7 @@ t("作る: ない音と、文を変えた音だけを作る。失敗したら止
   await a.rejects(make(plan(dir), "test-key-not-real"), (e) => /two.*401 missing_permissions/.test(e.message) && !e.message.includes("not-real")); a.deepEqual(names(), ["two"], "できた分は残る"); a.deepEqual(calls[0], { text: "a", duration_seconds: 0.5, prompt_influence: 0.5, model_id: "eleven_text_to_sound_v3" });
   a.deepEqual(manifest(dir), { one: { synth: "hit", file: "one.mp3" }, two: { synth: "hit" } }); fail = false; await make(plan(dir), "test-key-not-real"); a.deepEqual(names(), []); write({ one: sound("a"), two: sound("c") }); a.deepEqual(names(), ["two"]); a.deepEqual(names("one"), ["one"]);
   a.ok(!JSON.stringify(said.mock.calls.map((c) => c.arguments)).includes("not-real"));
+  write({ one: { ...sound("z"), name: "../../evil" } }); a.deepEqual(names(), ["one"], "保存先は、検査した名前だけで決まる");
+  mock.method(globalThis, "fetch", async () => { throw new TypeError("Headers.append: test-key-not-real is invalid"); }); await a.rejects(make(plan(dir), "test-key-not-real"), (e) => !`${e.message}${e.stack}${e.cause}`.includes("not-real"));
   for (const bad of [{ "A b": sound("a") }, { x: { ...sound("a"), synth: "nope" } }, { x: { ...sound("a"), seconds: 9 } }, { x: sound("") }]) { write(bad); a.throws(() => readSounds(dir)); }
 });

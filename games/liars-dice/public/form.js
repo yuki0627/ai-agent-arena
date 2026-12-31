@@ -33,7 +33,13 @@ export function fighterForm(side, agent, { title, secret = false, onchange = () 
   name.addEventListener("input", () => edit({ name: name.value }));
   intro.addEventListener("input", () => edit({ intro: intro.value }));
   plan.addEventListener("input", () => edit({ strategy: plan.value }));
-  const kinds = choices("だれが戦う？", ["ai", "human", "program"].map((k) => [k, KIND[k]]), now.kind, (kind) => edit({ kind }));
+  // 人が戦うのに、AI の見本の名前のままにしない。AI に戻したら、作戦の見本の名前に戻す
+  const guest = side === "blue" ? "プレイヤーA" : "プレイヤーB";
+  function rename(kind) {
+    const preset = PRESETS.find((p) => (kind === "ai" ? now.name === guest && p.strategy === now.strategy : p.name === now.name)), next = kind === "ai" ? preset?.name : kind === "human" && preset ? guest : null;
+    return next ? { name: (name.value = next) } : {};
+  }
+  const kinds = choices("だれが戦う？", ["ai", "human", "program"].map((k) => [k, KIND[k]]), now.kind, (kind) => edit({ kind, ...rename(kind) }));
   const el = h("section", { class: `fighter ${side}` }, h("h3", {}, title), kinds, h("label", { class: "field" }, h("span", {}, "名前"), name),
     h("label", { class: "field" }, h("span", {}, "キャッチコピー ", h("small", {}, "相手と会場に見えます。空でもOK")), intro), brain, note);
   sync();

@@ -17,7 +17,7 @@ t("宣言・ダウト・判定の文: 数字は読み間違えない書き方で
   s = bid(s, 4, 2, ""); a.deepEqual(currentLines(room(s)), [{ id: "2-1-2", voice: second, text: "4の目が、2個！" }]);
   s = L.play(s, s.turn, { action: "doubt", say: "ウソだね", think: "本音です" }).state; const h = s.history[0];
   const [doubt, why, open, count, verdict, winner, ...rest] = currentLines(room(s)); a.deepEqual(rest, []); a.deepEqual([doubt, why], [{ id: "2-1-doubt", voice: first, text: "ダウト！", tone: "excited" }, { id: "2-1-doubt-say", voice: first, text: "ウソだね" }]); a.deepEqual([open.id, open.voice], ["2-1-open", "host"]); a.match(open.text, /オープン/);
-  a.equal(count.text, h.actual ? `あったのは、${h.actual}個！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！`, tone: "excited" });
+  a.equal(count.text, h.actual ? `あったのは、${h.actual}個！` : "ひとつもない！"); a.equal(verdict.id, "2-1-verdict"); a.equal(/ウソだ/.test(verdict.text), !h.truth); a.deepEqual(winner, { id: "2-1-winner", voice: "host", text: `${sides[h.winner].name}の勝ち！ 優勝に、王手！`, tone: "excited", typed: true });
   s = L.nextRound(s).state; a.deepEqual(currentLines(room(s)), [], "次のラウンドの始まりで、勝者を読む声を止めない");
   a.equal(findLine(room(s), "2-1-1").text, "3の目が、1個！"); for (const id of ["1-1-1", "2-1-9", "2-9-1", "", undefined, "constructor"]) a.equal(findLine(room(s), id), null);
 });
@@ -34,11 +34,20 @@ t("実況: 出目だけが違う試合では、開けるまでの文がまった
   }
   a.equal(seen.size, 6);
 });
+t("名前: 人が自由に付けた名前が入る文だけ、別の上限で数える", () => {
+  const { state } = L.newMatch({ mode: "rounds" }), at = (blue, red) => currentLines({ ...room(state), config: { sides: { blue: { name: blue }, red: { name: red } } } }).map((x) => x.typed); a.deepEqual(at("ハッタリ番長", "プレイヤーB"), [undefined, undefined]); a.deepEqual(at("ハッタリ番長", "じゆうな名前"), [undefined, true]);
+  let s = { ...state, starter: "blue", turn: "blue", dice: { blue: [1, 1, 1], red: [2, 2, 2] } }; s = L.play(bid(s, 1, 3, ""), "red", { action: "doubt", say: "" }).state; const last = (blue, red) => currentLines({ ...room(s), config: { sides: { blue: { name: blue }, red: { name: red } } } }).at(-1).typed; a.deepEqual([last("ハッタリ番長", "じゆう"), last("じゆう", "ハッタリ番長")], [undefined, true], "文に入る名前だけを見る");
+});
+t("勝者の文: あと1回で決まる時は、それも言う。数字が入る文には札を付けない", () => {
+  const win = (mode, dice, face, count) => (s) => { s = { ...s, starter: "blue", turn: "blue", dice }; return L.play(bid(s, face, count, ""), "red", { action: "doubt", say: "" }).state; }, winner = (s) => currentLines(room(s)).at(-1), six = { blue: [1, 1, 1], red: [2, 2, 2] };
+  let s = win("rounds", six, 1, 3)(L.newMatch({ mode: "rounds" }).state); a.equal(winner(s).text, "あおの勝ち！ 優勝に、王手！"); s = win("rounds", six, 6, 3)(L.nextRound(s).state); a.equal(winner(s).text, "あかが、取り返した！ 次で決まる！"); a.equal(winner(win("rounds", six, 1, 3)(L.nextRound(s).state)).text, "優勝は、あお！");
+  s = win("dice", six, 1, 3)(L.newMatch({ mode: "dice" }).state); a.equal(winner(s).text, "あおの勝ち！"); s = win("dice", { blue: [1, 1, 1], red: [2, 2] }, 1, 3)(L.nextRound(s).state); a.deepEqual([winner(s).text, winner(s).tone], ["あおの勝ち！ あかは、残り1個！", undefined]);
+});
 t("100試合: 番号は重ならず、優勝は最後の1回だけ。本音は1文字も入らない", () => {
   for (let i = 0; i < 100; i++) {
     let s = L.newMatch({ mode: i % 2 ? "dice" : "rounds" }).state; const seen = new Map();
     while (s.phase !== "match_over") { s = s.phase === "round_over" ? L.nextRound(s).state : L.play(s, s.turn, { ...programMove(s, s.turn), think: "ほんね" }).state; for (const x of currentLines(room(s))) { a.ok(!seen.has(x.id), x.id); seen.set(x.id, x); a.deepEqual(findLine(room(s), x.id), x); } }
-    const all = [...seen.values()]; a.ok(all.every((x) => !x.text.includes("undefined"))); a.equal(all.filter((x) => x.text.includes("優勝")).length, 1); a.ok(all.at(-1).text.includes("優勝")); a.ok(!JSON.stringify(all).includes("ほんね")); a.ok(all.every((x) => [...x.text].length <= 120));
+    const all = [...seen.values()]; a.ok(all.every((x) => !x.text.includes("undefined"))); a.equal(all.filter((x) => x.text.startsWith("優勝は")).length, 1); a.ok(all.at(-1).text.includes("優勝")); a.ok(!JSON.stringify(all).includes("ほんね")); a.ok(all.every((x) => [...x.text].length <= 120));
   }
 });
 t("人が書いたひとことには、印のない古い試合でも、種別を変えた後でも typed が付く。宣言と、AI のひとことには付かない", () => {

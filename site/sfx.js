@@ -23,7 +23,7 @@ function noise(audio, out, at, { hz, to = hz, length, volume = 0.3 }) {
 }
 const notes = (list, step, extra) => (a, o, t) => list.forEach((from, i) => tone(a, o, t + i * step, { from, length: 0.28, type: "triangle", ...extra }));
 export const SYNTH = {
-  tick: (a, o, t) => tone(a, o, t, { from: 1400, length: 0.05, type: "square", volume: 0.08 }),
+  tick: (a, o, t, rate = 1) => tone(a, o, t, { from: 1400 * rate, length: 0.05, type: "square", volume: 0.08 }),
   click: (a, o, t) => { noise(a, o, t, { hz: 2400, length: 0.05 }); tone(a, o, t, { from: 420, to: 260, length: 0.07, volume: 0.2 }); },
   shake: (a, o, t) => { for (let i = 0; i < 7; i++) noise(a, o, t + i * 0.085, { hz: 1500 + (i % 3) * 700, length: 0.06, volume: 0.4 }); },
   whoosh: (a, o, t) => noise(a, o, t, { hz: 300, to: 3000, length: 0.35, volume: 0.35 }),
@@ -41,7 +41,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 
 // base: 音の置き場所。`${BASE}/sfx/` のように書く。一覧（sounds.json）は、公開ファイルをまとめる時に sfx.json から作られる
 // audience: 会場で映す画面なら true。同じ音があちこちから鳴らないよう、最初から鳴らすのはこの画面だけにする
-// 返り値: el = ボタンと音量、play(名前, { volume, rate, delay }) = 鳴らす（鳴らせたら true。delay は秒）、stop() = 鳴っている音を全部止める
+// 返り値: el = ボタンと音量、turn(true か false) = 入れる・切る、chosen() = この端末で、入れるか切るかを選んだことがあるか、play(名前, { volume, rate, delay }) = 鳴らす（鳴らせたら true。delay は秒）、stop() = 鳴っている音を全部止める
 export function createSfx({ base, audience = false }) {
   const key = `arena-sfx-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.7;
@@ -68,7 +68,7 @@ export function createSfx({ base, audience = false }) {
   }
   for (const type of ["click", "keydown"]) addEventListener(type, () => { if (on && !open()) wake(); });
   addEventListener("pagehide", () => stop());
-  window.addEventListener("arena-voice", (e) => {
+  addEventListener("arena-voice", (e) => {
     speaking = !!e.detail?.speaking;
     duck?.gain.setTargetAtTime(speaking ? DUCK : 1, audio.currentTime, speaking ? 0.04 : 0.15);
   });
@@ -80,24 +80,26 @@ export function createSfx({ base, audience = false }) {
   slider.value = String(Math.round(volume * 100));
   function draw() { button.textContent = on ? "🔔 効果音 ON" : "🔕 効果音 OFF"; button.setAttribute("aria-pressed", String(on)); slider.hidden = !on; }
   const save = () => write(key, { on, volume });
-  button.addEventListener("click", async () => {
-    on = !on; save(); draw();
+  // 押された時に呼ぶ（ブラウザは、押された時にしか音の出口を開けさせない）
+  async function turn(next) {
+    on = next; save(); draw();
     if (!on) return stop();
     await wake(); await loading; play(Object.keys(list)[0]); // 入れたことが、すぐ音で分かるように
-  });
+  }
+  button.addEventListener("click", () => turn(!on));
   slider.addEventListener("input", () => { volume = Math.min(1, Math.max(0, Number(slider.value) / 100)); if (master) master.gain.value = volume; save(); });
   el.append(button, slider);
 
   /* ---------- 鳴らす ---------- */
   function play(name, { volume: loud = 1, rate = 1, delay = 0 } = {}) {
-    const sound = Object.hasOwn(list, name) && list[name], now = performance.now();
-    if (!on || !open() || !sound || now - (last.get(name) ?? -Infinity) < GAP_MS) return false;
+    const sound = Object.hasOwn(list, name) && list[name], now = performance.now() + delay * 1000;
+    if (!on || !open() || !sound || Math.abs(now - (last.get(name) ?? -Infinity)) < GAP_MS) return false;
     last.set(name, now);
     try {
       const out = audio.createGain(), at = audio.currentTime + delay; out.gain.value = loud * (sound.volume ?? 1); out.connect(duck);
       const buffer = buffers.get(name); let length = 2;
       if (buffer) { const s = audio.createBufferSource(); s.buffer = buffer; s.playbackRate.value = rate; s.connect(out); s.start(at); length = buffer.duration / rate; }
-      else (SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at);
+      else (SYNTH[sound.synth] ?? SYNTH.click)(audio, out, at, rate);
       live.add(out); setTimeout(() => { live.delete(out); out.disconnect(); }, (delay + length) * 1000 + 300);
       return true;
     } catch { return false; }
@@ -105,5 +107,5 @@ export function createSfx({ base, audience = false }) {
   function stop() { for (const out of live) out.disconnect(); live.clear(); }
 
   draw();
-  return { el, play, stop };
+  return { el, play, stop, turn, chosen: () => typeof read(key).on === "boolean" };
 }

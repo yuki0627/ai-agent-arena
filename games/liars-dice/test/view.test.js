@@ -87,15 +87,15 @@ t("キャッチコピー: 本人が書いたもの、なければ見本のもの
   const own = at({ name: "自作の名前" }).catch; a.ok(own && own !== p.catch); a.notEqual(at({ name: p.name, kind: "human" }).catch, p.catch);
   a.equal(at({}, "spectator").intro, ""); a.equal(at({ intro: "x" }, "blue").intro, "x"); // 前からある部屋には intro がない。入力欄の値は本人とホストにだけ渡す
 });
-t("観客: 出目・宣言・ひとこと・本音は、いつの場面でも届かない。届くのは名前・勝ち数・予想だけ", () => {
+t("観客: 出目・ひとこと・本音は、いつの場面でも届かない。届くのは名前・勝ち数・予想と、対戦する2人がもう知っている宣言・判定だけ", () => {
   const at = (dice, bid, thought) => JSON.stringify(buildClientView(makeRoom(L.play(game(dice, [4, 5, 6]), "blue", { ...say("blue", ...bid), think: thought }).state), "audience", { votes: { blue: 2, red: 1 } }));
-  a.equal(at([1, 2, 3], [1, 2], "A"), at([6, 6, 6], [2, 5], "B"));
+  a.equal(at([1, 2, 3], [2, 5], "A"), at([6, 6, 6], [2, 5], "B"));
   for (let i = 0; i < 40; i++) {
     let s = L.newMatch({ mode: i % 2 ? "dice" : "rounds" }).state;
     while (s.phase !== "match_over") {
       s = s.phase === "round_over" ? L.nextRound(s).state : L.play(s, s.turn, programMove(s, s.turn)).state;
-      const v = buildClientView(makeRoom(s), "audience", { votes: { blue: 2, red: 1 } }), keys = keysOf(v); for (const k of ["dice", "bids", "history", "think", "say", "strategy", "intro", "turn", "tokens", "game", "stats"]) a.ok(!keys.has(k), k);
-      a.equal(v.votes.open, false); a.equal(v.votes.right, s.phase === "match_over" ? { blue: 2, red: 1 }[s.winner] : null); a.equal(v.result.winner, s.winner);
+      const v = buildClientView(makeRoom(s), "audience", { votes: { blue: 2, red: 1 } }), keys = keysOf(v); for (const k of ["dice", "bids", "history", "think", "say", "strategy", "intro", "tokens", "game", "stats"]) a.ok(!keys.has(k), k);
+      if (s.phase === "bidding") for (const k of ["truth", "actual"]) a.ok(!keys.has(k), k); a.equal(v.votes.open, false); a.equal(v.votes.right, s.phase === "match_over" ? { blue: 2, red: 1 }[s.winner] : null); a.equal(v.result.winner, s.winner);
     }
   }
 });

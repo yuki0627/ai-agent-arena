@@ -88,10 +88,10 @@ t("混雑: 声の準備中（409）と、同時に頼みすぎ（429）は、少
   }
 });
 t("声の準備: 初めての声は1つずつ、いちばん短い文で1回だけ呼ぶ。準備が済むまで、同じ声の文を重ねて頼まない", async () => {
-  quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk(), settle = async () => { for (let i = 0; i < 40; i++) await tick(); };
-  const warm = b.desk.warm(["blue", "blue", "red", "nobody"]), again = b.desk.warm(["blue", "red"]); await settle(); const line = b.say("一"); await settle(); a.equal(calls.length, 1); a.equal(calls[0].body.text, "はい。");
-  gates[0](); await settle(); a.deepEqual(calls.map((c) => c.url.match(/id-\w+/)[0]).sort(), ["id-blue", "id-blue", "id-red"]); gates[1](); gates[2](); await Promise.all([warm, again]); a.ok((await line).audio); a.equal(calls.length, 3);
-  b.restart(); await b.desk.warm(["blue", "red"]); a.equal(calls.length, 3, "再起動しても、準備したことを忘れない"); mock.timers.tick(7 * 3_600_000); const late = b.desk.warm(["blue"]); await settle(); gates[3](); await late; a.equal(calls.length, 4);
+  quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk(), settle = async (n) => { for (const end = performance.now() + 5000; calls.length < n && performance.now() < end;) await tick(); await new Promise((r) => setTimeout(r, 60)); }; // n 回目の呼び出しまで待ち、余分に呼ばないことも見る
+  const warm = b.desk.warm(["blue", "blue", "red", "nobody"]), again = b.desk.warm(["blue", "red"]); await settle(1); const line = b.say("一"); await settle(1); a.equal(calls.length, 1); a.equal(calls[0].body.text, "はい。");
+  gates[0](); await settle(3); a.deepEqual(calls.map((c) => c.url.match(/id-\w+/)[0]).sort(), ["id-blue", "id-blue", "id-red"]); gates[1](); gates[2](); await Promise.all([warm, again]); a.ok((await line).audio); a.equal(calls.length, 3);
+  b.restart(); await b.desk.warm(["blue", "red"]); a.equal(calls.length, 3, "再起動しても、準備したことを忘れない"); mock.timers.tick(7 * 3_600_000); const late = b.desk.warm(["blue"]); await settle(4); gates[3](); await late; a.equal(calls.length, 4);
   a.equal(b.db.prepare("SELECT chars FROM usage WHERE room = 'warm'").get().chars, 9, "準備の分も、1日の文字数に数える");
 });
 t("演技の札: v4 にだけ付け、文字数に数える。英語1語でないものは付けない", async () => {

@@ -1,6 +1,6 @@
 // 読み上げる文。いまの試合の状態だけから組み立てるので、部屋が休止から戻っても同じ id で同じ文になる。
 // tone は演技の札で、声だけに効く（画面の字幕には出さない）。入れるのは、声に出して言ったことと勝ち負けだけ。出目・本音・作戦は入れない（会場の全員に聞こえるため）
-import { HELLO } from "../public/presets.js";
+import { GIVEN_NAMES, HELLO } from "../public/presets.js";
 
 // 宣言は「5の目が、3個！」と、ふつうの数字で書く。青と赤の声で36通りずつ作り、文字起こしで比べて選んだ書き方。
 // 「5が、3個！」やひらがなは、「に」が「み」、「ごが」が「ボガ」に聞こえることがあった。演技の札（tone）も、付けると「さん」が「なん」に聞こえたので、宣言には付けない
@@ -28,6 +28,13 @@ function rising(id, bids, i, total) {
   return i === 3 ? [call(`${id}-call`, "long")] : [];
 }
 
+// ラウンドの勝者の文。あと1回で決まる時は、それも言う。数字が入る文には札を付けない
+function winnerLine(id, { history, opt }, at, name, typed) {
+  const r = history[at], loser = r.winner === "blue" ? "red" : "blue", wins = (s) => history.slice(0, at + 1).filter((x) => x.winner === s).length, line = (text, tone, ...sides) => ({ id, voice: "host", text: `${name(r.winner)}${text}`, ...(tone && { tone }), ...typed(...sides) });
+  if (opt.mode === "dice") return r.dice[loser].length === 2 ? line(`の勝ち！ ${name(loser)}は、残り1個！`, undefined, r.winner, loser) : line("の勝ち！", "excited", r.winner);
+  return wins(loser) ? line("が、取り返した！ 次で決まる！", "excited", r.winner) : line("の勝ち！ 優勝に、王手！", "excited", r.winner);
+}
+
 // 言ったことの文。宣言とひとことは分ける。宣言は36通りしかないので、作った音声を使い回せる。試合が速い時に捨てるのも、ひとことの方になる。
 // 人が書いたひとこと（40字まで）には typed を付ける。部屋はだれでも作れるので、受付が、人の文だけの小さい上限（VOICE_TYPED_LIMIT）で数える。
 // typed の印が付く前に保存された試合もあるので、いまの種別が人の時も付ける
@@ -38,7 +45,8 @@ const spoken = (id, call, x, sides, tone) => [{ id, voice: x.by, text: call, ...
 function scenes({ game: g, matchNo, config }) {
   if (!g) return [];
   const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids, dice: g.dice }] : [])], name = (s) => config.sides[s].name;
-  const start = [call(`${matchNo}-start`, "start"), { id: `${matchNo}-names`, voice: "host", text: `${name("blue")}と、${name("red")}の対決！`, tone: "excited" }];
+  const typed = (...sides) => (sides.every((s) => GIVEN_NAMES.includes(name(s))) ? {} : { typed: true }); // 人が自由に付けた名前が入る文も、別の上限で数える
+  const start = [call(`${matchNo}-start`, "start"), { id: `${matchNo}-names`, voice: "host", text: `${name("blue")}と、${name("red")}の対決！`, tone: "excited", ...typed("blue", "red") }];
   return [start, ...rounds.flatMap((r, at) => {
     const id = `${matchNo}-${r.round}`, total = r.dice.blue.length + r.dice.red.length;
     const out = r.bids.map((b, i) => [...spoken(`${id}-${i + 1}`, bidLine(b), b, config.sides), ...rising(`${id}-${i + 1}`, r.bids, i, total)]);
@@ -47,7 +55,7 @@ function scenes({ game: g, matchNo, config }) {
       call(`${id}-open`, "open"),
       { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！" },
       call(`${id}-verdict`, r.truth ? "truth" : "lie"),
-      { id: `${id}-winner`, voice: "host", text: g.phase === "match_over" && at === rounds.length - 1 ? `優勝は、${name(r.winner)}！` : `${name(r.winner)}の勝ち！`, tone: "excited" },
+      g.phase === "match_over" && at === rounds.length - 1 ? { id: `${id}-winner`, voice: "host", text: `優勝は、${name(r.winner)}！`, tone: "excited", ...typed(r.winner) } : winnerLine(`${id}-winner`, g, at, name, typed),
     ]);
     return out;
   })];

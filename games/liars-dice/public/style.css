@@ -272,3 +272,97 @@ button.pick:active:not(:disabled) { transform: translateY(3px); }
   .vs .side { gap: 8px; } .vs .beast { width: min(38vw, 21svh); }
   .vs .mark { justify-self: center; margin: -18px 0; z-index: 1; }
 }
+
+/* ---------- 音・答えを隠す・遊び方 ---------- */
+.ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: 14px; border: 2px solid var(--gold); background: #ffcf4a14; font-weight: 700; text-align: left; }
+.howto { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: #070b18; text-align: left; }
+.howto h3 { color: var(--gold); font-size: 1rem; }
+.howto ol { display: grid; gap: 6px; padding-left: 1.4em; }
+.hero .btn.big { width: min(100%, 420px); } .hero .btn.big + .btn.big { margin-top: 16px; }
+
+/* ---------- 演出: ためと判定 ---------- */
+.verdict.hold { visibility: visible; color: var(--gold); }
+.outcome { padding: 4px 26px; border-radius: 40px; font: 400 clamp(1.6rem, 7vw, 2.6rem)/1.4 var(--display); }
+.outcome.won { background: var(--gold); color: var(--ink); box-shadow: 0 0 34px #ffcf4a88; }
+.outcome.beaten { background: #2a3350; color: #cfd8f0; }
+.minus { padding: 2px 10px; margin-right: 6px; border-radius: 12px; background: var(--lie); color: #0c0f18; }
+.dice.fell .die:last-child { opacity: .25; filter: grayscale(1); }
+
+/* ---------- 画面いっぱいの「ダウト！」 ---------- */
+.shout { position: fixed; inset: 0; z-index: 45; display: grid; place-content: center; justify-items: center; gap: 1svh; pointer-events: none; text-align: center; background: radial-gradient(circle, color-mix(in srgb, var(--side) 62%, #05060ce6), #05060ce6 78%); }
+.shout .beast { width: min(34vw, 34svh); height: auto; }
+.shout strong { font: 400 clamp(4.6rem, 19vw, 19rem)/1 var(--display); color: #fff; -webkit-text-stroke: .08em #05060c; paint-order: stroke fill; text-shadow: 0 .06em 0 var(--side); white-space: nowrap; }
+.shout span { max-width: 90vw; font: 400 clamp(1.2rem, 3vw, 2.6rem)/1.3 var(--display); overflow-wrap: anywhere; }
+
+/* ---------- 優勝の演出 ---------- */
+.finale { position: fixed; inset: 0; z-index: 46; display: grid; place-content: center; justify-items: center; gap: 1.6svh; width: 100%; padding: 16px; border: 0; overflow: hidden; color: var(--paper); font: inherit; cursor: pointer; text-align: center; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--side) 55%, #05060c), #05060c 74%); }
+.finale > * { max-width: 100%; }
+.finale .title { font: 400 clamp(2.4rem, 9vw, 8rem)/1.15 var(--display); color: var(--gold); -webkit-text-stroke: .1em #05060c; paint-order: stroke fill; }
+.finale .beast { width: min(52vw, 40svh); height: auto; }
+.finale strong { font: 400 clamp(1.5rem, 5vw, 4.4rem)/1.25 var(--display); }
+.finale .score { font: 400 clamp(1.1rem, 2.6vw, 2.2rem)/1.3 var(--display); }
+.finale small { color: var(--mute); }
+.finale.beaten { background: linear-gradient(#141a2c, #05060c); } .finale.beaten .title { color: #cfd8f0; } .finale.beaten .beast { filter: grayscale(.4); }
+.confetti { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; pointer-events: none; }
+
+/* ---------- 観客のスマホの途中経過 ---------- */
+.story { display: grid; justify-items: center; gap: 8px; padding: 16px; border-radius: 18px; border: 3px solid var(--side); background: linear-gradient(color-mix(in srgb, var(--side) 24%, #0a1020), #0a1020 70%); font-weight: 700; }
+.story .cry { font: 400 clamp(2.4rem, 13vw, 4rem)/1.1 var(--display); color: #fff; }
+.poll h1.hit { text-shadow: 0 0 30px #ffcf4a; } .poll .bar { flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .verdict.hold { animation: beat .5s ease-in-out infinite alternate; }
+  .outcome { animation: slam .4s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+  .minus { animation: slam .5s .6s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+  .dice.fell .die:last-child { animation: crumble .9s .7s backwards; }
+  .shout { animation: flash 1.5s forwards; } .shout strong { animation: slam .22s cubic-bezier(.2, 1.4, .4, 1) backwards, jolt .4s .2s; }
+  .finale .title { animation: slam .5s cubic-bezier(.2, 1.4, .4, 1) backwards; } .finale .beast { animation: rise .6s .2s cubic-bezier(.2, 1.3, .5, 1) backwards; }
+  .confetti rect { animation: fall 3s linear infinite; }
+  .poll h1.hit { animation: beat .5s ease-in-out 8 alternate; }
+  .bid { animation: pop .25s cubic-bezier(.2, 1.4, .4, 1); }
+}
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+@keyframes beat { from { transform: scale(.9); opacity: .6; } to { transform: scale(1.08); } }
+@keyframes flash { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes jolt { 20% { transform: translate(-14px, 8px) rotate(-1.5deg); } 40% { transform: translate(12px, -8px) rotate(1.5deg); } 60% { transform: translate(-8px, -5px); } 80% { transform: translate(6px, 4px); } }
+@keyframes crumble { 0% { opacity: 1; filter: none; } 30% { transform: rotate(-14deg) scale(1.1); } 60% { transform: rotate(18deg) scale(.8) translateY(10px); } }
+@keyframes rise { from { transform: translateY(30%) scale(.7); opacity: 0; } }
+@keyframes fall { from { transform: translateY(0) rotate(0); } to { transform: translateY(112px) rotate(300deg); } }
+@keyframes pop { from { transform: scale(.7); } }
+
+/* 自分の番のスマホ: 相手と自分のサイコロ・選ぶ欄・ボタンが1画面に入るようにし、ボタンは下に固定する */
+@media (max-width: 640px) {
+  .shout { grid-template-columns: 100%; }
+  .room:not(.watch) .center { min-height: 96px; gap: 4px; }
+  [data-turn="mine"] { padding-bottom: 92px; }
+  [data-turn="mine"] .bar { gap: 4px 10px; padding: 6px 12px; } [data-turn="mine"] .bar .logo, [data-turn="mine"] .bar .row, [data-turn="mine"] .kind, [data-turn="mine"] .corner .note { display: none; }
+  [data-turn="mine"] .ring { gap: 8px; padding: 8px 12px; }
+  [data-turn="mine"] .corner { gap: 6px; padding: 8px 10px; }
+  [data-turn="mine"] .corner:not(.active) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } [data-turn="mine"] .corner:not(.active) .say, [data-turn="mine"] .corner:not(.active) .think { grid-column: 1 / -1; padding: 6px 10px; }
+  [data-turn="mine"] .corner:not(.active) .dice { --d: 26px; gap: 4px; } [data-turn="mine"] .corner.active .dice { --d: 58px; }
+  [data-turn="mine"] .corner .turn, [data-turn="mine"] .corner.active .say, [data-turn="mine"] .corner.active .think, [data-turn="mine"] .panel h2 { display: none; }
+  [data-turn="mine"] .corner header { flex-wrap: nowrap; } [data-turn="mine"] .corner header > div { flex-basis: 0; } [data-turn="mine"] .corner header .beast { width: 26px; } [data-turn="mine"] .corner h2 { font-size: .95rem; }
+  [data-turn="mine"] .center { min-height: 0; padding: 2px 8px; } [data-turn="mine"] .bid { --d: 46px; }
+  [data-turn="mine"] .panel { gap: 8px; padding: 10px; } [data-turn="mine"] .counts button { min-height: 44px; } [data-turn="mine"] .hint { font-size: .88rem; line-height: 1.4; }
+  [data-turn="mine"] .panel .acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-wrap: nowrap; gap: 10px; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: #070b18f2; border-top: 1px solid var(--line); }
+  [data-turn="mine"] .panel .acts .btn { flex: 1 1 0; }
+}
+
+/* 会場の画面: 試合前は予想のQRコード、試合後は次の試合のボタンが、スクロールせずに見えるようにする */
+.shout { overflow: hidden; }
+.ready { display: grid; gap: 8px; }
+@media (min-width: 1000px) {
+  .watch[data-phase="lobby"] .center { min-height: 0; padding: 0; } .watch[data-phase="lobby"] .center .cup { width: 120px; }
+  .watch[data-phase="match_over"] .center { min-height: 0; padding: 0 18px; gap: 4px; } .watch[data-phase="match_over"] .verdict { font-size: 3.4rem; }
+}
+@media (max-width: 640px) {
+  .room:not(.watch) .acts .btn { flex: 1 1 100%; } [data-turn="mine"] .panel .acts .btn { flex: 1 1 0; }
+  .room:not(.watch)[data-phase="lobby"] { padding-bottom: 130px; }
+  .room[data-phase="lobby"] .ready { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: #070b18f2; border-top: 1px solid var(--line); }
+}
+/* 背の低いスマホの手番でも、ひとことの欄まで見えるようにする */
+@media (max-width: 640px) and (max-height: 740px) {
+  [data-turn="mine"] .corner.active .dice { --d: 42px; } [data-turn="mine"] .bid { --d: 34px; font-size: 1rem; } [data-turn="mine"] .center .lab:first-child:not(:last-child) { display: none; }
+  [data-turn="mine"] .center { gap: 0; } [data-turn="mine"] .hint { font-size: .78rem; } [data-turn="mine"] .faces { --d: 34px; justify-items: center; } [data-turn="mine"] .faces button { width: 100%; display: grid; place-items: center; }
+  [data-turn="mine"] .ring { gap: 6px; padding-top: 6px; } [data-turn="mine"] .panel { gap: 6px; padding: 8px; } [data-turn="mine"] .status { display: none; } [data-turn="mine"] .panel input { padding: 5px 12px; }
+}

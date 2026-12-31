@@ -30,27 +30,33 @@ async function open(role) {
   };
 }
 
-t("ダウトの後: 声が出ない時も、開ける・数える・判定の順に見せ、先に答えを出さない。途中から開いた人には、すぐ全部見せる", async () => {
+t("ダウトの後: 声が出ない時も、開ける・数える・判定の順に見せ、先に答えを出さない。途中から開いた人には、続きから見せる", async () => {
   const bid = { by: "red", count: 2, face: 3, say: "" }, dice = { blue: [2, 2, 5], red: [3, 1, 1] }, base = { round: 1, starter: "red", total: 6, winner: null, odds: null, count: { blue: 3, red: 3 } };
   const live = { ...base, turn: "blue", score: { blue: 0, red: 0 }, dice: { blue: dice.blue, red: null }, bids: [bid], history: [] };
   const last = { round: 1, starter: "red", dice, bids: [{ ...bid, truth: false, actual: 1 }], challenge: { by: "blue", say: "" }, actual: 1, truth: false, winner: "blue" };
   const over = { ...base, turn: null, score: { blue: 1, red: 0 }, dice, bids: last.bids, history: [last] };
-  const p = await open("blue"); p.push({}, { phase: "bidding", matchNo: 1, game: live, lines: [], stats: { matchStartedAt: 0 } }); p.push({}, { phase: "reveal", game: over });
+  const p = await open("blue"); p.push({}, { phase: "bidding", matchNo: 1, game: live, lines: [], stats: { matchStartedAt: 0 } }); p.push({}, { phase: "reveal", game: over, since: 0 });
   const text = () => p.root.textContent, answer = /ウソ|本当！|取った|の勝ち/; a.doesNotMatch(text(), answer); a.doesNotMatch(text(), /実際は/); a.match(text(), /がダウト！/);
-  mock.timers.tick(500); a.doesNotMatch(text(), /実際は/); mock.timers.tick(500); a.match(text(), /実際は1個/); a.doesNotMatch(text(), answer); p.push({}, {}); a.doesNotMatch(text(), answer);
-  mock.timers.tick(500); a.match(text(), /ウソ！/); a.match(text(), /の勝ち/);
-  const q = await open("blue"); q.push({}, { phase: "reveal", matchNo: 1, game: over, lines: [], stats: { matchStartedAt: 0 } }); a.match(q.root.textContent, /ウソ！/);
+  mock.timers.tick(2000); a.doesNotMatch(text(), /実際は/); mock.timers.tick(1400); a.match(text(), /実際は1個/); a.doesNotMatch(text(), answer); p.push({}, {}); a.doesNotMatch(text(), answer);
+  mock.timers.tick(1600); a.match(text(), /ウソ！/); a.match(text(), /の勝ち/); a.match(text(), /あなたの勝ち！/);
+  const q = await open("blue"); q.push({}, { phase: "reveal", matchNo: 1, game: over, since: 3500, lines: [], stats: { matchStartedAt: 0 } }); a.match(q.root.textContent, /実際は1個/); a.doesNotMatch(q.root.textContent, answer); mock.timers.tick(1500); a.match(q.root.textContent, /ウソ！/);
 });
-t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ飛んだ時は、すぐ全部見せる。決着は、判定を出すまで画面の並びにも出さない", async () => {
+t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ飛んだ時は、過ぎた分を省いて続きから見せる。決着は、判定を出すまで画面の並びにも出さない", async () => {
   const dice = { blue: [2, 2, 5], red: [3, 1, 1] }, bid = { by: "red", count: 2, face: 3, say: "", truth: false, actual: 1 }, base = { starter: "red", total: 6, odds: null, count: { blue: 3, red: 3 }, turn: null, dice, bids: [bid] };
   const last = { starter: "red", dice, bids: [bid], challenge: { by: "blue", say: "" }, actual: 1, truth: false, winner: "blue" }, stats = { matchStartedAt: 0 }, lines = [];
   const live = (round) => ({ ...base, round, turn: "blue", winner: null, score: { blue: round - 1, red: 0 }, dice: { ...dice, red: null }, history: Array.from({ length: round - 1 }, (_, i) => ({ ...last, round: i + 1 })) });
   const over = (round, winner = null) => ({ ...base, round, winner, score: { blue: round, red: 0 }, history: Array.from({ length: round }, (_, i) => ({ ...last, round: i + 1 })) });
   const p = await open("blue"), text = () => p.root.textContent; p.push({}, { phase: "bidding", matchNo: 1, game: live(1), lines, stats });
-  await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), left: 4900 }); a.match(text(), /ウソ！/);
-  p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), left: 5600 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3) }); a.match(text(), /ウソ！/);
-  const q = await open("blue"); q.push({}, { phase: "bidding", matchNo: 1, game: live(2), lines, stats }); q.push({}, { phase: "match_over", game: over(2, "blue"), stats: { ...stats, aiStats: { calls: 0, fallbacks: 0 } } });
-  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(1500); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
+  await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), since: 5100 }); a.match(text(), /ウソ！/);
+  p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), since: 0 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3), since: 5000 }); a.match(text(), /ウソ！/);
+  const q = await open("blue"); q.push({}, { phase: "bidding", matchNo: 1, game: live(2), lines, stats }); q.push({}, { phase: "match_over", game: over(2, "blue"), since: 0, stats: { ...stats, aiStats: { calls: 0, fallbacks: 0 } } });
+  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(5000); a.match(q.root.textContent, /ウソ！/); a.equal(q.root.dataset.phase, "reveal", "判定を見せてから、優勝を出す"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(2600); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
+});
+t("答えを隠した観戦画面: 宣言中も判定の前も、出目・本音・本当かどうかを出さない。判定の後は出す", async () => {
+  globalThis.localStorage = { getItem: (k) => (k === "liars-dice:hide-answers" ? "1" : null), setItem() {} };
+  const p = await open("spectator"); delete globalThis.localStorage; const text = () => p.root.textContent, dice = { blue: [2, 2, 5], red: [3, 1, 1] }, bid = { by: "red", count: 2, face: 3, say: "", think: "ひみつの本音", truth: false, actual: 1 }, base = { round: 1, starter: "red", total: 6, winner: null, dice, count: { blue: 3, red: 3 }, bids: [bid] };
+  const votes = { open: false, blue: 0, red: 0, total: 0, right: null }, secret = /ひみつ|ウソ|本当|見えた|確率/; p.push({}, { phase: "bidding", matchNo: 1, votes, lines: [], stats: { matchStartedAt: 0 }, game: { ...base, turn: "blue", score: { blue: 0, red: 0 }, history: [], odds: 0.4 } }); a.doesNotMatch(text(), secret);
+  p.push({}, { phase: "reveal", since: 0, game: { ...base, turn: null, odds: null, score: { blue: 1, red: 0 }, history: [{ round: 1, starter: "red", dice, bids: [bid], challenge: { by: "blue", say: "" }, actual: 1, truth: false, winner: "blue" }] } }); mock.timers.tick(4900); a.doesNotMatch(text(), secret); mock.timers.tick(200); a.match(text(), /ひみつの本音/); a.match(text(), /ウソ！/);
 });
 t("名前欄にいる間も、作戦と種別にはすぐ反映し、名前だけを離れた時に合わせる", async () => {
   const p = await open("blue"); a.deepEqual([p.name.value, p.plan.value, p.kind()], ["元の名前", "元の作戦", "ai"]);

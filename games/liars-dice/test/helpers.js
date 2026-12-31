@@ -77,6 +77,7 @@ export async function makeRoom(server, body = {}) {
     async move(role, data) { return this.post(role, "move", { rev: (await this.state(role)).rev, ...data }); },
     // つないで、最初のメッセージで名乗る
     async socket(role, token = tokens[role]) { const ws = await knock(); await entry.obj.webSocketMessage(ws.peer, JSON.stringify({ type: "hello", role, token })); return ws; },
+    say: (ws, text) => entry.obj.webSocketMessage(ws.peer, text),
     async ring() { // 予約された時刻まで進めて alarm を1回動かす
       const at = entry.ctx.alarmAt; if (at === null) throw new Error("alarm の予約がない");
       if (at > Date.now()) mock.timers.tick(at - Date.now());
