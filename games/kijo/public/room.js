@@ -10,7 +10,7 @@ import { guide } from "./guide.js";
 import { aloneKey, goKey, linksKey } from "./home.js";
 import { hud, leftOf } from "./hud.js";
 import { againLabel, rivalOf, wanted } from "./ladder.js";
-import { AHEAD, waits } from "./late.js";
+import { AHEAD, goesBack, waits } from "./late.js";
 import { LETTERS, inked } from "./letters.js";
 import { planCard } from "./plan-card.js";
 import { seats } from "./seats.js";
@@ -179,7 +179,7 @@ export function enterRoom(root, roomId, role, token) {
   // 参加用の QR コードと名札。準備の画面と結果の紙に、同じ物を移して使う
   const crowdSpot = () => { const el = h("div", {}); return { el, update() { if (crowd && crowd.el.parentElement !== el) el.append(crowd.el); } }; };
   function show(next) {
-    const before = view;
+    const before = view; if (goesBack(before, next)) return;
     view = next; root.dataset.phase = view.phase;
     H.state(view); stage.near = view.tricks.camera;
     // 観客席の鍵（seat）が届くのは、推しか「物を落とす」がオンの部屋の、観戦の画面だけ
