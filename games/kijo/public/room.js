@@ -223,7 +223,7 @@ export function enterRoom(root, roomId, role, token) {
           const p = view.sides[s];
           names[s].textContent = p.name; status[s].textContent = seat(s); status[s].classList.toggle("ok", p.ready || (p.kind !== "human" && !p.here));
           copy[s].hidden = p.kind === "program" || p.here; // 渡す相手がいない側と、もう開いている側には出さない
-          if (shown[s] !== p.kind) { shown[s] = p.kind; fill(kinds[s], choices("だれが戦う？", Object.entries(KIND), p.kind, (kind) => call("config", { [s]: { kind } }).catch((e) => toast(e.message)))); }
+          if (shown[s] !== p.kind) { shown[s] = p.kind; fill(kinds[s], choices("だれが戦う？", Object.entries(KIND), p.kind, (kind) => call("config", { [s]: { kind } }).catch((e) => { toast(e.message); shown[s] = null; this.update(); }))); } // 断られたら、選んだ印を元に戻す
         }
         const missing = SIDES.filter((s) => view.sides[s].kind === "human" && !view.sides[s].here);
         start.disabled = missing.length > 0 || SIDES.some((s) => view.sides[s].preparing);
@@ -240,7 +240,7 @@ export function enterRoom(root, roomId, role, token) {
     const changed = () => Object.keys(own).filter((k) => own[k] !== saved[k]);
     const save = () => {
       clearTimeout(timer);
-      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); await call("config", patch); saved = { ...saved, ...patch }; } picked = false; };
+      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); try { await call("config", patch); } catch (e) { if (e.status === 429 && patch.kind) { own.kind = saved.kind; picked = false; drawKind(); refresh(); } throw e; } saved = { ...saved, ...patch }; } picked = false; };
       return (line = line.then(work, work));
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(() => save().catch((e) => toast(e.message)), 900); refresh(); };
@@ -250,6 +250,7 @@ export function enterRoom(root, roomId, role, token) {
     const hint = h("p", { class: "note" });
     const el = h("div", { class: `paper ${me}` }, h("h1", {}, `あなたは${SIDE_NAME[me]}軍`), rival, kindBox, hint, brain, plan, nameField(own.name, (v) => { own.name = v; later(); }), h("div", { class: "launch" }, go), guide());
 
+    function drawKind() { if (shownKind !== own.kind) { shownKind = own.kind; fill(kindBox, choices("だれが戦う？", [["human", "自分で動かす"], ["ai", "AIに任せる"], ["program", "練習プログラム"]], own.kind, (k) => { own.kind = shownKind = k; picked = true; later(); })); } }
     function refresh() {
       const p = view.sides[me], fresh = own.kind === "ai" && view.mine.plan && own.strategy.trim() === view.mine.strategy;
       hint.textContent = KIND_HINT[own.kind]; brain.hidden = own.kind !== "ai"; plan.hidden = own.kind !== "ai" || !(fresh || p.preparing);
@@ -265,7 +266,7 @@ export function enterRoom(root, roomId, role, token) {
         // 観戦の画面で種別が変えられた時は、こちらの表示も合わせる。本人が選び直して保存が済むまでは、本人の選んだ方を残す
         const { kind } = view.sides[me];
         if (kind !== seenKind) { seenKind = kind; if (!picked) own.kind = kind; saved.kind = kind; }
-        if (shownKind !== own.kind) { shownKind = own.kind; fill(kindBox, choices("だれが戦う？", [["human", "自分で動かす"], ["ai", "AIに任せる"], ["program", "練習プログラム"]], own.kind, (k) => { own.kind = shownKind = k; picked = true; later(); })); }
+        drawKind();
         rival.textContent = `相手: ${view.sides[other(me)].name}（${KIND[view.sides[other(me)].kind]}） ─ ${seat(other(me))}`;
         refresh();
       },
