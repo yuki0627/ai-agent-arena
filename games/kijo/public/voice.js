@@ -3,17 +3,19 @@
 // 使い方をそろえてあるので、呼ぶ側は変えなくてよい: el = 入切ボタン、play(lines, { cut }) = 順番に読む、hush() = 止める
 import { h } from "./util.js";
 
+const STALE_MS = 2500; // 前の文を待つうちに、これより古くなった文は読まない
 const synth = window.SpeechSynthesisUtterance ? window.speechSynthesis : null;
 
 // audience: 観戦画面なら true。会場で同じ声があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする
 export function createVoice({ audience = false } = {}) {
-  const key = `kijo-voice-${audience ? "audience" : "player"}`;
   let on = audience, touched = !!navigator.userActivation?.hasBeenActive, queue = [], current = null, timer = 0;
-  try { on = JSON.parse(localStorage.getItem(key)) ?? audience; } catch { /* 覚えられないだけ */ }
+  // 入切を覚えておくのは観戦画面だけ。対戦する画面は、開くたびに切った状態から始める
+  const KEY = "kijo-voice-audience";
+  if (audience) try { on = JSON.parse(localStorage.getItem(KEY)) ?? true; } catch { /* 覚えられないだけ */ }
 
   const el = h("button", { type: "button", class: "mute", hidden: !synth, onclick: () => {
     on = !on; draw();
-    try { localStorage.setItem(key, JSON.stringify(on)); } catch { /* 覚えられないだけ */ }
+    if (audience) try { localStorage.setItem(KEY, JSON.stringify(on)); } catch { /* 覚えられないだけ */ }
     if (!on) hush();
   } });
   // ブラウザは、画面が一度押されるまで声を出させない
@@ -23,7 +25,8 @@ export function createVoice({ audience = false } = {}) {
 
   function next() {
     clearTimeout(timer); current = null;
-    const line = queue.shift();
+    queue = queue.filter((q) => performance.now() - q.at < STALE_MS);
+    const line = queue.shift()?.line;
     if (!line) return;
     const u = (current = new SpeechSynthesisUtterance(line.text)), done = () => { if (current === u) next(); };
     Object.assign(u, { lang: "ja-JP", rate: 1.15, onend: done, onerror: done });
@@ -35,7 +38,7 @@ export function createVoice({ audience = false } = {}) {
   function play(lines, { cut = false } = {}) {
     if (!synth || !on || !touched) return false;
     if (cut) hush();
-    queue = [...lines];
+    queue = lines.map((line) => ({ line, at: performance.now() }));
     if (!current) next();
     return true;
   }

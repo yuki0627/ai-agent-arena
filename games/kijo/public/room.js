@@ -37,7 +37,7 @@ export function enterRoom(root, roomId, role, token) {
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else receive(JSON.parse(e.data)); };
     s.onclose = () => { if (s === ws) lost(); };
   }
-  function lost() { if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
+  function lost() { voice.hush(); if (over) return; link.hidden = !view; clearTimeout(waiting); waiting = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++)); }
   // スマホが眠った後などは、つながって見えても届かないことがある。返事が来なければ、つなぎ直す
   function probe(limit) {
     const s = ws, from = Date.now();
@@ -74,6 +74,7 @@ export function enterRoom(root, roomId, role, token) {
     view = next; root.dataset.phase = view.phase;
     H.state(view);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
+      if (view.phase !== "over") voice.hush(); // 決着の文だけは、結果の画面でも最後まで読む
       screen = null; control?.enable(false); clearInterval(ticking); count.hidden = true;
       if (view.phase === "lobby") screen = lobby();
       else if (view.phase === "over") screen = result();

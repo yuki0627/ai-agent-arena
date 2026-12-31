@@ -172,6 +172,14 @@ test("実況の文は全員に配り、つなぎ直しても前の文は読み�
   assert.match(all.at(-1).id, /-(win|draw)-/); assert.deepEqual(order.slice(0, 2), ["end", "over"]); assert.equal(new Set(all.map((l) => l.id)).size, all.length);
 });
 
+test("実況で問題が起きても、試合は最後まで進む", async (t) => {
+  clock(t); t.mock.method(console, "error", () => {});
+  const room = await makeRoom(makeServer(), { blue: program, orange: program }), host = await room.join("spectator");
+  assert.equal((await room.post("spectator", "start")).status, 200);
+  room.obj.commentator.watch = () => { throw new Error("comment"); };
+  play(room, 130); assert.equal(room.obj.room.phase, "over"); assert.ok(host.last("state").view.last.winner !== undefined);
+});
+
 test("作戦を変換している間に人がいなくなったら、始めない", async (t) => {
   clock(t);
   let answer; t.mock.method(globalThis, "fetch", () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify(DEFAULT_PLAN) }] })); }));

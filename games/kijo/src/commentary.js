@@ -28,7 +28,7 @@ export const SCENES = {
 
 // 番号から文を組み立てる。知らない番号なら null
 export function lineOf(id) {
-  const [, match, scene, side, count] = /^(\d{1,6})-([a-z]+)-(blue|orange|both)-(\d{1,4})$/.exec(id) ?? [];
+  const [, match, scene, side, count] = /^(\d{1,9})-([a-z]+)-(blue|orange|both)-(\d{1,4})$/.exec(id) ?? [];
   if (!scene || !Object.hasOwn(SCENES, scene)) return null;
   const { lines } = SCENES[scene], text = lines[(Number(match) + Number(count)) % lines.length];
   if (side === "both") return /[◯●]/.test(text) ? null : { id, voice: "host", text };
@@ -69,7 +69,9 @@ export class Commentator {
     const w = this.waiting;
     if (!w || now < this.freeAt) return null;
     this.waiting = null;
-    return now - w.at > FRESH ? null : this.say(w.scene, w.side, now);
+    // 待っている間に並び直されていたら、逆転とは言わない
+    const gone = w.scene === "flip" && lead !== (w.side === "blue" ? 1 : -1);
+    return gone || now - w.at > FRESH ? null :this.say(w.scene, w.side, now);
   }
 
   say(scene, side, now) {

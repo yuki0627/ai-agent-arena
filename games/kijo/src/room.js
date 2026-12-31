@@ -309,12 +309,19 @@ export class KijoRoom extends DurableObject {
   sendFrame(withEvents = true) {
     const b = this.battle, events = withEvents ? b.takeEvents() : [], frame = JSON.stringify({ type: "frame", ...b.snapshot(), events });
     for (const role of ROLES) this.send(role, frame);
-    const spoken = withEvents && this.commentator.watch(b, events);
-    if (spoken) for (const role of ROLES) this.send(role, { type: "say", ...spoken });
+    if (withEvents) this.comment(events);
     for (const side of SIDES) {
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }
     }
+  }
+
+  // 実況。ここで何が起きても、試合は止めない
+  comment(events) {
+    try {
+      const spoken = this.commentator.watch(this.battle, events);
+      if (spoken) for (const role of ROLES) this.send(role, { type: "say", ...spoken });
+    } catch (e) { console.error("kijo_comment_error", e?.name); }
   }
 
   // 役割ごとに見せてよい物だけを入れる。作戦文と変換結果は本人だけ

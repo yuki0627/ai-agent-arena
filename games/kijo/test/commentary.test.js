@@ -36,6 +36,8 @@ test("人数の多い側が入れ替わった時だけ、逆転と読む", () =>
   assert.equal(see(5, ...kill("blue")), "die blue", "最初のリードは逆転ではない");
   assert.equal(see(15, ...kill("orange")), "die orange", "並んだだけでは逆転ではない");
   assert.equal(see(25, ...kill("orange")), "flip blue");
+  assert.equal(see(25.5, ...kill("blue", 2)), null, "前の文を読んでいる");
+  assert.equal(see(26, ...kill("orange")), null); assert.equal(see(28.4), null, "待つ間に並び直されたら、逆転とは読まない");
 });
 
 test("続けて起きたら大事な方だけを、前の文が終わってから読む。古くなったら読まない", () => {
