@@ -8,7 +8,7 @@ export const KEEP_MS = 24 * 3_600_000; // 最後に使ってから、名前ご�
 const TOUCH_MS = 3_600_000;
 const BATCH_MS = 150; // みんなが続けて答えた時に、まとめて送る間隔
 const CHEER_MS = 250; // 声援を、まとめて会場の画面へ送る間隔
-const CHEERS = { most: 20, perSecond: 10 }; // 1人の声援として数える数。超えた分は捨てる
+const CHEERS = { most: 100, perSecond: 10 }; // 1人の声援として数える数。超えた分は捨てる。画面は長くて10秒ぶんをまとめて送る（site/crowd.js の bundleMs）
 const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る通信の数。超えたら切る（無料枠を1台に使い切られないため）
 const RESERVED = 40; // 出場者のために空けておく席
 const HELLO_MS = 15_000;
@@ -237,7 +237,7 @@ export class CrowdRoom extends DurableObject {
     this.sendTo(ws); this.changed();
   }
 
-  // hits は { 言葉の番号: 押した数 }。画面が2秒ぶんをまとめて送ってくる
+  // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
   shout(p, { id, option, hits }) {
     const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
     if (pad.except?.includes(p.who)) return;
