@@ -230,6 +230,23 @@ t("全体の回数を確認できない時は、AI を呼ばずに代打ちで�
   const r = await makeRoom(s, { blue: ai("A"), red: ai("B") }); await r.post("spectator", "start"); const v = await finish(r);
   a.equal(calls.length, 0); a.equal(v.aiUsage.used, 0); a.equal(v.game.history[0].bids[0].auto.reason, "AI呼び出し回数を確認できない");
 });
+t("いま1試合見る: 練習プログラムどうしの試合がすぐ始まり、観戦の鍵だけを渡す。1〜2時間で消え、設定を変えたら14日残る", async () => {
+  for (const edit of [false, true]) {
+    const s = makeServer(), { status, body } = await s.call("POST", "/api/watch", {}), [, id, token] = body.url.match(/^\/games\/liars-dice\/r\/([\w-]{22})\/spectator#([\w-]{22})$/); a.equal(status, 201); a.deepEqual(Object.keys(body), ["url"]);
+    const { ctx, obj } = s.open(id), auth = { authorization: `Bearer ${token}` }, v = (await s.call("GET", `/api/rooms/${id}/state?role=spectator`, undefined, auth)).body; a.equal(v.phase, "bidding"); a.deepEqual([v.players.blue.kind, v.players.red.kind], ["program", "program"]); a.notEqual(v.players.blue.name, v.players.red.name);
+    for (let i = 0; i < 200 && obj.room.game.phase !== "match_over"; i++) { mock.timers.tick(Math.max(0, ctx.alarmAt - Date.now())); await obj.alarm(); } a.equal(obj.room.game.phase, "match_over");
+    if (edit) { const post = (action, data) => s.call("POST", `/api/rooms/${id}/${action}?role=spectator`, data, auth); await post("rematch", { edit: true }); a.equal((await post("config", { blue: { name: "自分" } })).status, 200); }
+    a.equal(ctx.alarmAt - obj.room.usedAt, (edit ? KEEP_MS : 3_600_000) + TOUCH_MS);
+  }
+});
+t("部屋を作る回数: 接続元ごとと全体の1日の上限で止まり、見本と対戦は別に数える。日付が変わると戻る。数えられない時は止めない", async () => {
+  const s = makeServer({ ROOM_SOURCE_LIMIT: "2", ROOM_DAILY_LIMIT: "3" }), make = async (path, ip) => { const r = await s.call("POST", path, {}, { "cf-connecting-ip": ip }); return r.body.error?.code ?? r.status; };
+  a.deepEqual([await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.2"), await make("/api/watch", "192.0.2.3")], [201, 201, "source_limit", 201, "daily_limit"]);
+  a.deepEqual([await make("/api/rooms", "2001:db8:1:2:3::4"), await make("/api/rooms", "2001:db8:1:2:5::6"), await make("/api/rooms", "2001:db8:1:2:7::8")], [201, 201, "source_limit"]);
+  mock.timers.setTime(Date.now() + 86_400_000); a.equal(await make("/api/watch", "192.0.2.1"), 201); a.equal(s.open("__global_quota__").ctx.db.prepare("SELECT count(*) AS n FROM made").get().n, 2, "前の日の接続元は残さない");
+  const real = s.env.LIARS_DICE_ROOM; s.env.LIARS_DICE_ROOM = { getByName: (name) => (name === "__global_quota__" ? { takeRoom: async () => { throw new Error("down"); } } : real.getByName(name)) }; for (let i = 0; i < 4; i++) a.equal(await make("/api/rooms", "192.0.2.1"), 201);
+  const venue = makeServer(); for (let i = 0; i < 300; i++) a.equal((await venue.call("POST", "/api/watch", {}, { "cf-connecting-ip": "192.0.2.9" })).status, 201);
+});
 t("設定: 観戦者と本人が別の項目を同時に変えても、両方が残る", async () => {
   const r = await makeRoom(makeServer(), { blue: ai("A", "元の作戦") });
   await Promise.all([r.post("spectator", "config", { blue: { kind: "human" } }), r.post("blue", "config", { strategy: "新しい作戦" }), r.post("spectator", "config", { mode: "dice" })]);

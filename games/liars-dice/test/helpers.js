@@ -50,7 +50,7 @@ export function makeServer(vars = {}) {
   const rooms = new Map();
   const env = { ANTHROPIC_MODEL: "claude-haiku-5-5", AI_CALL_LIMIT_PER_ROOM: "60", ASSETS: { fetch: async (r) => new Response(`page ${new URL(r.url).pathname}`) }, ...vars };
   const open = (name) => { if (!rooms.has(name)) { const ctx = new FakeContext(); rooms.set(name, { ctx, obj: new LiarsDiceRoom(ctx, env) }); } return rooms.get(name); };
-  env.LIARS_DICE_ROOM = { getByName: (name) => ({ fetch: (r) => open(name).obj.fetch(r), create: (x) => open(name).obj.create(x), takeDailyCall: () => open(name).obj.takeDailyCall() }) };
+  env.LIARS_DICE_ROOM = { getByName: (name) => ({ fetch: (r) => open(name).obj.fetch(r), create: (x) => open(name).obj.create(x), takeDailyCall: () => open(name).obj.takeDailyCall(), takeRoom: (x) => open(name).obj.takeRoom(x) }) };
   const call = async (method, path, body, headers = {}) => {
     const res = await worker.fetch(new Request("https://dice.test" + BASE + path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env);
     return res.status === 101 ? res : { status: res.status, body: await res.clone().json().catch(() => null), text: await res.text() };

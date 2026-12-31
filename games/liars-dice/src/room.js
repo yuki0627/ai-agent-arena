@@ -8,12 +8,14 @@ import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js
 import { patchAgent, patchAll } from "./config.js";
 import { buildClientView } from "./view.js";
 import { findLine } from "./lines.js";
+import { QUOTA_ID, takeCall, takeRoom } from "./quota.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const KEYED = ["spectator", ...SIDES]; // 鍵（トークン）がいる役割
 const ROLES = [...KEYED, "audience"]; // audience は勝者予想だけの観客。鍵なしで入れ、見せるのは公開してよいものだけ
 // 部屋は、最後に使ってからこれだけ経つと丸ごと消す。使うたびに書かないよう、TOUCH_MS より細かい時刻の違いは記録しない
 export const KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+export const DEMO_KEEP_MS = 60 * 60 * 1000; // 「いま1試合見る」の部屋。設定を変えて自分の部屋として使い始めたら、ふつうの長さになる
 export const TOUCH_MS = 60 * 60 * 1000;
 // 名乗る前の接続は、鍵を知らない人でも作れるので、数と時間を区切る
 export const MAX_WAITING = 50;
@@ -29,8 +31,6 @@ export const gapOf = (bids) => Math.min(3500, 2500 + 250 * bids);
 // VOICE_WAIT を入れた時だけ使う。観戦画面が読み終わるまで次の手を出さない。知らせが来なくても、これだけ待ったら進む
 // 宣言1つにつき7秒まで。公開中は、ダウトから勝者までの5つの文を続けて読むので長くする
 export const READ_MS = { bidding: 7000, round_over: 12000 };
-// 全部の部屋のAI呼び出しを数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
-export const QUOTA_ID = "__global_quota__";
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
@@ -84,6 +84,7 @@ export class LiarsDiceRoom extends DurableObject {
     sql.exec("INSERT INTO room (id, room_id, spectator_token, blue_token, red_token, created_at, config, game, stats, progress) VALUES (1, ?, ?, ?, ?, ?, ?, 'null', 'null', ?)",
       roomId, tokens.spectator, tokens.blue, tokens.red, Date.now(), JSON.stringify(config), JSON.stringify({ ready: { blue: false, red: false }, matchNo: 0, rev: 1, nextAt: null, usedAt: Date.now() }));
     this.load();
+    if (config.demo) return this.begin(); // 見本の試合は、作ったらすぐ始める
     await this.ctx.storage.setAlarm(this.dueAt());
     this.warm();
   }
@@ -91,17 +92,9 @@ export class LiarsDiceRoom extends DurableObject {
   // 試合で使う声を、先に準備しておく（初めて使う声は、最初の1回に10秒以上かかる）
   warm() { this.ctx.waitUntil(warmVoices(this.env, [...SIDES, "host"])); }
 
-  // QUOTA_ID の部屋だけで使う（ほかの部屋から呼ばれる）。今日の分が残っていれば1回分を使って true を返す。
-  // 日付は世界標準時なので、日本時間の朝9時に0へ戻る。途中に await がないので、同時に呼ばれても数え間違えない
-  async takeDailyCall() {
-    const sql = this.ctx.storage.sql, day = new Date().toISOString().slice(0, 10);
-    sql.exec("CREATE TABLE IF NOT EXISTS quota (day TEXT PRIMARY KEY, used INTEGER NOT NULL)");
-    const used = sql.exec("SELECT used FROM quota WHERE day = ?", day).toArray()[0]?.used ?? 0;
-    if (used >= dailyLimit(this.env)) return false;
-    if (!used) sql.exec("DELETE FROM quota WHERE day <> ?", day);
-    sql.exec("INSERT INTO quota (day, used) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = used + 1", day);
-    return true;
-  }
+  // QUOTA_ID の部屋だけで使う。1日の回数を数える（quota.js）
+  async takeDailyCall() { return takeCall(this.ctx.storage.sql, dailyLimit(this.env)); }
+  async takeRoom(who) { return takeRoom(this.ctx.storage.sql, this.env, who); }
 
   /* ---------- 受付 ---------- */
   async fetch(request) {
@@ -248,7 +241,7 @@ export class LiarsDiceRoom extends DurableObject {
 
   // alarm は1つの部屋に1つだけ。次の1手があればその時刻に、なければ保存期限の時刻に予約する
   // 使った時刻は TOUCH_MS まで古いことがあるので、その分を足す。これで、最後に使ってから KEEP_MS より早くは消えない
-  expiresAt() { return (this.room.usedAt ?? Date.now()) + KEEP_MS + TOUCH_MS; }
+  expiresAt() { return (this.room.usedAt ?? Date.now()) + (this.room.config.demo ? DEMO_KEEP_MS : KEEP_MS) + TOUCH_MS; }
   dueAt() { return this.room.nextAt ?? this.expiresAt(); }
 
   // 部屋がないか、期限を過ぎているか。alarm が遅れていても、試合の途中で進行が止まっていても、期限を過ぎた部屋を開いて生き返らせない。
