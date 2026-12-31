@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import { makeServer } from "../games/liars-dice/test/helpers.js"; // cloudflare:workers の代用品も、ここで入る
 import { sourceOf, takeRoom } from "../worker/rooms/index.js";
 
-const { LIMITS, TOTAL } = await import("../worker/rooms/desk.js");
+const { HELD_SOURCE, LIMITS, TOTAL } = await import("../worker/rooms/desk.js");
 
 const PASS = "hall-pass-for-test", from = (ip, pass) => new Request("https://arena.test/", { headers: { ...(ip && { "cf-connecting-ip": ip }), ...(pass && { "x-arena-pass": pass }) } });
 beforeEach(() => mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2027-01-09T03:00:00Z") }));
@@ -35,7 +35,9 @@ t("会場の1日: 1つの接続元から、大会20回と、ほかの2つのゲ�
   for (let i = 0; i < 20; i++) a.equal(await s.take(ip, 2500, PASS), "ok"); // AGENT CYPHER の大会
   for (let i = 0; i < 100; i++) { a.equal(await s.take(ip, 200, PASS, 100), "ok"); a.equal(await s.take(ip, 300, PASS, 120), "ok"); } // ライアーズダイスと机上作戦
   a.equal(used("public"), 0, "ふつうの分は使わない"); a.ok(used("hall") <= LIMITS.ROOM_HALL_LIMIT);
-  let full = "ok"; for (let i = 2; full !== "daily_limit"; i++) full = await s.take(`192.0.2.${i}`, 1000);
+  a.equal(await s.take("192.0.2.2", HELD_SOURCE + 1), "source_limit");
+  let sources = 0; while ((await s.take(`192.0.2.${sources + 2}`, HELD_SOURCE)) === "ok") sources++;
+  a.ok(sources >= 6, "絞っている間も、6か所以上が使い切らないと尽きない"); a.equal(await s.take("192.0.2.99", 1), "daily_limit");
   a.equal(used("public"), TOTAL - LIMITS.ROOM_HALL_LIMIT, "合言葉を登録している間は、ふつうの分を絞る"); a.ok(used("public") + used("hall") <= TOTAL);
 });
 t("合言葉: 登録していない時と、短すぎる時は、だれも会場用にならない", async () => {

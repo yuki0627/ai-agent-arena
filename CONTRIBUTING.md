@@ -103,7 +103,7 @@ fetch(`${BASE}/api/rooms`, { method: "POST", headers: { ...passHeader(), "conten
 
 | 上限（`worker/rooms/desk.js` の `LIMITS`） | 1日分 | 使う人 |
 |---|---:|---|
-| `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64） |
+| `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64）。会場用の合言葉を登録している間は 2,500 |
 | `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍。会場用の合言葉を登録している間は 15,000 |
 | `ROOM_HALL_LIMIT` | 75,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
 
