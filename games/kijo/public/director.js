@@ -68,7 +68,7 @@ export class Director {
       const side = (i / 24) * Math.PI * 2, view = this.stand(a, b, { side, tilt }, aspect, back), { eye, at } = view, off = Math.abs(Math.atan2(Math.sin(side - base), Math.cos(side - base)));
       let cost = off * 1.1 + (one ? 0 : Math.abs(Math.cos(side - line)) * 0.8) + tilt * 0.9 + (this.framed(view, a, aspect) ? 0 : 5) + (this.framed(view, b, aspect) ? 0 : 4);
       if (cost >= least) continue;
-      cost += (this.sees(eye, a) ? 0 : 12) + (this.sees(eye, b) ? 0 : 7) + (this.sees(eye, a, 0.015) ? 0 : 1.6) + (this.sees(eye, b, 0.015) ? 0 : 1.2) + (this.hazy(eye, a) ? 3 : 0);
+      cost += (this.sees(eye, a) ? 0 : 12) + (this.sees(eye, b) ? 0 : 7) + (this.sees(eye, a, 0.015) ? 0 : 1.6) + (this.sees(eye, b, 0.015) ? 0 : 1.2) + (this.hazy(eye, a) ? 3 : 0) + (this.hazy(eye, b) ? 2 : 0);
       if (cost < least) cost += this.cover(eye, at, aspect) * 9;
       if (cost < least) { least = cost; best = { side, tilt }; }
     }
@@ -120,13 +120,13 @@ export class Director {
     const tall = aspect < 1 ? 1.45 : 1, first = t < dt * 1.5; // 縦長の画面では、少し下がる
     // 倒れる瞬間は、いま見ている向きのまま、倒れる兵士へゆっくり寄る。もう一度の時は、反対側に回り、撃った兵士も一緒に入れる
     if (this.mode === "last") {
-      const p = this.info.point() ?? MIDDLE, a = (this.info.side ??= this.open(p, Math.atan2(this.eye.z - p.z, this.eye.x - p.x), 0.43 * tall, 0.24 * tall)), far = Math.hypot(this.eye.x - p.x, this.eye.z - p.z);
+      const p = this.info.point() ?? MIDDLE, a = (this.info.side ??= this.open(p, Math.atan2(this.eye.z - p.z, this.eye.x - p.x), 0.43 * tall, 0.24 * tall, aspect)), far = Math.hypot(this.eye.x - p.x, this.eye.z - p.z);
       return { eye: [p.x + Math.cos(a) * 0.43 * tall, 0.24 * tall, p.z + Math.sin(a) * 0.43 * tall], at: [p.x, 0.05, p.z], fov: 38 - t * 2.5, quick: 2.6, cut: first && far > 1.5 };
     }
     if (this.mode === "replay") {
       const p = this.info.point() ?? MIDDLE, by = this.info.by;
       if (by && (aspect > 1 || Math.hypot(p.x - by.x, p.z - by.z) < 0.35)) { this.info.view ??= this.pick(p, by, aspect, this.around(p) + 2.2); const v = { ...this.info.view, side: this.info.view.side + t * 0.06 }; return { ...this.stand(p, by, v, aspect), cut: first }; }
-      const a = (this.info.side ??= this.open(p, 2.5, 0.42 * tall, 0.17 * tall)) + t * 0.12;
+      const a = (this.info.side ??= this.open(p, 2.5, 0.42 * tall, 0.17 * tall, aspect)) + t * 0.12;
       return { eye: [p.x + Math.cos(a) * 0.42 * tall, 0.17 * tall, p.z + Math.sin(a) * 0.42 * tall], at: [p.x, 0.06, p.z], fov: 38, cut: first };
     }
     if (this.mode === "cheer") { // 結果の紙が出たら（aside）、紙に隠れない所へ兵士を寄せる
@@ -145,10 +145,11 @@ export class Director {
     if (s.t > s.seconds) { this.shot = null; this.rest = s.weight > 1 ? 2.2 : 0; return w; }
     if (s.a) {
       const a = s.a(), b = s.b();
-      if (s.view) { const now = this.stand(a, b, s.view, aspect), { eye, at } = now; s.hidden = this.framed(now, a, aspect) && this.framed(now, b, aspect) && this.sees(eye, a) && this.sees(eye, b) && this.cover(eye, at, aspect) < 0.35 ? 0 : s.hidden + dt; }
+      const seen = () => this.stand(a, b, { ...s.view, side: s.view.side + (s.t - s.from) * 0.03 }, aspect); // ゆっくり回る分も入れた、実際に映す位置
+      if (s.view) { const now = seen(), { eye, at } = now; s.hidden = this.framed(now, a, aspect) && this.framed(now, b, aspect) && this.sees(eye, a) && this.sees(eye, b) && this.cover(eye, at, aspect) < 0.35 ? 0 : s.hidden + dt; }
       const again = s.hidden > 0.5; // 動いて物の陰に入った。見える向きへ切り替える
-      if (!s.view || again) { s.view = this.pick(a, b, aspect); s.hidden = again ? -1.5 : 0; }
-      const g = this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect), far = this.eye.distanceTo(V.set(...g.eye)), cut = (again || (s.fresh && s.jump)) && far > 0.3; s.fresh = false;
+      if (!s.view || again) { s.view = this.pick(a, b, aspect); s.from = s.t; s.hidden = again ? -1.5 : 0; }
+      const g = seen(), far = this.eye.distanceTo(V.set(...g.eye)), cut = (again || (s.fresh && s.jump)) && far > 0.3; s.fresh = false;
       return { ...g, quick: 3.2, cut, free: true };
     }
     // 1つの所に寄る。遠い時や、行く途中に物がある時は、通り抜けずに切り替える
@@ -168,7 +169,7 @@ export class Director {
   }
 
   // 倒れた兵士が、物に隠れずに見える向き。a に近い向きほどよく、手前の物が画面をふさぐ向きは避ける
-  open(p, a, r, up, aspect = 1.6) {
+  open(p, a, r, up, aspect) {
     let best = a, least = 1e9;
     for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1, 3.1]) {
       const eye = [p.x + Math.cos(a + turn) * r, up, p.z + Math.sin(a + turn) * r], cost = Math.abs(turn) * 0.5 + this.lift(eye, [p.x, 0, p.z]) * 20 + this.cover(eye, [p.x, 0.05, p.z], aspect) * 6 + (this.hazy(eye, p) ? 2 : 0);

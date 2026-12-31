@@ -142,7 +142,7 @@ export function hud({ me, sounds, onarm }) {
         cause = args[4] ? "snipe" : "shot";
         if (args[4] && !me && args[3] === "body" && unit) big("狙い撃ち 命中", { sub: `撃ったのは${SIDE_NAME[unit.side]}${unit.number}番`, tone: unit.side, weight: 3 });
       } else if (name === "throw") {
-        const g = last?.nades.find((n) => n[0] === args[0]), danger = me && args[1] === "frag" && unit?.side !== me && g && stage.list(me).some((u) => dist(u, { x: g[5], z: g[6] }) < FRAG.radius + 0.06);
+        const g = stage.nades.get(args[0]), danger = me && args[1] === "frag" && unit?.side !== me && g && stage.list(me).some((u) => dist(u, g) < FRAG.radius + 0.06);
         if (danger) { big("逃げろ！", { sub: "赤い輪の外へ", tone: "danger", weight: 3, seconds: 1.3 }); sounds.warn(); } else if (unit) say(`${SIDE_NAME[unit.side]}軍が${ITEM[args[1]]}を使った`, unit.side);
       } else if (name === "order") { if (!me) ordered(args); } else if (name === "wall") say(`${SIDE_NAME[args[0]]}軍が土のうを積み始めた`, args[0]);
       else if (name === "die" && unit) fell(unit, args[1], stage);

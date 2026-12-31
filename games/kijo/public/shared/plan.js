@@ -1,5 +1,6 @@
 // 作戦の形。日本語の作戦文は、この形（基本の構え＋「〜の時に〜する」の一覧）に変えてから兵士に渡す。
 // 変えるのは Claude（src/ai.js）。キーが無い時や失敗した時は、下の planFromWords が言葉の一致で変える。
+import { RULES } from "./rules.js";
 
 export const LIMITS = { name: 16, strategy: 400, rules: 8, summary: 60, unread: 3, unreadText: 60 };
 
@@ -317,9 +318,12 @@ export function planFromWords(text) {
       else return false;
       return true;
     };
+    // 「1つ残す」と書かれた時に、使ってよい数。時間切れの前のために残す時は、残した分をそこで使うので、ここは通さない
+    const spare = (t) => RULES.items[t.act] - t.keep;
     const usual = (t) => {
       const [when, value, times] = t.cover ? ["start", 0, 2] : USUAL[t.act];
-      return rule(when, value, t.act, t.keep ? Math.max(1, 3 - t.keep) : ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true);
+      if (t.keep && spare(t) < 1) { banned.add(t.act); return true; } // 全部残すなら、使わない
+      return rule(when, value, t.act, t.keep ? spare(t) : ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true);
     };
     // 1つの行動を作戦に写す。写せなければ false（その区切りは unread になる）
     const apply = (t) => {
@@ -340,7 +344,9 @@ export function planFromWords(text) {
         if (tool && !not) usual(t);
         return false;
       }
-      const times = tool ? (ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, 2) : 2) : 1;
+      const saved = tool && t.keep && c && c.mode !== "until" && c.name !== "time_left";
+      if (saved && spare(t) < 1) { banned.add(act); return true; }
+      const times = saved ? spare(t) : tool ? (ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, 2) : 2) : 1;
       if (c?.mode === "until" && !c.passed) {
         gate = { name: c.name, value: c.value };
         if (not || t.late) { // 「残り30秒までは攻めない」は、30秒になったら攻めるという意味

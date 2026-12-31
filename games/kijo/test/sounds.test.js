@@ -64,12 +64,12 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
   const rung = [], sounds = Object.fromEntries(["ready", "rule", "warn", "heart"].map((n) => [n, () => rung.push(n)]));
   const view = (kind) => ({ wins: { blue: 0, orange: 0 }, sides: { blue: { name: "A", kind, here: true }, orange: { name: "B", kind: "program" } }, mine: { plan: { rules: [{ when: "w", do: "d" }] } } });
   const frame = (at, alive = [5, 5], nades = []) => ({ t: at, nades, items: { blue: RULES.items, orange: RULES.items }, units: [0, 1].flatMap((side) => Array.from({ length: 5 }, (_, i) => [side * 5 + i, side, 0, 0, 0, 0, 0, 0, i < alive[side] ? 3 : 0])) });
-  const stage = { aim: null, anySight: () => true, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
+  const stage = { aim: null, nades: new Map(), anySight: () => true, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
 
   const H = make("blue", "human");
   H.frame(frame(1), stage); assert.deepEqual(rung, [], "始まった時は鳴らさない");
   H.mine({ aim: { readyAt: 9 }, log: [] }); H.frame(frame(2), stage); H.frame(frame(9.1), stage); H.frame(frame(9.2), stage); assert.deepEqual(rung.splice(0), ["ready"]);
-  H.frame(frame(10, [5, 5], [[7, 0, 0, 0, 0, 0.05, 0.05]]), stage);
+  H.frame(frame(10), stage); stage.nades.set(7, { x: 0.05, z: 0.05 }); // 投げた知らせは、HUD が次の場面を受け取る前に来る。場所は、先に描画の側に入っている
   H.event("throw", { unit: { side: "orange" }, args: [7, "frag"] }, stage); assert.deepEqual(rung.splice(0), ["warn"]);
   H.event("throw", { unit: { side: "blue" }, args: [7, "frag"] }, stage); assert.deepEqual(rung, [], "味方の手榴弾では鳴らさない");
   H.frame(frame(11, [2, 1]), stage); assert.deepEqual(rung, [], "相手が最後のひとり"); H.frame(frame(12, [1, 1]), stage); assert.deepEqual(rung.splice(0), ["heart"]);

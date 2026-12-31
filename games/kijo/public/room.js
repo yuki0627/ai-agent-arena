@@ -22,7 +22,7 @@ export function enterRoom(root, roomId, role, token) {
   const audio = createSound({ audience: !me, sfx: { base: `${BASE}/sfx/` }, bgm: { track: "fight" }, voice: { get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }) } });
   const { voice, sfx, bgm } = audio, sounds = createSounds(sfx);
 
-  const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, "つなぎ直しています…");
+  const box = h("div", { class: "stage" }), panel = h("main", { class: "panel" }), count = h("div", { class: "count", hidden: true, role: "status" }), link = h("p", { class: "link-lost", hidden: true, role: "status" }, "つなぎ直しています…"), laying = h("p", { class: "laying", hidden: true, role: "status" }, "戦場を読み込んでいます…");
   let stage;
   const stop = (title, text) => { over = true; audio.end(); root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me, sounds); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
@@ -30,9 +30,10 @@ export function enterRoom(root, roomId, role, token) {
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: () => H.say("敵を押すと狙い撃ち、自分の兵士を引っぱると移動") });
   root.className = `room ${role}`;
-  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
+  fill(root, box, H.top, H.shout, H.bottom, count, h("p", { class: "again" }, "もう一度"), h("button", { type: "button", class: "btn skip" }, "結果へ"), laying, link, panel, h("div", { class: "sounds" }, audio.el)); // 音のボタンは、どの場面でも押せるよう、いちばん上に置く
   // 決着の場面は、画面のどこかを押すと結果まで飛ばせる。出始めの1秒は、操作していた指が当たるので効かない
   root.addEventListener("pointerdown", (e) => { const f = stage.finale; if (f && f.step < 3 && (f.step > 0 || f.t > 1) && !e.target.closest(".sounds")) f.finish(); });
+  stage.onlay = () => { laying.hidden = !(stage.waiting && view?.phase === "playing"); }; // 戦場の絵が届くまでは、幕を下ろして操作も止める
   stage.onevent = (name, e) => H.event(name, e, stage); stage.onframe = (f) => H.frame(f, stage);
   stage.load().catch(() => toast("戦場を読み込めませんでした。通信を確認して、開き直してください"));
 
@@ -108,7 +109,7 @@ export function enterRoom(root, roomId, role, token) {
     const before = view;
     view = next; root.dataset.phase = view.phase;
     H.state(view);
-    stage.setDesk(view.desk.now); if (view.phase === "over") stage.fetchDesk(view.desk.next);
+    stage.setDesk(view.desk.now); stage.onlay(); if (view.phase === "over") stage.fetchDesk(view.desk.next);
     if (!before || before.phase !== view.phase || before.matchNo !== view.matchNo) {
       if (view.phase !== "over") { hush(); sfx.stop(); } // 決着の文だけは、結果の画面でも最後まで読む。予約した勝ち負けの音は、次の試合に残さない
       screen = null; control?.enable(false); clearInterval(ticking); count.hidden = true; stage.lesson = null; root.dataset.scene = "";
@@ -116,7 +117,7 @@ export function enterRoom(root, roomId, role, token) {
       if (view.phase === "lobby") { stage.show("lobby"); screen = lobby(); }
       else if (view.phase === "over") {
         // 決着を見ていない時（途中で切れた・開き直した・3Dの用意が間に合わない）は、場面を飛ばして結果の紙を出す
-        const unseen = !stage.ready || gap || before?.phase !== "playing" || before.matchNo !== view.matchNo;
+        const unseen = !stage.ready || stage.waiting || gap || before?.phase !== "playing" || before.matchNo !== view.matchNo;
         if (unseen) stage.reset();
         screen = result(unseen);
       } else startMatch();

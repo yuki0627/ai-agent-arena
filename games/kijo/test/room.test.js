@@ -206,6 +206,25 @@ test("始める手続きが途中で失敗しても、試合前のままで、�
   delete room.obj.save; assert.equal((await room.post("spectator", "start")).status, 200); assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.matchNo, 1);
 });
 
+test("再戦を始められなかった時は、戦場も前の試合のままにする", async (t) => {
+  clock(t); t.mock.method(console, "error", () => {});
+  const room = await makeRoom(makeServer(), { blue: program, orange: program, desk: "turn" }); await room.join("spectator");
+  await room.post("spectator", "start"); play(room, RULES.timeLimit + 10);
+  const { desk, matchNo } = room.obj.room; assert.equal(room.obj.room.phase, "over");
+  const save = room.obj.save; room.obj.save = () => { room.obj.save = save; throw new Error("disk"); };
+  assert.equal((await room.post("spectator", "rematch")).status, 500);
+  assert.equal(room.obj.room.phase, "over"); assert.equal(room.obj.room.matchNo, matchNo); assert.equal(room.obj.room.desk, desk);
+});
+
+test("一度も動かなかった決まりは、試合の後も相手に見せない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: ai("最初に土のうを積む。残り1秒になったら煙幕を使う。"), orange: program }), host = await room.join("spectator"); await room.join("blue");
+  await room.post("blue", "ready"); await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start");
+  play(room, RULES.timeLimit + 10);
+  const { last } = host.last("state").view, { summary, orders } = last.sides.blue;
+  assert.ok(last.time < RULES.timeLimit - 1, "煙幕の決まりが動く前に決着している"); assert.match(summary, /土のう/); assert.doesNotMatch(JSON.stringify([summary, orders]), /煙幕/);
+});
+
 test("自動で始まる時に失敗したら、準備完了を取り消して理由を出し、押し直せる", async (t) => {
   clock(t); t.mock.method(console, "error", () => {});
   const room = await makeRoom(makeServer(), { blue: human, orange: human }), blue = await room.join("blue"), orange = await room.join("orange"), set = room.ctx.storage.setAlarm;

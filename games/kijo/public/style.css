@@ -211,6 +211,8 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .count { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
 .count b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .count p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .count .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
 .spectator:has(.count:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
+.laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; background: #0b0f12; color: #fff3d6; font: 900 clamp(1.1rem, 2.4vw, 1.8rem)/1.4 var(--text); } .laying[hidden] { display: none; }
+.room:has(.laying:not([hidden])) .bottom { visibility: hidden; }
 .link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; white-space: nowrap; border-radius: 6px; }
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */

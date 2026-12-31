@@ -67,6 +67,17 @@ test("最後の1発は逆転と呼ばず、倒れ方の多かった物を言う�
   assert.ok(told.length <= 3 && new Set(told).size === told.length); assert.ok(told.some((t) => /手榴弾1つで/.test(t)), told.join("/")); assert.deepEqual(detailsOf({ falls: null }, "blue"), []);
 });
 
+test("1つの爆発で敵と味方が倒れた時は、全員を数え終えてから、逆転や1対1を決める", () => {
+  const down = (side, t, more = {}) => fall({ t, side, by: { side: side === "blue" ? "orange" : "blue", number: 4 }, ...more }), boom = { cause: "frag", blast: 7, by: { side: "orange", number: 3 } };
+  // 5対4 → 橙の手榴弾で青2人と橙1人 → 3対3。4対3になった瞬間は無い
+  const even = [down("orange", 5), down("blue", 20, boom), down("blue", 20, boom), down("orange", 20, { ...boom, own: true }), down("blue", 30), down("blue", 40), down("blue", 50)];
+  const last = { ...lost([]), falls: even, left: { blue: 0, orange: 3 } };
+  assert.equal(review(last, "blue", "human").text, "30秒、橙4番の銃撃で3対2に逆転");
+  // 1対2から、青の手榴弾で橙2人が同時に倒れて決着
+  const blue = { cause: "frag", blast: 9, by: { side: "blue", number: 1 } }, two = [...[1, 2, 3, 4].map((t) => down("blue", t)), ...[5, 6, 7].map((t) => down("orange", t)), down("orange", 30, blue), down("orange", 30, blue)];
+  assert.doesNotMatch(detailsOf({ ...last, falls: two, winner: "blue", left: { blue: 1, orange: 0 } }, "blue").join("/"), /1対1/);
+});
+
 test("前の形の記録には、何も言わない", () => {
   assert.equal(review({ ...lost([]), falls: undefined }, "blue", "human"), null); assert.equal(review(null, "blue", "human"), null);
 });

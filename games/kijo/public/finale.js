@@ -52,7 +52,8 @@ export class Finale {
     Object.assign(this, { stage, winner, say, done, repeat: again, t: 0, step: 0, men: [], calm: stage.director.calm, at: DESKS[stage.field.desk].flag });
     this.history = stage.history.slice(); this.point = () => this.fall ?? stage.fell;
     // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
-    const frame = this.history.findLast((f) => f.events.some((e) => e[0] === "die")), die = frame?.events.findLast((e) => e[0] === "die"), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
+    // 同じ時に勝った側の兵士も倒れることがあるので、負けた側の兵士を選ぶ
+    const decisive = (e) => e[0] === "die" && (!winner || stage.units.get(e[1])?.side !== winner), frame = this.history.findLast((f) => f.events.some(decisive)), die = frame?.events.findLast(decisive), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
     if (die) { this.fall = spot(die[1]); this.by = die[3] ? spot(die[3]) : null; }
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     if (!wiped) return void this.cheer();

@@ -222,7 +222,7 @@ export class KijoRoom extends DurableObject {
   /* ---------- 試合 ---------- */
   // 待つ処理・人数の確認・保存が全部済んでから、時計を動かす。途中で失敗したら、始める前の状態に丸ごと戻す
   async begin() {
-    const r = this.room, { phase, matchNo, last } = r;
+    const r = this.room, { phase, matchNo, last, desk } = r;
     this.starting = true;
     try {
       await this.prepare(SIDES);
@@ -232,7 +232,7 @@ export class KijoRoom extends DurableObject {
       this.save();
     } catch (e) {
       this.starting = false;
-      this.stop({ phase, matchNo, last, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
+      this.stop({ phase, matchNo, last, desk, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
       throw e;
     }
     this.starting = false;
@@ -312,7 +312,7 @@ export class KijoRoom extends DurableObject {
       if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [] });
       orders.get(rule).at.push(at);
     }
-    return { summary: outline(c.plan), orders: [...orders.values()] };
+    return { summary: outline({ ...c.plan, rules: c.plan.rules.filter((_, i) => orders.has(i)) }), orders: [...orders.values()] }; // 動かなかった決まりは、同じ作戦で再戦する時に手の内になるので、まとめにも入れない
   }
 
   stop(change) {

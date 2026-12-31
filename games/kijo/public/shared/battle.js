@@ -276,6 +276,7 @@ export class Battle {
     this.falls.push({
       t: Math.round(this.time * 10) / 10, side: u.side, number: u.number, by: by ? { side: by.side, number: by.number } : null, cause, covered, moving, own,
       flanked: !moving && !covered && !own && u.covered && by !== u.foe, // 向き合っていた敵からは隠れていたのに、別の敵に横から撃たれた
+      ...(cause === "frag" && { blast: this.blast }), // どの手榴弾か。同じ爆発で倒れた敵と味方を、1つの出来事として読むため
     });
     this.quietFrom = this.time;
     if (by && !own) by.kills++;
@@ -334,7 +335,7 @@ export class Battle {
       const damage = d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
       const behind = this.field.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1; // 物の陰なら軽くなる
       const left = behind ? damage - 2 : damage;
-      if (left > 0) this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag");
+      if (left > 0) { this.blast = g.id; this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag"); }
       u.fear = 2.4;
     }
     this.hitWalls(g.x, g.z, WALL.fragDamage, true);

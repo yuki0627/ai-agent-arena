@@ -31,7 +31,7 @@ export class Stage {
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
     this.pops = []; this.history = []; this.plans = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
-    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.ontick = () => {}; this.quiet = false;
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.quiet = false;
     this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
     this.setupScene();
@@ -54,32 +54,36 @@ export class Stage {
     const bag = sandbag(); this.fx.bg = bag.shape; this.fx.bm = bag.look;
   }
 
-  // 戦場を替える。地形はすぐに、絵は読み込めた時に入れ替わる
+  // 戦場を替える。地形も絵も明かりも、読み込めた時に一度に入れ替わる。それまでは waiting が true
   setDesk(id) {
     if (this.desk === id) return;
-    this.desk = id; this.field = new Battlefield(id);
+    this.desk = id; this.lay(id);
+  }
+  get waiting() { return !this.table || this.field.desk !== this.desk; }
+  lay(id) {
     const { files, look } = DESKS[id], { lamp, hemi, back, front } = this.lights, base = `${BASE}/table/${files}`;
-    this.laying = loadTable(base, look).then((table) => {
-      if (this.desk !== id) return table.dispose(); // 読み込んでいる間に、また替わった
-      this.table?.dispose(); this.table = table; this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
+    const turn = (this.turn = (this.turn ?? 0) + 1), old = () => this.turn !== turn || this.closed; // old = 読み込んでいる間に、また替わった
+    this.onlay();
+    loadTable(base, look).then((table) => {
+      if (old()) return table.dispose();
+      this.table?.dispose(); this.table = table; this.field = new Battlefield(id); this.scene.add(table.root); table.root.add(tapeEdge(this.field, look.lamp, { CELL, NX, NZ, X0, Z0 }));
       lamp.color.set(look.sun[0]); lamp.intensity = look.sun[1]; lamp.angle = look.sun[2]; lamp.position.set(...look.lamp); lamp.target.position.set(...look.aim);
       lamp.shadow.camera.near = look.far[0]; lamp.shadow.camera.far = look.far[1]; lamp.shadow.camera.updateProjectionMatrix();
       hemi.color.set(look.hemi[0]); hemi.groundColor.set(look.hemi[1]); hemi.intensity = look.hemi[2];
       back.color.set(look.back[0]); back.intensity = look.back[1]; front.color.set(look.front[0]); front.intensity = look.front[1];
       this.haze.tint.value.set(...look.smoke); this.haze.lamp.value.set(...look.lamp);
-    });
-    this.start?.(); // 最初の戦場が決まるまで、load() が待っている
-    if (this.ready) this.laying.catch(() => setTimeout(() => { if (this.desk === id && !this.closed) { this.desk = null; this.setDesk(id); } }, 3000)); // 途中で通信が切れた時は、読み込み直す
+      this.onlay(); this.laid?.(); // 最初の戦場が置けるまで、load() が待っている
+    }).catch(() => { if (!old()) setTimeout(() => { if (!old()) this.lay(id); }, 3000); }); // 通信が切れた時は、読み込み直す
   }
   // 次の試合の戦場を、先に端末へ取っておく
   fetchDesk(id) {
     if (this.fetched === id || this.desk === id) return;
-    this.fetched = id; for (const f of ["desk.bin", "desk.jpg", "props.jpg", "night.jpg"]) fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => r.arrayBuffer()).catch(() => { this.fetched = null; });
+    this.fetched = id;
+    Promise.all(["desk.bin", "desk.jpg", "props.jpg", "night.jpg"].map((f) => fetch(`${BASE}/table/${DESKS[id].files}${f}`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }))).catch(() => { if (this.fetched === id) this.fetched = null; });
   }
 
   async load() {
-    const soldier = loadSoldier(ASSETS); if (!this.laying) await new Promise((go) => { this.start = go; });
-    await soldier; while (!this.table) await this.laying; // 読み込みの途中で戦場が替わったら、替わった方を待つ
+    await Promise.all([loadSoldier(ASSETS), this.table || new Promise((go) => { this.laid = go; })]);
     this.resize(); this.before = performance.now(); this.ready = true;
     const loop = (t) => { if (this.closed) return; const dt = (t - this.before) / 1000; this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); this.before = t; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
@@ -373,7 +377,7 @@ export class Stage {
 
   // 初めての人への手本。まだ一度も動かしていない間、指が兵士を物の陰まで引っぱって見せる。lesson は room.js が { from: 始まった時刻 } を入れ、動かしたら消す
   drawLesson() {
-    if (!this.lesson || this.guide || !this.last) return;
+    if (!this.lesson || this.guide || this.armed || !this.last) return; // 道具を持っている間は「投げる場所を押す」の案内に譲る
     const mine = this.list(this.me), foes = this.list(SIDES.find((s) => s !== this.me));
     if (!mine.length || !foes.length) return;
     if (!this.lesson.unit || this.lesson.unit.dead) {

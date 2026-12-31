@@ -27,13 +27,13 @@ export class Control {
   }
 
   enable(on) { this.enabled = on; if (!on) this.clear(); }
-  clear() { this.tool = null; this.unit = null; this.drag = null; this.at = null; this.stage.guide = null; this.onarm(null); }
+  clear() { this.tool = this.stage.armed = null; this.unit = null; this.drag = null; this.at = null; this.stage.guide = null; this.onarm(null); }
   cancel() { if (this.stage.aim?.foe) this.send({ type: "cancel" }); this.clear(); }
   arm(tool) {
     if (!this.enabled) return;
     const next = this.tool === tool || !this.stock()[tool] ? null : tool;
     if (this.stage.aim?.foe) this.send({ type: "cancel" });
-    this.clear(); this.tool = next; this.onarm(next);
+    this.clear(); this.tool = this.stage.armed = next; this.onarm(next);
   }
   key(e) {
     if (!this.enabled || e.repeat || e.target.closest?.("input, textarea")) return;

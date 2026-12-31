@@ -54,24 +54,30 @@ const biggestBlast = (falls) => Math.max(0, ...falls.map((f) => falls.filter((g)
 const NAME = { blue: "青", orange: "橙" }, BY = { frag: "手榴弾", snipe: "狙い撃ち", shot: "銃撃" };
 const STREAK = 3; // 1人でこれだけ倒したら、その兵士の働きを言う
 
+// 倒れた順の記録を、同時に起きた分ごとに分ける。1つの手榴弾で倒れた兵士は、敵も味方も1つにまとめる
+function groupsOf(falls) {
+  const blastOf = (f) => (f.cause === "frag" ? f.blast ?? `${f.t} ${f.by?.side}${f.by?.number}` : null), out = []; // blast の無い、前に保存された記録は、時刻と投げた兵士で見分ける
+  for (const f of falls) { const now = out.at(-1); if (now && blastOf(f) !== null && blastOf(now[0]) === blastOf(f)) now.push(f); else out.push([f]); }
+  return out;
+}
+
 // 倒れた順に人数を追い、勝った側に流れが来た所を1つ選ぶ。{ text, key } の key は、次に試すことの選び方。当てはまる物が無ければ null
 function turnOf({ falls, winner }) {
   if (!winner) return null;
   const loser = other(winner), left = { blue: RULES.soldiers, orange: RULES.soldiers }, blasts = [], kills = {};
   let lead = null, flip = null, ahead = null;
-  const blastOf = (f) => (f.cause === "frag" && !f.own ? `${f.t} ${f.by?.side}${f.by?.number}` : null);
-  for (let i = 0, f; (f = falls[i]);) {
-    const from = i, tied = left.blue === left.orange;
-    // 1つの手榴弾で同時に倒れた分は、まとめて1つの出来事にする
-    do {
-      const { side, by, own } = falls[i++];
+  for (const [at, group] of groupsOf(falls).entries()) {
+    const tied = left.blue === left.orange;
+    for (const { side, by, own } of group) {
       left[side]--;
       if (by && !own) { const k = by.side + by.number; kills[k] = { ...by, n: (kills[k]?.n ?? 0) + 1 }; }
-    } while (falls[i] && blastOf(f) && blastOf(falls[i]) === blastOf(f));
-    const gap = left[winner] - left[loser], now = gap > 0 ? winner : gap < 0 ? loser : lead, e = { f, n: i - from, score: `${left[winner]}対${left[loser]}` };
-    if (f.side === loser && e.n > 1) blasts.push(e);
+    }
+    // 流れが勝った側に来るのは、負けた側の兵士が倒れた時。人数には、同じ爆発で倒れた味方を入れない
+    const down = group.filter((f) => f.side === loser), hit = down.filter((f) => !f.own), f = hit[0] ?? down[0];
+    const gap = left[winner] - left[loser], now = gap > 0 ? winner : gap < 0 ? loser : lead, e = { f, n: hit.length, score: `${left[winner]}対${left[loser]}` };
+    if (e.n > 1) blasts.push(e);
     if (now === winner && lead === loser) flip = e;
-    ahead = gap <= 0 ? null : tied && from ? e : ahead; // 並んだ所から抜け出し、最後まで追いつかれなかった
+    ahead = gap <= 0 ? null : tied && at ? e : ahead; // 並んだ所から抜け出し、最後まで追いつかれなかった
     lead = now;
     if (!left[loser]) { if (flip === e) flip = null; if (ahead === e) ahead = null; } // 最後の1発は、決着であって、流れが変わった所ではない（detailsOf が言う）
   }
@@ -99,8 +105,9 @@ export function detailsOf(last, side) {
   const main = review(last, side, "program").text, won = last.winner === side, down = won ? other(side) : side, lost = last.falls.filter((f) => f.side === down), [way, n] = count(lost), blast = biggestBlast(lost), out = [];
   if (blast > 1 && !main.includes("手榴弾1つで")) { const f = lost.find((a) => a.cause === "frag" && !a.own && lost.filter((b) => b.t === a.t && b.cause === "frag" && !b.own && b.by?.number === a.by?.number).length === blast); out.push(`${Math.round(f.t)}秒、${NAME[other(down)]}${f.by.number}番の手榴弾1つで、${blast}人が倒れた`); }
   if (n > 1 && !/人のうち|人とも|\d人倒した$/.test(main) && !(way === "frag" && n === blast)) out.push(won ? WON[way](n) : `倒れた${lost.length}人${n === lost.length ? "とも" : `のうち${n}人が`}、${LOST[way]}`);
-  const end = last.falls.at(-1);
-  if (last.reason === "wipeout" && last.winner && last.left[last.winner] === 1 && end?.by && !end.own) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
+  // 最後の1発の直前に、両軍とも1人だった時だけ「1対1」と言う
+  const groups = groupsOf(last.falls), at = last.winner ? groups.findLastIndex((g) => g.some((f) => f.side !== last.winner)) : -1, end = groups[at]?.find((f) => f.side !== last.winner), before = groups.slice(0, Math.max(0, at)).flat();
+  if (last.reason === "wipeout" && end?.by && !end.own && ["blue", "orange"].every((s) => before.filter((f) => f.side === s).length === RULES.soldiers - 1)) out.push(`最後は1対1。${Math.round(end.t)}秒、${NAME[end.by.side]}${end.by.number}番の${BY[end.cause]}で決着`);
   return out.slice(0, 2);
 }
 

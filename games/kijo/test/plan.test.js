@@ -80,6 +80,13 @@ test("回り込む側・動かない守り・残す道具を読み、ひとこ�
   assert.doesNotMatch(outline({ ...old, formation: "flank" }), /undefined/);
 });
 
+test("「1つ残す」は、道具ごとの数から残す分を引いた数まで使う。全部残すなら使わない", () => {
+  const times = (text, act) => planFromWords(text).rules.filter((r) => r.do === act).map((r) => r.times);
+  assert.deepEqual(times("煙幕を1つ残す。", "smoke"), [1]); assert.deepEqual(times("煙幕を2つ残す。", "smoke"), []);
+  assert.deepEqual(times("手榴弾を1つ残す。", "frag"), [2]); assert.deepEqual(times("手榴弾を3つ残す。", "frag"), []);
+  assert.deepEqual(times("敵が近づいたら手榴弾を1つ残して投げる。", "frag"), [2]);
+});
+
 test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字までで残す", () => {
   const text = "犬を呼ぶ。猫も＜呼ぶ＞。\n鳥\u202eを呼ぶ。" + "長".repeat(80), of = (unread) => checkPlan({ unread }, text).unread;
   assert.deepEqual(of(["犬を呼ぶ", "犬を呼ぶ", "書いていない文", "。", "", 5, null, "猫も<呼ぶ>"]), ["犬を呼ぶ", "猫も＜呼ぶ＞"]);
