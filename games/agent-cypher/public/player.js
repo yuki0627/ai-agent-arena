@@ -4,8 +4,8 @@ import { createArena, createReplay, robot } from "./arena.js";
 import { closePractice, createEditor, usedView } from "./editor.js";
 import { advice, callBox, callNews, championView, climbView, countdown, feat, fieldCard, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
 import { ruleText } from "./rules.js";
-import { CLIMB, climbName, giftOf } from "./shows.js";
-import { callTime, lastDuel, msAt } from "./timeline.js";
+import { CLIMB, ROARS, climbName, giftOf } from "./shows.js";
+import { INTRO_MS, callTime, fightMs, lastDuel, msAt } from "./timeline.js";
 import { soundPanel } from "./sound.js";
 import { howItWent, lastBlow } from "./story.js";
 import { qrCanvas } from "./qr.js";
@@ -55,9 +55,16 @@ export function enterPlayer(root, room, token) {
       return (n) => { const g = giftOf(n.gift.picked); head.textContent = g ? `${g.icon} ${g.name}` : v.match.label; if (!mine) { sit(box, n); main.classList.add("giving"); } if (g && !main.querySelector(".given")) head.after(h("p", { class: "given" }, g.note)); };
     },
     battle(main, v) {
-      let gone = false, drawCall = () => {}; const call = h("div", { class: "callseat" }), cheer = h("div", { class: "seat" }), step = v.step; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);
+      let gone = false, drawCall = () => {}; const roarBox = h("div", { class: "roarseat" }), call = h("div", { class: "callseat" }), cheer = h("div", { class: "seat" }), step = v.step; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; const crew = roster(v); if (me >= 0 && v.me.loadout) crew[me] = { ...crew[me], rules: v.me.loadout.rules.map(ruleText) }; const out = rec.events.find((e) => e.type === "out" && e.who === me); if (out && v.cup) later = setTimeout(() => { if (api.view.step === step) api.refresh().catch(() => {}); }, Math.max(0, msAt(rec, out.t) - (api.now() - v.match.startsAt)) + 1500); arena = createArena({ rec, roster: crew, me, final: v.match.stage === "決勝", title: v.climb ? climbName(v.climb.at) : v.match.label, elapsed: () => api.now() - v.match.startsAt }); box.replaceChildren(arena.root); const last = v.cup && lastDuel(rec);
+        if (me >= 0 && v.match.roars?.on) { // 掛け声。自分の機体が動いている間だけ、1回押せる。勝ち負けには関わらない
+          const until = out ? msAt(rec, out.t) : INTRO_MS + fightMs(rec); let shown = "";
+          const look = () => {
+            if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const t = api.now() - v.match.startsAt, said = (api.view.match.roars?.list ?? []).find((x) => x.who === me), now = t < INTRO_MS || t >= until ? "" : said ? "said" : "ask"; if (now === shown) return; shown = now;
+            roarBox.replaceChildren(...(now === "ask" ? [h("b", {}, "掛け声を出す（1回だけ）"), h("div", {}, ROARS.map((w, k) => button(w, "roarbtn", () => api.post("roar", { word: k }))))] : now ? [h("p", {}, `「${ROARS[said.word]}」`)] : []));
+          }, timer = setInterval(look, 200); look();
+        }
         if (last) { // 最終対決の間だけ、「どっちが勝つ？」を出す。戦っている本人には出さない
           const bots = last.bots.map((i) => v.match.players[i]), now = () => api.now() - v.match.startsAt, { from, until } = callTime(rec), mine = !bots.includes(v.me.id); let stage = 0; // 0: 始まる前、1: 選べる、2: 締め切った後
           drawCall = () => { main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(!stage ? "" : callBox(api.view, bots, stage === 1, (id) => api.post("call", { id })) ?? ""); };
@@ -65,9 +72,9 @@ export function enterPlayer(root, room, token) {
           const look = () => { if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const was = stage, t = now(); stage = t < from ? 0 : t < until ? 1 : 2; if (stage !== was) { drawCall(); if (stage === 1 && mine) navigator.vibrate?.(80); } }, timer = setInterval(look, 200); look();
         }
         if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; }).catch((e) => { if (!gone) box.replaceChildren(wait(e.message)); });
-      main.append(call, cheer); if (me < 0) main.append(guessBox(v) ?? "");
+      main.append(call, roarBox, cheer); if (me < 0) main.append(guessBox(v) ?? "");
       if (v.me.owner) main.append(h("div", { class: "row quit" }, button("結果へ進む", "ghost", () => { gone = true; return api.run("skip"); })));
-      return (n) => { sit(cheer, n); main.classList.toggle("cheering", !!seat); drawCall(); };
+      return (n) => { sit(cheer, n); main.classList.toggle("cheering", !!seat); drawCall(); if (n.phase === "battle") arena?.roars(n.match.roars?.list ?? []); };
     },
     result(main, v) {
       const title = h("h2"), guess = h("div", {}), story = h("div", { class: "story" }), me = v.match.players.indexOf(v.me.id), up = !!v.climb && v.match.rows[0].id === v.me.id; main.append(title, v.climb ? climbView(v.climb, up) : "", guess);
@@ -95,7 +102,7 @@ export function enterPlayer(root, room, token) {
     },
     vote(main, v) {
       const list = h("div", { class: "votes" }); main.append(h("h2", {}, "人気賞に投票"), h("p", {}, "一番おもしろかった機体を1つ選んでください。終わるまで選び直せます。"), list);
-      return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.append(robot(e.type, tint(n, e.id)), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
+      return (n) => list.replaceChildren(...nominees(n, n.me.id).map((e) => { const b = button("", "votebtn", () => api.post("vote", { id: e.id })); b.classList.add("tinted"); b.style.setProperty("--c", tint(n, e.id)); b.append(robot(e.type, tint(n, e.id)), h("span", {}, e.name, h("small", {}, feat(n, e.id)))); b.setAttribute("aria-pressed", String(n.me.vote === e.id)); return b; }));
     },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el, h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/` }, "ゲームの入口へ"))); return c.update; },
   };

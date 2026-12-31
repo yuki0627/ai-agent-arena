@@ -4,8 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
-import { CHEERS, CLIMB, GIFTS, TEAM, showDefaults } from "../public/shows.js";
-import { REPLAY_MS, callTime, lastDuel, msAt, showMs } from "../public/timeline.js";
+import { CHEERS, CLIMB, GIFTS, ROARS, TEAM, showDefaults } from "../public/shows.js";
+import { INTRO_MS, REPLAY_MS, callTime, fightMs, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, settled, shuffle, stageMatches, totals } from "./cup.js";
@@ -111,9 +111,9 @@ export class AgentCypherRoom extends DurableObject {
 
   async act(action, who, body) {
     if (action === "join") return this.join(who, body);
-    if (["compile", "save", "consent", "vote", "guess", "call"].includes(action)) {
+    if (["compile", "save", "consent", "vote", "guess", "call", "roar"].includes(action)) {
       if (!who.player) throw no(403, "forbidden", "参加者だけができる操作です");
-      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess, call: this.call }[action].call(this, who.player, body);
+      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess, call: this.call, roar: this.roar }[action].call(this, who.player, body);
     }
     const run = { start: this.start, next: this.next, skip: this.skip, redo: this.redo, dq: this.dq, again: this.again, remove: this.remove, show: this.setShow }[action];
     if (!run) throw no(404, "not_found", "この操作はありません。ページを読み込み直してください");
@@ -295,6 +295,8 @@ export class AgentCypherRoom extends DurableObject {
     r.startsAt = Date.now() + LEAD_MS;
     const time = r.cup && callTime(rec); m.calls = {}; // 再試合では、予想もやり直す
     m.duel = time ? { bots: lastDuel(rec).bots.map((i) => m.players[i]), from: r.startsAt + time.from, until: r.startsAt + time.until } : null;
+    // 掛け声。まだ脱落していない間だけ出せる。いつ脱落するかは、画面へは送らない
+    m.roars = {}; m.stands = Object.fromEntries(m.players.map((id, i) => [id, Math.floor(bots[i].outAt === null ? INTRO_MS + fightMs(rec) : msAt(rec, bots[i].outAt))]));
     const cues = battleCues(rec, m.no, this.voices(m)), next = r.cup?.matches[r.cup.at + 1];
     const words = on.words ? wordCues(rec, m.players.map((id, i) => ({ open: !byId.get(id).bot && byId.get(id).live === true, rules: m.rules[i] }))) : [];
     this.openCheer(rec); this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);
@@ -394,6 +396,16 @@ export class AgentCypherRoom extends DurableObject {
     if (m.duel.bots.includes(p.id)) throw no(400, "self", "自分が出る対決は予想できません");
     if (!m.duel.bots.includes(body.id)) throw no(404, "no_player", "残っている2機から選んでください");
     m.calls = { ...m.calls, [p.id]: body.id }; await this.commit();
+  }
+  // 戦っている人の掛け声。1戦に1回だけ、自分の機体が動いている間に出せる。戦いの記録には触らないので、勝ち負けは変わらない
+  async roar(p, body) {
+    const r = this.room, m = r.match, at = Date.now() - r.startsAt;
+    if (r.phase !== "battle" || !m || !this.shows.roar || at < INTRO_MS) throw no(409, "wrong_phase", "いまは掛け声を出せません");
+    if (!m.players.includes(p.id)) throw no(400, "not_fighting", "掛け声を出せるのは、戦っている人だけです");
+    if (!ROARS[body.word]) throw no(404, "no_word", "掛け声を選んでください");
+    if (m.roars?.[p.id]) throw no(409, "already", "掛け声は、1戦に1回だけです");
+    if (at >= (m.stands?.[p.id] ?? 0)) throw no(409, "fallen", "機体が動いている間だけ、掛け声を出せます");
+    m.roars = { ...m.roars, [p.id]: { word: Number(body.word), at } }; await this.commit();
   }
 
   async commit() {

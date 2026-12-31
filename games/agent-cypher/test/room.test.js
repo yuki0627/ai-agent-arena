@@ -161,8 +161,9 @@ t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰
   await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
 });
 t("最終対決の予想: 決勝で残り2機になってから数秒だけ、戦っている2人のほかが選べる。始まるまで2機は分からず、表彰の当たり数には入れない", async () => {
+  let tried = 0; for (let go = 0; go < 8 && !tried; go++) { // 戦いの中身は毎回変わる。決勝の3戦とも最終対決にならなかった時は、部屋を作り直す
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, ps = {}; for (let i = 0; i < 9; i++) { const k = await r.join(`参加${i}`); ps[(await r.view(k)).me.id] = k; }
-  await r.run("start", host); let tried = 0;
+  await r.run("start", host);
   for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
     const m = r.entry.obj.room.match;
     if (v.phase === "battle") {
@@ -180,8 +181,18 @@ t("最終対決の予想: 決勝で残り2機になってから数秒だけ、�
       }
     }
     v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
-  }
+  } }
   a.ok(tried > 0);
+});
+t("掛け声: 戦っている人だけが、1戦に1回、機体が動いている間に出せる。切ると出せない。記録と順位は変わらない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), k = r.tokens.player, id = (await r.view(k)).me.id, send = (word) => r.post("roar", k, { word });
+  a.equal((await send(0)).status, 409); await r.run("start", k); const m = r.entry.obj.room.match, wait = r.entry.obj.room.startsAt - Date.now() + 5200, ranking = JSON.stringify(m.ranking);
+  a.equal((await send(0)).status, 409); mock.timers.tick(wait + 50); a.equal((await send(9)).status, 404); a.equal((await send(1)).status, 200); a.equal((await send(2)).status, 409);
+  const v = await r.view(k); a.equal(v.match.roars.on, true); a.deepEqual(v.match.roars.list.map((x) => [x.who, x.word]), [[m.players.indexOf(id), 1]]); a.ok(!JSON.stringify(v).includes('"stands"')); a.equal(JSON.stringify(m.ranking), ranking);
+  m.roars = {}; m.stands[id] = 0; a.equal((await send(1)).status, 409); m.stands[id] = 1e9; r.entry.obj.room.show = { roar: false }; a.equal((await send(1)).status, 409);
+  const cup = await makeRoom(s, { mode: "cup" }), out = {}; for (let i = 0; i < 9; i++) { const j = await cup.join(`参加${i}`); out[(await cup.view(j)).me.id] = j; } const host = cup.tokens.host;
+  await cup.run("start", host); await cup.run("next", host); await cup.run("start", host); const b = cup.entry.obj.room, rest = Object.keys(out).find((x) => !b.match.players.includes(x)); mock.timers.tick(b.startsAt - Date.now() + 5300);
+  a.equal((await cup.post("roar", out[rest], { word: 0 })).status, 400); a.equal((await cup.post("roar", host, { word: 0 })).status, 403);
 });
 t("決勝の最後の戦いから投票が終わるまで、優勝者も合計も、誰の画面にも出ない。決勝の紹介は、修正の間に決まっている", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; for (let i = 0; i < 8; i++) await r.join(`参加${i}`); await r.run("start", host); let checked = 0;

@@ -27,7 +27,7 @@ export function hallResult(v) {
   const rows = v.match.rows, [top] = rows, e = who(v, top.id), c = colorOf(v, top.id), line = (r, big) => r.best && h("div", { class: "best" }, h("small", {}, big ? `この一行で、与えたダメージの${r.best.share}%` : "効いた一行"), h("q", {}, r.best.text));
   const how = top.outAt === null ? `${top.kills ? `${top.kills}機を倒し、` : ""}HP${top.hp}で生き残った` : `${top.kills ? `${top.kills}機を倒し、` : ""}判定で1位`, now = v.cup && (v.match.stage === "決勝" ? v.cup.final : v.match.stage === "準決勝" ? v.cup.semi.find((s) => s.players.includes(top.id))?.rows : v.cup.qual.find((q) => q.some((r) => r.id === top.id)));
   return h("div", { class: "hallresult" },
-    h("section", { class: "victor", vars: { c } }, robot(e.type, c, 2), h("div", {}, h("h1", {}, e.name), h("p", {}, how), line(top, true), top.drawn && h("em", {}, "同じ成績だったので、抽選で決めました"))),
+    h("section", { class: "victor", vars: { c } }, robot(e.type, c, 2), h("div", {}, h("b", { class: "winword" }, "勝者"), h("h1", {}, e.name), h("p", {}, how), line(top, true), top.drawn && h("em", {}, "同じ成績だったので、抽選で決めました"))),
     h("ol", { class: "ranks" }, rows.map((r) => { const x = who(v, r.id), k = colorOf(v, r.id); return h("li", { class: `r${r.rank}${r.dq ? " dq" : ""}`, vars: { c: k } }, h("b", { class: "place" }, r.rank), robot(x.type, k, r.outAt === null || (r.rank === 1 && !r.dq) ? 0 : 3), h("div", {}, h("strong", {}, x.name), h("small", {}, r.dq ? "反則" : `${r.outAt === null ? "生き残り" : `${(r.outAt / 20).toFixed(1)}秒で脱落`}　${r.kills}機撃破`), r !== top && line(r)), v.cup && h("span", { class: "pts" }, r.points === undefined ? "？" : `+${r.points}`)); })),
     now?.length && now[0].each.length > 1 ? h("p", { class: "sofar" }, h("span", {}, "合計"), now.map((r) => h("b", {}, `${who(v, r.id).name} ${r.points}`))) : "");
 }
@@ -41,9 +41,9 @@ export const foulBox = (v, onDq) => h("details", { class: "foul" }, h("summary",
 // 合計点の表
 // 合間の画面の機体の色。直前の戦いに出た機体は、その時の色のまま。ほかは、組の中の並びで分ける
 export const tint = (v, id) => { if (v.match?.players.includes(id)) return colorOf(v, id); for (const g of [v.cup?.finalists, ...(v.cup?.semi ?? []).map((s) => s.players), ...(v.cup?.groups ?? [])]) { const i = g?.indexOf(id) ?? -1; if (i >= 0) return COLORS[i % 4]; } return COLORS[0]; };
-export function standings(v, rows, pass = 0) {
+export function standings(v, rows, pass = 0, to = "") { // to は、進む人の名前の横に付ける札
   return h("table", { class: "standings" }, h("thead", {}, h("tr", {}, ["順位", "名前", "順位点", "撃破", "与ダメージ"].map((t) => h("th", {}, t)))),
-    h("tbody", {}, rows.map((r) => { const e = who(v, r.id); return h("tr", { class: `${r.place <= pass ? "pass" : ""}${mine(v, r.id)}` }, h("td", {}, r.place), h("td", {}, h("span", { class: "cell" }, robot(e.type, tint(v, r.id)), h("span", {}, h("strong", {}, e.name), r.drawn && h("em", {}, "抽選")))), h("td", { class: "big" }, r.points, h("small", {}, r.each.length > 1 ? r.each.join("+") : "")), h("td", {}, r.kills), h("td", {}, r.damage)); })));
+    h("tbody", {}, rows.map((r) => { const e = who(v, r.id); return h("tr", { class: `${r.place <= pass ? "pass" : ""}${mine(v, r.id)}`, vars: { c: tint(v, r.id) } }, h("td", {}, r.place), h("td", {}, h("span", { class: "cell" }, robot(e.type, tint(v, r.id)), h("span", {}, h("strong", {}, e.name), r.drawn && h("em", {}, "抽選")), to && r.place <= pass && h("i", { class: "goes" }, to))), h("td", { class: "big" }, r.points, h("small", {}, r.each.length > 1 ? r.each.join("+") : "")), h("td", {}, r.kills), h("td", {}, r.damage)); })));
 }
 export const groupsView =(v) => h("div", { class: "groups" }, v.cup.groups.map((g, i) => h("section", {}, h("h3", {}, `${LETTER[i]}組`), h("ul", {}, g.map((id, j) => { const e = who(v, id); return h("li", { class: mine(v, id), vars: { c: COLORS[j] } }, robot(e.type, COLORS[j]), h("span", {}, e.name)); })))));
 // note(id) は、名前の下に足す1行
@@ -60,8 +60,8 @@ export const lineup = (v,ids = v.match.players, note = (id) => typeName(who(v, i
 
 export function tableView(v) {
   const c = v.cup, t = c.table;
-  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], c.groups.length > 2 ? 1 : 2), h("p", { class: "note" }, `${c.groups.length > 2 ? "1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。" : "上位の2人が決勝へ進みます。"}順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
-  if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type, tint(v, id)), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3)];
+  if (t.kind === "group") return [h("h2", {}, `予選 ${LETTER[t.group]}組 の合計`), standings(v, c.qual[t.group], c.groups.length > 2 ? 1 : 2, c.groups.length > 2 ? "準決勝へ" : "決勝へ"), h("p", { class: "note" }, `${c.groups.length > 2 ? "1位は準決勝へ。2位は、全5組の2位のうち合計の順位点が高い3人が準決勝へ進みます。" : "上位の2人が決勝へ進みます。"}順位点は、1戦ごとに1位から順に${RULE.POINTS.join("・")}点。`)];
+  if (t.kind === "qualified") return [h("h2", {}, "準決勝へ進む8人"), h("div", { class: "eight" }, [...t.firsts, ...t.seconds].map((id, i) => { const e = who(v, id); return h("div", { class: `chip${mine(v, id)}` }, robot(e.type, tint(v, id)), h("span", {}, h("strong", {}, e.name), h("small", {}, i < 5 ? `${LETTER[i]}組 1位` : "2位の上位"))); })), h("h3", {}, "2位どうしの比較"), standings(v, t.race, 3, "準決勝へ")];
   if (t.kind === "finalists" && !v.me) { // 会場の画面では、4機を大きく。細かい表は手元の画面で読める
     const from = c.semi.length ? c.semi.map((s) => s.rows) : c.qual, word = (id) => { const i = from.findIndex((g) => g.some((r) => r.id === id)), r = from[i].find((x) => x.id === id); return `${c.semi.length ? "準決勝" : "予選"}${LETTER[i]}組 ${r.place}位　${r.points}点　${r.kills}機撃破`; };
     return [h("h2", { class: "huge" }, "決勝へ進む4機"), lineup(v, c.finalists, word)];

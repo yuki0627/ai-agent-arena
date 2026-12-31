@@ -6,6 +6,7 @@ export const SHOWS = [
   { id: "replay", on: true, name: "決まり手をもう一度見せる", note: "準決勝と決勝だけ。1戦が6秒延びる" },
   { id: "secret", on: true, name: "優勝を最後の最後に発表する", note: "決勝3戦目の点を伏せ、表彰で1人ずつ明かす。2戦目までに優勝が決まった時は伏せない" },
   { id: "cheer", on: true, name: "スマホの声援が会場の画面に届く", note: "出番でない人と、脱落した人が送れる" },
+  { id: "roar", on: true, name: "戦っている人が、1戦に1回だけ掛け声を出せる", note: "機体の上に言葉が大きく出る。勝ち負けには影響しない" },
   { id: "gift", on: false, name: "観客の差し入れで条件が変わる", note: "戦いの前に10秒の投票が入る。選ばれた物で、その1戦のルールが変わる。投票できるのは出番でない参加者なので、全員が出る戦いでは投票は無い" },
 ];
 // 差し入れの中身。数字は engine.js の GIFTS。color は、白い文字を載せる濃い色
@@ -26,5 +27,6 @@ export const CLIMB = [null, "cross", "duel", "core"], climbName = (i) => FIELDS[
 export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、攻撃が1.5倍。熱がたまると大技";
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
-export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
+export const ROARS = ["いくぞー！", "まだまだ！", "見てろよ！"]; // 戦っている人の掛け声
+export const TEAM =["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
 export const showDefaults = () => Object.fromEntries(SHOWS.map((s) => [s.id, s.on]));

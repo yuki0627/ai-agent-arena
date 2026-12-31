@@ -43,7 +43,7 @@ export function enterStage(root, room, token) {
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     key = k; if (arena) { const all = arena.voices(), n = Math.max(...all); loudest = n && v.match ? { no: v.match.no, ids: v.match.players.filter((_, i) => all[i] === n), n } : null; } // 声援は、この画面に届いた分を数えている
     arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` }), rule = v.phase === "battle" && giftOf(v.match.gift);
-    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
+    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : [`全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`, h("i", { class: "pips", "aria-hidden": "true" }, Array.from({ length: v.cup.matchTotal }, (_, i) => h("i", { class: i + 1 < v.cup.matchNo ? "done" : i + 1 === v.cup.matchNo ? "now" : "" })))]) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), rule && h("b", { class: "rule" }, `${rule.icon} ${rule.name}`), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v); snug.disconnect(); if (audience && v.phase !== "battle") { snug.observe(main); for (const x of main.children) snug.observe(x); more.observe(main, { childList: true, subtree: true }); } else more.disconnect(); fit();
   };
   // 会場に映す画面はスクロールできない。中身が下の帯まで届く時は、全体を縮めて1画面に入れる
@@ -101,7 +101,7 @@ export function enterStage(root, room, token) {
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
       const drawn = Promise.race([prepare(v.match.players.map((id) => who(v, id)), v.match.arena), new Promise((done) => setTimeout(done, 2500))]); // 絵がそろってから始める。遅い時は待ちすぎない
       get().then(async (rec) => { await drawn; if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key) arena.speak(early.w, api.now() - early.w.at); early = null; for (const { at, c } of held.splice(0)) if (at === key) cheerOn(v, c); count(api.view); }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
-      const count = (n) => { if (n.phase === "battle" && arena?.duel) arena.votes(n.match.duel?.count ?? null, !!n.cup && n.entrants.some((e) => !e.bot && !arena.duel.includes(n.match.players.indexOf(e.id)))); }; return count; // 最終対決の予想の割れ方
+      const count = (n) => { if (n.phase === "battle") arena?.roars(n.match.roars?.list ?? []); if (n.phase === "battle" && arena?.duel) arena.votes(n.match.duel?.count ?? null, !!n.cup && n.entrants.some((e) => !e.bot && !arena.duel.includes(n.match.players.indexOf(e.id)))); }; return count; // 最終対決の予想の割れ方
     },
     result(main, v) {
       const box = h("div", {}), foul = h("div", {}); main.append(h("h2", {}, `${v.match.label} の結果`), box, foul); let open = false;
@@ -111,7 +111,7 @@ export function enterStage(root, room, token) {
     },
     edit(main, v) { const crowd = h("div", {}); main.append(h("h2", {}, "作戦の修正タイム"), h("div", { class: "headrow" }, h("div", { class: "hugetimer" }, countdown(v.edit.until, api.now), h("span", {}, "秒")), fieldCard(v.edit.arena, null, "次の戦いは")), lineup(v, v.edit.who), crowd, h("p", { class: "note" }, "出場する人は、スマホの画面で作戦の文だけを直せます。保存しなければ、前の作戦のまま出場します。", v.cup.guess && spare(v, v.edit.who) ? "ほかの人は、スマホで次の勝者を予想できます。" : "")); return (n) => crowd.replaceChildren(guessCount(n)); },
     table(main, v) { main.append(...tableView(v), guessRace(v)); },
-    vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, "票")), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", {}, robot(e.type, tint(v, e.id)), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
+    vote(main, v) { const n = h("b", {}); main.append(h("h2", {}, "人気賞に投票してください"), h("p", { class: "note" }, "スマホの画面で、一番おもしろかった機体を1つ選べます。優勝の発表は、このあとです。"), h("div", { class: "hugetimer" }, n, h("span", {}, `票 / ${v.count}人`)), h("div", { class: "everyone" }, nominees(v).map((e) => h("div", { vars: { c: tint(v, e.id) } }, robot(e.type, tint(v, e.id)), h("b", {}, e.name), h("small", {}, feat(v, e.id)))))); return (w) => { n.textContent = w.cup.voted; }; },
     champion(main, v) { const c = championView(v, api.now); main.append(c.el); return c.update; },
   };
 }

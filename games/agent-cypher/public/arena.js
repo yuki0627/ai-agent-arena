@@ -9,7 +9,7 @@ import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
-import { giftOf } from "./shows.js";
+import { ROARS, giftOf } from "./shows.js";
 import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
@@ -263,7 +263,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (ground) { const s = ((TUNE.zoneFrom + 0.6) * 2) / look.disc; x.drawImage(ground, X(-s / 2), Y(-s / 2), s * K, s * K * TILT);
       // 引いて見せる時に絵の端が見えないよう、客席や海の先を闇に沈める
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = [X(dx * s * 0.4), Y(dy * s * 0.4)], b = [X(dx * s * 0.499), Y(dy * s * 0.499)], far = x.createLinearGradient(...a, ...b); far.addColorStop(0, "rgba(12,12,16,0)"); far.addColorStop(1, "#0c0c10"); x.fillStyle = far; x.fillRect(dx ? Math.min(a[0], b[0] + dx * 2) : 0, dy ? Math.min(a[1], b[1] + dy * 2) : 0, dx ? Math.abs(b[0] - a[0]) + 2 : W, dy ? Math.abs(b[1] - a[1]) + 2 : H); } }
-    else if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
+    else if (floor) { x.globalAlpha = 0.95; for (let a = -144; a < 144; a += 48) for (let b = -96; b < 96; b += 48) { const px = X(a), py = Y(b), w = 48 * K + 1, h2 = 48 * K * TILT + 1; if (px < W && py < H && px + w > 0 && py + h2 > 0) x.drawImage(floor, px, py, w, h2); } /* 端へ寄った時に、床の無い所が見えないように、競技場の外まで敷く */ x.globalAlpha = 1; }
     const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
     // 決勝だけの競技場。床の中央に、その戦場の色の円と文字を描く。機体と弾が見えなくならないよう、薄く、動かさない
     if (final) {
@@ -323,6 +323,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
         if (!b.dead) { const rx = K * 2.9 * BIG, ry = K * 1.4 * BIG, part = Math.PI * clamp(b.hp / 100, 0.04, 1); x.lineCap = "butt"; for (const [c, w, a] of [[INK, 0.86, Math.PI], ["#55555e", 0.5, Math.PI], [b.hp <= 30 && Math.floor(t / 12) % 2 ? "#ff3b1f" : COLORS[i], 0.5, part]]) { x.strokeStyle = c; x.lineWidth = Math.max(w * 5, K * w); x.beginPath(); x.ellipse(px, py, rx, ry, 0, Math.PI / 2 - a, Math.PI / 2 + a); x.stroke(); } }
         if (b.charged && !b.dead) charging(i, px, py, K, t);
         if (!img) return;
+        // 掛け声を出した機体は、体を大きく伸ばして吠え、足元から輪が2つ広がる
+        const cry = b.dead || quiet || replaying ? null : crying(i); if (cry !== null) { const up = Math.sin(Math.min(1, cry * 2.2) * Math.PI) * 0.16; m.tall *= 1 + up; m.wide *= 1 + up * 0.7; for (const late of [0, 0.16]) { const f = (cry - late) * 2.4; if (f > 0 && f < 1) { x.globalAlpha = 1 - f; ring2(px, py, K * (3 + f * 7), COLORS[i]); x.globalAlpha = 1; } } }
         const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox + m.x * K, py + oy + K * (0.7 - m.up)); x.rotate(m.turn); x.scale(b.dir * m.wide, m.tall); limber(c, S, m.bend * K); x.restore(); };
         if (b.dash) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
         rims[i] = (alpha) => one(img.rim, 0, 0, alpha * 0.9);
@@ -380,6 +382,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       const hidden = i !== me && state.some((o, j) => j !== i && !o.dead && Math.abs(X(o.x) - px) < wide && Y(o.y) + K * 1.4 * BIG > py - fs && Y(o.y) - K * 6.6 * BIG < py), show = (eased.name[i] = ease(eased.name[i], hidden ? 0 : 1, 120)); if (show < 0.03) return;
       x.globalAlpha = show; text(label(i), px, py, fs * (i === me ? 1.15 : 1), i === me ? "#ffcf24" : "#fff", i === me ? "900 " : "700 ", '"Zen Kaku Gothic New", sans-serif'); x.globalAlpha = 1;
     });
+    // 掛け声。言葉が機体の上に吹き出しで出る
+    if (!replaying) state.forEach((b, i) => { const f = crying(i); if (b.dead || f === null) return; const size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)), pop = quiet ? 1 : Math.min(1, f * 9) * (1 + 0.25 * Math.max(0, 1 - f * 7)); balloon(cries[i].word, X(b.x), Y(b.y) - S * 0.9, size * pop, COLORS[i], Math.min(1, (1 - f) * 6)); });
     // 声援が届いた機体は、足元の輪が一度広がる。言葉は、画面の上の札から出す（cheer）。機体の横に出すと、混戦を隠していた
     if (!replaying) for (const [i, b] of state.entries()) { const f = (performance.now() - cheers[i].at) / 1400; if (b.dead || f < 0 || f >= 1) continue; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); x.globalAlpha = 1; }
     // 強い一撃と撃破では、画面のふちから中心へ向かう墨の線（集中線）を出す。暗い色なので、点滅にはならない
@@ -402,6 +406,14 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     x.save(); x.globalAlpha = 0.34; x.fillStyle = COLORS[i]; x.beginPath(); x.ellipse(a, b, K * 4.2 * BIG, K * 2 * BIG, 0, 0, 7); x.fill();
     if (!quiet) for (let n = 0; n < 12; n++) { const f = (t * 0.07 + n * 0.29) % 1, u = n * 2.4 + i, r = K * (6.4 * (1 - f) + 0.8); x.globalAlpha = 0.9 * Math.min(1, f * 3); x.strokeStyle = COLORS[i]; x.lineWidth = K * 0.3; x.lineCap = "round"; const px = a + Math.cos(u) * r, py = b - K * 2.4 + Math.sin(u) * r * 0.8; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(u) * K * 1.1, py + Math.sin(u) * K * 0.9); x.stroke(); }
     x.restore();
+  }
+  // とがった吹き出し。画面の端では、切れない所へ寄せる。しっぽは機体を指す
+  function balloon(s, a, b, size, c, alpha) {
+    x.save(); x.font = `${size}px ${SHOUT}`; const w = x.measureText(s).width / 2 + size * 0.7, h2 = size * 0.95, edge = stage && W > 900 ? W * 0.2 : 8, px = clamp(a, edge + w, W - edge - w), py = Math.max(b - h2 - size * 0.7, h2 * 1.2 + (stage ? H * 0.04 : 62)); // 手元の画面では、上の時計の下に出す
+ x.globalAlpha = alpha;
+    x.beginPath(); for (let n = 0; n < 28; n++) { const u = (n / 28) * 6.283, k = n % 2 ? 1 : 1.17; x.lineTo(px + Math.sign(Math.cos(u)) * Math.abs(Math.cos(u)) ** 0.6 * w * (n % 2 ? 1 : 1.06), py + Math.sign(Math.sin(u)) * Math.abs(Math.sin(u)) ** 0.6 * h2 * k); } x.closePath();
+    const tail = () => { x.beginPath(); x.moveTo(px + clamp(a - px, -w * 0.6, w * 0.6) - size * 0.4, py + h2 * 0.8); x.lineTo(a, Math.max(b, py + h2 + size * 0.5)); x.lineTo(px + clamp(a - px, -w * 0.6, w * 0.6) + size * 0.4, py + h2 * 0.8); x.closePath(); };
+    x.lineJoin = "round"; x.lineWidth = size * 0.26; x.strokeStyle = INK; x.stroke(); x.fillStyle = c; x.fill(); tail(); x.stroke(); x.fill(); x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = size * 0.2; x.strokeText(s, px, py); x.fillStyle = "#fff"; x.fillText(s, px, py); x.restore();
   }
   const ring2 = (a, b, r, c) => { x.strokeStyle = c; x.lineWidth = Math.max(2, r * 0.07); x.beginPath(); x.ellipse(a, b, r, r * TILT, 0, 0, 7); x.stroke(); };
   function burst(a, b, r, n, c, seed) { x.beginPath(); for (let i = 0; i < n * 2; i++) { const u = (i / (n * 2)) * 6.283 + seed, q = i % 2 ? r * 0.45 : r * (0.8 + ((seed * 13 + i * 7) % 5) * 0.1); x.lineTo(a + Math.cos(u) * q, b + Math.sin(u) * q); } x.closePath(); x.lineWidth = Math.max(1.5, r * 0.14); x.strokeStyle = INK; x.lineJoin = "miter"; x.stroke(); x.fillStyle = c; x.fill(); }
@@ -486,6 +498,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない
   //   人数が多い時は、長くて10秒ぶんがまとめて届く（site/crowd.js）。数字が跳ねないよう、少しずつ足す
+  const cries = roster.map(() => null), CRY = 2000, crying = (i) => { const f = cries[i] ? (performance.now() - cries[i].from) / CRY : 1; return f < 1 ? f : null; }; // 戦っている人の掛け声。出しているのは2秒
+  // list は、これまでに出た掛け声の全部。途中から見た画面では、古い物は出さない
+  const roars = (list) => { for (const { who, word, at } of list) { if (cries[who]) continue; const fresh = elapsed() - at < 2500; cries[who] = { word: ROARS[word], from: fresh ? performance.now() : -1e9 }; if (!fresh) continue; const pan = { pan: 0 }; play("entry", pan); play(`melee-${roster[who].type}`, pan); } };
   const ROAR = 40, cheers = roster.map(() => ({ n: 0, wait: 0, at: -9999 })); // n は札に出ている数、wait はこれから足す数
   const cheer = (i, n = 1, word = "") => {
     const c = cheers[i]; if (!c) return; const had = c.n + c.wait; c.wait += n; if (Math.floor((had + n) / ROAR) > Math.floor(had / ROAR)) roar(c, cards[i].root); c.at = performance.now(); if (word && stage) { const old = cards[i].root.querySelector(".shoutout"); old?.remove(); const el = h("b", { class: "shoutout", onanimationend: () => el.remove() }, word); cards[i].root.append(el); } if (!c.pour) { c.pour = setInterval(() => pour(i), 200); pour(i); }
@@ -503,5 +518,5 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     if (!duel) return; told = [count, asking]; const [a, b] = count ?? [0, 0], n = a + b; poll.classList.toggle("some", n > 0); poll.classList.toggle("asking", asking && !n); poll.style.setProperty("--a", n ? a / n : 0.5);
     poll.replaceChildren(h("span", {}, n ? "会場の予想" : "スマホで勝者を予想！"), n ? h("div", { class: "split" }, [a, b].map((n, k) => h("b", { vars: { c: COLORS[duel.bots[k]] } }, h("i", {}, label(duel.bots[k])), h("em", {}, `${n}人`)))) : "");
   }
-  return { root, wake, speak, cheer, votes, duel: duel?.bots ?? null, voices: () => cheers.map((c) => c.n + c.wait), stop() { alive = false; watch.disconnect(); clearTimeout(hush); for (const c of cheers) { clearInterval(c.pour); clearTimeout(c.off); } } };
+  return { root, wake, speak, cheer, roars, votes, duel: duel?.bots ?? null, voices: () => cheers.map((c) => c.n + c.wait), stop() { alive = false; watch.disconnect(); clearTimeout(hush); for (const c of cheers) { clearInterval(c.pour); clearTimeout(c.off); } } };
 }
