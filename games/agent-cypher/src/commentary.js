@@ -5,7 +5,7 @@
 import { RULE, TICK, ruleOf } from "../public/engine.js";
 import { typeName } from "../public/presets.js";
 import { FINISH_NAME, finishName } from "../public/director.js";
-import { CLOSE_HP, HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "../public/timeline.js";
+import { HIT_AT, INTRO_MS, comeback, fallenMs, msAt, mutual, replayMs, winMs } from "../public/timeline.js";
 
 const COLOR = ["赤", "青", "黄色", "緑"]; // public/util.js の COLORS と同じ順
 const GROUP = ["エー", "ビー", "シー", "ディー", "イー"];
@@ -59,7 +59,7 @@ export function battleCues(rec, no, names) {
   const of = (type) => rec.events.filter((e) => e.type === type), ms = (t) => msAt(rec, t), outs = of("out"), hits = of("hit"), during = (seconds) => seconds * TICK < rec.ticks;
   const alone = rec.bots.filter((b) => b.alive).length === 1, win = rec.ranking[0].who, timeup = rec.ticks >= RULE.SECONDS * TICK && !alone;
   // 決着と勝者の名前は、1つの文にする。分けると、すぐ後の順位の合図で名前が捨てられることがある
-  taken.push([end, Infinity]); cues.push({ at: Math.round(end), cut: true, lines: [line(`${no}-finish`, hot(`${alone && rec.bots[win].hp <= CLOSE_HP * 100 ? "残りわずかからの、大逆転！" : alone || timeup ? pick(timeup ? "timeup" : "finish", no)[0] : "最後は、相打ち！ 判定です！"} 勝者、${names[win]}！`))] });
+  taken.push([end, Infinity]); cues.push({ at: Math.round(end), cut: true, lines: [line(`${no}-finish`, hot(`${comeback(rec) ? "残りわずかからの、大逆転！" : alone || timeup ? pick(timeup ? "timeup" : "finish", no)[0] : mutual(outs.filter((e) => e.t === rec.ticks)) ? "最後は、相打ち！ 判定です！" : "最後は、同時に脱落！ 判定です！"} 勝者、${names[win]}！`))] });
   if (again) { taken.push([down, end]); cues.push({ at: Math.round(down + 300), cut: true, lines: [line(`${no}-again`, AGAIN)] }, { at: Math.round(down + 500 + HIT_AT + 250), cut: true, lines: [line(`${no}-move`, MOVE(finishName(rec)))] }); }
   add(150, "open", [pick("open", no)], { cut: true });
   add(INTRO_MS, "go", [pick("go", no)], { cut: true });

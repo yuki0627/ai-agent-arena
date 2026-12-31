@@ -8,8 +8,8 @@ import { takeRoom } from "../../../worker/rooms/index.js";
 const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|guess|start|next|skip|redo|dq|again|remove|show)$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
 
-// 1つの部屋が使う Durable Object の呼び出しの見積もり（README の「部屋の重さ」）
-const COST = { battle: 200, cup: 1500 };
+// 1つの部屋が使う Durable Object の呼び出しの見積もり。測り方は README の「仕組み」
+const COST = { battle: 200, cup: 2500 };
 
 // { mode: "battle" | "cup", name?, type? }。battle は作った人が1人目の参加者になる
 async function createRoom(request, env) {

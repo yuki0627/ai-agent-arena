@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { RULE, SPAWNS, STATS, TICK, TUNE, derive, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
-import { INTRO_MS, LIT_GAP, brightHits, fightMs, tickAt } from "../public/timeline.js";
+import { INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
 
 const four = () => [0, 1, 2, 3].map(practiceBot);
@@ -98,12 +98,36 @@ t("釣り合い: 見本の作戦でも、型と作戦を混ぜても、勝率が
   for (const plan of ["own", "mixed"]) { const m = measure(6, plan); for (const id of TYPE_IDS) { const w = m.stat[id].win / m.stat[id].n; a.ok(w > 0.08 && w < 0.5, `${plan} ${id} ${w}`); } }
 });
 t("格闘: 3回目の打撃は相手を弾き飛ばし、くっついたままの殴り合いが続かない", () => {
-  let blows = 0, far = 0;
-  for (let i = 0; i < 40; i++) {
-    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 7000 + i);
-    for (const e of r.events) if (e.type === "hit" && e.blow) { blows++; a.equal(e.kind, "melee"); const f = Math.floor(e.t / 2), p = r.frames[f]?.[e.to], q = r.frames[Math.min(f + 8, r.frames.length - 1)]?.[e.to]; if (p && q && Math.hypot(p[0] - q[0], p[1] - q[1]) > 2) far++; }
+  // 記録の座標は50倍。飛ばされて0.5秒後の位置で比べる
+  let blows = 0, seen = 0, far = 0, out = 0; const at = (p) => Math.hypot(p[0], p[1]) / 50;
+  for (let i = 0; i < 160; i++) {
+    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 7000 + i), blown = r.events.filter((e) => e.type === "hit" && e.blow);
+    for (const e of blown) {
+      blows++; a.equal(e.kind, "melee"); const f = Math.floor(e.t / 2), p = r.frames[f]?.[e.to], q = r.frames[f + 5]?.[e.to]; if (!p || !q) continue;
+      seen++; if (Math.hypot(p[0] - q[0], p[1] - q[1]) / 50 > 3) far++;
+      a.ok(!r.events.some((x) => ["dash", "shot"].includes(x.type) && (x.by ?? x.shot.by) === e.to && x.t > e.t && x.t <= e.t + 9), "飛ばされている間は、動けず撃てない");
+      if (at(p) < zoneRadius(e.t / TICK) - 1 && at(q) > zoneRadius((e.t + 10) / TICK) + 0.5) out++;
+    }
   }
-  a.ok(blows > 80, `${blows}`); a.ok(far > blows * 0.4, `${far} / ${blows}`);
+  a.ok(blows > 320, `${blows}`); a.ok(far > seen * 0.8, `${far} / ${seen}`); a.equal(out, 0, `円の外へ飛ばした: ${out} / ${seen}`);
+});
+t("格闘: 同じ瞬間に当たった時、並び順で強い一撃が決まらない", () => {
+  let both = 0, first = 0;
+  for (let i = 0; i < 400; i++) {
+    const r = simulate(Array(4).fill(STANDARD_LOADOUT), i), hits = r.events.filter((e) => e.type === "hit" && e.kind === "melee");
+    for (const e of hits.filter((x) => x.blow)) { const rest = hits.filter((x) => x.t === e.t && x.to === e.to && x.by !== e.by); a.ok(rest.every((x) => !x.blow), "強い一撃は1機だけ"); if (rest.length === 1) { both++; if (e.by < rest[0].by) first++; } }
+  }
+  a.ok(both >= 15 && first > both * 0.25 && first < both * 0.75, `${first} / ${both}`);
+});
+t("決着の呼び方: 互いに倒した時だけ相打ち、本当に負けていた時だけ大逆転", () => {
+  const r = simulate([still(), still(), still(), still()], 3); a.equal(mutual(r.events.filter((e) => e.type === "out" && e.t === r.ticks)), false);
+  a.equal(mutual([{ who: 0, by: 1 }, { who: 1, by: 0 }]), true); a.equal(mutual([{ who: 0, by: 2 }, { who: 1, by: 2 }]), false);
+  const rec = (mine, foe) => ({ ranking: [{ who: 0 }], events: [{ type: "out", who: 1 }], bots: [{ alive: true, hp: 800 }], frames: [[[0, 0, 0, 0, mine], [0, 0, 0, 0, foe], 0, 0]] });
+  a.equal(comeback(rec(10, 60)), true); a.equal(comeback(rec(26, 4)), false); a.equal(comeback({ ...rec(10, 60), bots: [{ alive: true, hp: 3000 }] }), false);
+});
+t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
+  const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
+  a.deepEqual(r.shade[0], [-1, -1]);
 });
 t("使われない行には、先に当てはまった上の行の番号が付く", () => {
   const rules = [{ when: [{ kind: "always" }], do: "wait" }, { when: [{ kind: "hp_above", value: 1 }], do: "go_center" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);

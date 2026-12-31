@@ -69,6 +69,7 @@ function crown(v, prize) {
 // 投票の手がかり。その機体が、準決勝までに何をしたか
 export function feat(v, id) {
   const c = v.cup, all = [...c.qual, ...c.semi.map((s) => s.rows)].flat().filter((r) => r.id === id), kills = all.reduce((n, r) => n + r.kills, 0), damage = all.reduce((n, r) => n + r.damage, 0);
+  if (!all.length) return ""; // 決勝だけの大会。決勝の成績は、表彰まで伏せている
   return `${c.finalists?.includes(id) ? "決勝進出　" : all.length > 1 ? "準決勝進出　" : ""}${kills ? `${kills}機を撃破` : `与ダメージ${damage}`}`;
 }
 function bestPerson(v) {

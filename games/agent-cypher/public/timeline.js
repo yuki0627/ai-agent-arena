@@ -7,6 +7,13 @@ export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せる
 export const REPLAY_MS = 6000; // 決まり手の見せ直し
 export const OUTRO_MS = 3000; // 勝者の画面
 export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
+// 同じ瞬間に落ちた機体が、互いに倒し合ったか。円の外などで一緒に落ちただけなら false
+export const mutual = (outs) => outs.some((p) => outs.some((q) => p !== q && p.by === q.who && q.by === p.who));
+// 大逆転と呼んでよい勝ちか。最後の2機になってから、相手よりHPが20以上少ない時があり、残りHPもわずかで勝った時だけ
+export function comeback(rec) {
+  const { who } = rec.ranking[0], rival = rec.events.findLast((e) => e.type === "out")?.who, hp = Math.ceil(rec.bots[who].hp / 100);
+  return rec.bots[who].alive && hp <= CLOSE_HP && rec.frames.some((f) => f[who] && f[rival] && f.filter((b) => b && b[4] > 0).length === 2 && f[rival][4] - f[who][4] >= 20);
+}
 const LAST = { slow: 0.3, before: 12, after: 0 }, DOWN = { slow: 0.4, before: 5, after: 3 }; // 最後の一撃と、途中の撃破の前後だけ、ゆっくり見せる
 
 // 刻みごとの、始めからのミリ秒。ゆっくり見せる所では、1刻みが長くなる
