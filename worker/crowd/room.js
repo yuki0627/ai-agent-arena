@@ -141,8 +141,12 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
     if (pad && this.meta.cheer?.id !== shown.id) Object.assign(this.meta, { turn: this.turn + 1, began: null }); // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
-    if (shown.start !== this.meta.cheer?.start) this.meta.began = null;
-    this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
+    const now = this.meta.cheer, same = pad && now?.id === shown.id && now.of === shown.of && now.start === shown.start && now.words.join("\n") === shown.words.join("\n");
+    if (shown.start !== now?.start) this.meta.began = null;
+    this.meta.cheer = pad ? shown : null; this.meta.mute = except;
+    if (!same || !this.canCheer()) this.dropCheers(); // 相手が減って出し直した時などは続きなので、まだ送っていない声援も届ける。いなくなった相手と、送れなくなった人の分だけを捨てる
+    else for (const [key, x] of this.cheers) if (!shown.options.some((o) => o.id === x.option) || except.includes(this.people.get(x.id)?.who)) this.cheers.delete(key);
+    this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 
   // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため

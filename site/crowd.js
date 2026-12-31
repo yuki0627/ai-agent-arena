@@ -172,7 +172,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
 export function crowdBoard({ game, room, key, url = crowdUrl(game, room), onview = () => {}, oncheer = () => {} }) {
   style();
   const count = h("p", { class: "count", role: "status" }), join = h("div", { class: "crowd-join" }); join.innerHTML = qrSvg(url); // 中身は、自分で組み立てた数字だけの SVG
-  join.append(h("div", {}, h("strong", {}, "スマホで参加"), h("p", {}, "カメラで読み取ると、あなたの名札が並びます"), count));
+  join.append(h("div", {}, h("strong", {}, "スマホで観客席へ"), h("p", {}, "カメラで読み取ると、観客席に名札が並びます"), count));
   const head = h("h2"), note = h("p", { class: "note" }), time = clock(), tags = h("div", { class: "tags" }), band = h("div", { class: "band", hidden: true }), el = h("section", { class: "crowd-board", hidden: true, "aria-live": "polite" }, h("header", {}, head, note), time.el, tags, band), seats = h("div", { class: "crowd-seats", hidden: true });
   const sets = { tags: new Map(), seats: new Map() }; let v = null, round = 0; // round: 応援先が替わるたびに増える
 
@@ -184,7 +184,7 @@ export function crowdBoard({ game, room, key, url = crowdUrl(game, room), onview
   }
   function draw() {
     const poll = v.poll ?? (v.stay && (v.stay.state === "open" || v.stay.state === "flipped" || decided(v.stay)) ? v.stay : null);
-    count.textContent = v.here ? `いま ${v.here}人 が参加中` : "1人からでも遊べます"; time.set(poll); el.hidden = !poll; seats.hidden = !!poll || !v.people.length; // 名札の列が出ている間は、客席を隠す
+    count.textContent = v.here ? `いま ${v.here}人 が参加中` : "1人からでも参加できます"; time.set(poll); el.hidden = !poll; seats.hidden = !!poll || !v.people.length; // 名札の列が出ている間は、客席を隠す
     lay(seats, sets.seats, v.people, () => ({ state: "idle" }));
     if (!poll) { lay(tags, sets.tags, [], null); return; }
     const people = v.people.filter((p) => !poll.cannot.includes(p.id)), open = flipped(poll) && poll.counts;
