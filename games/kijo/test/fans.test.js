@@ -105,13 +105,30 @@ const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.ti
 // 試合が始まってから、観戦の画面を開く。推しを聞くのも、それから
 const startLate = async (room, at = 2000) => { await room.join("blue"); await room.post("spectator", "start"); await pass(COUNTDOWN + at); await room.join("spectator"); await settle(); };
 
-test("試合が始まってから推しを聞いた時は、選ぶ時間（CHOOSE）を取ってから締め切る。その間にだれかが倒れたら、会場の画面で倒れるのに合わせて締め切る", async (t) => {
+const BLIND = 1800; // だれかが倒れてから、締め切るまで。会場の画面で倒れるのは、いちばん早くても 2140 ミリ秒後
+const strike = (b) => b.hurt(b.alive("orange")[0], 9, b.alive("blue")[0], 0, 1, "shot");
+
+test("試合が始まってから推しを聞いた時は、選ぶ時間（CHOOSE）を取ってから締め切る。その間にだれかが倒れたら、それが会場の画面に出る前に締め切り、予想は開かない", async (t) => {
   clock(t);
   for (const fall of [false, true]) {
     const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides), closed = () => crowd.of("close").filter(([, id]) => id === "fan-1").length; await startLate(room); assert.equal(crowd.of("ask").length, 1); const b = room.obj.battle, hurt = b.hurt.bind(b); b.hurt = () => {};
     if (!fall) { await pass(CHOOSE - 400); assert.equal(closed(), 0); await pass(700); assert.equal(closed(), 1); continue; }
-    await pass(1000); hurt(b.alive("orange")[0], 9, b.alive("blue")[0], 0, 1, "shot"); await pass(SEEN - 200); assert.equal(closed(), 0, "会場の画面より先に締め切ると、だれかが倒れたと分かる"); await pass(500); assert.equal(closed(), 1);
+    await pass(1000); hurt(b.alive("orange")[0], 9, b.alive("blue")[0], 0, 1, "shot"); await pass(BLIND - 200); assert.equal(closed(), 0); await pass(400); assert.equal(closed(), 1, "倒れたのを会場の画面で見てから、推しを変えられる");
+    assert.equal(crowd.of("cheer").at(-1)[1].options.length, 10, "会場の画面で倒れるまでは、倒れた兵士も並べておく"); await pass(SEEN - BLIND + 200); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 9);
+    await pass(8000); assert.ok(!b.result); assert.equal(crowd.of("ask").filter(([, x]) => x.id === "win-1").length, 0, "人数の差が付いてから、勝つ方を予想できる");
   }
+});
+
+test("勝つ方の予想を受け付けている間にだれかが倒れたら、それが会場の画面に出る前に締め切る。残りの時間の方が短ければ、そのまま", async (t) => {
+  clock(t);
+  for (const [at, more] of [[1000, BLIND], [4400, 800]]) { // [予想が始まってから倒れるまで, 倒れてから締め切るまで]
+    const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides), closed = () => crowd.of("close").filter(([, id]) => id === "win-1").length; await room.join("spectator"); await pass(CHOOSE); await room.post("spectator", "start");
+    const b = room.obj.battle, hurt = b.hurt; b.hurt = () => {}; for (let i = 0; i < 80 && !crowd.of("ask").some(([, x]) => x.id === "win-1"); i++) await pass(100);
+    await pass(at); b.hurt = hurt; strike(b); b.hurt = () => {}; await pass(more - 300); assert.equal(closed(), 0, `${at}: 早すぎる`); await pass(600); assert.equal(closed(), 1, `${at}: 人数の差を見てから、予想を変えられる`);
+    assert.equal(crowd.of("cheer").at(-1)[1].options.length, 10); await pass(SEEN); assert.equal(closed(), 1); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 9);
+  }
+  // 予想を聞いた返事を待つ間に倒れた時も、締め切りは延びない
+  const { fans, asked, free } = slowSeats("ask win-1"), units = ["blue", "orange"].map((side, i) => ({ id: i + 1, side, number: 1, dead: i === 1 })); fans.run(() => fans.guess(1)); await pass(500); fans.saw(1, [["die", 2, 0, 1]], units); await pass(1000); await free(); assert.ok(!asked.includes("close win-1")); await pass(1000); assert.ok(asked.includes("close win-1"));
 });
 
 test("会場の隅の参加用QRコードは、推しを締め切った後も、だれかが倒れるまで出しておく", () => {
@@ -168,10 +185,10 @@ test("最初の1人が倒れてすぐ決着した時と、物を落とす投票�
   }
 });
 
-test("最初の1人が倒れたのと同時に決着した時も、会場の画面より先に締め切らない", async (t) => {
+test("最初の1人が倒れたのと同時に決着した時も、会場の画面に出る前に推しを締め切る。声援のボタンは、会場の画面で倒れるまで減らさない", async (t) => {
   clock(t);
   const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await startLate(room); await pass(1000); const b = room.obj.battle; assert.equal(b.falls.length, 0); assert.equal(crowd.of("ask").length, 1);
-  for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(SEEN - 200); assert.equal(room.obj.room.phase, "over"); assert.equal(crowd.of("close").length, 0, "決着したことが、スマホで先に分かる"); await pass(600); assert.equal(crowd.of("close").length, 1);
+  for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(BLIND - 200); assert.equal(room.obj.room.phase, "over"); assert.equal(crowd.of("close").length, 0); await pass(400); assert.equal(crowd.of("close").length, 1); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 10, "決着したことが、スマホで先に分かる"); await pass(SEEN - BLIND); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 5);
   // 受付中の予想は、決着したらすぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えて1点を取れる
   const { fans, asked } = slowSeats(); fans.run(() => fans.guess(1)); await pass(500); fans.end(1, null, "blue", 9000, () => {}); await pass(100); assert.ok(asked.includes("close win-1"), "決着の後も、予想を変えられる");
 });

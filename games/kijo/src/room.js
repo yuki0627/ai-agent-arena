@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
-import { CHOOSE, FIRST, Fans, SEEN } from "./fans.js";
+import { BLIND, CHOOSE, FIRST, Fans } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -259,13 +259,13 @@ export class KijoRoom extends DurableObject {
   }
 
   // 推しの締め切りと、勝つ方の予想。試合が始まったら、だれも倒れないうちに推しを締め切り、続けて予想を聞く。その後は、最後まで声援を送れる。
-  // 試合の直前や途中に聞いた時は、CHOOSE だけ待つ。その間にだれかが倒れたら、会場の画面で倒れるのに合わせて締め切る（先に締め切ると、倒れたことが分かる）。
-  // もう決着していたら、予想は聞かない。物を落とす投票もある試合でも、聞かない（同じ置き場を使うので、投票が始まると、予想の答えと点が消える）
+  // 試合の直前や途中に聞いた時は、CHOOSE だけ待つ。その間にだれかが倒れたら、それが会場の画面に出る前（BLIND 後）に締め切る（見てから変えられると、1点が不公平になる）。
+  // もうだれかが倒れていたら、人数の差が分かるので、予想は聞かない。物を落とす投票もある試合でも、聞かない（同じ置き場を使うので、投票が始まると、予想の答えと点が消える）
   askFans(b) {
     const no = this.room.matchNo, down = b.falls.length || b.result || b.time >= FIRST;
     if (!this.picking || !(down || (this.room.asked === no && Date.now() >= Math.max(this.startsAt, (this.askedAt ?? 0) + CHOOSE)))) return;
     this.picking = false;
-    this.crew.later(down ? SEEN + 100 : 0, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
+    this.crew.later(down ? BLIND : 0, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !b.falls.length && !this.tricks.drop))));
   }
 
   /* ---------- 作戦の答え合わせ ---------- */

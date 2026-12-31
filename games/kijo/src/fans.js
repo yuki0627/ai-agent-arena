@@ -6,8 +6,11 @@ import { DROP, RULES, SIDES } from "../public/shared/rules.js";
 
 const NAME = { blue: "青", orange: "橙" }, COLOR = { blue: "#1f6fc4", orange: "#c2540f" };
 // 推しを選べるのは、試合が始まるまで。短い試合は25秒ほどで終わるので、早く声援へ移る。試合の直前や途中に聞いた時だけは、聞いてからこの長さ（ミリ秒）を取る。
-// その間にだれかが倒れたら、そこで締め切る（倒れたのを見てから選べると、1点が不公平になる）
+// その間にだれかが倒れたら、BLIND 後に締め切る（倒れたのを見てから選べると、1点が不公平になる）
 export const CHOOSE = 8000;
+// だれかが倒れてから、推しと予想を締め切るまでの長さ。会場の画面に出るのは、いちばん早くても 2140 ミリ秒後なので、見てからは変えられない。
+// 締め切りで「何かあった」とは分かるが、会場の画面との差は1秒ほど。だれが倒れたかは、SEEN がたつまで出さない
+export const BLIND = 1800;
 export const FIRST = 25; // だれも倒れなくても、試合が始まってこの秒数がたったら、推しを締め切り、机に落とす物も聞き始める
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
@@ -29,6 +32,7 @@ export class Fans {
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
     this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
+    this.fell = 0; // この試合で、最初の1人が倒れた時刻
     this.up = SOLDIERS; this.known = ""; this.padded = 0; // up: 会場の画面で、いま立っている兵士 ／ known: 最後に見た、立っている兵士 ／ padded: 声援のボタンを出している試合の番号
   }
   run(work) { return (this.line = this.line.then(work).catch((e) => console.error("kijo_fans_error", e?.name))); }
@@ -73,7 +77,7 @@ export class Fans {
     const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: "当たったら1点", options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
     if (!poll.live()) return;
     if (!seen?.here) return void (await poll.put());
-    this.bet = { id, open: true, poll }; this.later(BET + 200, () => this.shut());
+    this.bet = { id, open: true, poll }; this.later(Math.min(BET + 200, this.fell ? Math.max(0, this.fell + BLIND - Date.now()) : Infinity), () => this.shut()); // 返事を待つ間に、だれかが倒れることもある
   }
   shut() {
     this.run(async () => {
@@ -121,6 +125,7 @@ export class Fans {
     const tell = (u, text) => { const pick = fanId(u.side, u.number); this.later(SEEN + 200, () => this.run(() => this.likes.has(pick) && this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true }))); };
     for (const [name, id, , by] of events) {
       if (name !== "die") continue;
+      if (!this.fell) { this.fell = Date.now(); this.later(BLIND, () => this.shut()); } // 人数の差を見てからは、予想を変えられない
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
@@ -140,6 +145,6 @@ export class Fans {
     this.rest = show; this.later(wait, () => { show(); this.later(READ, next); });
   }
   // 次へ進む時に、残っている知らせをやめる。まだ発表していない結果だけは、点が消えないよう、先に済ませる
-  settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
+  settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
   off() { this.settle(); this.likes.clear(); this.bet = null; return this.run(() => this.crowd.clear()); }
 }
