@@ -2,6 +2,7 @@
 import { HttpError } from "./http.js";
 import { isDeskChoice } from "../public/shared/desks.js";
 import { LIMITS, SAMPLES } from "../public/shared/plan.js";
+import { RIVALS, isRival } from "../public/shared/rivals.js";
 import { SIDES } from "../public/shared/rules.js";
 
 export const KINDS = ["human", "ai", "program"];
@@ -28,6 +29,10 @@ export function patchSide(current, patch, side) {
     if (!KINDS.includes(patch.kind)) throw bad("種別は 人・AI・練習プログラム から選んでください");
     next.kind = patch.kind;
   }
+  if (patch.rival !== undefined) { // 練習相手を、勝ち抜きの何人目にするか。名前もその相手の物になる
+    if (!isRival(patch.rival) || next.kind !== "program") throw bad("練習相手は、一覧から選んでください");
+    next.rival = patch.rival; next.name = RIVALS[patch.rival].name;
+  } else if (next.kind !== "program") delete next.rival;
   if (patch.strategy !== undefined) {
     if (typeof patch.strategy !== "string") throw bad("作戦は文字で入れてください");
     const strategy = patch.strategy.trim();

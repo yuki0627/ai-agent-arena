@@ -246,7 +246,7 @@ export class Stage {
       fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]); this.table.flash({ x: u.x, y: 0.09, z: u.z }, a[4] ? 0.5 : 0.09);
       if (a[4]) { // 狙い撃ち。当たった時だけ、一瞬止める
         this.struck = a[3] === "body";
-        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = 0.11; this.director.kick = 1; } }
+        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); if (!this.me && !this.finale && !this.director.calm) this.slowly = 0.55; if (!this.director.calm) { this.freeze = this.prize ? 0.26 : 0.11; this.director.kick = 1; } if (this.prize) this.sounds.play("perfect", { delay: 0.05 }); } // prize: 自分の狙い撃ちが、ぴったりだった
       }
     }
     else if (name === "hit" && u) {
@@ -254,9 +254,9 @@ export class Stage {
       const by = this.blast && this.now - this.blast.at < 0.15 ? this.blast : this.shooter ?? u, far = Math.max(0.01, dist(u, by));
       if (!(u.reel?.t < 0.15)) u.reel = { t: 0, x: (u.x - by.x) / far, z: (u.z - by.z) / far, deep: this.struck || lost > 1 ? 0.42 : 0.24 };
       fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) });
-      this.pops.push({ x: u.x, y: u.y + this.tall * 1.25, z: u.z, text: `-${lost}`, big: this.struck, side: u.side, t: 0 }); this.struck = false;
+      this.pops.push({ x: u.x, y: u.y + this.tall * 1.25, z: u.z, text: `-${lost}`, big: this.struck, prize: this.struck && this.prize, side: u.side, t: 0 }); if (this.struck) this.prize = false; this.struck = false;
     }
-    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); paint(u); this.fell = { x: u.x, z: u.z }; this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
+    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); u.skin.rate = 1.35; u.fade = 0.32; this.fell = { x: u.x, z: u.z }; this.fling(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
     else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
     else if (name === "boom") { this.blast = { x: a[0], z: a[1], at: this.now }; for (const q of this.units.values()) if (q.dead && q.fellAt > this.now - 0.15) this.fling(q); fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.cue({ x: a[0], z: a[1] }, 2, 1.4); }
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
@@ -295,7 +295,10 @@ export class Stage {
   }
 
   advance(dt) {
-    for (const u of this.units.values()) if (u.fly) this.soar(u, dt);
+    for (const u of this.units.values()) {
+      if (u.fly) this.soar(u, dt);
+      if (u.fade > 0 && (u.fade -= dt) <= 0) paint(u); // 倒れ始めてから色を沈める。先に色だけ変わると、立ったまま止まって見える
+    }
     if (this.now === null) return;
     const lag = this.replaying || this.finale ? 0 : this.serverTime() - DELAY - this.now;
     this.now += dt * (1 + Math.max(-0.3, Math.min(0.5, lag))); // 遅れたら少し速く、進みすぎたら少し遅く
@@ -356,16 +359,18 @@ export class Stage {
   grow(dt) {
     const want = this.me && this.marks ? (this.W < this.H ? 1.32 : this.H < 500 ? 1.6 : 1.42) : 1;
     this.size += (want - this.size) * Math.min(1, dt * 4);
-    for (const u of this.units.values()) u.skin.root.scale.setScalar((SOLDIER.height / 1.85) * this.size); // 1.85 は、元の人形の背の高さ
+    for (const u of this.units.values()) u.skin.root.scale.setScalar(this.high(u) / 1.85); // 1.85 は、元の人形の背の高さ
   }
   get tall() { return SOLDIER.height * this.size; }
+  // 縦長の画面では、奥にいる敵が小さくなりすぎるので、敵だけもう少し大きく描く
+  high(u) { return this.tall * (this.me && this.marks && this.W < this.H && u.side !== this.me ? 1.2 : 1); }
 
   /* ---------- 兵士の印・下見・照準 ---------- */
   // 物の陰にいても見失わないよう、頭の上にいつも印を出す。自分の兵士は番号つきで大きく
   drawMarks() {
     const g = this.pen, now = performance.now();
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
-      const p = this.screen(u.x, u.y + this.tall * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
+      const p = this.screen(u.x, u.y + this.high(u) * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
       const own = u.side === this.me, size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])), y = p[1] - size, c = this.cam.position;
       g.globalAlpha = this.field.ray(c.x, c.y, c.z, u.x, u.y + SOLDIER.height * 0.5, u.z) < 0.98 ? (this.me ? 0.62 : 0.34) : 1; // 物の陰にいる兵士の印は、薄くする
@@ -399,9 +404,15 @@ export class Stage {
       p.t += dt;
       const q = this.screen(p.x, p.y, p.z), g = this.pen, k = Math.min(1, p.t / 0.12);
       if (!q) continue;
-      const size = Math.max(p.big ? 34 : 17, this.H * (p.big ? 0.062 : 0.03) / Math.sqrt(q[2])) * (p.big ? 1.7 - 0.7 * k : 1), y = q[1] - 22 - p.t * 34;
+      if (p.prize && p.t < 0.6) { // ぴったりのごほうび。当たった所から、金色の輪と光の筋が広がる
+        const e = 1 - (1 - p.t / 0.6) ** 3, r = this.H * (this.director.calm ? 0.08 : 0.03 + 0.15 * e), cy = q[1] + this.H * 0.03;
+        g.globalAlpha = 1 - p.t / 0.6; g.strokeStyle = GOLD; g.lineWidth = 10 * (1 - e) + 2; g.beginPath(); g.arc(q[0], cy, r, 0, 7); g.stroke(); g.beginPath();
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; g.moveTo(q[0] + Math.cos(a) * r * 1.12, cy + Math.sin(a) * r * 1.12); g.lineTo(q[0] + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r * 1.45); }
+        g.stroke(); g.globalAlpha = 1;
+      }
+      const size = Math.max(p.big ? 34 : 17, this.H * (p.big ? 0.062 : 0.03) / Math.sqrt(q[2])) * (p.big ? 1.7 - 0.7 * k : 1), side = size * 0.7, x = Math.min(this.W - side, Math.max(side, q[0])), y = Math.max(this.me && p.big ? this.H * (this.W < this.H ? 0.32 : 0.46) : 0, q[1] - 22) - p.t * 34; // 画面の端と、上に出る字幕・見出しに隠れない所へ寄せる
       const s = this.stamp(p.text, p.big ? GOLD : WHITE, 1), z = size / s.size;
-      g.globalAlpha = Math.min(1, (1.1 - p.t) * 3); g.drawImage(s.c, q[0] - (s.c.width * z) / 2, y - (s.c.height * z) / 2, s.c.width * z, s.c.height * z); g.globalAlpha = 1;
+      g.globalAlpha = Math.min(1, (1.1 - p.t) * 3); g.drawImage(s.c, x - (s.c.width * z) / 2, y - (s.c.height * z) / 2, s.c.width * z, s.c.height * z); g.globalAlpha = 1;
     }
     this.pops = this.pops.filter((p) => p.t < 1.05);
   }

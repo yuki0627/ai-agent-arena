@@ -72,7 +72,7 @@ export function hud({ me, sounds, onarm }) {
     state(view) {
       for (const s of SIDES) {
         const p = view.sides[s], away = p.kind === "human" && !p.here;
-        camp[s].name.textContent = p.name;
+        camp[s].name.textContent = p.rival > 0 && innerWidth < 560 ? p.name.split("の").at(-1) : p.name; // 狭い画面では、勝ち抜きの相手を短い名前（ホチキスなど）で呼ぶ
         camp[s].kind.textContent = away ? "接続が切れています" : { ai: "AIが指揮", human: s === me ? "あなたが指揮" : "人が指揮", program: KIND.program }[p.kind];
         camp[s].wins.textContent = view.wins[s] ? `${view.wins[s]}勝` : "";
       }

@@ -9,7 +9,8 @@ import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, DO, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
 import { deskFor } from "../public/shared/desks.js";
-import { RULES, SIDES, STEP } from "../public/shared/rules.js";
+import { RIVALS, isRival } from "../public/shared/rivals.js";
+import { RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
@@ -176,7 +177,11 @@ export class KijoRoom extends DurableObject {
   // {edit:true} なら、作戦や種別を直せるように試合前の画面へ戻す
   async rematch({ edit }) {
     if (this.room.phase !== "over") throw new HttpError(409, "not_over", "試合が終わってから再戦できます");
-    if (edit !== true) { this.needPlayers(); return this.begin(); }
+    if (edit !== true) this.needPlayers();
+    // 勝ち抜きの相手に、人が勝った後は、次の相手に替わる。最後の相手の次は、1人目に戻る
+    const r = this.room, won = r.last?.winner, lost = won && other(won), rival = lost && r.config[lost].rival;
+    if (isRival(rival) && r.config[won].kind === "human") r.config = { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) };
+    if (edit !== true) return this.begin();
     Object.assign(this.room, { phase: "lobby", ready: { blue: false, orange: false } });
     this.commit();
   }
@@ -254,7 +259,9 @@ export class KijoRoom extends DurableObject {
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
       if (kind === "human") return [];
-      return [kind === "ai" ? new Commander(this.battle, side, r.plans[side].plan) : new Commander(this.battle, side, PROGRAM_PLAN, SKILL.program)];
+      if (kind === "ai") return [new Commander(this.battle, side, r.plans[side].plan)];
+      const { plan, skill } = RIVALS[r.config[side].rival] ?? { plan: PROGRAM_PLAN, skill: SKILL.program };
+      return [new Commander(this.battle, side, plan, skill)];
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", desk, matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
@@ -406,7 +413,7 @@ export class KijoRoom extends DurableObject {
       countdown: this.battle ? this.startsAt - Date.now() : 0, timeLimit: RULES.timeLimit,
       // desk はいま映す戦場、next は次の試合の戦場（先に読み込んでおくため）、choice は選んだ物（「順番に」もある）
       desk: { now: r.phase === "lobby" ? deskFor(r.config.desk, r.matchNo + 1) : r.desk ?? "night", next: deskFor(r.config.desk, r.matchNo + 1), choice: r.config.desk ?? "turn" },
-      sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
+      sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, rival: r.config[s].rival, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
     };
     if (role === "spectator") return view;
     const p = r.plans[role], own = p && p.strategy === r.config[role].strategy ? { ...describe(p.plan), summary: p.plan.summary, source: p.source, reason: p.reason ?? null, retry: !!p.retry && r.aiCalls < callLimit(this.env) } : null;

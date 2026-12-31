@@ -2,6 +2,7 @@
 import { BASE } from "./base.js";
 import { choices, deskField, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
+import { invite, progress } from "./ladder.js";
 import { qrSvg } from "./qr.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
 import { SAMPLES } from "./shared/plan.js";
@@ -37,11 +38,17 @@ export function home(root) {
       try {
         const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: { ...sides, desk } });
         try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
-        location.href = urls[role];
+        // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない
+        const to = new URL(urls[role], location.href);
+        if (to.origin !== location.origin) { location.href = to.href; return; }
+        const { enterRoom } = await import("./room.js");
+        history.pushState(null, "", to.href); scrollTo(0, 0); enterRoom(root, roomId, role, to.hash.slice(1));
+        root.click(); // 音の部品は「画面が押された時」に音を出し始める。部品ができる前に押されているので、もう一度知らせる
       } catch (err) { toast(err.message); b.disabled = false; }
     } }, h("b", {}, label), h("small", {}, text));
     return b;
   };
+  const ladder = progress(); // 勝ち抜きで、次に戦う相手
   root.className = "home";
   fill(root,
     h("header", { class: "hero" },
@@ -50,7 +57,7 @@ export function home(root) {
       h("div", { class: "ways" },
         quick("試合を見る", "AI同士・約1分", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
         h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
-        quick("すぐ戦う", "練習相手と1対1", "way go", "blue", { blue: { name: "あなた", kind: "human", strategy: "" }, orange: { name: "練習相手", kind: "program", strategy: "" } }))),
+        quick("すぐ戦う", invite(ladder), "way go", "blue", { blue: { name: "あなた", kind: "human", strategy: "" }, orange: { kind: "program", rival: ladder.at, strategy: "" } }))),
     h("main", {}, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { warn.textContent = "いまはAI（Claude）につながっていません。作戦文は、言葉の一致で読み取ります。"; warn.hidden = false; } }).catch(() => {});
 }

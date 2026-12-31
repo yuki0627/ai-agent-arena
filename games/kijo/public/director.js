@@ -106,7 +106,7 @@ export class Director {
 
   // 操作する画面。戦場の横幅（スマホの 9:16 の画面）がいつも入るよう、細長い画面では縦の画角を広げる。横長の画面では、上下の表示に兵士が隠れないよう少し引く
   // 横長の画面では、細長い戦場を横から見て、画面いっぱいに使う（左が青、右が橙。上の名札と同じ並び）
-  home(aspect) { return aspect > 1 ? { eye: [1.1, 1.17, -1.15], at: [0.01, 0, -1.15], fov: Math.max(aspect > 1.9 ? 54 : 51, 2 * Math.atan(0.8 / aspect) * DEG) } : { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.5625 / aspect)) * DEG }; }
+  home(aspect) { return aspect > 1 ? { eye: [1.1, 1.17, -1.15], at: [0.01, 0, -1.15], fov: Math.max(aspect > 1.9 ? 54 : 51, 2 * Math.atan(0.8 / aspect) * DEG) } : { ...HOME, fov: 2 * Math.atan((0.5 / FOCAL) * Math.max(aspect > 0.9 ? 1.25 : 1, 0.595 / aspect)) * DEG }; }
 
   // 戦場の全体が入る、動かない位置
   still(aspect) { const tall = 1.2 * Math.max(1, 1.78 / aspect); return { eye: [Math.cos(0.3) * 1.35 * tall, 0.7 * tall, -1.1 + Math.sin(0.3) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40 }; }

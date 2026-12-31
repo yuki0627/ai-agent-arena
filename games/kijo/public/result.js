@@ -1,5 +1,6 @@
 // 結果の紙。いちばん上に勝敗と「勝負を分けたこと」、その下に倒れた順番、両軍の作戦と効いた決まり、数字の表（たたんである）。
 import { ITEM, KIND, SIDE_NAME, h, icon } from "./util.js";
+import { ladderRow, rivalOf } from "./ladder.js";
 import { detailsOf, review } from "./shared/review.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
@@ -52,11 +53,12 @@ export function resultCard(view, me, { again, edit, roomId }) {
   const rows = [["残った兵士", (s) => `${last.left[s]}人`], ["残った体力", (s) => last.hp[s]], ["倒した敵", (s) => `${last.sides[s].kills}人`], ["狙い撃ちの命中", (s) => `${last.sides[s].snipeHits} / ${last.sides[s].snipes}`], ...Object.keys(ITEM).map((k) => [`使った${ITEM[k]}`, (s) => `${last.sides[s].used[k]} / ${RULES.items[k]}`])];
   return h("div", { class: `paper result ${!me || won === me ? won ?? "" : ""}` },
     h("header", {}, h("h1", {}, titleOf(view, me)), h("p", {}, `${WHY[last.reason](won, last)}（${Math.round(last.time)}秒）`), mark && h("p", { class: "mark-up" }, mark)),
+    ladderRow(view, me),
     told && h("section", { class: "why" }, h("h2", {}, me ? (won === me ? "効いたこと" : won ? "負けた理由" : "分かれ目") : "勝負を分けたこと"), h("p", { class: "told" }, whose(told.text)), detailsOf(last, focus).map((t) => h("p", { class: "also" }, whose(t))), me && told.tip && h("p", { class: "tip" }, h("b", {}, "次は"), told.tip)),
     timeline(last),
     last.best && h("p", { class: "best" }, "一番の働き ", h("b", { class: last.best.side }, `${SIDE_NAME[last.best.side]}${last.best.number}番`), ` ${last.best.kills}人倒した`),
     SIDES.some((s) => last.sides[s].orders || sides[s].kind !== "human") && h("div", { class: "versus" }, SIDES.map((s) => camp(view, s))),
     h("details", {}, h("summary", {}, "くわしい数字"), h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "blue" }, sides.blue.name), h("td", {}), h("th", { class: "orange" }, sides.orange.name))),
       h("tbody", {}, rows.map(([label, value]) => h("tr", {}, h("td", {}, value("blue")), h("th", { scope: "row" }, label), h("td", {}, value("orange"))))))),
-    h("footer", {}, h("p", { class: "note" }, `この部屋の勝ち数　青 ${wins.blue} ─ ${wins.orange} 橙`), h("div", { class: "row" }, edit, again)));
+    h("footer", {}, !rivalOf(view, me) && h("p", { class: "note" }, `この部屋の勝ち数　青 ${wins.blue} ─ ${wins.orange} 橙`), h("div", { class: "row" }, edit, again)));
 }
