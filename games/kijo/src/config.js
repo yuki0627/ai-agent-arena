@@ -32,8 +32,8 @@ export const hasSeats = (config) => { const on = activeTricks(config); return on
 // 並びは、人が動かす側の数（0・1・2人）。cost は3試合分、match は1試合の分。会場用の合言葉がある人の部屋は、match で数える
 const PLAIN = { cost: [150, 300, 480], match: [120, 120, 160] };
 // 観客席がある部屋の分。通信をつないだ実測ではなく、本物の観客席の処理に作り物のスマホをつなぎ、計算して数えた真ん中の値（2026-12-31、手元）。
-// 全員が声援を休まず押し続けるとして、1試合に、観客2人なら約80回、20人なら約215回（長い試合で約320回）が加わる。推しを選び直せるようにした後に36試合ずつ測り直すと、2人で約65回、20人で約200〜217回で、この見積もりに収まった（2027-01-01）。cost は観客2人の3試合分、match は観客20人の1試合分（40・100・160 + 215）
-const SEATS = { cost: [390, 540, 720], match: [255, 315, 375] };
+// 全員が声援を休まず押し続けるとして、1試合に、観客2人なら約86回、20人なら約240回（いちばん長い試合で約390回）が加わる。試合の始めから声援を送れるようにして増えたので、36試合ずつ測り直した（2027-01-01）。cost は観客2人（90回）の3試合分、match は観客20人（245回）の1試合分（40・100・160 + 245）
+const SEATS = { cost: [420, 570, 750], match: [285, 345, 405] };
 export function priceOf(config) {
   const { cost, match } = hasSeats(config) ? SEATS : PLAIN, people = SIDES.filter((s) => config[s].kind === "human").length;
   return { cost: cost[people], match: match[people] };
