@@ -38,6 +38,8 @@ t("配った文の控え: 新しい順に30まで。同じ id は新しい方だ
   a.equal(said.length, 30); a.equal(said[0].text, "new"); a.equal(said.filter((x) => x.id === "3").length, 1);
 });
 t("音声の受付: 時刻が来る前の文は、司会者にも渡さない。来た後は、場面が変わっても渡せる", () => clock(async () => {
+  let n = 1; const dice = mock.method(crypto, "getRandomValues", (a) => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i++) { n = (Math.imul(n, 1664525) + 1013904223) >>> 0; b[i] = n >>> 24; } return a; }); // 展開しだいで、名前の入らない文が1つも出ない戦いがある。いつも同じ展開にする
+  try {
   const desk = fakeDesk(), s = makeServer({ ELEVENLABS_API_KEY: KEY, VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "battle", name: "ユキ", type: "fox" }), me = r.tokens.player;
   const get = (id, token = r.tokens.watch) => s.call("GET", `/api/rooms/${r.roomId}/voice/${id}`, token);
   await r.socket(`auth ${r.tokens.watch}`); await r.run("start", me); const cues = structuredClone(r.entry.obj.room.say.cues), finish = cues.at(-1).lines[0];
@@ -49,6 +51,7 @@ t("音声の受付: 時刻が来る前の文は、司会者にも渡さない。
   a.equal((await get(finish.id, r.tokens.join)).status, 404); a.equal((await get(finish.id, null)).status, 401); a.equal((await get("nothing")).status, 404); a.equal((await s.call("POST", `/api/rooms/${r.roomId}/voice/${finish.id}`, r.tokens.watch, {})).status, 405);
   r.restart(); a.equal((await get(finish.id)).status, 200); // 休止から戻った後も
   for (const key of [me, r.tokens.host, r.tokens.watch]) a.ok(!JSON.stringify(await r.view(key)).includes("said"));
+  } finally { dice.mock.restore(); }
 }));
 t("キーがない時: 先に作らず、503 を返して、試合は進む", () => clock(async () => {
   const desk = fakeDesk(), s = makeServer({ VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "battle", name: "ユキ", type: "fox" }); await r.socket(`auth ${r.tokens.watch}`);
