@@ -5,7 +5,7 @@
 import { RULE, TICK, ruleOf } from "../public/engine.js";
 import { typeName } from "../public/presets.js";
 import { FINISH_NAME, finishName } from "../public/director.js";
-import { HIT_AT, INTRO_MS, comeback, fallenMs, msAt, mutual, replayMs, winMs } from "../public/timeline.js";
+import { HIT_AT, INTRO_MS, comeback, fallenMs, msAt, mutual, replayMs, tickAt, winMs } from "../public/timeline.js";
 
 const COLOR = ["赤", "青", "黄色", "緑"]; // public/util.js の COLORS と同じ順
 const GROUP = ["エー", "ビー", "シー", "ディー", "イー"];
@@ -19,6 +19,8 @@ export const POOL = {
   missile: ["ミサイルが命中！", "ミサイルが直撃だ！"],
   soon: ["まもなく、円が縮みます！", "円が縮む時間が、近づいてきた！"],
   zone: ["円が縮み始めた！", "安全な場所が狭くなる！", "さあ、中央へ追い込まれる！"],
+  mid: ["どの機体も、まだ譲らない！", "誰が抜け出すか、目が離せません！", "作戦の読み合いが続きます！"],
+  last: ["どちらが先に倒れるか！", "次の一撃が、勝負を分ける！"],
   duel: ["ここからは、一騎打ちだ！", "残るは、ふたつの機体だけ！", "最後の勝負です！"],
   hurry: ["残り時間は、あとわずか！", "時間がない！ 誰が残る！"],
   finish: ["決着！", "勝負あり！", "決まったあ！"],
@@ -85,6 +87,16 @@ export function battleCues(rec, no, names) {
   let n = 0, last = -Infinity;
   for (const e of hits) if (e.kind !== "gun" && e.dmg >= BIG_HIT && e.t < rec.ticks && ms(e.t) - last > 5000 && add(ms(e.t), `big${e.t}`, [pick(e.kind, no, n)], { late: 300 })) { n++; last = ms(e.t); }
   if (during(rule.ZONE_START - 5)) add(ms((rule.ZONE_START - 5) * TICK), "soon", [pick("soon", no)], { late: 1500 });
+  // 何も読まない時間が8秒を超えたら、その時の様子を1つ足す。残りHPがはっきり抜けた機体がいればその名前（1戦に1回）、いなければ決まった文
+  let from = INTRO_MS + 2500, told = false, idle = 0; const end3 = down - 3000;
+  for (const [a, b] of [...taken, [end3, end3]].sort((p, q) => p[0] - q[0])) {
+    for (; Math.min(a, end3) - from > 8000; from += 6500) {
+      const at = from + 3000, f = rec.frames[Math.floor(tickAt(rec, at) / 2)] ?? [], live = f.map((x, who) => ({ who, hp: x?.[4] ?? 0 })).filter((x) => x.hp > 0).sort((p, q) => q.hp - p.hp);
+      if (!told && live.length > 1 && live[0].hp - live[1].hp >= 15 && add(at, `lead${Math.round(at)}`, [[`残りHPで先頭に立つのは、${names[live[0].who]}！`]])) told = true;
+      else add(at, `mid${Math.round(at)}`, [live.length > 2 ? pick("mid", no, idle++) : pick("last", no, idle++)]);
+    }
+    from = Math.max(from, b);
+  }
   return cues.sort((a, b) => a.at - b.at);
 }
 

@@ -18,14 +18,18 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n)), lerp = (a, b, k) => a + 
 // 絵の番号。0 立ち、1 走り、2 攻撃（紹介や表彰で使う）、3 残骸、4 溜め、5 攻撃を伸ばしきった所、6 よろけ、7 走りの2枚目、8 倒れ込み
 const POSE = [0, 1, 3, 4, 5, 6, 7, 8];
 const images = new Map();
-const load = (name) => { if (!images.has(name)) images.set(name, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = art(name); })); return images.get(name); };
+// 1回の失敗で、その機体がずっと見えなくならないよう、間をあけて5回まで読み直す
+const load = (name) => {
+  if (!images.has(name)) images.set(name, new Promise((ok) => { let left = 5; const get = () => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => (--left ? setTimeout(get, (5 - left) * 700) : (images.delete(name), ok(null))); i.src = art(name); }; get(); }));
+  return images.get(name);
+};
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const tinted = new Map();
 // 橙の装甲だけを、その機体の色に塗り替える。目の黄色・骨の白・墨はそのまま残す
 async function sprite(type, pose, color) {
   const key = `${type}${pose}${color}`; if (tinted.has(key)) return tinted.get(key);
   const work = (async () => {
-    const img = await load(`${type}-${pose}`); if (!img) return null;
+    const img = await load(`${type}-${pose}`); if (!img) { tinted.delete(key); return null; }
     const c = document.createElement("canvas"); c.width = c.height = img.width;
     const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0);
     const d = x.getImageData(0, 0, c.width, c.height), p = d.data, to = rgb(color), white = document.createElement("canvas"); white.width = white.height = c.width;
@@ -76,7 +80,7 @@ export function createReplay({ rec, roster, me, blow }) {
 }
 // roster: [{ id, name, type, bot, plan?, rules? }]。elapsed() は始まりからのミリ秒
 // focus: 見せ直しの時に、カメラで追う機体の番号。音・時計・紹介は出さず、画面から外れたら自分で止まる
-export function createArena({ rec, roster, elapsed, me = -1, stage = false, title = "", onEnd, focus = null, over = () => false }) {
+export function createArena({ rec, roster, elapsed, me = -1, stage = false, final = false, title = "", onEnd, focus = null, over = () => false }) {
   const rule = ruleOf(rec.gift), gift = giftOf(rec.gift);
   const read = reader(rec), quiet = calm(), ev = rec.events, shots = ev.filter((e) => e.type === "shot").map((e) => ({ t: e.t, ...e.shot }));
   const hits = ev.filter((e) => e.type === "hit"), swings = ev.filter((e) => e.type === "swing"), outs = ev.filter((e) => e.type === "out"), dashes = ev.filter((e) => e.type === "dash"), heals = ev.filter((e) => e.type === "heal"), jams = ev.filter((e) => e.type === "overheat");
@@ -190,6 +194,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     x.setTransform(D, 0, 0, D, 0, 0); x.fillStyle = "#17171c"; x.fillRect(0, 0, W, H);
     if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
     const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
+    // 決勝だけの競技場。床の中央に金の円と文字を描く。機体と弾が見えなくならないよう、薄く、動かさない
+    if (final) {
+      x.save(); x.translate(X(0), Y(0)); x.scale(1, TILT); const glow = x.createRadialGradient(0, 0, K * 4, 0, 0, K * 30); glow.addColorStop(0, "rgba(255,190,40,.30)"); glow.addColorStop(1, "rgba(255,150,20,.04)"); x.fillStyle = glow; x.beginPath(); x.arc(0, 0, K * 30, 0, 7); x.fill();
+      x.strokeStyle = "rgba(255,196,60,.55)"; for (const [r, w] of [[13.5, 0.5], [12.4, 0.16], [22, 0.22]]) { x.lineWidth = K * w; x.beginPath(); x.arc(0, 0, K * r, 0, 7); x.stroke(); }
+      for (let n = 0; n < 24; n++) { x.rotate(Math.PI / 12); x.fillStyle = "rgba(255,196,60,.4)"; x.fillRect(-K * 0.18, -K * 16.4, K * 0.36, K * 2); }
+      x.fillStyle = "rgba(255,206,84,.5)"; x.font = `italic 900 ${K * 5}px ${NUM}`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("FINAL", 0, K * 5.2); x.restore();
+    }
     // 円の外。赤い斜線で塗る
     const zr = zoneRadius(now, rule), moving = now >= rule.ZONE_START && now < rule.ZONE_STOP;
     x.save(); x.beginPath(); x.rect(0, 0, W, H); x.moveTo(X(zr), Y(0)); x.ellipse(X(0), Y(0), zr * K, zr * K * TILT, 0, 0, Math.PI * 2); x.closePath(); x.clip("evenodd");

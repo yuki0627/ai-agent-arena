@@ -19,6 +19,9 @@ export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
   const audience = location.pathname.startsWith(`${BASE}/watch/`), sounds = soundPanel({ room, token, loud: audience }), { voice } = sounds;
   let key = "", update = null, arena = null, board = null, early = null; // early は、戦闘の記録を読み込んでいる間に届いた、作戦の文
+  // 実況の字幕。会場がうるさい時や、声を切っている時も、何が起きたかを文で読める。観戦の画面だけに出す
+  const caption = audience && h("p", { class: "caption" }); let hush = 0;
+  const captions = (lines) => { if (!caption) return; caption.textContent = lines.map((l) => l.text).join(" "); clearTimeout(hush); hush = setTimeout(() => { caption.textContent = ""; }, 1500 + [...caption.textContent].length * 130); };
   // ブラウザは、画面が一度押されるまで音を出させない。押し忘れて会場が無音のまま進まないよう、観戦画面では大きく出す
   if (audience && silent()) { const ask = h("button", { type: "button", class: "asksound" }, h("b", {}, "押すと、音と実況が始まります"), h("small", {}, "会場に映す画面で、始める前に1回だけ")); document.body.append(ask); addEventListener("click", () => ask.remove(), { once: true }); }
   const api = joinRoom(room, token, (v) => {
@@ -27,9 +30,9 @@ export function enterStage(root, room, token) {
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
-    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
+    root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), caption, h("div", { class: "audience" }, board?.seats), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }), (w) => { if (arena) arena.speak(w); else early = { key, w, at: performance.now() }; });
+  }, (why, hint) => { key = ""; arena?.stop(); board?.close(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => { voice.play(lines, { cut }); captions(lines); }, (w) => { if (arena) arena.speak(w); else early = { key, w, at: performance.now() }; });
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));
@@ -74,7 +77,7 @@ export function enterStage(root, room, token) {
     ready(main, v) { const crowd = h("div", {}); main.append(h("h2", { class: "huge" }, v.match.label), lineup(v), crowd, v.cup.final.length ? h("p", { class: "note" }, `ここまでの順位点　${v.cup.final.map((r) => `${who(v, r.id).name} ${r.points}`).join("　")}`) : spare(v, v.match.players) ? h("p", { class: "note" }, "出番でない人は、スマホで勝者を予想できます。") : ""); return (n) => crowd.replaceChildren(guessCount(n)); },
     battle(main, v) {
       const get = async (n = 0) => { try { return await api.record(v.match.no); } catch (e) { if (n > 4 || key !== `${v.phase}|${v.step}`) throw e; await new Promise((r) => setTimeout(r, 700)); return get(n + 1); } };
-      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key && (early.w.final || performance.now() - early.at < 2000)) arena.speak(early.w); early = null; }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
+      get().then((rec) => { if (key !== `${v.phase}|${v.step}`) return; arena = createArena({ rec, roster: v.match.players.map((id) => who(v, id)), stage: true, final: v.match.stage === "決勝", title: v.match.label, elapsed: () => api.now() - v.match.startsAt }); main.replaceChildren(arena.root); if (early?.key === key && (early.w.final || performance.now() - early.at < 2000)) arena.speak(early.w); early = null; }).catch((e) => main.replaceChildren(h("p", { class: "waiting" }, e.message)));
     },
     result(main, v) {
       const box = h("div", {}), foul = h("div", {}); main.append(h("h2", {}, `${v.match.label} の結果`), box, foul); let open = false;

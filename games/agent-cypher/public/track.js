@@ -52,5 +52,7 @@ export function soundTrack(rec, crew) {
   // 決まり手の見せ直し。当たる瞬間の音だけを、もう一度鳴らす
   const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
   put(winMs(rec), "win");
-  return out.sort((a, b) => a.at - b.at);
+  // 銃声と着弾は、撃ち合いの間ずっと続く。近い時刻の物を間引いて、格闘・撃破・実況の声が埋もれないようにする
+  const heard = {}, GAPS = { gun: 260, "gun-heavy": 260, hit: 320, wall: 420 };
+  return out.sort((a, b) => a.at - b.at).filter(({ at, name }) => { const gap = GAPS[name]; if (!gap) return true; const key = name.slice(0, 3); if (at - (heard[key] ?? -1e9) < gap) return false; heard[key] = at; return true; });
 }

@@ -7,6 +7,7 @@ import { GIFTS as ruled, ruleOf, simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { GIFTS, showDefaults } from "../public/shows.js";
 import { INTRO_MS, REPLAY_MS, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
+import { soundTrack } from "../public/track.js";
 import { battleCues, speakMs } from "../src/commentary.js";
 import { wordCues } from "../src/words.js";
 
@@ -33,6 +34,13 @@ t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない
 });
 t("実況: 見せ直しがある時も重ならず、勝者の名前は見せ直しの後に読む", () => {
   for (let i = 0; i < 80; i++) { const r = fight(i), cues = battleCues(r, i + 1, NAMES).sort((x, y) => x.at - y.at); for (let k = 1; k < cues.length; k++) a.ok(cues[k].at >= cues[k - 1].at + cues[k - 1].lines.reduce((s, l) => s + speakMs(l.text), 0) - 1, `${i} ${JSON.stringify(cues.slice(k - 1, k + 1))}`); a.match(cues.at(-1).lines[0].text, /勝者/); a.ok(cues.at(-1).at >= winMs(r) - 501); a.equal(cues.some((c) => /決まり手は/.test(c.lines[0].text)), replayMs(r) > 0); }
+});
+t("音: 銃声は間引き、格闘と撃破の音は全部残す。実況は、長く黙らない", () => {
+  let quiet = []; for (let i = 0; i < 40; i++) {
+    const r = fight(i), track = soundTrack(r, crewOf(i)), guns = track.filter((x) => x.name.startsWith("gun")); for (let k = 1; k < guns.length; k++) a.ok(guns[k].at - guns[k - 1].at >= 260);
+    a.equal(track.filter((x) => x.name === "out").length, r.events.filter((e) => e.type === "out").length); a.ok(track.filter((x) => x.name.startsWith("melee-")).length >= r.events.filter((e) => e.type === "swing" && e.hit).length);
+    const cues = battleCues(r, i + 1, NAMES); let was = INTRO_MS, long = 0; for (const c of cues) { if (c.at > INTRO_MS) long = Math.max(long, c.at - was); was = c.at + speakMs(c.lines[0].text); } quiet.push(long);
+  } quiet = quiet.sort((x, y) => x - y); a.ok(quiet[20] < 9000 && quiet.at(-1) < 14000, `${quiet[20]} ${quiet.at(-1)}`);
 });
 t("作戦の言葉: 同意した人の、動いた行だけ。その行が動き始めた時刻に、間をあけて出す", () => {
   let n = 0;
