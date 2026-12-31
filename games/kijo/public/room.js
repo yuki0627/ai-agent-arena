@@ -42,7 +42,8 @@ export function enterRoom(root, roomId, role, token) {
   const hush = () => { closing = false; clearTimeout(ending); for (const s of steps) clearTimeout(s.id); steps.clear(); voice.hush(); };
   const cutOff = () => { drop(); if (!closing && view?.phase !== "over" && ![...steps].some((s) => s.keep)) voice.hush(); }; // 通信が切れた時。もう届いた決着の音と声は、最後まで出す
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
-  const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: (why) => H.say(why ?? "敵を押すと狙い撃ち、自分の兵士を引っぱると移動", why ? "warn" : "") });
+  let asked = []; // 返事を待っている、移動の命令の兵士（送った順）
+  const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState !== 1) return; ws.send(JSON.stringify(cmd)); if (cmd.type === "move") asked.push({ id: cmd.id, at: performance.now() }); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: (why) => { if (!stage.lesson) H.say(why ?? "敵を押すと狙い撃ち、自分の兵士を引っぱると移動", why ? "warn" : ""); } });
   root.className = `room ${role}`;
   let opening = null, lifting = 0; // opening: 戦場が描けるまで見せておく、入口の絵。描けたら、机へ寄りながら消える
   const cover = () => { // 部屋を開いた時と、試合が始まるたびに掛ける。黒い画面を見せない
@@ -74,7 +75,7 @@ export function enterRoom(root, roomId, role, token) {
   /* ---------- 接続 ---------- */
   function connect() {
     // 鍵は URL に載せず、WebSocket のサブプロトコルで渡す
-    clearTimeout(waiting); cutOff();
+    clearTimeout(waiting); cutOff(); asked = [];
     const s = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`, ["kijo", `t.${token}`]));
     s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; } };
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else arrive(JSON.parse(e.data)); };
@@ -150,7 +151,8 @@ export function enterRoom(root, roomId, role, token) {
     if (m.type === "say") return inStep(() => told(m), { keep: !!m.cut, t: m.t });
     if (m.type === "mine") { stage.aim = m.aim; stage.goals = new Map(m.goals.map(([id, x, z]) => [id, { x, z }])); H.mine(m); return; }
     if (m.type === "reply") {
-      if (!m.ok) { sounds.play("ui-no"); H.say(m.reason, "warn"); }
+      if (m.order === "move") { asked = asked.filter((a) => performance.now() - a.at < 2000); const mover = asked.shift(); if (mover && m.ok) stage.proof.order(mover.id, m.t); } // 返事の来なかった命令は、2秒で忘れる
+      if (!m.ok) { sounds.play("ui-no"); if (!stage.lesson) H.say(m.reason, "warn"); } // 手本を見せている間は、赤い注意を重ねない
       else if (m.order === "fire") {
         if (m.perfect) stage.prize = m.t; // この時刻より後の、自分の狙い撃ちが当たった場面で、光と音を足す
         inStep(() => H.big(m.perfect ? "ぴったり！" : m.hit ? "命中！" : m.when === "early" ? "早い！" : m.when === "late" ? "遅い！" : "外れた…", { sub: m.perfect ? "" : m.hit ? "輪が重なった瞬間なら、もっと効く" : m.when ? "輪が重なった瞬間に押す" : "物の陰か煙で、見えなくなった", tone: m.perfect ? "gold prize" : m.hit ? me : "miss", weight: m.perfect ? 5 : 3, seconds: 1.4 }), { drawn: () => stage.at > m.t }); // 返事は、撃った場面より先に届く

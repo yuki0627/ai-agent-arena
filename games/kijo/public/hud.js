@@ -50,11 +50,12 @@ export function hud({ me, sounds, onarm }) {
     const e = acts[side]; fill(e, h("small", {}, "作戦発動"), h("b", {}, what)); restart(e, "show"); after(`act-${side}`, 3200, () => e.classList.remove("show")); sounds.rule();
   }
 
-  function fell(unit, by, stage) {
+  function fell(unit, by, stage, won) { // won: 自分の指示が効いて倒した時の一言（stage.js）
     const [picture, label] = CAUSE[cause], killer = by ? stage.units?.get(by) : null, tag = (u) => h("b", { class: u.side }, `${SIDE_NAME[u.side]}${u.number}`);
     const row = h("li", { "aria-label": `${SIDE_NAME[unit.side]}軍の${unit.number}番が、${label}で倒れた` }, killer && tag(killer), icon(picture), h("s", {}, tag(unit)));
     kills.prepend(row); setTimeout(() => row.remove(), 7000);
     while (kills.children.length > (me ? 3 : 5)) kills.lastChild.remove();
+    if (cause === "boom") won = null; // 手榴弾は、動かした先とは関わりがない
     // 続けて倒れた時は、まとめて1つの見せ場にする
     const now = performance.now(); if (now - spoke > 900) words.hidden = true; // 人数が変わったので、前の字幕（「リード！」など）は残さない
     const winner = other(unit.side), hero = killer && (me || stage.onscreen(killer)) ? killer : null; // 倒した兵士が画面の外にいる時は、大きな文字では言わない（見ている人が探してしまう）
@@ -63,7 +64,8 @@ export function hud({ me, sounds, onarm }) {
  tone: fallen.side ? winner : "gold", weight: 4, seconds: 1.8 });
     else if (cause === "snipe") big("狙い撃ち！", { sub: `${hero ? `${SIDE_NAME[hero.side]}${hero.number}番が、` : ""}${SIDE_NAME[unit.side]}${unit.number}番を倒した`, tone: winner, weight: 4, seconds: 1.8 });
     else if (!me) big(hero ? `${SIDE_NAME[hero.side]}${hero.number}番が${SIDE_NAME[unit.side]}${unit.number}番を倒した！` : `${SIDE_NAME[unit.side]}${unit.number}番 倒れる`, { sub: label, tone: `${winner} long`, weight: 2, seconds: 1.8 });
-    if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
+    else if (won && !won.startsWith("動かした") && killer) big(won, { sub: `動かした${killer.number}番が、敵の${unit.number}番を倒した`, tone: me, weight: 3, seconds: 1.6 });
+    if (me) say(unit.side === me ? `味方の${unit.number}番が倒れた（${label}）` : `${won ?? ""}敵の${unit.number}番を倒した（${label}）`, unit.side === me ? "warn" : "good");
   }
 
   return {
@@ -144,7 +146,7 @@ export function hud({ me, sounds, onarm }) {
       last = f;
     },
 
-    event(name, { unit, args }, stage) {
+    event(name, { unit, args, won }, stage) {
       if (name === "boom") cause = "boom";
       else if (name === "shot") {
         cause = args[4] ? "snipe" : "shot";
@@ -158,7 +160,7 @@ export function hud({ me, sounds, onarm }) {
       else if (name === "back" && unit) { big(`${SIDE_NAME[unit.side]}${unit.number}番が復帰！`, { sub: `ピンセット救助。体力${unit.hp}から再開`, tone: unit.side, weight: 6, seconds: 1.9 }); sounds.ready(); }
       else if (name === "vote") big("机に何を落とす？", { sub: me ? "観客がスマホで選んでいます" : "スマホで選んでください", tone: "gold", weight: 3, seconds: 2.6 });
       else if (name === "shadow") { big(`${DROP.things[args[0]].name}落下！`, { sub: "影の下の兵士は、押し出される", tone: "gold", weight: 6, seconds: 2.4 }); if (me) sounds.warn(); }
-      else if (name === "die" && unit) fell(unit, args[1], stage);
+      else if (name === "die" && unit) fell(unit, args[1], stage, won);
     },
   };
 }
