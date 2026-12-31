@@ -39,13 +39,14 @@ export function record({ last, sides, matchNo }, me, roomId, store = shelf()) {
   const id = `${roomId}-${matchNo}-${me}`, at = games.findIndex((g) => g.id === id), rows = count(log?.seen, `${roomId}-${me}`, matchNo), seen = at >= 0 || !rows, prev = seen ? games[at - 1] : games.at(-1); // 開き直した時は、数え直さない
   if (seen && at < 0) return null; // 数えたが、比べる相手がもう残っていない、古い試合
   const foe = rivalOf({ sides }, me)?.number, falls = (last.falls ?? []).filter((f) => f.side === me); // foe: 勝ち抜きの相手の番号
-  const now = seen ? games[at] : { id, streak: last.winner === me ? (Number(prev?.streak) || 0) + 1 : 0, left: last.left[me], beat: last.sides[me].kills, foe, first: falls[0] && { n: falls[0].number, t: falls[0].t } };
+  const first = foe && last.winner === other(me) && falls[0] ? { n: falls[0].number, t: falls[0].t } : undefined; // 勝ち抜きの相手に負けた時だけ覚える、最初に倒れた兵士
+  const now = seen ? games[at] : { id, streak: last.winner === me ? (Number(prev?.streak) || 0) + 1 : 0, left: last.left[me], beat: last.sides[me].kills, foe, first };
   for (const f of last.falls ?? []) if (f.by?.side === me && f.side !== me) { mine[f.by.number] = (mine[f.by.number] ?? 0) + 1; if (!seen) kills[f.by.number]++; }
   if (!seen) try { store.setItem("kijo-log", JSON.stringify({ games: [...games, now].slice(-30), kills, seen: rows })); } catch { /* 残せなくても、結果は出す */ }
   const [ace] = Object.keys(mine).sort((a, b) => mine[b] - mine[a]);
   if (now.streak > 1) return `${now.streak}連勝中！`;
   // 同じ相手に負けた、すぐ後の試合。前に最初に倒れた兵士が、今回どうなったか。少し延びただけでは言わない
-  if (foe && prev?.foe === foe && prev.id === `${roomId}-${matchNo - 1}-${me}` && !prev.streak && prev.first) {
+  if (foe && prev?.foe === foe && prev.id === `${roomId}-${matchNo - 1}-${me}` && prev.first) {
     const { n, t } = prev.first, f = falls.find((x) => x.number === n), was = `前は${Math.round(t)}秒で倒れた${n}番が、`;
     if (!f) return `${was}最後まで残った`;
     if (f.t >= t * 2 && f.t >= t + 10) return `${was}${Math.round(f.t)}秒まで持ちこたえた`;

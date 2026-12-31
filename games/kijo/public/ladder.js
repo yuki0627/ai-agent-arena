@@ -4,36 +4,37 @@ import { count, h, shelf } from "./util.js";
 import { RIVALS, isRival } from "./shared/rivals.js";
 import { other } from "./shared/rules.js";
 
-const KEY = "kijo-rival", MARKED = "kijo-marks";
-const load = (store, key) => { try { return JSON.parse(store.getItem(key)); } catch { return null; } }; // 覚えられない端末では、いつも1人目から
+const KEY = "kijo-rival"; // 進み具合と印は、片方だけ残ることが無いように、1つにまとめて覚える
+const load = (store) => { try { return JSON.parse(store.getItem(KEY)); } catch { return null; } }; // 覚えられない端末では、いつも1人目から
+const save = (store, now) => { try { store.setItem(KEY, JSON.stringify(now)); } catch { /* 残せなくても遊べる */ } };
 // at: 次に戦う相手 ／ best: 勝った中で、いちばん後の相手（1〜6。まだなら 0）
 export function progress(store = shelf()) {
-  const v = load(store, KEY);
+  const v = load(store);
   return { at: isRival(v?.at) ? v.at : 0, best: Number.isInteger(v?.best) ? Math.max(0, Math.min(RIVALS.length, v.best)) : 0 };
 }
 // いまの相手に勝った時に、1回だけ進める。前に勝った部屋の結果を開き直しても、戻らない。
 // いまの相手でなくても、数えたことは残す。残さないと、次の周でその結果を開き直した時に、戦わずに進んでしまう
-export function beat(rival, roomId, matchNo, store = shelf()) {
-  const now = progress(store), seen = count(load(store, KEY)?.seen, roomId, matchNo); if (!seen) return;
-  const next = rival === now.at ? { at: (rival + 1) % RIVALS.length, best: Math.max(now.best, rival + 1) } : now;
-  try { store.setItem(KEY, JSON.stringify({ ...next, seen })); } catch { /* 残せなくても遊べる */ }
+export function beat(rival, roomId, matchNo, store = shelf(), all = marks(store)) {
+  const now = progress(store), rows = load(store)?.seen, seen = count(rows, roomId, matchNo);
+  const next = seen && rival === now.at ? { at: (rival + 1) % RIVALS.length, best: Math.max(now.best, rival + 1) } : now;
+  save(store, { ...next, seen: seen ?? rows, marks: all });
 }
 
 /* ---------- 3つの印。速く勝つことと、兵士を残すことは、別の戦い方が要る ---------- */
 export const FAST = 40, SPARE = 4;
 export const MARKS = [
   ["勝つ", () => true],
-  [`${FAST}秒以内`, (last) => last.time <= FAST],
+  [`${FAST}秒以内`, (last) => Math.round(last.time) <= FAST], // 紙に出す秒数と同じ丸め方
   [`${SPARE}人以上残す`, (last, me) => last.left[me] >= SPARE],
 ];
 const FULL = RIVALS.length * MARKS.length, bits = (n) => MARKS.map((_, i) => !!(n & (1 << i))), sum = (all) => all.flatMap(bits).filter(Boolean).length;
 // 相手ごとの、取った印（1・2・4 の足し算）
-export function marks(store = shelf()) { const v = load(store, MARKED); return RIVALS.map((_, i) => (Number.isInteger(v?.[i]) ? v[i] & ((1 << MARKS.length) - 1) : 0)); }
+export function marks(store = shelf()) { const v = load(store)?.marks; return RIVALS.map((_, i) => (Number.isInteger(v?.[i]) ? v[i] & ((1 << MARKS.length) - 1) : 0)); }
 export const earned = (last, me) => (last.winner === me ? MARKS.reduce((n, [, is], i) => n | (is(last, me) ? 1 << i : 0), 0) : 0);
-// この試合で取った印を足す。fresh は、今回はじめて取った物
-export function mark(rival, last, me, store = shelf()) {
+// 終わった試合を、進み具合と印に足す。fresh は、今回はじめて取った印。保存できなくても、今回の分は返す
+export function settle(rival, last, me, roomId, matchNo, store = shelf()) {
   const all = marks(store), fresh = earned(last, me) & ~all[rival]; all[rival] |= fresh;
-  if (fresh) try { store.setItem(MARKED, JSON.stringify(all)); } catch { /* 残せなくても、今回の分は見せる */ }
+  if (last.winner === me) beat(rival, roomId, matchNo, store, all);
   return { all, fresh, mine: all[rival] };
 }
 const row = (mine, fresh = 0) => h("div", { class: "marks", "aria-label": `印 ${bits(mine).filter(Boolean).length} / ${MARKS.length}` }, MARKS.map(([name], i) => h("i", { class: `${mine & (1 << i) ? "got" : ""} ${fresh & (1 << i) ? "fresh" : ""}` }, name)));
@@ -55,8 +56,7 @@ export function wanted(foe, store = shelf()) {
 export function ladderRow(view, me, roomId, stay) {
   const foe = rivalOf(view, me); if (!foe) return null;
   const won = view.last.winner === me, n = foe.number, next = won ? RIVALS[n % RIVALS.length] : foe;
-  if (won) beat(n - 1, roomId, view.matchNo);
-  const { all, fresh, mine } = mark(n - 1, view.last, me), after = cleared();
+  const { all, fresh, mine } = settle(n - 1, view.last, me, roomId, view.matchNo), after = cleared();
   return h("section", { class: "ladder" },
     h("ol", { "aria-label": `勝ち抜き ${won ? n : n - 1} / ${RIVALS.length}人` }, RIVALS.map((r, i) => h("li", { class: i < n - 1 || (won && i === n - 1) ? "done" : i === (won ? n : n - 1) ? "now" : "", title: r.name }, String(i + 1)))),
     (won || after) && row(mine, fresh),

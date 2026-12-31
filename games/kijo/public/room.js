@@ -30,8 +30,9 @@ export function enterRoom(root, roomId, role, token) {
   try { stage = new Stage(box, me, sounds); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
   const steps = new Set(); // 絵に合わせて、出すのを待っている物
   const drop = () => { for (const s of steps) if (!s.keep) { clearTimeout(s.id); steps.delete(s); } }; // 決着の文（keep）のほかは、出すのをやめる
-  const hush = () => { clearTimeout(ending); for (const s of steps) clearTimeout(s.id); steps.clear(); voice.hush(); };
-  const cutOff = () => { drop(); if (view?.phase !== "over" && ![...steps].some((s) => s.keep)) voice.hush(); }; // 通信が切れた時。もう届いた決着の音と声は、最後まで出す
+  let closing = false; // 決着の文を出し始めた。次の試合まで、つなぎ直しでは止めない
+  const hush = () => { closing = false; clearTimeout(ending); for (const s of steps) clearTimeout(s.id); steps.clear(); voice.hush(); };
+  const cutOff = () => { drop(); if (!closing && view?.phase !== "over" && ![...steps].some((s) => s.keep)) voice.hush(); }; // 通信が切れた時。もう届いた決着の音と声は、最後まで出す
   const H = hud({ me, sounds, onarm: (t) => control.arm(t) });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {}, onmiss: (why) => H.say(why ?? "敵を押すと狙い撃ち、自分の兵士を引っぱると移動", why ? "warn" : "") });
   root.className = `room ${role}`;
@@ -119,7 +120,7 @@ export function enterRoom(root, roomId, role, token) {
     H.turn(m.lines[0].id);
     if (!m.cut) return speak();
     // 決着。いまの声を止め、大きな一打を聞かせてから読む（声の間は、効果音が小さくなるため）
-    hush(); H.caption(null); bgm.hush(2.2); sounds.finish(); ending = setTimeout(speak, 1100);
+    hush(); closing = true; H.caption(null); bgm.hush(2.2); sounds.finish(); ending = setTimeout(speak, 1100);
   }
 
   function receive(m) {
@@ -277,7 +278,7 @@ export function enterRoom(root, roomId, role, token) {
     const { last } = view, won = last.winner, tone = won ?? "gold";
     const again = h("button", { type: "button", class: "btn go big", onclick: () => act(again, () => call("rematch")) }, againLabel(view, me));
     const edit = h("button", { type: "button", class: "btn big", onclick: () => act(edit, () => call("rematch", { edit: true })) }, !me ? "準備に戻る" : view.sides[me].kind === "ai" ? "作戦を変える" : "設定を変える");
-    const stay = () => { const b = h("button", { type: "button", class: "btn small", onclick: () => act(b, () => call("rematch", { stay: true })) }, "この相手ともう一度"); return b; };
+    const same = h("button", { type: "button", class: "btn small", onclick: () => act(same, () => call("rematch", { stay: true })) }, "この相手ともう一度"), stay = () => same;
     const el = resultCard(view, me, { again, edit, stay, roomId });
     const say = (scene) => {
       root.dataset.scene = scene;
@@ -285,7 +286,7 @@ export function enterRoom(root, roomId, role, token) {
       else if (scene === "winner") { bgm.level(1); H.quiet(); H.big(titleOf(view, me), { sub: !won ? "" : me ? (won === me ? `${view.sides[me].name}、見事な勝利` : `${view.sides[won].name}の勝ち`) : `${Math.round(last.time)}秒の戦い`, tone: `huge ${tone}`, weight: 21, seconds: 5 }); sounds.rise(); sounds.play(!won ? "draw" : !me || won === me ? "win" : "lose", { delay: 1.2 }); }
     };
     // 紙が出た直後は、続けて押していた指がボタンに当たらないよう、1秒だけ効かなくする
-    const done = () => { root.dataset.scene = "card"; bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = true; setTimeout(() => { again.disabled = edit.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
+    const done = () => { root.dataset.scene = "card"; bgm.level(0.5); H.quiet(); again.disabled = edit.disabled = same.disabled = true; setTimeout(() => { again.disabled = edit.disabled = same.disabled = false; }, short ? 0 : 1000); panel.hidden = false; panel.scrollTop = 0; };
     return { el, short, say, done, winner: won, wiped: last.reason === "wipeout", update() {} };
   }
 
