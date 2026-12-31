@@ -23,8 +23,8 @@ export class FX{
   wallMesh(q){if(!this.bg)this.bagInit();const L=q.len,n=Math.max(1,Math.round(L/.046)),l=L/n,I=[];for(let r=0;r<3;r++){const m=r%2?Math.max(1,n-1):n;for(let i=0;i<m;i++)I.push([(i+.5+(r%2?.5:0))*l-L/2,r])}
     const m=new T.InstancedMesh(this.bg,this.bm,I.length),o=this.o,c=new T.Color;I.forEach(([x,r],i)=>{o.position.set(x+R(.002,-.002),.0125+r*.0232,R(.003,-.003));o.rotation.set(R(.06,-.06),R(.12,-.12),R(.06,-.06));o.scale.set(l*.54,.0136,.0215);o.updateMatrix();m.setMatrixAt(i,o.matrix);const v=R(1.05,.82);m.setColorAt(i,c.setRGB(v,v*.98,v*.93))});o.rotation.set(0,0,0);m.position.set(q.x,0,q.z);m.rotation.y=-Math.atan2(q.b.z-q.a.z,q.b.x-q.a.x);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.count=0;this.sc.add(m);return m}
   walls(F){const W=this.wm||(this.wm=new Map);for(const[q,m]of W)if(!F||!F.walls||!F.walls.includes(q)){this.sc.remove(m);m.dispose();W.delete(q)}if(F&&F.walls)for(const q of F.walls){let m=W.get(q);if(!m){m=this.wallMesh(q);W.set(q,m)}m.count=Math.max(1,Math.ceil(m.instanceMatrix.count*q.hp/100))}}
-  work(q,dt){q.wt=(q.wt||0)+dt;if(q.wt>.26){q.wt=0;const k=R(1,0),x=q.a.x+(q.b.x-q.a.x)*k,z=q.a.z+(q.b.z-q.a.z)*k;this.A.bag();for(let i=0;i<3;i++)this.puff({x,y:q.rows*.026,z,vx:R(.06,-.06),vy:R(.05),vz:R(.06,-.06),s:.008,gs:.05,a:.4,life:.45,c:[.76,.68,.54]})}}
-  crumble(q,n){if(n<=0)return;for(let i=0;i<10+n*7;i++){const k=Math.random(),x=q.a.x+(q.b.x-q.a.x)*k,z=q.a.z+(q.b.z-q.a.z)*k;if(i%2)this.puff({x,y:R(.08,.02),z,vx:R(.2,-.2),vy:R(.15),vz:R(.2,-.2),s:R(.03,.012),gs:.09,a:.65,life:R(1,.5),c:[.74,.66,.52]});else this.chip(x,R(.08,.03),z,.28,.009,[.62,.52,.36])}this.A.tick('floor',.25)}
+  work(q,dt){q.wt=(q.wt||0)+dt;if(q.wt>.26){q.wt=0;const k=R(1,0),x=q.a.x+(q.b.x-q.a.x)*k,z=q.a.z+(q.b.z-q.a.z)*k;this.A.bag(this.pan({x,z}));for(let i=0;i<3;i++)this.puff({x,y:q.rows*.026,z,vx:R(.06,-.06),vy:R(.05),vz:R(.06,-.06),s:.008,gs:.05,a:.4,life:.45,c:[.76,.68,.54]})}}
+  crumble(q,n){if(n<=0)return;for(let i=0;i<10+n*7;i++){const k=Math.random(),x=q.a.x+(q.b.x-q.a.x)*k,z=q.a.z+(q.b.z-q.a.z)*k;if(i%2)this.puff({x,y:R(.08,.02),z,vx:R(.2,-.2),vy:R(.15),vz:R(.2,-.2),s:R(.03,.012),gs:.09,a:.65,life:R(1,.5),c:[.74,.66,.52]});else this.chip(x,R(.08,.03),z,.28,.009,[.62,.52,.36])}this.A.crumble?this.A.crumble(this.pan(q)):this.A.tick('floor',.25)}
   clear(){this.walls(null);for(const d of this.dec){this.sc.remove(d.m);d.m.material.dispose()}this.dec=[];this.p=[];this.tr=[];this.deb=[];for(const r of this.rings)this.sc.remove(r);this.rings=[];this.pm.geometry.instanceCount=0;this.tg.setDrawRange(0,0);this.dm.count=0}
   pan(o){const v=this.v2.set(o.x,o.y||0,o.z).project(this.cam);return v.x*.6}
   // --- 戦闘から呼ばれる
@@ -32,12 +32,12 @@ export class FX{
   drop(u){if(u.skin){this.sc.remove(u.skin.root);u.skin.mesh.skeleton.dispose();u.skin=null}}
   anim(u,k){u.skin&&u.skin.play(k,.1);u.one=k}
   arrive(){this.A.step()}
-  shot(u,p,what,big){if(big){this.shake=Math.max(this.shake,.28);this.A.snipe(what=='body')}const a=u.skin?u.skin.muzzle(this.v):this.v.set(u.x,S*.6,u.z);const o={x:a.x,y:a.y,z:a.z};u.kick=1;
+  shot(u,p,what,big){if(big){this.shake=Math.max(this.shake,.28);this.A.snipe(what=='body',this.pan(u))}const a=u.skin?u.skin.muzzle(this.v):this.v.set(u.x,S*.6,u.z);const o={x:a.x,y:a.y,z:a.z};u.kick=1;
     const c=u.team=='b'?[.65,.9,1]:[1,.72,.35];this.tr.push({a:o,b:p,t:0,c:big?[1.6,1.8,2]:c,w:big?2.2:1,sp:big?7:0,l:Math.hypot(p.x-o.x,p.y-o.y,p.z-o.z)});if(this.tr.length>60)this.tr.shift();
     this.puff({...o,s:.022,gs:.05,life:.05,add:1,c:[2.4,1.7,.8],in:0});this.puff({...o,s:.010,gs:.0,life:.045,add:1,c:[3,2.8,2.2],in:0});this.puff({...o,vy:.04,s:.008,gs:.05,a:.28,life:.5,c:[.8,.8,.8]});
     this.decal(this.tG,o.x,o.z,.10,0xffb060,.55,.06,true);this.A.gun(u.team,this.quiet?.12:.6,this.pan(o));
     if(what=='body'){for(let i=0;i<3;i++)this.puff({...p,vx:R(.1,-.1),vy:R(.12),vz:R(.1,-.1),s:.006,gs:.05,a:.6,life:.35,c:[.75,.72,.68]})}
-    else if(what!='air'){const w=what=='wall';this.A.tick(what,this.quiet?.02:.09);for(let i=0;i<4;i++)this.puff({x:p.x,y:Math.max(.004,p.y),z:p.z,vx:R(.12,-.12)+(o.x-p.x)*.12,vy:R(.22,.04),vz:R(.12,-.12)+(o.z-p.z)*.12,s:.006,gs:.09,a:.62,life:R(.6,.3),c:[.78,.73,.66]});this.puff({x:p.x,y:Math.max(.004,p.y),z:p.z,s:.007,gs:0,life:.07,add:1,c:[2.5,1.8,.9],in:0});
+    else if(what!='air'){const w=what=='wall';this.A.tick(what,this.quiet?.02:.09,this.pan(p));for(let i=0;i<4;i++)this.puff({x:p.x,y:Math.max(.004,p.y),z:p.z,vx:R(.12,-.12)+(o.x-p.x)*.12,vy:R(.22,.04),vz:R(.12,-.12)+(o.z-p.z)*.12,s:.006,gs:.09,a:.62,life:R(.6,.3),c:[.78,.73,.66]});this.puff({x:p.x,y:Math.max(.004,p.y),z:p.z,s:.007,gs:0,life:.07,add:1,c:[2.5,1.8,.9],in:0});
       for(let i=0;i<2;i++)this.chip(p.x,p.y+.003,p.z,.25,.0035,[.45,.38,.3]);if(!w&&Math.random()<.5)this.decal(this.tB,p.x,p.z,R(.007,.004),0x14100c,.75,60,false)}}
   chip(x,y,z,v,s,c){if(this.deb.length<150)this.deb.push({x,y,z,vx:R(v,-v),vy:R(v*2.2,v*.6),vz:R(v,-v),s:R(s*1.4,s*.5),c,r:[R(6),R(6),R(6)],w:R(20,-20),t:0,life:R(9,4)})}
   hit(u){u.flash=1;if(u.skin&&!u.dead&&!u.one)u.fl=1}

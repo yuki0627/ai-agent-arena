@@ -1,24 +1,23 @@
 // 戦場の絵。サーバーから届く場面（1秒に10回）の間をなめらかにつなぎ、机の写真の上に兵士と煙を描く。
-// 兵士・煙・音は、1人用（solo/kijo/）と同じ物を使う。
+// 兵士・煙は、1人用（solo/kijo/）と同じ物を使う。
 import * as T from "./vendor/three.module.min.js";
 import { CELL, NX, NZ, X0, Z0, build, cast } from "./solo/kijo/field.js";
 import { FX } from "./solo/kijo/fx.js";
 import { loadSoldier } from "./solo/kijo/soldier.js";
-import * as sound from "./solo/kijo/sound.js";
 import { camPos, tr3 } from "./solo/kijo/track.js";
 import { BASE } from "./base.js";
 import { Battlefield, cellIndex, dist, rowsOf } from "./shared/battlefield.js";
 import { FRAG, RULES, SIDES, SNIPE, SOLDIER } from "./shared/rules.js";
 import { ASPECT, FOCAL, POSE } from "./shared/view.js";
 
-const ASSETS = `${BASE}/solo/`, DELAY = 0.14; // 少し過去を描くと、通信が揺れてもなめらかに見える
+const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07; // 少し過去を描くと、通信が揺れてもなめらかに見える
 const COLOR = { blue: "#38b6ff", orange: "#ff7a2e" }, WHITE = "#fff", GOLD = "#ffd34d";
 const TEAM = { blue: "b", orange: "o" }; // 1人用の部品での呼び名
 
 export class Stage {
-  // me は自分の側（観戦なら null）
-  constructor(box, me) {
-    this.me = me; this.box = box;
+  // me は自分の側（観戦なら null）。sounds は sounds.js の効果音
+  constructor(box, me, sounds) {
+    this.me = me; this.box = box; this.sounds = sounds;
     this.canvas = document.createElement("canvas"); this.over = document.createElement("canvas");
     this.over.className = "over"; box.append(this.canvas, this.over);
     this.pen = this.over.getContext("2d");
@@ -45,7 +44,7 @@ export class Stage {
     Object.assign(sun.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.3, far: 5 });
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.002; sun.shadow.radius = 3;
     scene.add(new T.HemisphereLight(0xffffff, 0x9c8468, 1.55), sun, sun.target);
-    this.fx = new FX(scene, cam);
+    this.fx = new FX(scene, cam, this.sounds);
   }
 
   async load() {
@@ -172,9 +171,9 @@ export class Stage {
   play(e) {
     const [name, id, ...a] = e, u = this.units.get(id), fx = this.fx;
     if (name === "shot" && u) fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]);
-    else if (name === "hit" && u) { fx.hit(u); u.hurtAt = performance.now(); }
-    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); }
-    else if (name === "throw" && u) fx.anim(u, "throw");
+    else if (name === "hit" && u) { fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) }); }
+    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
+    else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
     else if (name === "boom") fx.boom({ x: a[0], z: a[1] });
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
     else if (name === "crumble") { const w = this.field.walls.find((q) => q.id === id); if (w) fx.crumble(w, a[0]); }
@@ -186,14 +185,18 @@ export class Stage {
     const lag = this.serverTime() - DELAY - this.now;
     this.now += dt * (1 + Math.max(-0.3, Math.min(0.5, lag))); // 遅れたら少し速く、進みすぎたら少し遅く
     while (this.frames.length && this.frames[0].t <= this.now) this.apply(this.frames.shift());
-    const next = this.frames[0];
+    const next = this.frames[0], strides = [];
     for (const u of this.units.values()) {
       if (u.dead || !u.to) continue;
       const row = next?.units.find((r) => r[0] === u.id);
       if (!row) { Object.assign(u, u.to); continue; }
       const k = Math.max(0, Math.min(1, (this.now - this.at) / (next.t - this.at || 1))), turn = Math.atan2(Math.sin(row[5] - u.to.yaw), Math.cos(row[5] - u.to.yaw));
       u.x = u.to.x + (row[2] - u.to.x) * k; u.z = u.to.z + (row[3] - u.to.z) * k; u.y = u.to.y + (row[4] - u.to.y) * k; u.yaw = u.to.yaw + turn * k;
+      if (u.st !== "move") { u.walked = null; continue; }
+      u.walked ??= { x: u.x, z: u.z };
+      if (dist(u, u.walked) > STRIDE) { u.walked = { x: u.x, z: u.z }; strides.push(u); }
     }
+    if (strides.length) this.sounds.step(this.fx.pan(strides[0])); // 何人走っていても、足音は一度に1つ
     for (const g of this.nades.values()) g.t += dt;
   }
 
@@ -292,8 +295,7 @@ export class Stage {
     for (const [radius, width] of [[r, a.perfect ? 7 : 3], [r * (1 + 1.9 * (1 - a.close)), 4]]) {
       g.beginPath(); g.arc(p[0], p[1], radius, 0, 7); g.strokeStyle = "#0b0f12"; g.lineWidth = width + 4; g.stroke(); g.strokeStyle = color; g.lineWidth = width; g.stroke();
     }
-    if (a.perfect) { this.tag("いま！", p[0], p[1] - r - 22); if (!this.locked) sound.lock(); }
+    if (a.perfect) { this.tag("いま！", p[0], p[1] - r - 22); if (!this.locked) this.sounds.play("lock"); }
     this.locked = a.perfect;
   }
 }
-export { sound };

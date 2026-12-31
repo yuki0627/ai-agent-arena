@@ -1,0 +1,23 @@
+[
+  {"name": "gun-blue", "scene": "青の兵士が撃つ", "sound": "おもちゃの銃の乾いた一発。軽くて明るい。響きなし", "seconds": 0.5},
+  {"name": "gun-orange", "scene": "橙の兵士が撃つ", "sound": "おもちゃの銃の一発。青より少し低く丸い。響きなし", "seconds": 0.5},
+  {"name": "impact", "scene": "弾が机や物に当たる", "sound": "小さな弾が木の机に当たる、短く乾いた音", "seconds": 0.5},
+  {"name": "hit", "scene": "兵士に弾が当たる", "sound": "プラスチックの人形に弾が当たる、短い空洞の音。人の声は入れない", "seconds": 0.5},
+  {"name": "fall", "scene": "兵士が倒れる", "sound": "プラスチックの人形が机に倒れて、2回はねる音", "seconds": 1.0},
+  {"name": "lock", "scene": "狙い撃ちの輪が重なった", "sound": "狙いが合った合図の、短く明るい電子音", "seconds": 0.5},
+  {"name": "snipe", "scene": "狙い撃ちを放つ", "sound": "狙撃銃の強い一発。短い余韻", "seconds": 1.0},
+  {"name": "throw", "scene": "手榴弾か煙幕を投げる", "sound": "金属のピンを抜く音と、物を投げる短い風切り音", "seconds": 0.7},
+  {"name": "boom", "scene": "手榴弾が爆発する", "sound": "手榴弾の爆発。重い低音と、机に散る破片。長い響きなし", "seconds": 1.8},
+  {"name": "smoke", "scene": "煙幕が広がる", "sound": "缶が開く音と、煙が広がる柔らかい噴射音", "seconds": 2.0},
+  {"name": "bag", "scene": "土のうを1つ積む", "sound": "砂袋を1つ置く、鈍い小さな音", "seconds": 0.5},
+  {"name": "crumble", "scene": "土のうが崩れる", "sound": "積んだ砂袋が崩れ、砂がこぼれる音", "seconds": 1.0},
+  {"name": "step", "scene": "兵士が走る", "sound": "人形が木の机を走る、とても軽い足音1歩", "seconds": 0.5},
+  {"name": "count", "scene": "始まる前の秒読み", "sound": "秒読みの低い一打", "seconds": 0.5},
+  {"name": "start", "scene": "試合が始まる", "sound": "短い勇ましいラッパと小太鼓。戦いの始まり", "seconds": 1.8},
+  {"name": "alert", "scene": "残りひとり・逆転", "sound": "緊張が高まる短い合図。低い太鼓", "seconds": 1.0},
+  {"name": "hurry", "scene": "残り20秒", "sound": "急がせる鐘を2回", "seconds": 1.2},
+  {"name": "tick", "scene": "残り10秒からの毎秒", "sound": "ストップウォッチの乾いた1拍", "seconds": 0.5},
+  {"name": "win", "scene": "決着。勝ち、または観戦", "sound": "おもちゃの兵隊らしい、短い勝利のファンファーレ", "seconds": 2.8},
+  {"name": "lose", "scene": "決着。自分の負け", "sound": "おどけた、短い負けの節", "seconds": 2.4},
+  {"name": "draw", "scene": "決着。引き分け", "sound": "決着のつかない、短い締めの和音", "seconds": 2.0}
+]

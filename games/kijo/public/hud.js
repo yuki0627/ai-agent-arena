@@ -5,7 +5,7 @@ import { FRAG, RULES, SIDES } from "./shared/rules.js";
 
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 
-export function hud({ me, voice, onarm, onmute }) {
+export function hud({ me, voice, player, onarm }) {
   const el = {}, team = {};
   for (const s of SIDES) {
     el[s] = { name: h("b", {}), left: h("strong", {}, String(RULES.soldiers)) };
@@ -13,8 +13,8 @@ export function hud({ me, voice, onarm, onmute }) {
     t.el = h("aside", { class: `team ${s}`, "aria-label": `${SIDE_NAME[s]}軍` }, t.name, t.kind, h("p", { class: "left" }, t.left, "人"), t.men, t.items, t.wins);
   }
   const time = h("time", {}), share = h("i", {}), lead = h("p", { class: "lead" }), feed = h("p", { class: "feed", role: "status" });
-  let sound = true;
-  const mute = h("button", { type: "button", class: "mute", "aria-pressed": "false", onclick: () => { sound = !sound; mute.textContent = sound ? "音 入" : "音 切"; mute.setAttribute("aria-pressed", String(!sound)); onmute(sound); } }, "音 入");
+  const mute = h("button", { type: "button", class: "mute", onclick: () => { player.toggle(); drawMute(); } }), drawMute = () => { mute.textContent = player.on ? "効果音 ON" : "効果音 OFF"; mute.setAttribute("aria-pressed", String(player.on)); };
+  drawMute();
   const top = h("header", { class: "top" }, h("div", { class: "score" }, h("p", { class: "blue" }, el.blue.name, el.blue.left), time, h("p", { class: "orange" }, el.orange.left, el.orange.name)), h("div", { class: "share", role: "img", "aria-label": "優勢" }, share), lead);
 
   const tools = Object.fromEntries(Object.keys(ITEM).map((k, i) => {
