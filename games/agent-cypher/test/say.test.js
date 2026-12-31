@@ -1,0 +1,60 @@
+import t from "node:test";
+import a from "node:assert/strict";
+import { mock } from "node:test";
+import { makeRoom, makeServer } from "./helpers.js";
+import { battleCues, fixedLines, spoken } from "../src/commentary.js";
+import { prepare, remember } from "../src/say.js";
+import { simulate } from "../public/engine.js";
+import { practiceBot } from "../public/presets.js";
+
+const KEY = "test-key-not-real";
+// 読み上げの受付の代用品。頼まれた文を覚え、決まった音声を返す
+function fakeDesk(answer = () => ({ audio: new Uint8Array([1, 2, 3]) })) {
+  const asked = []; let busy = 0, most = 0;
+  const speak = async (x) => { busy++; most = Math.max(most, busy); asked.push(x); await null; busy--; return answer(x, asked.length); };
+  return { asked, most: () => most, VOICE_DESK: { getByName: () => ({ speak }) } };
+}
+const settle = (r) => Promise.all(r.entry.ctx.waits);
+const clock = async (run) => { mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); try { await run(); } finally { mock.timers.reset(); } };
+
+t("声の名前: 記号は読まない。記号だけなら機体の型で呼ぶ", () => {
+  a.equal(spoken("[excited]太郎"), "excited 太郎"); a.equal(spoken("ゆき★"), "ゆき"); a.equal(spoken("<break>"), "break"); a.equal(spoken("🎉🎉", "fox"), "フォックス"); a.equal(spoken("練習機 ニャー"), "練習機 ニャー");
+});
+t("決まった文: 名前が入らず、重ならず、実際の試合で読む文を全部含む", () => {
+  const all = new Set(fixedLines().map((l) => l.text)); a.equal(all.size, fixedLines().length); a.ok(![...all].some((x) => [...x].length > 40));
+  for (let i = 0; i < 60; i++) for (const c of battleCues(simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 900 + i), i, ["ア", "イ", "ウ", "エ"])) for (const l of c.lines) if (!l.id.endsWith("-finish")) a.ok(all.has(l.text), l.text);
+});
+t("先に作る: 1つずつ順番に頼み、同じ文は1回。続けて失敗したら残りをやめる", async () => {
+  const line = (text, x) => ({ id: text, voice: "host", text, ...x }), ok = fakeDesk();
+  a.deepEqual(await prepare(ok, "r", [line("い"), line("い"), line("ろ"), line("人の文", { local: true }), null]), { ok: true, done: 2 });
+  a.deepEqual(ok.asked, [{ room: "agent-cypher:r", voice: "host", text: "い" }, { room: "agent-cypher:r", voice: "host", text: "ろ" }]); a.equal(ok.most(), 1);
+  const bad = fakeDesk(() => { throw new Error("x"); }); a.equal((await prepare(bad, "r", [..."いろはにほ"].map((x) => line(x)))).ok, false); a.equal(bad.asked.length, 3);
+  const off = fakeDesk(() => ({ error: "daily_limit" })); await prepare(off, "r", [line("い"), line("ろ")]); a.equal(off.asked.length, 1);
+});
+t("配った文の控え: 新しい順に30まで。同じ id は新しい方だけ", () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: `${i}` })), said = remember(many, [{ id: "3", text: "new" }]);
+  a.equal(said.length, 30); a.equal(said[0].text, "new"); a.equal(said.filter((x) => x.id === "3").length, 1);
+});
+t("音声の受付: 時刻が来る前の文は、司会者にも渡さない。来た後は、場面が変わっても渡せる", () => clock(async () => {
+  const desk = fakeDesk(), s = makeServer({ ELEVENLABS_API_KEY: KEY, VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "battle", name: "ユキ", type: "fox" }), me = r.tokens.player;
+  const get = (id, token = r.tokens.watch) => s.call("GET", `/api/rooms/${r.roomId}/voice/${id}`, token);
+  await r.socket(`auth ${r.tokens.watch}`); await r.run("start", me); const cues = structuredClone(r.entry.obj.room.say.cues), finish = cues.at(-1).lines[0];
+  await settle(r); a.ok(desk.asked.some((x) => x.text === finish.text)); // 決着の文は、始まった時にサーバーの中で作り終えている
+  for (const token of [r.tokens.host, r.tokens.watch, me]) { const res = await get(finish.id, token); a.equal(res.status, 404); a.ok(!res.text.includes("勝者")); }
+  await r.tick(); a.equal((await get(cues[0].lines[0].id)).status, 200); a.equal((await get(cues[1].lines[0].id)).status, 404);
+  await r.ring(); a.equal((await r.view(me)).phase, "result"); a.equal((await get(finish.id)).status, 200);
+  a.equal((await get(finish.id, r.tokens.join)).status, 404); a.equal((await get(finish.id, null)).status, 401); a.equal((await get("nothing")).status, 404); a.equal((await s.call("POST", `/api/rooms/${r.roomId}/voice/${finish.id}`, r.tokens.watch, {})).status, 405);
+  r.restart(); a.equal((await get(finish.id)).status, 200); // 休止から戻った後も
+  for (const key of [me, r.tokens.host, r.tokens.watch]) a.ok(!JSON.stringify(await r.view(key)).includes("said"));
+}));
+t("キーがない時: 先に作らず、503 を返して、試合は進む", () => clock(async () => {
+  const desk = fakeDesk(), s = makeServer({ VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "battle", name: "ユキ", type: "fox" }); await r.socket(`auth ${r.tokens.watch}`);
+  await r.run("start", r.tokens.player); await r.tick(); const id = r.entry.obj.room.said[0].id, res = await s.call("GET", `/api/rooms/${r.roomId}/voice/${id}`, r.tokens.watch);
+  a.equal(res.status, 503); a.equal(res.body.error.code, "off"); a.equal(desk.asked.length, 0); a.equal(r.entry.ctx.waits.length, 0); await r.ring(); a.equal((await r.view(r.tokens.player)).phase, "result");
+}));
+t("大会: 次の組の紹介と優勝の文を、その場面より前に作り始める。音声の受付が落ちていても大会は進む", () => clock(async () => {
+  const desk = fakeDesk(() => { throw new Error("down"); }), s = makeServer({ ELEVENLABS_API_KEY: KEY, VOICE_DESK: desk.VOICE_DESK }), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, w = await r.socket(`auth ${r.tokens.watch}`);
+  await r.join("ユキ"); await r.run("start", host); await settle(r); a.ok(desk.asked.some((x) => x.text === "予選、エー組！"));
+  let v; for (v = await r.view(host); v.phase !== "champion"; v = await r.view(host)) { if (v.phase === "vote") { await settle(r); a.ok(desk.asked.some((x) => x.text.startsWith("優勝は、"))); } await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host); }
+  a.match(w.received.filter((m) => m.type === "say").at(-1).lines[0].text, /^優勝は、/);
+}));

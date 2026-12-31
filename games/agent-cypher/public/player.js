@@ -13,7 +13,7 @@ import { lost } from "./stage.js";
 export const roster = (v) => v.match.players.map((id) => who(v, id));
 
 export function enterPlayer(root, room, token) {
-  let key = "", update = null, arena = null; const voice = createVoice({ audience: false });
+  let key = "", update = null, arena = null; const voice = createVoice({ room, token, audience: false });
   const api = joinRoom(room, token, (v) => {
     const k = `${v.phase}|${v.step}`; document.body.classList.toggle("cupday", v.mode === "cup");
     if (k === key) return update?.(v);

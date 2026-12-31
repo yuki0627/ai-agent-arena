@@ -4,7 +4,7 @@ import { TYPES, presetLoadout } from "../public/presets.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { readName } from "./room.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|join|compile|save|consent|vote|start|next|skip|redo|dq|again|remove)$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|record\/\d{1,6}|voice\/[\w-]{1,40}|join|compile|save|consent|vote|start|next|skip|redo|dq|again|remove)$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/, PAGE = /^\/(host|watch|join|play)\/[\w-]{22}$/;
 
 // { mode: "battle" | "cup", name?, type? }。battle は作った人が1人目の参加者になる
@@ -14,7 +14,7 @@ async function createRoom(request, env) {
   if (body.type !== undefined && !Object.hasOwn(TYPES, body.type)) throw new HttpError(400, "bad_type", "機体の型を選んでください");
   const roomId = newToken(), tokens = { host: newToken(), watch: newToken(), join: newToken() }, room = env.AGENT_CYPHER_ROOM.getByName(roomId);
   const player = mode === "battle" ? { name: readName(body.name), loadout: body.type ? { ...presetLoadout(body.type), by: "preset" } : null } : null;
-  const made = await room.create({ mode, tokens, player });
+  const made = await room.create({ id: roomId, mode, tokens, player });
   return json({ roomId, tokens: { ...tokens, player: made } }, 201);
 }
 
@@ -25,7 +25,7 @@ async function route(request, env, { page }) {
     if (!env.AGENT_CYPHER_ROOM) throw new HttpError(503, "unavailable", "ここでは遊べません。ゲーム一覧から開き直してください"); // 以前からある Worker（wrangler.legacy.jsonc）には部屋がない
     if (pathname === "/api/rooms") { only("POST"); return createRoom(request, env); }
     const api = pathname.match(API), ws = pathname.match(WS);
-    if (api) { only(/^(state|record)/.test(api[2]) ? "GET" : "POST"); return env.AGENT_CYPHER_ROOM.getByName(api[1]).fetch(request); }
+    if (api) { only(/^(state|record|voice\/)/.test(api[2]) ? "GET" : "POST"); return env.AGENT_CYPHER_ROOM.getByName(api[1]).fetch(request); }
     if (ws) {
       only("GET");
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "upgrade", "WebSocketで接続してください");

@@ -18,7 +18,7 @@ t("実況: 100戦のどれでも、開始・決着・勝者があり、時刻の
   const kinds = new Set(); let total = 0;
   for (let i = 0; i < 100; i++) {
     const r = fight(i), cues = battleCues(r, i + 1, NAMES), end = INTRO_MS + fightMs(r); total += cues.length;
-    for (const c of cues) for (const l of c.lines) { a.equal(l.voice, "host"); a.ok([...l.text].length <= 40); a.equal(l.local === true, NAMES.some((n) => l.text.includes(n))); kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); }
+    for (const c of cues) for (const l of c.lines) { a.equal(l.voice, "host"); a.ok([...l.text].length <= 40); a.ok(!l.local); kinds.add(l.id.replace(/^\d+-|\d+$/g, "")); }
     for (let k = 1; k < cues.length; k++) a.ok(cues[k].at >= cues[k - 1].at + cues[k - 1].lines.reduce((n, l) => n + speakMs(l.text), 0) - 1, `${i}: ${JSON.stringify(cues.slice(k - 1, k + 1))}`);
     a.ok(cues.at(-1).at >= end); a.ok(cues.at(-1).at < showMs(r)); a.ok(cues.at(-1).lines[0].text.endsWith(` 勝者、${NAMES[r.ranking[0].who]}！`));
     a.ok(!texts(cues.slice(0, -1)).some((x) => NAMES.some((n) => x.includes(n)))); a.equal(new Set(cues.flatMap((c) => c.lines.map((l) => l.id))).size, texts(cues).length);

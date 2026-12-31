@@ -177,4 +177,5 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .hall.lobby { gap: .8em; } .hall.lobby .qr { width: min(18.5em, 70vw); } .editbar ~ .editor .reading { scroll-margin-top: 125px; }
 .cut strong, .cut span { white-space: nowrap; } .stage .cut { flex-direction: column; gap: 0; } .stage .cut strong { font-size: 1.7em; line-height: 1; } .cut span { font-size: .8em; }
 @media (max-width: 899px) { .cut { flex-direction: column; gap: 0; } }
-.sound.voice { min-width: 6.6em; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; } .bar { gap: .5rem; }
+.voice { display: flex; align-items: center; gap: .5rem; } .voice .btn { min-height: 44px; padding: 0 .8rem; background: transparent; color: inherit; border: 2px solid var(--line); box-shadow: none; font-weight: 700; font-size: .85rem; } .voice .btn[aria-pressed="true"] { border-color: var(--go); color: var(--go); } .voice input { width: 5.5rem; min-height: 44px; accent-color: var(--go); } .voice input[hidden] { display: none; }
+.desk .voice .btn { font-size: 14px; } .bar { gap: .5rem; flex-wrap: wrap; } .bar .voice { margin-left: auto; } .bar .voice + .sound { margin-left: 0; }

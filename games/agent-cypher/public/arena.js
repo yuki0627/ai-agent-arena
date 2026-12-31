@@ -1,6 +1,7 @@
 // 対戦の画面。サーバーが作った記録を、開始時刻からの経過に合わせて描く。
 // どの瞬間も「記録と時刻」だけから描くので、途中から開いても、ゆっくり再生しても、同じ絵になる。
 import { ACT, RULE, TICK, TUNE, WALLS, zoneRadius } from "./engine.js";
+import { stackLabels } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { play } from "./sound.js";
@@ -99,8 +100,22 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     return { x: cx / n, y: cy / n, k: k / n };
   }
 
+  // 近づいた機体の名札が重ならないよう、奥の機体の名札を上へずらす。前後の時刻の平均なので、急には動かない
+  function lifts(t, k, wide, tall) {
+    const sum = roster.map(() => 0), from = [-4, -2, 0, 2, 4];
+    for (const d of from) {
+      const u = clamp(t + d, 0, rec.ticks), list = roster.map((_, i) => ({ i, b: read.bot(i, u) })).filter((p) => !p.b.dead).map((p) => ({ i: p.i, x: p.b.x * k, y: p.b.y * k * TILT }));
+      stackLabels(list, wide, tall).forEach((v, i) => { sum[i] += v; });
+    }
+    return sum.map((v) => v / from.length);
+  }
+
   function draw(t, ms) {
-    const cam = camera(t), now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
+    const cam = camera(t), w = Math.max(54, cam.k * 6), fs = Math.max(11, cam.k * 1.02);
+    x.font = `700 ${fs}px "Zen Kaku Gothic New", sans-serif`;
+    const up = lifts(t, cam.k, roster.map((r) => Math.max(w + 4, x.measureText(r.name).width + fs * 1.6)), fs * 1.4 + Math.max(6, cam.k * 0.5) + 6);
+    cam.y -= (Math.max(...up) * 0.7) / (cam.k * TILT); // 積み上がった名札が、上の時計に隠れないだけ下げる
+    const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
     let sx = 0, sy = 0;
     if (!quiet) for (const e of [...near(outs, 14).map((e) => [e.t, 14, 1.1]), ...near(ends, 8).map((e) => [e.t, 8, 0.5]), ...near(hits, 5).filter((e) => e.kind === "melee").map((e) => [e.t, 5, 0.28])]) { const a = (1 - (t - e[0]) / e[1]) * e[2] * cam.k; sx += Math.sin(t * 9.1) * a * 0.35; sy += Math.cos(t * 7.7) * a * 0.35; }
     const X = (v) => W / 2 + (v - cam.x) * cam.k + sx, Y = (v) => H / 2 + (v - cam.y) * cam.k * TILT + sy, K = cam.k;
@@ -168,8 +183,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     for (const e of near(outs, 30)) { const b = state[e.who], f = (t - e.t) / 30, px = X(b.x), py = Y(b.y) - K * 1.6; x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 13), BONE); if (f < 0.6) { burst(px, py, K * (3 + f * 9), 16, "#ff5a2c", e.t); burst(px, py, K * (2 + f * 5), 12, "#ffe27a", e.t + 5); } for (let j = 0; j < 12; j++) { const a = j * 0.53 + e.who, r = K * (1 + f * (5 + (j * 37) % 5)); x.fillStyle = j % 3 ? COLORS[e.who] : "#8d8a86"; x.save(); x.translate(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.7 + f * f * K * 6); x.rotate(f * 9 + j); x.fillRect(-K * 0.35, -K * 0.2, K * 0.7, K * 0.4); x.restore(); } x.globalAlpha = 1; }
     /* 名札 */
     state.forEach((b, i) => {
-      if (b.dead) return; const px = X(b.x), py = Y(b.y) - K * 7.4, w = Math.max(54, K * 6), fs = Math.max(11, K * 1.02);
+      if (b.dead) return; const px = X(b.x), py = Y(b.y) - K * 7.4 - up[i];
       text(roster[i].name, px, py - fs * 0.75, fs, "#fff", "700 ", '"Zen Kaku Gothic New", sans-serif');
+      // HP が減ると棒は赤くなるので、機体の色は名前の横の印で示す
+      const tag = px - x.measureText(roster[i].name).width / 2 - fs * 0.62; x.fillStyle = INK; x.fillRect(tag - 2, py - fs * 1.2 - 2, fs * 0.36 + 4, fs * 0.9 + 4); x.fillStyle = COLORS[i]; x.fillRect(tag, py - fs * 1.2, fs * 0.36, fs * 0.9);
       x.fillStyle = INK; x.fillRect(px - w / 2 - 2, py - 2, w + 4, Math.max(6, K * 0.5) + 4); x.fillStyle = "#4a4a50"; x.fillRect(px - w / 2, py, w, Math.max(6, K * 0.5)); x.fillStyle = b.hp > 30 ? COLORS[i] : Math.floor(t / 4) % 2 ? "#fff" : "#ff3b1f"; x.fillRect(px - w / 2, py, (w * b.hp) / 100, Math.max(6, K * 0.5));
     });
     if (!quiet) for (const e of near(outs, 3)) { x.fillStyle = `rgba(255,255,255,${0.6 * (1 - (t - e.t) / 3)})`; x.fillRect(0, 0, W, H); }

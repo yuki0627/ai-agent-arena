@@ -11,7 +11,7 @@ export const lost = (why, hint = "もらったURLを最後まで開いている�
 
 export function enterStage(root, room, token) {
   document.body.classList.add("stagepage");
-  let key = "", update = null, arena = null; const voice = createVoice({ audience: location.pathname.startsWith(`${BASE}/watch/`) });
+  let key = "", update = null, arena = null; const voice = createVoice({ room, token, audience: location.pathname.startsWith(`${BASE}/watch/`) });
   const api = joinRoom(room, token, (v) => {
     const k = `${v.phase}|${v.step}`; if (k === key) return update?.(v);
     if (!(key.startsWith("battle|") && v.phase === "result")) voice.hush(); // 前の場面の実況を止める。決着の声だけは、結果の画面でも読み終える
