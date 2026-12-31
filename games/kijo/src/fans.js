@@ -44,7 +44,7 @@ export class Fans {
   // 選び直しは投票にしない。観客席に残せる投票は2つ（推しと、勝つ方の予想）だけで、3つ目を聞くと、どちらかの点が消える
   async pad(no) {
     const options = SIDES.flatMap((s) => this.up.filter((x) => x.id.startsWith(s))); if (!options.length) return;
-    this.padded = no; await this.crowd.cheer({ id: `cheer-${no}`, title: "兵士を選んで声援を送ろう（1点は最初の推しで決まる）", options, words: ["がんばれ！", "いけー！", "よけて！"] });
+    this.padded = no; await this.crowd.cheer({ id: `cheer-${no}`, title: `${options.length > 1 ? "兵士を選んで" : `最後の${options[0].label}に`}声援を送ろう（1点は最初の推しで決まる）`, options, words: ["がんばれ！", "いけー！", "よけて！"] });
   }
   // 勝つ方の予想。見ている人がいなければ、すぐ片付ける
   async guess(no) {

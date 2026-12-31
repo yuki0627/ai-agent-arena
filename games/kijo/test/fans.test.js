@@ -163,7 +163,8 @@ test("本物の観客席を通して: 推しが倒れたら、残っている兵
   await pass(9000); assert.equal(haru.view.poll, null, "予想が片付いて、声援の画面になる"); assert.equal(can(haru).length, 9); assert.ok(!can(haru).includes("blue-1")); assert.equal(haru.view.cheer.of ?? null, null); assert.match(haru.view.cheer.title, /最初の推し/);
   await cheer(haru, "blue-2"); await cheer(late, "blue-2"); assert.deepEqual(shouts(), ["blue-2", "blue-2"], "途中から来た人も送れる");
   down("blue-2", "orange-1"); await pass(SEEN + 400); assert.equal(can(haru).length, 8); await cheer(haru, "blue-3"); assert.equal(shouts().at(-1), "blue-3", "2人目が倒れても、また選び直せる");
-  for (let n = 1; n <= 5; n++) down(`orange-${n}`, "blue-3"); await pass(16000); assert.equal(room.obj.room.phase, "over");
+  for (const id of ["blue-4", "blue-5"]) down(id, "orange-1"); for (let n = 1; n <= 5; n++) down(`orange-${n}`, "blue-3"); await pass(SEEN + 400);
+  assert.deepEqual(can(haru), ["blue-3"]); assert.match(haru.view.cheer.title, /^最後の青3番に声援を送ろう/, "1人しか残っていなければ、選ぶボタンは出ないので「選んで」と書かない"); await pass(16000); assert.equal(room.obj.room.phase, "over");
   assert.deepEqual([yuki, haru, late].map((p) => p.view.me.score), [2, 1, 1], "一番の働き（青3番）を後から応援しても、1点は、最初から推していた人だけ");
 });
 
