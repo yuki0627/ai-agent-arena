@@ -376,7 +376,8 @@ test("作った後に重い設定へ変えると、増えた分だけを数え�
   await turn(); assert.deepEqual((await two).map((x) => x.status), [409, 409]); assert.deepEqual(costs(), [150]); assert.equal(late.obj.room.phase, "playing"); assert.deepEqual([late.obj.room.config.blue.kind, late.obj.room.config.orange.kind], ["ai", "program"]); clearInterval(late.obj.timer);
   // 断られた後も、次の人の変更は止まらない。準備完了は、変更の順番を待たない
   slow = false; const next = await makeRoom(server, light); costs(); slow = true; full = "source"; const wait = next.post("blue", "config", { kind: "human" }); for (let i = 0; i < 10; i++) await new Promise(setImmediate);
-  const name = next.post("orange", "config", { name: "はやい" }); assert.equal((await next.post("orange", "ready")).status, 200); await turn(); assert.deepEqual([(await wait).status, (await name).status], [429, 200]); full = null; slow = false; assert.equal((await next.post("blue", "config", { kind: "human" })).status, 200); assert.equal(next.obj.room.config.orange.name, "はやい");
+  const name = next.post("orange", "config", { name: "はやい" }); assert.equal((await next.post("orange", "ready")).status, 200); await turn(); assert.deepEqual([(await wait).status, (await name).status], [429, 200]); full = null;
+  assert.equal(next.obj.room.ready.orange, false, "準備完了の後に反映された変更は、いつもどおり準備完了を取り消す"); slow = false; assert.equal((await next.post("blue", "config", { kind: "human" })).status, 200); assert.equal(next.obj.room.config.orange.name, "はやい");
 });
 
 test("設定の変更は、来た順に反映する。受付を待つ間に、後から取り消した設定が復活しない。だれも待っていなければ、すぐに変わる", async () => {

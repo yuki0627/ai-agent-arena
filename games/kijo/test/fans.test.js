@@ -89,7 +89,7 @@ test("続けて次の試合を始めても、前の試合の発表は抜けず�
 // 観客席の返事が遅い時。hold に書いた頼みごとは、free() するまで返ってこない。slow.fail に書いた物は、届かない
 function slowSeats(hold = "") {
   const asked = [], gate = [], out = { ask: { here: 2, total: 2 }, close: { total: 2, counts: { sugar: 2 }, top: ["sugar"], people: [] } }, slow = { hold };
-  const fans = new Fans({ CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { const id = `${m} ${a[0]?.id ?? a[0]}`; asked.push(id); if (id === slow.fail) throw new Error("down"); if (id === slow.hold) await new Promise((go) => gate.push(go)); return out[m] ?? {}; } }) } }, "x".repeat(22));
+  const fans = new Fans({ CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { const id = `${m} ${a[0]?.id ?? a[0]}`; asked.push(id); if (slow.fail && id.startsWith(slow.fail)) throw new Error("down"); if (id === slow.hold) await new Promise((go) => gate.push(go)); return out[m] ?? {}; } }) } }, "x".repeat(22));
   return { fans, asked, slow, free: async () => { slow.hold = ""; gate.splice(0).forEach((go) => go()); await settle(); } };
 }
 const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
@@ -119,6 +119,8 @@ test("投票の片付けが届かなかった時は、次の試合へ進む時�
   fans.settle(); await settle(); assert.equal(clears(), 2, "もう一度"); slow.fail = ""; // まだ届かない
   const now = []; fans.settle(); fans.vote(2, 1, [], () => now.push("begin"), (x) => (now.push(x), true)); await settle(); assert.equal(clears(), 3); assert.deepEqual(now, ["begin"], "新しい投票は、そのまま始まる");
   await pass(DROP.vote * 1000 + SEEN + 2500); fans.settle(); await settle(); assert.equal(clears(), 3); assert.deepEqual(now, ["begin", "sugar"]);
+  // 観客席がずっと止まっていても、やり直しは溜まらない（新しい3つだけ）
+  const c = slowSeats(); c.slow.fail = "clear drop-"; for (let i = 1; i <= 8; i++) { c.fans.vote(i, 1, [], () => {}, () => true); await settle(); c.fans.settle(); await settle(); } assert.deepEqual([...c.fans.left], ["drop-6-1", "drop-7-1", "drop-8-1"]);
   // 次へ進む時の片付けが届かなくても、前の試合の続きは止まり、次の機会に片付ける
   const b = slowSeats(), old = []; b.fans.vote(1, 1, [], () => old.push("begin"), (x) => old.push(x)); await settle(); b.slow.fail = "clear drop-1-1"; b.fans.settle(); await settle(); b.slow.fail = ""; await pass(DROP.vote * 1000 + 500); assert.deepEqual(old, ["begin"]); b.fans.settle(); await settle(); assert.equal(b.asked.filter((x) => x === "clear drop-1-1").length, 2);
 });

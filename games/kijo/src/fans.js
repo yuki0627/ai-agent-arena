@@ -57,7 +57,7 @@ export class Fans {
   }
   // 途中で聞く投票と予想は、一度に1つだけ。put() で片付ける。片付けた後と、次へ進んだ後（settle）は live() が false になり、順番や返事を待っていた続きは、何もしない
   hold(id) {
-    const put = () => { if (this.voted === put) this.voted = null; this.left.add(id); return this.clean(id); };
+    const put = () => { if (this.voted === put) this.voted = null; this.left.add(id); if (this.left.size > 3) this.left.delete([...this.left][0]); return this.clean(id); }; // 観客席が止まったままでも、やり直しを溜めない
     this.voted = put; return { put, live: () => this.voted === put };
   }
   // 観客席は、届かなかった時に null を返す（例外にはしない）。届くまで番号を left に残し、次へ進む時に、もう一度片付ける
