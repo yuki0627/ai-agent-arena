@@ -21,6 +21,12 @@ test("結果の紙: 下に続きがある間だけ、続きを見るボタンを
   seen([{ isIntersecting: false }]); assert.equal(more.hidden, false); more.click(); assert.ok(went[0] > 100); seen([{ isIntersecting: false }, { isIntersecting: true }]); assert.equal(more.hidden, true, "いちばん下まで来たら、消す");
 });
 
+test("観戦の大きな文字: 何度も出る「狙い撃ち 命中」は、倒した時の「狙い撃ち！」より小さく出す", async (t) => {
+  page(t); const { hud } = await import("../public/hud.js"), H = hud({ me: null, sounds: {}, onarm() {} }), unit = { side: "blue", number: 3 }, stage = { units: new Map([[1, unit]]), onscreen: () => true };
+  H.event("shot", { unit, args: [0, 0, 0, "body", true] }, stage); assert.equal(H.shout.textContent, "狙い撃ち 命中撃ったのは青3番"); assert.ok(H.shout.matches(".blue.minor")); assert.match(css, /\.shout\.minor b \{ font-size/);
+  H.event("die", { unit: { side: "orange", number: 2 }, args: ["dieA", 1] }, stage); assert.match(H.shout.textContent, /^狙い撃ち！/); assert.ok(!H.shout.matches(".minor")); H.quiet();
+});
+
 test("最初の状態が届くまで、点数と道具の作りかけの表示を見せない", () => {
   const hidden = [...css.matchAll(/([^{}]+)\{ visibility: hidden; \}/g)].map((m) => m[1].trim()), room = (phase) => new JSDOM(`<main class="room"${phase}><div class="stage"></div><header class="top"></header><footer class="bottom"></footer></main>`).window.document;
   for (const part of [".top", ".bottom"]) { const hit = (doc) => hidden.some((s) => doc.querySelector(part).matches(s)); assert.equal(hit(room("")), true, part); assert.equal(hit(room(' data-phase="playing" data-scene=""')), false, part); }
