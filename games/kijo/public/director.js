@@ -241,12 +241,12 @@ export class Director {
     const seen = () => this.stand(a, b, { ...s.view, side: s.view.side + s.t * 0.03 }, aspect); // ゆっくり回る分も入れた、実際に映す位置
     // 兵士が走って、手前の物が画面をふさぐようになったら、見える向きへ切り替える。カメラが物の中に入りそうな時は、すぐに
     const shut = s.view ? this.cover(seen(), men, aspect) : 0, most = Math.max(0.24, (s.view?.shut ?? 0) + 0.02); let turned = false;
-    if (shut > most &&s.t - (s.since ?? 0) > (shut > 0.5 ? 0.2 : HOLD)) {
+    if (shut > most && !this.reel.busy(this.clock, 1) && s.t - (s.since ?? 0) > (shut > 0.5 ? 0.2 : HOLD)) {
       const v = s.prey ? this.compose([a], men.slice(1), aspect) : this.compose(men, [], aspect); s.since = s.t;
-      if (v?.shut <= SHUT && !(s.b && v.a === v.b)) { s.view = { ...v, side: v.side - s.t * 0.03 }; turned = true; }
+      if (v?.shut <= SHUT && !(s.b && v.a === v.b)) { s.view = { ...v, side: v.side - s.t * 0.03 }; turned = true; s.hidden = -0.8; } // 切り替えてすぐには、離れない
     }
     // 動いて物の陰に入ったか、手前の物が画面をふさいだままか、見える向きが無い時は、無理に寄らず、全体に戻る
-    if (s.view) { const now = seen(); s.hidden = turned || (men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) && shut <= most) ? 0 : s.hidden + dt; }
+    if (s.view) { const now = seen(); s.hidden = turned || (men.every((p) => this.framed(now, p, aspect) && this.sees(now.eye, p)) && shut <= most) ? Math.min(0, s.hidden + dt) : s.hidden + dt; }
     if (fresh && !s.near) s.view = s.prey ? this.compose([a], [b], aspect) : this.compose(men, [], aspect);
     if (fresh && s.prey && s.view && s.view.a === s.view.b) { s.b = null; return { ...this.stand(a, a, s.view, aspect), free: true }; } // 敵が遠い時は、追いつめられた兵士だけを映す
     if (!s.view || (fresh && !s.prey && s.view.shut > 0.25) || (s.hidden > 0.4 && !this.holding)) { this.shot = null; this.rest = 1.5; return { ...w, cut: !fresh }; }
