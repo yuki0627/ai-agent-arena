@@ -141,7 +141,7 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
     if (pad && this.meta.cheer?.id !== shown.id) Object.assign(this.meta, { turn: this.turn + 1, began: null }); // 応援先の世代。同じ id で出し直した時（相手が減った時など）は続きとみなす。片付けた後は、同じ id でも新しく数える
-    if (!pad) this.meta.began = null;
+    if (shown.start !== this.meta.cheer?.start) this.meta.began = null;
     this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
   }
 

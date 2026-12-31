@@ -75,6 +75,10 @@ t("応援先: 満席で席を空けても、始まりの相手が残っている
   await c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" }); await c.crowd.ask({ id: "other", title: "?", options: MEN }); await c.crowd.clear("other");
   p.peer.close(1000); a.equal((await c.phone(999)).received.some((m) => m.type === "state"), false); last[0].peer.close(1000); const next = c.view(await c.phone(998)); a.deepEqual([next.me.name, next.me.to], ["客998", null]);
 });
+t("応援先: 同じ id のまま start から of に替えても、伏せた答えのボタンは、めくるまで出ない", async () => {
+  const c = await makeCrowd(), p = await c.phone(1), ask = (id, x) => c.crowd.ask({ id, title: "?", options: MEN, ...x }); await ask("fan", { secret: false }); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" });
+  await ask("hidden"); await c.pick(p, "hidden", "b"); await c.crowd.cheer({ ...CHEER, of: "hidden" }); a.equal(c.view(p).cheer, null); await c.crowd.close("hidden", { flip: true }); a.equal(c.view(p).me.fan, "b");
+});
 t("応援先: start と同じ名前で聞き直しても、前の答えと混ざらない。片付けると、始まりの相手も消える", async () => {
   const c = await makeCrowd(), [p, q] = [await c.phone(1), await c.phone(2)], ask = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), to = () => [p, q].map((x) => c.view(x).me.to);
   for (const end of [() => c.crowd.cheer(null), () => c.crowd.clear(), () => c.crowd.reset()]) {
