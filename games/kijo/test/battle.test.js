@@ -89,6 +89,7 @@ test("狙い撃ち: 輪が閉じた時は大ダメージ、早すぎれば外れ
   const good = at(SNIPE.close + 0.1), early = at(0.15);
   assert.equal(good.out.perfect, true); assert.equal(good.foe.hp, RULES.hp - SNIPE.perfectDamage);
   assert.equal(early.out.perfect, false);
+  assert.deepEqual([good.out.when, early.out.when, at(SNIPE.close + SNIPE.perfect + 0.2).out.when], [null, "early", "late"]);
   assert.match(good.b.order("blue", { type: "aim", id: good.b.alive("orange")[1].id }).reason, /あと\d+秒/);
   assert.equal(good.b.order("blue", { type: "fire" }).ok, false);
 });
@@ -113,6 +114,41 @@ test("AI どうし・練習プログラムどうしが、どの作戦でも時�
     for (const s of SIDES) for (const n of Object.values(battle.team[s].items)) assert.ok(n >= 0);
   }
   assert.ok(fight(9, PROGRAM_PLAN, PROGRAM_PLAN, SKILL.program, SKILL.program).battle.result);
+});
+
+test("練習プログラムは、最初の15秒は手榴弾を投げない。AI の側は投げられる", () => {
+  const plan = { ...DEFAULT_PLAN, rules: [{ when: "start", value: 0, do: "frag", times: 3 }] };
+  const first = (skill) => {
+    const battle = new Battle({ seed: 3 }), c = new Commander(battle, "blue", plan, skill), foe = battle.alive("orange")[0];
+    Object.assign(foe, battle.field.near(battle.alive("blue")[0].x, battle.alive("blue")[0].z - 0.4, 0.3)); foe.home = { x: foe.x, z: foe.z }; battle.random = () => 0.99;
+    while (!battle.result && !battle.team.blue.used.frag) { c.runRules(); battle.step(); }
+    return battle.time;
+  };
+  assert.ok(first(SKILL.program) >= 15); assert.ok(first(SKILL.ai) < 5);
+});
+
+test("倒れた記録: 倒れた人数だけ残り、倒した数・一番の働きと合う。味方の手榴弾は、倒した数に入れない", () => {
+  for (const seed of [1, 2, 3]) {
+    const { battle } = fight(seed, DEFAULT_PLAN, DEFAULT_PLAN), { falls, result } = battle, best = battle.best();
+    for (const s of SIDES) {
+      assert.equal(falls.filter((f) => f.side === s).length, RULES.soldiers - result.left[s]);
+      assert.equal(falls.filter((f) => !f.own && f.by.side === s).length, battle.team[s].stats.kills);
+      assert.equal(battle.units.filter((u) => u.side === s).reduce((n, u) => n + u.kills, 0), battle.team[s].stats.kills);
+    }
+    for (const f of falls) { assert.ok(["frag", "snipe", "shot"].includes(f.cause)); assert.ok(f.number >= 1 && f.number <= RULES.soldiers); assert.ok(f.t > 0 && f.t <= result.time + 0.1); }
+    assert.equal(best.kills, Math.max(...battle.units.map((u) => u.kills)));
+  }
+  const b = new Battle(), [thrower, , target] = b.alive("blue");
+  b.hurt(target, 3, thrower, 0, 1, "frag");
+  assert.deepEqual([b.falls[0].own, b.falls[0].number, b.falls[0].by, b.best()], [true, 3, { side: "blue", number: 1 }, null]);
+});
+
+test("AI: だれも倒れない時間が続くと攻めを強め、だれかが倒れると元に戻る。守りの作戦には弱く効く", () => {
+  const b = new Battle(), of = (stance, skill) => new Commander(b, "blue", { ...DEFAULT_PLAN, stance }, skill), attack = of("attack"), defend = of("defend"), [from, full] = SKILL.ai.push;
+  b.time = from; assert.equal(attack.push, 0);
+  b.time = (from + full) / 2; assert.ok(attack.push > 0 && attack.push < 1);
+  b.time = full + 1; assert.equal(attack.push, 1); assert.ok(defend.push > 0 && defend.push < 1);
+  b.hurt(b.alive("orange")[0], 3, b.alive("blue")[0], 0, 1, "shot"); assert.equal(attack.push, 0);
 });
 
 test("AI: 作戦に無い道具は使わず、動いた条件と時刻を残す", () => {

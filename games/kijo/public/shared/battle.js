@@ -27,6 +27,7 @@ export class Battle {
     this.time = 0; this.tick = 0; this.nextId = 0;
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
     this.result = null;
+    this.falls = []; this.quietFrom = 0; // falls: だれが、だれに、どう倒されたか ／ quietFrom: 最後にだれかが倒れた時刻
     this.team = Object.fromEntries(SIDES.map((side) => [side, {
       items: { ...RULES.items }, used: { frag: 0, smoke: 0, wall: 0 }, focus: "near", aim: null, aimReadyAt: 0,
       stats: { shots: 0, hits: 0, kills: 0, snipes: 0, snipeHits: 0 },
@@ -47,7 +48,7 @@ export class Battle {
 
   addUnit(side, p) {
     this.units.push({
-      id: ++this.nextId, side, x: p.x, z: p.z, y: 0, yaw: side === "blue" ? Math.PI : 0, hp: RULES.hp, dead: false,
+      id: ++this.nextId, side, number: this.units.filter((u) => u.side === side).length + 1, kills: 0, x: p.x, z: p.z, y: 0, yaw: side === "blue" ? Math.PI : 0, hp: RULES.hp, dead: false,
       state: "hold", post: "kneel", // state: hold=その場で戦う move=走る throw=投げる
       home: { ...p }, path: null, foe: null, peek: null, retarget: 0, phase: 0, wait: this.between(0, 1.4), burst: 0,
       fear: 0, still: 0, blind: 0, covered: false, job: null, throwing: 0,
@@ -176,8 +177,8 @@ export class Battle {
     if (!hit) ({ x, y: hy, z, what } = this.miss(u, y, x + this.between(-0.03, 0.03), hy, z + this.between(-0.03, 0.03), 1.3));
     this.emit("shot", u.id, x, hy, z, what, true);
     foe.fear = Math.min(2.5, foe.fear + 0.5);
-    if (hit) { team.stats.snipeHits++; this.hurt(foe, perfect ? SNIPE.perfectDamage : SNIPE.damage, u, foe.x - u.x, foe.z - u.z); }
-    return { ok: true, hit, perfect: hit && perfect };
+    if (hit) { team.stats.snipeHits++; this.hurt(foe, perfect ? SNIPE.perfectDamage : SNIPE.damage, u, foe.x - u.x, foe.z - u.z, "snipe"); }
+    return { ok: true, hit, perfect: hit && perfect, when: perfect ? null : held < SNIPE.close ? "early" : "late" };
   }
 
   endAim(side) {
@@ -226,7 +227,7 @@ export class Battle {
     const hit = seen > 0 && this.random() < chance, j = hit ? 0.006 : 0.035;
     const tx = foe.x + this.between(-j, j), tz = foe.z + this.between(-j, j), body = foe.y + TOP[foe.post] * 0.6;
     stats.shots++;
-    if (hit) { stats.hits++; this.emit("shot", u.id, tx, body, tz, "body", false); this.hurt(foe, 1, u, foe.x - u.x, foe.z - u.z); return; }
+    if (hit) { stats.hits++; this.emit("shot", u.id, tx, body, tz, "body", false); this.hurt(foe, 1, u, foe.x - u.x, foe.z - u.z, "shot"); return; }
     const at = this.miss(u, y, tx, Math.max(0.004, body + this.between(-0.06, 0.03)), tz, 1 + this.random() * 0.5);
     this.emit("shot", u.id, at.x, at.y, at.z, at.what, false);
     if (at.what === "wall") this.hitWalls(at.x, at.z, WALL.bulletDamage, false);
@@ -241,11 +242,12 @@ export class Battle {
     return { ...to, what: to.y < 0.012 ? "floor" : "air" };
   }
 
-  hurt(u, damage, by, dx, dz) {
+  hurt(u, damage, by, dx, dz, cause) {
     if (u.dead) return;
     u.hp = Math.max(0, u.hp - damage); u.fear = Math.min(2.5, u.fear + 0.9);
     this.emit("hit", u.id, u.hp);
     if (u.hp) return;
+    this.recordFall(u, by, cause);
     u.dead = true; u.path = null; u.job = null; u.state = "dead";
     if (this.team[u.side].aim?.shooter === u) this.endAim(u.side);
     for (const side of SIDES) if (this.team[side].aim?.foe === u) this.endAim(side);
@@ -253,6 +255,28 @@ export class Battle {
     const fall = this.fallOf(u, dx, dz);
     u.yaw = fall.yaw;
     this.emit("die", u.id, fall.clip, by && by.side !== u.side ? by.id : 0);
+  }
+
+  // 試合の後に「何が効いたか」を伝えるための記録。物陰にいたかは、顔を出した位置ではなく、隠れている位置で見る
+  recordFall(u, by, cause) {
+    const moving = u.state === "move", at = moving ? u : u.home, own = by?.side === u.side, covered = !!by && this.field.covered(at.x, at.z, by);
+    this.falls.push({
+      t: Math.round(this.time * 10) / 10, side: u.side, number: u.number, by: by ? { side: by.side, number: by.number } : null, cause, covered, moving, own,
+      flanked: !moving && !covered && !own && u.covered && by !== u.foe, // 向き合っていた敵からは隠れていたのに、別の敵に横から撃たれた
+    });
+    this.quietFrom = this.time;
+    if (by && !own) by.kills++;
+  }
+  // 一番多く倒した兵士。同じ数なら、先にその数になった方
+  best() {
+    const count = {};
+    let best = null;
+    for (const { by, own } of this.falls) {
+      if (!by || own) continue;
+      const kills = (count[by.side + by.number] = (count[by.side + by.number] ?? 0) + 1);
+      if (kills > (best?.kills ?? 0)) best = { ...by, kills };
+    }
+    return best;
   }
 
   // 撃たれた向きに倒れる。物にめり込む時は、空いている向きへずらす
@@ -296,7 +320,7 @@ export class Battle {
       const damage = d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
       const behind = this.field.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1; // 物の陰なら軽くなる
       const left = behind ? damage - 2 : damage;
-      if (left > 0) this.hurt(u, left, g.by, u.x - g.x, u.z - g.z);
+      if (left > 0) this.hurt(u, left, g.by, u.x - g.x, u.z - g.z, "frag");
       u.fear = 2.4;
     }
     this.hitWalls(g.x, g.z, WALL.fragDamage, true);

@@ -35,6 +35,7 @@ class FakeContext {
   getWebSockets(tag) { return this.sockets.filter((x) => !tag || x.tags.includes(tag)).map((x) => x.ws); }
   getTags(ws) { return this.sockets.find((x) => x.ws === ws).tags; }
   setWebSocketAutoResponse() {}
+  waitUntil() {}
 }
 
 const { default: worker, KijoRoom } = await import("../../../worker/index.js");

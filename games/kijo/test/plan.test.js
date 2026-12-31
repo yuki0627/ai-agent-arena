@@ -17,8 +17,74 @@ test("言葉の一致: 条件と行動を結び付ける", () => {
   assert.equal(planFromWords("下がらない。").retreatHp, 0);
 });
 
+// [作戦文, 最初の構え, 決まり（自動の物には * を付ける）, 伝わらなかった文]
+const READINGS = [
+  // 初めて遊んだ人が書いた2つ
+  ["絶対に攻めない。土のうを積んで物陰で守る。敵が近づいたら手榴弾を投げる。残り30秒になったら全員で攻める。", "defend", ["start wall*", "enemy_close frag", "time_left30 attack"]],
+  ["しばらくマグカップの裏に隠れて待ち伏せ。一人だけおとりに出して、敵が来たら手榴弾。最後は全員で突撃！", "defend", ["enemy_close frag", "time_left30 attack"], ["一人だけおとりに出して"]],
+  // 打ち消し
+  ["突撃は禁止。", "defend", []],
+  ["攻めるしかない。逃げるな。", "attack", []],
+  ["無理をしないで攻める。", "attack", []],
+  ["攻めたら負け。守れ。", "defend", []],
+  ["防御より攻撃を優先", "attack", []],
+  ["煙幕を使わずに攻める。", "attack", []],
+  ["手榴弾も煙幕も使わない。土のうだけで守りきる。", "defend", ["start wall*"]],
+  ["とにかく突っ込め！手榴弾は惜しまず全部使え！", "attack", ["enemy_cluster2 frag*"]],
+  ["最初の30秒は動かない。その後、横から攻める。", "defend", ["time_after30 flank", "time_after30 attack"]],
+  ["勝っていたら無理に攻めない。負けていたら突撃する。", "balanced", ["winning defend", "losing attack"]],
+  // 時期と条件
+  ["最初は守って、後半は一気に攻める。", "defend", ["time_after60 attack"]],
+  ["30秒守ってから攻める。", "defend", ["time_after30 attack"]],
+  ["残り三十秒までは攻めない。", "defend", ["time_left30 attack"]],
+  ["残り1分になったら攻撃開始。それまでは隠れてじっとする。", "defend", ["time_left60 attack"]],
+  ["攻めるのは残り20秒になってから。それまで絶対に前に出ない。", "defend", ["time_left20 attack"]],
+  ["手榴弾は最後まで温存。煙幕は撃たれたら使う。", "balanced", ["time_left30 frag", "under_fire smoke"]],
+  ["敵が近づくまで手榴弾は投げない。", "balanced", ["enemy_close frag"]],
+  ["敵が攻めてきたら土のうを積んで守る。", "balanced", ["enemy_close wall", "enemy_close defend"]],
+  ["味方が2人やられたら守りに入る。敵を3人倒したら突撃。", "balanced", ["allies_at_most3 defend", "enemies_at_most2 attack"]],
+  ["敵に見つからないように隠れて、近づいてきた敵に手榴弾を投げる。", "defend", ["enemy_close frag"]],
+  ["煙幕を張ってから攻める。", "attack", ["under_fire smoke*"]],
+  ["撃たれても下がらずに前へ進む。", "attack", []],
+  ["守りながら少しずつ前に出る。", "balanced", []],
+  // 決まりにできない文は、まちがった読み方をせずに、本人へ返す
+  ["２人は守って、３人は攻める。", "balanced", [], ["２人は守って、３人は攻める"]],
+  ["夜になったら手榴弾を投げる。歌を歌って敵を油断させる。", "balanced", ["enemy_cluster2 frag*"], ["夜になったら手榴弾を投げる", "歌を歌って敵を油断させる"]],
+  ["残り10秒で負けていたら全員突撃。", "balanced", [], ["残り10秒で負けていたら全員突撃"]],
+  ["無駄に手榴弾を投げない。", "balanced", ["enemy_cluster2 frag*"]],
+  ["がんばれ！", "balanced", [], ["がんばれ"]],
+];
+test("言葉の一致: ふつうの人が書く作戦文を、逆の意味に読まない", () => {
+  for (const [text, stance, rules, unread = []] of READINGS) {
+    const plan = planFromWords(text);
+    assert.equal(plan.stance, stance, text);
+    assert.deepEqual(plan.rules.map((r) => `${r.when}${r.value || ""} ${r.do}${r.auto ? "*" : ""}`), rules, text);
+    assert.deepEqual(plan.unread, unread, text);
+  }
+  assert.equal(planFromWords("狙い撃ちはしない。").snipe, false);
+  assert.equal(planFromWords("手榴弾は1個だけ使う。").rules[0].times, 1);
+  assert.equal(planFromWords("体力が減ったら下がる。").retreatHp, 2);
+  assert.equal(planFromWords("味方と離れずに行動する。").formation, "together");
+});
+
+test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字までで残す", () => {
+  const text = "犬を呼ぶ。猫も＜呼ぶ＞。\n鳥\u202eを呼ぶ。" + "長".repeat(80), of = (unread) => checkPlan({ unread }, text).unread;
+  assert.deepEqual(of(["犬を呼ぶ", "犬を呼ぶ", "書いていない文", "。", "", 5, null, "猫も<呼ぶ>"]), ["犬を呼ぶ", "猫も＜呼ぶ＞"]);
+  assert.equal([...of(["長".repeat(80)])[0]].length, LIMITS.unreadText);
+  assert.equal(of(["犬", "猫", "呼", "長"]).length, LIMITS.unread);
+  assert.deepEqual(of("犬"), []); assert.deepEqual(checkPlan({ unread: ["犬"] }).unread, []);
+  assert.deepEqual(describe({ ...DEFAULT_PLAN, unread: undefined }).unread, [], "前に保存した作戦");
+});
+
+test("自動で足した決まりには印が付き、本人が書いた決まりには付かない", () => {
+  const of = (text) => describe(planFromWords(text)).rules.map((r) => r.auto);
+  assert.deepEqual(of("手榴弾を使う。撃たれたら煙幕。"), [true, false]);
+  assert.deepEqual(of("手榴弾を使う。敵が近づいたら手榴弾。"), [false], "使いどころが書いてあれば、自動の決まりは足さない");
+  assert.equal("auto" in checkPlan({ rules: [{ when: "start", do: "wall", auto: "yes" }] }).rules[0], false);
+});
+
 test("見本の作戦文は、どれも道具の使い方まで読み取れ、本人に見せる文にできる", () => {
-  for (const s of SAMPLES) { const plan = planFromWords(s.text); assert.ok(plan.rules.length >= 2, s.title); assert.ok(describe(plan).rules.every((r) => r.when && r.do)); }
+  for (const s of SAMPLES) { const plan = planFromWords(s.text); assert.deepEqual(plan.unread, [], s.title); assert.ok(plan.rules.length >= 2, s.title); assert.ok(describe(plan).rules.every((r) => r.when && r.do)); }
 });
 
 test("検査: どんな返事でも、兵士が従える形にする", () => {
@@ -43,7 +109,9 @@ test("Claude の返事: 読めれば作戦になり、失敗は理由つきで�
   let sent;
   t.mock.method(globalThis, "fetch", async (url, init) => { sent = { url, init }; return reply(JSON.stringify({ ...DEFAULT_PLAN, stance: "defend" })); });
   assert.equal((await planFromClaude(env, "守る")).stance, "defend");
-  assert.equal(sent.init.headers["x-api-key"], "test-key"); assert.doesNotMatch(sent.init.body, /test-key/);
+  globalThis.fetch.mock.mockImplementationOnce(async () => reply(JSON.stringify({ ...DEFAULT_PLAN, unread: ["おとりを出す", "AIが作った文"] })), 1);
+  assert.deepEqual((await planFromClaude(env, "守る。おとりを出す。")).unread, ["おとりを出す"]);
+  assert.equal(sent.init.headers["x-api-key"], "test-key");assert.doesNotMatch(sent.init.body, /test-key/);
   for (const [make, code] of [[() => new Response("secret detail", { status: 529 }), "http"], [() => reply("{\"stance\":"), "invalid"], [() => reply("", { stop_reason: "refusal" }), "refused"], [() => { throw new TypeError("down"); }, "network"]]) {
     globalThis.fetch.mock.mockImplementation(async () => make());
     await assert.rejects(planFromClaude(env, "守る"), (e) => e instanceof AiError && e.code === code && !/secret|test-key/.test(e.message));

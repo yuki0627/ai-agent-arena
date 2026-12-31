@@ -45,11 +45,14 @@ export function copyButton(label, text, cls = "btn small") {
 }
 
 export const KIND = { human: "人", ai: "AI", program: "練習プログラム" };
+export const KIND_HINT = { human: "指かマウスで、兵士を自分で動かします。", ai: "書いた作戦のとおりに、AIが5人を動かします。始まったら見守ります。", program: "作戦は選べません。決まった動きをする、やさしめの相手です。" };
 export const SIDE_NAME = { blue: "青", orange: "橙" };
 export const ITEM = { frag: "手榴弾", smoke: "煙幕", wall: "土のう" };
 
 const line = 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
 const ICONS = {
+  shot: `<svg viewBox="0 0 32 32" aria-hidden="true"><g ${line}><path d="M3 13h20v5H13l-2 6H6l1.500-6H3zM23 14.500h6M14 18v4h4"/></g></svg>`,
+  scope: `<svg viewBox="0 0 32 32" aria-hidden="true"><g ${line}><circle cx="16" cy="16" r="10"/><path d="M16 2v8M16 22v8M2 16h8M22 16h8"/></g></svg>`,
   frag: `<svg viewBox="0 0 32 32" aria-hidden="true"><g ${line}><ellipse cx="15" cy="20" rx="8" ry="9"/><path d="M12 11V7h6v4M18 8h5l3 7M7.500 18h15M7.500 23h15M15 11v18"/></g></svg>`,
   smoke: `<svg viewBox="0 0 32 32" aria-hidden="true"><g ${line}><path d="M8 24a5 5 0 0 1 0-10 7 7 0 0 1 13-3 6.500 6.500 0 0 1 3 13zM10 28.500h12"/></g></svg>`,
   wall: `<svg viewBox="0 0 32 32" aria-hidden="true"><g ${line}><rect x="3" y="19" width="12" height="7" rx="3.500"/><rect x="17" y="19" width="12" height="7" rx="3.500"/><rect x="10" y="10" width="12" height="7" rx="3.500"/></g></svg>`,

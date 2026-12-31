@@ -1,18 +1,23 @@
-// 戦場の絵。サーバーから届く場面（1秒に10回）の間をなめらかにつなぎ、机の写真の上に兵士と煙を描く。
-// 兵士・煙は、1人用（solo/kijo/）と同じ物を使う。
+// 戦場の絵。サーバーから届く場面（1秒に10回）の間をなめらかにつなぎ、机の上に兵士と煙を描く。
+// 兵士の動きと煙は、1人用（solo/kijo/）と同じ物を使う。
 import * as T from "./vendor/three.module.min.js";
-import { CELL, NX, NZ, X0, Z0, build, cast } from "./solo/kijo/field.js";
+import { CELL, NX, NZ, X0, Z0, cast } from "./solo/kijo/field.js";
 import { FX } from "./solo/kijo/fx.js";
 import { loadSoldier } from "./solo/kijo/soldier.js";
-import { camPos, tr3 } from "./solo/kijo/track.js";
 import { BASE } from "./base.js";
+import { Director } from "./director.js";
+import { Finale } from "./finale.js";
+import { Lens } from "./lens.js";
+import { LAMP, loadTable, tapeEdge } from "./table.js";
+import { paint, sandbag } from "./toy.js";
 import { Battlefield, cellIndex, dist, rowsOf } from "./shared/battlefield.js";
 import { FRAG, RULES, SIDES, SNIPE, SOLDIER } from "./shared/rules.js";
-import { ASPECT, FOCAL, POSE } from "./shared/view.js";
 
 const ASSETS = `${BASE}/solo/`, DELAY = 0.14, STRIDE = 0.07; // 少し過去を描くと、通信が揺れてもなめらかに見える
 const COLOR = { blue: "#38b6ff", orange: "#ff7a2e" }, WHITE = "#fff", GOLD = "#ffd34d";
 const TEAM = { blue: "b", orange: "o" }; // 1人用の部品での呼び名
+const BIG = [[1.2, -1.72, 0.34, 0.75], [0.86, -2.12, 0.14, 0.4], [-1.45, -1.42, 0.3, 0.4]]; // 戦場の外の背の高い物（x・z・半径・高さ）。本の山と鉢植え、鉛筆立て、缶。カメラがよける
+const POINT = new T.Vector3();
 
 export class Stage {
   // me は自分の側（観戦なら null）。sounds は sounds.js の効果音
@@ -24,80 +29,97 @@ export class Stage {
     this.field = new Battlefield();
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
+    this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.ontick = () => {}; this.quiet = false;
+    this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.setupScene();
     new ResizeObserver(() => this.resize()).observe(box);
   }
 
   setupScene() {
-    const gl = (this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" }));
+    const gl = (this.gl = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: "high-performance" }));
     gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.toneMapping = T.NoToneMapping;
-    const scene = (this.scene = new T.Scene()), cam = (this.cam = new T.PerspectiveCamera(50, ASPECT, 0.02, 30));
-    const { R: r, t } = POSE, n = 0.03, f = 20;
-    cam.matrixAutoUpdate = false;
-    cam.matrixWorldInverse.set(r[0], r[1], r[2], t[0], -r[3], -r[4], -r[5], -t[1], -r[6], -r[7], -r[8], -t[2], 0, 0, 0, 1);
-    cam.matrix.copy(cam.matrixWorldInverse).invert(); cam.matrixWorld.copy(cam.matrix); cam.position.setFromMatrixPosition(cam.matrix); cam.matrixWorldNeedsUpdate = false;
-    cam.projectionMatrix.set((2 * FOCAL) / ASPECT, 0, 0, 0, 0, 2 * FOCAL, 0, 0, 0, 0, -(f + n) / (f - n), (-2 * f * n) / (f - n), 0, 0, -1, 0);
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-    const sun = new T.DirectionalLight(0xfff4e2, 2.5);
-    sun.position.set(-1.1, 2.4, 0.3); sun.target.position.set(0, 0, -0.9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.3, far: 5 });
-    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.002; sun.shadow.radius = 3;
-    scene.add(new T.HemisphereLight(0xffffff, 0x9c8468, 1.55), sun, sun.target);
+    const scene = (this.scene = new T.Scene()), cam = (this.cam = new T.PerspectiveCamera(50, 1, 0.04, 14));
+    // 机に焼き込んだ光（電気スタンドと、窓の夜の明かり）と同じ向きから、兵士を照らす
+    const lamp = new T.SpotLight(0xffc48a, 15, 0, 1.12, 0.7, 2), window_ = new T.DirectionalLight(0x5b8cff, 1.1), front = new T.DirectionalLight(0x86a8ff, 0.5);
+    lamp.position.copy(LAMP); lamp.target.position.set(LAMP.x + 0.3, 0, LAMP.z + 0.28); lamp.castShadow = true; lamp.shadow.mapSize.set(2048, 2048);
+    lamp.shadow.camera.near = 0.2; lamp.shadow.camera.far = 3; lamp.shadow.bias = -0.0008; lamp.shadow.normalBias = 0.004; lamp.shadow.radius = 3;
+    window_.position.set(1.6, 1.8, -4.2); front.position.set(2.4, 1.4, 1.6);
+    scene.add(new T.HemisphereLight(0x5a74b8, 0x8a552c, 1.5), lamp, lamp.target, window_, front);
     this.fx = new FX(scene, cam, this.sounds);
+    // 煙も、電気スタンドの色に染める（火の粉は光っているので、そのまま）
+    const puff = this.fx.pm.material; puff.fragmentShader = puff.fragmentShader.replace("vC.rgb*mix(q.r,1.,vA)", "vC.rgb*mix(vec3(q.r)*vec3(.80,.60,.42),vec3(1.),vA)");
+    this.small = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
+    this.lens = new Lens(gl, this.small); this.director = new Director(!this.me, (x, z) => { const i = cellIndex(x, z), wall = this.field.walls.some((w) => Math.hypot(w.x - x, w.z - z) < 0.09) ? 0.075 : 0, far = BIG.find((b) => Math.hypot(b[0] - x, b[1] - z) < b[2]); return Math.max(i < 0 ? 0 : this.field.H[i], wall, far?.[3] ?? 0); });
+    const bag = sandbag(); this.fx.bg = bag.shape; this.fx.bm = bag.look;
   }
 
   async load() {
-    const [photo, bin] = await Promise.all([new T.TextureLoader().loadAsync(`${ASSETS}desk.jpg`), fetch(`${ASSETS}desk.bin`).then((r) => { if (!r.ok) throw new Error("desk"); return r.arrayBuffer(); }), loadSoldier(ASSETS)]);
-    photo.generateMipmaps = false; photo.minFilter = T.LinearFilter;
-    const back = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
-      uniforms: { t: { value: photo } }, depthTest: false, depthWrite: false,
-      vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: "uniform sampler2D t;varying vec2 u;void main(){gl_FragColor=vec4(texture2D(t,u).rgb,1.);}",
-    }));
-    back.frustumCulled = false; back.renderOrder = -100; this.scene.add(back);
-    const [min, max] = new Float32Array(bin, 0, 2), depth = Float32Array.from(new Uint16Array(bin, 8), (v) => min + (v / 65535) * (max - min));
-    this.addOccluder(build(depth, 224, 392, FOCAL * 392, POSE));
+    [this.table] = await Promise.all([loadTable(`${BASE}/table/`, this.scene), loadSoldier(ASSETS)]);
+    this.scene.add(tapeEdge(this.field, { CELL, NX, NZ, X0, Z0 }));
     this.resize(); this.before = performance.now();
-    const loop = (t) => { if (this.closed) return; this.draw(Math.min(0.1, (t - this.before) / 1000)); this.before = t; requestAnimationFrame(loop); };
+    const loop = (t) => { if (this.closed) return; const dt = (t - this.before) / 1000; this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); this.before = t; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
 
-  // 写真に写っている物の形をした「見えない板」。後ろの兵士を隠し、影を受ける
-  addOccluder(f) {
-    const { w, h, X, yy, iz, D, S } = f, index = [], near = (a, b) => Math.abs(D[a] - D[b]) / S < 0.05 * Math.max(0.3, iz[a]) + 0.03;
-    for (let v = 1; v < h - 2; v++) for (let u = 1; u < w - 2; u++) {
-      const a = v * w + u, b = a + 1, c = a + w, d = c + 1;
-      if (iz[a] < 0.2 || Math.max(yy[a], yy[b], yy[c], yy[d]) < 0.026) continue;
-      if (near(a, b) && near(a, c) && near(b, c)) index.push(a, c, b);
-      if (near(b, c) && near(b, d) && near(c, d)) index.push(b, c, d);
-    }
-    const shape = new T.BufferGeometry();
-    shape.setAttribute("position", new T.BufferAttribute(X, 3)); shape.setIndex(index); shape.computeVertexNormals();
-    const shade = new T.Mesh(shape, new T.ShadowMaterial({ opacity: 0.34, color: 0x120a04, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
-    const hide = new T.Mesh(shape, new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }));
-    const floor = new T.Mesh(new T.PlaneGeometry(6, 6), new T.ShadowMaterial({ opacity: 0.42, color: 0x120a04 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.z = -1.5; floor.receiveShadow = shade.receiveShadow = true;
-    shade.renderOrder = 1; hide.renderOrder = -20; shade.frustumCulled = hide.frustumCulled = false;
-    this.scene.add(shade, hide, floor);
+  // 重い端末では、描く細かさを少しずつ下げて、動きのなめらかさを守る。
+  // 下げても速くならない時（省電力で毎秒30コマに抑えられている等）は、元の細かさに戻して、もう触らない
+  pace(dt) {
+    if (document.hidden || dt > 0.25 || this.settled) return;
+    this.slow = this.slow * 0.97 + dt * 0.03;
+    const now = performance.now();
+    if (this.slow < 0.024 || now < (this.paced ?? 0)) return;
+    if (this.before30 && this.slow > this.before30 * 0.9) { this.sharp = 1; this.settled = true; return this.resize(); }
+    if (this.sharp < 0.5) { this.settled = true; return; }
+    this.before30 = this.slow; this.paced = now + 3000; this.sharp *= 0.72; this.resize();
   }
 
   resize() {
     const { width, height } = this.box.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
     if (!width || !height) return;
     this.W = width; this.H = height;
-    this.gl.setPixelRatio(dpr); this.gl.setSize(width, height, false);
+    const fine = Math.min(dpr, Math.sqrt((this.small ? 1.5e6 : 3.7e6) / (width * height))) * this.sharp;
+    this.gl.setPixelRatio(fine); this.gl.setSize(width, height, false); this.lens.resize(Math.round(width * fine), Math.round(height * fine));
     this.over.width = width * dpr; this.over.height = height * dpr; this.dpr = dpr;
   }
 
   /* ---------- 位置の変換 ---------- */
+  // 机の上の点が、画面のどこに写るか。3つ目はカメラからの奥行き
   screen(x, y, z) {
-    const { R: r, t } = POSE, d = r[6] * x + r[7] * y + r[8] * z + t[2], f = FOCAL * this.H;
-    return d < 0.03 ? null : [(f * (r[0] * x + r[1] * y + r[2] * z + t[0])) / d + this.W / 2, (f * (r[3] * x + r[4] * y + r[5] * z + t[1])) / d + this.H / 2, d];
+    POINT.set(x, y, z).applyMatrix4(this.cam.matrixWorldInverse);
+    const depth = -POINT.z;
+    if (depth < 0.05) return null;
+    POINT.applyMatrix4(this.cam.projectionMatrix);
+    return [((POINT.x + 1) / 2) * this.W, ((1 - POINT.y) / 2) * this.H, depth];
   }
   // 画面の点が指している、机の上の場所
   ground(px, py) {
-    const q = tr3(POSE.R), f = FOCAL * this.H, a = (px - this.W / 2) / f, b = (py - this.H / 2) / f;
-    return cast(this.field, camPos(POSE), [q[0] * a + q[1] * b + q[2], q[3] * a + q[4] * b + q[5], q[6] * a + q[7] * b + q[8]]);
+    const from = this.cam.position, d = POINT.set((px / this.W) * 2 - 1, 1 - (py / this.H) * 2, 0.5).unproject(this.cam).sub(from).normalize();
+    return cast(this.field, [from.x, from.y, from.z], [d.x, d.y, d.z]);
+  }
+
+  /* ---------- 見せ方 ---------- */
+  // lobby = 準備の間、intro = 始まりの紹介、play = 試合、end = 決着（flow は finale.js に渡す { winner, say, done }）
+  show(name, info) {
+    this.finale?.dispose(); this.finale = null; this.replaying = 0; this.rate = 1; this.marks = name === "play";
+    if (name === "end") this.finale = new Finale(this, info);
+    else this.director.set(name === "play" ? (this.me ? "home" : "wide") : name === "lobby" ? "orbit" : name, info);
+  }
+  cutTo() { this.dark = 1; } // 場面の変わり目。いったん暗くして、明ける
+  // 覚えておいた最後の数秒を、もう一度流す
+  replay(history, seconds, rate) {
+    const end = history.at(-1).t, frames = history.filter((f) => f.t >= end - seconds);
+    this.reset(); this.history = history;
+    this.frames = frames.map((f, i) => (i ? f : { ...f, events: [] })); this.now = frames[0].t; this.last = frames.at(-1); this.replaying = rate; this.rate = rate;
+  }
+  // 残りの場面を全部進めて、最後の姿にする
+  settleAll() {
+    this.replaying = 0; this.quietly = true;
+    while (this.frames.length) this.apply(this.frames.shift());
+    this.quietly = false;
+    for (const g of this.nades.values()) this.fx.gone(g);
+    this.nades.clear(); this.fx.em = [];
+    for (const u of this.units.values()) if (u.dead) u.skin.t = 9;
   }
   inside(p) { return this.field.play[cellIndex(p.x, p.z)] === 1; }
   list(side) { return [...this.units.values()].filter((u) => !u.dead && (!side || u.side === side)); }
@@ -106,7 +128,7 @@ export class Stage {
   reset() {
     for (const u of this.units.values()) this.fx.drop(u);
     for (const g of this.nades.values()) this.fx.gone(g);
-    this.units.clear(); this.nades.clear(); this.frames = []; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
+    this.units.clear(); this.nades.clear(); this.pops = []; this.frames = []; this.history = []; this.alone = {}; this.now = null; this.last = null; this.first = false; this.aim = null; this.goals = new Map(); this.guide = null;
     this.field.walls = []; this.field.remap(); this.fx.clear(); this.fx.em = [];
   }
 
@@ -114,7 +136,8 @@ export class Stage {
     if (this.last && frame.t < this.last.t) this.reset(); // 次の試合が始まった
     // 隠れたタブでは描画が止まる。通信が切れていた時も同じで、たまった演出は流さず、最新の場面から描き直す
     const skipped = document.hidden || this.frames.length > 40 || (this.last && frame.t - this.last.t > 1);
-    if (skipped) { this.frames = []; this.first = false; frame = { ...frame, events: [] }; }
+    if (skipped) { this.frames = []; this.history = []; this.first = false; frame = { ...frame, events: [] }; }
+    this.history.push(frame); if (this.history.length > 40) this.history.shift(); // 決着の後に、もう一度見せる分
     this.frames.push(frame); this.last = frame; this.lastAt = performance.now();
     if (this.now === null || Math.abs(frame.t - DELAY - this.now) > 0.5) this.now = frame.t - DELAY;
   }
@@ -130,7 +153,7 @@ export class Stage {
       if (!u) {
         const side = SIDES[s];
         u = { id, side, team: TEAM[side], x, z, y, yaw, dead: 0, kick: 0, one: null, number: numbers[s] };
-        this.units.set(id, u); this.fx.spawn(u);
+        this.units.set(id, u); this.fx.spawn(u); paint(u);
       }
       Object.assign(u, { st: state, post, hp, from: { x: u.x, z: u.z, y: u.y, yaw: u.yaw }, to: { x, z, y, yaw } });
     }
@@ -142,12 +165,20 @@ export class Stage {
       if (g) { if (g.t < 0 || t > g.fl) g.t = t; continue; }
       const side = SIDES[s], danger = side !== (this.me ?? "blue"); // 赤い輪 = 自分に向けて投げられた物。観戦では橙の物
       this.nades.set(id, { id, kind, side, team: danger ? "o" : "b", x0, z0, y0: SOLDIER.height, x, z, t, fl, by: this.units.get(by), m: null });
+      if (kind === "frag") this.director.cue({ x, z }, 2, 2.2); // 落ちる所へ、先に寄る
     }
     for (const [id, g] of this.nades) if (!seen.has(id)) { this.fx.gone(g); this.nades.delete(id); }
     if (!this.first) { this.first = true; this.fx.em = f.smokes.map(([x, z, t]) => ({ x, z, t })); }
     for (const e of f.events) this.play(e);
     // 見ていない間に倒れた兵士は、演出なしで倒れた姿にする
-    for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { Object.assign(u, u.to, { dead: 1, to: null }); u.skin.play("dieB", 0); }
+    for (const u of this.units.values()) if (u.st === "dead" && !u.dead) { Object.assign(u, u.to, { dead: 1, to: null }); u.skin.play("dieB", 0); u.skin.t = 9; paint(u); }
+    // どちらかが最後の1人になったら、その兵士の肩越しに見せる
+    for (const s of SIDES) {
+      const left = this.list(s), foes = this.list(SIDES.find((q) => q !== s));
+      if (left.length !== 1 || this.alone[s]) continue;
+      this.alone[s] = true;
+      if (foes.length) this.director.cue(left[0], 4, 3.4, () => foes.filter((q) => !q.dead).sort((a, b) => dist(a, left[0]) - dist(b, left[0]))[0] ?? foes[0]);
+    }
     this.at = f.t;
   }
 
@@ -170,19 +201,31 @@ export class Stage {
 
   play(e) {
     const [name, id, ...a] = e, u = this.units.get(id), fx = this.fx;
-    if (name === "shot" && u) fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]);
-    else if (name === "hit" && u) { fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) }); }
-    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); this.sounds.play("fall", { pan: fx.pan(u) }); }
+    if (this.quietly && name !== "die") return;
+    if (name === "shot" && u) {
+      fx.shot(u, { x: a[0], y: a[1], z: a[2] }, a[3], a[4]); this.table.flash({ x: u.x, y: 0.09, z: u.z }, a[4] ? 0.5 : 0.09);
+      if (a[4]) { // 狙い撃ち。当たった時だけ、一瞬止めて、当たった所へ寄る
+        const p = { x: a[0], z: a[2] };
+        this.struck = a[3] === "body";
+        if (this.struck) { this.table.flash({ x: a[0], y: 0.1, z: a[2] }, 1.2); this.director.cue(p, 3, 1.5); if (!this.director.calm) { this.freeze = 0.11; this.director.kick = 1; } }
+      }
+    }
+    else if (name === "hit" && u) {
+      const lost = (u.shown ?? RULES.hp) - a[0]; u.shown = a[0];
+      fx.hit(u); u.hurtAt = performance.now(); this.sounds.play("hit", { pan: fx.pan(u) });
+      this.pops.push({ x: u.x, y: u.y + SOLDIER.height * 1.25, z: u.z, text: `-${lost}`, big: this.struck, side: u.side, t: 0 }); this.struck = false;
+    }
+    else if (name === "die" && u) { u.dead = 0.001; u.die = a[0]; u.st = "dead"; u.to = null; fx.die(u); paint(u); this.fell = { x: u.x, z: u.z }; this.director.cue(this.fell, 2, 1.7); this.sounds.play("fall", { pan: fx.pan(u) }); }
     else if (name === "throw" && u) { fx.anim(u, "throw"); this.sounds.play("throw", { pan: fx.pan(u) }); }
-    else if (name === "boom") fx.boom({ x: a[0], z: a[1] });
+    else if (name === "boom") { fx.boom({ x: a[0], z: a[1] }); this.table.flash({ x: a[0], y: 0.07, z: a[1] }, 3); this.director.cue({ x: a[0], z: a[1] }, 2, 1.4); }
     else if (name === "smoke") fx.smoke({ x: a[0], z: a[1] });
     else if (name === "crumble") { const w = this.field.walls.find((q) => q.id === id); if (w) fx.crumble(w, a[0]); }
-    this.onevent(name, { unit: u, args: a, id });
+    if (!this.replaying && !this.finale) this.onevent(name, { unit: u, args: a, id });
   }
 
   advance(dt) {
     if (this.now === null) return;
-    const lag = this.serverTime() - DELAY - this.now;
+    const lag = this.replaying || this.finale ? 0 : this.serverTime() - DELAY - this.now;
     this.now += dt * (1 + Math.max(-0.3, Math.min(0.5, lag))); // 遅れたら少し速く、進みすぎたら少し遅く
     while (this.frames.length && this.frames[0].t <= this.now) this.apply(this.frames.shift());
     const next = this.frames[0], strides = [];
@@ -201,16 +244,22 @@ export class Stage {
   }
 
   draw(dt) {
+    const real = dt; dt *= this.rate;
+    if (this.freeze > 0) { this.freeze -= real; dt = 0; }
+    this.finale?.update(real);
     this.advance(dt); this.ontick();
-    this.fx.quiet = this.quiet;
+    this.fx.quiet = this.quiet; this.dark = Math.max(0, (this.dark ?? 0) - real * 2.6);
+    const focus = this.director.update(this.cam, real, this.list(), this.W / this.H, this.fx.shake);
     for (const w of this.field.walls) if (w.busy) this.fx.work(w, dt);
     this.fx.update(dt, { F: this.field, u: [...this.units.values()], gr: [...this.nades.values()] });
+    if (this.finale) for (const g of this.nades.values()) if (g.ring) g.ring.visible = false; // 決着の場面では、操作のための輪は出さない
     this.scene.updateMatrixWorld(true);
-    this.gl.render(this.scene, this.cam);
-    const shake = this.fx.shake > 0.01 ? this.fx.shake * 5 : 0;
-    this.box.style.transform = shake && !matchMedia("(prefers-reduced-motion: reduce)").matches ? `translate(${(Math.random() - 0.5) * shake}px, ${(Math.random() - 0.5) * shake}px)` : "";
+    this.table.update(this.cam, real);
+    const foe = this.aim?.foe && this.units.get(this.aim.foe), at = foe && !foe.dead && this.screen(foe.x, foe.y + SOLDIER.height * 0.5, foe.z);
+    this.hush = Math.max(0, Math.min(1, (this.hush ?? 0) + (at ? real * 5 : -real * 6))); if (at) this.spot = at;
+    this.lens.render(this.scene, this.cam, { focus, blur: this.director.mode === "home" ? 0.25 : 0.75, punch: this.director.calm ? 0 : Math.max(0, this.fx.shake - 0.4), fade: this.dark, spot: this.hush > 0 && this.spot ? [this.spot[0] / this.W, 1 - this.spot[1] / this.H, this.hush * 0.72] : null });
     this.pen.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.pen.clearRect(0, 0, this.W, this.H);
-    this.drawMarks(); this.drawGuide(); this.drawAim();
+    if (this.marks) { this.drawGoals(); this.drawMarks(); this.drawPops(real); this.drawLesson(); } this.drawGuide(); this.drawAim();
   }
 
   /* ---------- 兵士の印・下見・照準 ---------- */
@@ -220,15 +269,65 @@ export class Stage {
     for (const u of this.list().sort((a, b) => a.z - b.z)) {
       const p = this.screen(u.x, u.y + SOLDIER.height * (u.post === "prone" ? 0.45 : u.post === "duck" ? 0.72 : 1.08), u.z);
       if (!p) continue;
-      const own = u.side === this.me, size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.012)) / Math.sqrt(p[2])), y = p[1] - size;
+      const own = u.side === this.me, size = Math.max(own ? 9 : 6, (this.H * (own ? 0.0125 : this.me ? 0.0095 : 0.0175)) / Math.sqrt(p[2])), y = p[1] - size, c = this.cam.position;
+      g.globalAlpha = this.field.ray(c.x, c.y, c.z, u.x, u.y + SOLDIER.height * 0.5, u.z) < 0.98 ? 0.62 : 1; // 物の陰にいる兵士の印は、薄くする
       g.fillStyle = now - (u.hurtAt ?? 0) < 160 ? WHITE : COLOR[u.side]; g.strokeStyle = "#0b0f12"; g.lineWidth = 2;
       g.beginPath();
       if (own || !this.me) g.arc(p[0], y - size * 0.35, size, 0, 7); else { g.moveTo(p[0] - size, y - size); g.lineTo(p[0] + size, y - size); g.lineTo(p[0], y + size * 0.5); g.closePath(); }
       g.stroke(); g.fill();
       if (own || !this.me) this.text(String(u.number), p[0], y - size * 0.35, size * 1.35, "#0b0f12");
       const w = size * 0.62, top = y - size * (own || !this.me ? 1.35 : 1) - 6; // 残り体力
-      for (let i = 0; i < RULES.hp; i++) { g.fillStyle = i < u.hp ? WHITE : "#0009"; g.fillRect(p[0] + (i - RULES.hp / 2) * (w + 2) + 1, top, w, 4); }
+      for (let i = 0; i < RULES.hp; i++) { g.fillStyle = i < u.hp ? WHITE : "#0009"; g.fillRect(p[0] + (i - RULES.hp / 2) * (w + 2) + 1, top, w, Math.max(4, size * 0.3)); }
+      g.globalAlpha = 1;
     }
+  }
+
+  // 自分の兵士が、いまどこへ向かっているか
+  drawGoals() {
+    const g = this.pen;
+    for (const [id, to] of this.goals) {
+      const u = this.units.get(id);
+      if (!u || u.dead) continue;
+      const a = this.screen(u.x, 0.006, u.z), b = this.screen(to.x, 0.006, to.z);
+      if (!a || !b) continue;
+      g.globalAlpha = 0.55; g.strokeStyle = COLOR[this.me]; g.lineWidth = 2.5; g.setLineDash([3, 7]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
+      this.ring(to.x, to.z, 0.03, COLOR[this.me], 2.5); g.globalAlpha = 1;
+    }
+  }
+
+  // 受けた傷の数字。狙い撃ちは大きく
+  drawPops(dt) {
+    for (const p of this.pops) {
+      p.t += dt;
+      const q = this.screen(p.x, p.y, p.z), g = this.pen, k = Math.min(1, p.t / 0.12);
+      if (!q) continue;
+      const size = Math.max(p.big ? 34 : 17, this.H * (p.big ? 0.062 : 0.03) / Math.sqrt(q[2])) * (p.big ? 1.7 - 0.7 * k : 1), y = q[1] - 22 - p.t * 34;
+      g.globalAlpha = Math.min(1, (1.1 - p.t) * 3); g.font = `900 ${size}px "Noto Sans JP", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+      g.strokeStyle = "#0b0f12"; g.lineWidth = size * 0.2; g.strokeText(p.text, q[0], y); g.fillStyle = p.big ? GOLD : WHITE; g.fillText(p.text, q[0], y); g.globalAlpha = 1;
+    }
+    this.pops = this.pops.filter((p) => p.t < 1.05);
+  }
+
+  // 初めての人への手本。まだ一度も動かしていない間、指が兵士を物の陰まで引っぱって見せる。lesson は room.js が { from: 始まった時刻 } を入れ、動かしたら消す
+  drawLesson() {
+    if (!this.lesson || this.guide || !this.last) return;
+    const mine = this.list(this.me), foes = this.list(SIDES.find((s) => s !== this.me));
+    if (!mine.length || !foes.length) return;
+    if (!this.lesson.unit || this.lesson.unit.dead) {
+      const unit = [...mine].sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0], safe = (p) => foes.filter((f) => this.field.covered(p.x, p.z, f)).length;
+      const to = this.field.spots.filter((s) => dist(s, unit) > 0.16 && dist(s, unit) < 0.5).sort((a, b) => safe(b) - safe(a) || dist(a, unit) - dist(b, unit))[0];
+      if (!to) return;
+      this.lesson = { ...this.lesson, unit, to };
+    }
+    const { unit, to } = this.lesson, g = this.pen, k = ((performance.now() - this.lesson.from) / 1900) % 1, go = Math.max(0, Math.min(1, (k - 0.15) / 0.6)), e = go * go * (3 - 2 * go);
+    const a = this.screen(unit.x, unit.y + 0.06, unit.z), b = this.screen(to.x, 0.006, to.z);
+    if (!a || !b) return;
+    const x = a[0] + (b[0] - a[0]) * e, y = a[1] + (b[1] - a[1]) * e;
+    this.ring(unit.x, unit.z, 0.05, GOLD, 3); this.ring(to.x, to.z, 0.045, GOLD, 3, "#ffd34d33");
+    g.strokeStyle = GOLD; g.lineWidth = 4; g.lineCap = "round"; g.setLineDash([2, 9]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+    g.globalAlpha = k > 0.88 ? (1 - k) / 0.12 : 1; // 指先
+    g.fillStyle = "#fff"; g.strokeStyle = "#0b0f12"; g.lineWidth = 3; g.save(); g.translate(x, y); g.rotate(-0.35); g.beginPath(); g.roundRect(-9, -4, 18, 46, 9); g.fill(); g.stroke(); g.beginPath(); g.arc(0, 5, go > 0 && go < 1 ? 15 : 9, 0, 7); g.lineWidth = 2; g.strokeStyle = "#ffffffcc"; g.stroke(); g.restore();
+    g.globalAlpha = 1; this.tag("引っぱって、物の陰で離す", (a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 62);
   }
 
   text(t, x, y, size, color) {

@@ -2,8 +2,9 @@
 import { BASE } from "./base.js";
 import { choices, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
-import { KIND, api, copyButton, fill, h, toast } from "./util.js";
+import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
 import { SAMPLES } from "./shared/plan.js";
+import { SIDES } from "./shared/rules.js";
 
 const sideForm = (side, title, start) => {
   const value = { ...start }, brain = strategyField(value.strategy, (v) => { value.strategy = v; });
@@ -22,30 +23,47 @@ export function home(root) {
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
       e.preventDefault(); go.disabled = true; go.textContent = "作っています…";
-      try { made(form, await api(`${BASE}/api/rooms`, { body: { blue: blue.value, orange: orange.value } })); } catch (err) { toast(err.message); }
+      try { made(form, await api(`${BASE}/api/rooms`, { body: { blue: blue.value, orange: orange.value } }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
       go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
   }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), warn, go);
 
+  // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
+  const quick = (label, text, cls, role, sides) => {
+    const b = h("button", { type: "button", class: cls, onclick: async () => {
+      b.disabled = true;
+      try {
+        const { roomId, urls } = await api(`${BASE}/api/rooms`, { body: sides });
+        try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); if (role === "spectator") sessionStorage.setItem(goKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
+        location.href = urls[role];
+      } catch (err) { toast(err.message); b.disabled = false; }
+    } }, h("b", {}, label), h("small", {}, text));
+    return b;
+  };
   root.className = "home";
   fill(root,
     h("header", { class: "hero" },
       h("a", { class: "exit", href: "/" }, "← ゲーム一覧"),
-      h("div", { class: "title" }, h("h1", {}, "机上作戦"), h("p", { class: "lead" }, "机の上が、戦場になる。"), h("p", {}, "ティッシュ箱は城壁、ペットボトルは塔。青と橙、5人ずつの小さな兵士の撃ち合いです。"),
-        h("div", { class: "row" }, h("a", { class: "btn", href: `${BASE}/solo/` }, "1人で遊ぶ（カメラ・見本の机）"), h("a", { class: "btn go", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView({ behavior: "smooth" }); } }, "2人で対戦する")))),
-    h("main", {}, form, guide()));
+      h("div", { class: "title" }, h("h1", {}, "机上作戦"), h("p", { class: "lead" }, "いつもの机が、戦場になる。")),
+      h("div", { class: "ways" },
+        quick("試合を見る", "AI同士・約1分", "way", "spectator", { blue: { name: "青軍", kind: "ai", strategy: SAMPLES[0].text }, orange: { name: "橙軍", kind: "ai", strategy: SAMPLES[1].text } }),
+        h("a", { class: "way", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, h("b", {}, "2人で対戦"), h("small", {}, "URLを渡して呼ぶ")),
+        quick("すぐ戦う", "練習相手と1対1", "way go", "blue", { blue: { name: "あなた", kind: "human", strategy: "" }, orange: { name: "練習相手", kind: "program", strategy: "" } }))),
+    h("main", {}, form, h("a", { class: "solo", href: `${BASE}/solo/` }, h("b", {}, "自分の机で遊ぶ（1人用）"), h("span", {}, "スマホのカメラで写した机が、そのまま戦場になります。")), guide()));
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { warn.textContent = "いまはAI（Claude）につながっていません。作戦文は、言葉の一致で読み取ります。"; warn.hidden = false; } }).catch(() => {});
 }
 
-const CARDS = [["spectator", "観戦用", "大きな画面に映す用。試合の開始もここから。"], ["blue", "青軍用", "青の人に渡します。"], ["orange", "橙軍用", "橙の人に渡します。"]];
-export const linksKey = (roomId) => `kijo-links-${roomId}`;
-function made(form, { roomId, urls }) {
+export const linksKey = (roomId) => `kijo-links-${roomId}`, goKey = (roomId) => `kijo-go-${roomId}`;
+// できた部屋の URL。人がいる側だけを「渡す」順に出し、最後に大きな画面を開いてもらう
+function made(form, { roomId, urls }, kinds) {
+  const give = { human: "この人が、兵士を動かします。", ai: "この人が、作戦を書きます。渡さなければ、いまの作戦で戦います。" };
+  const CARDS = [...SIDES.filter((s) => kinds[s] !== "program").map((s) => [s, `${SIDE_NAME[s]}軍の人に渡す`, give[kinds[s]]]), ["spectator", "大きな画面で開く", "観戦用です。試合の開始も、ここからできます。"]];
   // 観戦の画面を同じタブで開いた後も、相手にURLを渡せるように、このタブを閉じるまで覚えておく
   try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); } catch { /* 覚えられなくても遊べる */ }
   const title = h("h2", { tabindex: -1 }, "部屋ができました");
-  form.replaceWith(h("section", { class: "paper make" }, title, h("p", { class: "note" }, "URLを知っている人だけが入れます。渡す相手ごとにコピーしてください。"),
-    h("div", { class: "links" }, CARDS.map(([role, label, text]) => h("article", { class: `link ${role}` }, h("h3", {}, label), h("p", {}, text),
-      h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label}のURL`, onfocus: (e) => e.target.select() }),
-      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: "btn small go", href: urls[role], target: "_blank", rel: "noopener" }, "開く")))))));
+  form.replaceWith(h("section", { class: "paper make" }, title, h("p", { class: "note" }, "URLを知っている人だけが入れます。左から順に進めてください。"),
+    h("ol", { class: "links" }, CARDS.map(([role, label, text], i) => h("li", { class: `link ${role}` }, h("h3", {}, h("i", {}, String(i + 1)), label), h("p", {}, text),
+      h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label} URL`, onfocus: (e) => e.target.select() }),
+      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: `btn small ${role === "spectator" ? "go" : ""}`, href: urls[role], target: "_blank", rel: "noopener" }, role === "spectator" ? "観戦画面を開く" : "この端末で開く")))))));
   title.scrollIntoView({ block: "center" }); title.focus({ preventScroll: true });
 }

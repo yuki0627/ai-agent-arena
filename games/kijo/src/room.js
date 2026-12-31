@@ -9,7 +9,7 @@ import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, PROGRAM_PLAN, describe, planFromWords } from "../public/shared/plan.js";
 import { RULES, SIDES, STEP } from "../public/shared/rules.js";
-import { voiceResponse } from "../../../worker/voice/index.js";
+import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
 export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
@@ -61,6 +61,7 @@ export class KijoRoom extends DurableObject {
     const state = { config, plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
     sql.exec("INSERT INTO room (id, room_id, tokens, created_at, state) VALUES (1, ?, ?, ?, ?)", roomId, JSON.stringify(tokens), Date.now(), JSON.stringify(state));
     this.load();
+    this.ctx.waitUntil(this.readyVoice());
   }
 
   // QUOTA_ID の部屋だけで使う（ほかの部屋から呼ばれる）。今日の分が残っていれば1回分を使って true を返す。
@@ -186,7 +187,8 @@ export class KijoRoom extends DurableObject {
     try { return { strategy, plan: await this.askPlan(strategy), source: "claude" }; } catch (e) {
       const known = e instanceof AiError;
       console.warn("kijo_plan_fallback", known ? e.code : "unexpected");
-      return { strategy, plan: planFromWords(strategy), source: "words", reason: known ? e.reason : "内部エラー", retry: known && ["http", "timeout", "network"].includes(e.code) };
+      const reason = !known ? "内部エラー" : e.code === "no_key" ? null : e.reason; // 鍵が無いことは、遊ぶ人には関係がないので出さない
+      return { strategy, plan: planFromWords(strategy), source: "words", reason, retry: known && ["http", "timeout", "network"].includes(e.code) };
     }
   }
 
@@ -241,6 +243,7 @@ export class KijoRoom extends DurableObject {
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
     this.commentator = new Commentator(r.matchNo);
+    this.ctx.waitUntil(this.readyVoice());
   }
 
   tick() {
@@ -265,9 +268,23 @@ export class KijoRoom extends DurableObject {
   }
 
   finish() {
-    const r = this.room, { result, team } = this.battle;
+    const r = this.room, b = this.battle, { result, team } = b;
     if (result.winner) r.wins[result.winner] += 1;
-    this.stop({ phase: "over", last: { ...result, sides: Object.fromEntries(SIDES.map((s) => [s, { used: team[s].used, ...team[s].stats }])) } });
+    const sides = Object.fromEntries(SIDES.map((s) => [s, { used: team[s].used, ...team[s].stats, ...this.ordersOf(s) }]));
+    this.stop({ phase: "over", last: { ...result, falls: b.falls, best: b.best(), sides } });
+  }
+
+  // 結果の画面で全員に見せる、その側の作戦のまとめと、試合で動いた決まり。人が動かした側には無い。
+  // 相手に見せてよいのは、試合が終わった後だから（次の試合が始まると last ごと消える）。作戦文の原文は、終わった後も本人にしか見せない
+  ordersOf(side) {
+    const c = this.commanders.find((v) => v.side === side);
+    if (!c) return {};
+    const lines = describe(c.plan).rules, orders = new Map();
+    for (const { rule, at } of c.log) {
+      if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [] });
+      orders.get(rule).at.push(at);
+    }
+    return { summary: c.plan.summary, orders: [...orders.values()] };
   }
 
   stop(change) {
@@ -335,17 +352,21 @@ export class KijoRoom extends DurableObject {
   }
   say(line) { return voiceResponse(this.env, { game: "kijo", room: this.room.id, line }); }
 
+  // 実況の声の準備。初めて使う声は、最初の1回に10秒以上かかる。失敗しても例外にならない
+  readyVoice() { return warmVoices(this.env, ["host"]); }
+
   // 初めての文は、声ができるまで1秒ほどかかり、撃ち合いに遅れる。観戦画面が開いた時に、まだ無い声を1つずつ作っておく。
   // 作った声は全部の部屋で使い回すので、2つ目の部屋からは文字数を使わない。1つでも作れなければ、そこでやめて次の機会を待つ
   async warm() {
     if (this.warming || !this.env.ELEVENLABS_API_KEY) return;
     this.warming = true;
     try {
+      await this.readyVoice(); // 準備の途中で頼むと断られ、1つも作れずに終わるため
       for (const line of allLines()) { const res = await this.say(line); await res.body?.cancel(); if (!res.ok) { this.warming = false; return; } }
     } catch (e) { this.warming = false; console.warn("kijo_warm_error", e?.name); }
   }
 
-  // 役割ごとに見せてよい物だけを入れる。作戦文と変換結果は本人だけ
+  // 役割ごとに見せてよい物だけを入れる。作戦文と変換結果は本人だけ（last にある作戦のまとめは、終わった試合の物なので全員に見せる）
   viewOf(role) {
     const r = this.room, here = this.presence();
     const view = {
