@@ -191,6 +191,14 @@ test("本物の観客席を通して: 声援は、その試合で選んだ推し
   const back = await seat.phone("はる", "b"); assert.equal(back.view.cheer.id, "cheer-2"); assert.equal(back.view.me.to, null, "選ばなかった試合に、前の試合の推しが残っている");
 });
 
+test("本物の観客席を通して: 声援を送った直後に別の兵士が倒れ、ボタンを出し直しても、その声援は会場の画面に届く。倒れた兵士への声援だけは届かない", async (t) => {
+  clock(t);
+  const seat = await realSeats(), fans = new Fans(seat.env, "x".repeat(22)); await fans.open(); const wide = await seat.screen(), yuki = await seat.phone("ゆき"), haru = await seat.phone("はる"); await fans.pad(1); await pass(300);
+  const send = (p, option) => p.say({ type: "cheer", id: "cheer-1", turn: p.view.cheer.turn, option, hits: { 0: 1 } }); await send(yuki, "blue-2"); await send(haru, "orange-3");
+  fans.up = fans.up.filter((x) => x.id !== "orange-3"); await fans.pad(1); await pass(12000);
+  assert.deepEqual(wide.got.filter((m) => m.type === "cheer").flatMap((m) => m.from.map((x) => x.option)), ["blue-2"]);
+});
+
 test("本物の観客席を通して: 机に落とす物は、会場の画面に影が出るまで、決まった物も割れ方もスマホに出ない。出す時は、当たり・はずれと言わない", async (t) => {
   clock(t);
   const seat = await realSeats(), fans = new Fans(seat.env, "x".repeat(22)); await fans.open(); const yuki = await seat.phone("ゆき"); fans.vote(1, 1, [], () => {}, () => true); await pass(300);
