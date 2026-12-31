@@ -22,7 +22,7 @@ function memory(roomId) {
   if (typeof data?.voter !== "string") data = { voter: fresh(), match: 0, side: null };
   const save = () => { try { localStorage.setItem(key, JSON.stringify(data)); } catch { /* 残せないだけ */ } };
   save();
-  return { voter: data.voter, pick: (match) => (data.match === match ? data.side : null), keep(match, side) { Object.assign(data, { match, side }); save(); } };
+  return { voter: data.voter, pick: (match) => (data.match === match ? data.side : null), keep(match, side) { if (match >= data.match) { Object.assign(data, { match, side }); save(); } } };
 }
 
 export function enterVote(root, roomId) {

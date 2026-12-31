@@ -218,9 +218,10 @@ export class LiarsDiceRoom extends DurableObject {
   expiresAt() { return (this.room.usedAt ?? Date.now()) + KEEP_MS + TOUCH_MS; }
   dueAt() { return this.room.nextAt ?? this.expiresAt(); }
 
-  // 部屋がないか、期限を過ぎているか。alarm が遅れていても、試合の途中で進行が止まっていても、期限を過ぎた部屋を開いて生き返らせない
+  // 部屋がないか、期限を過ぎているか。alarm が遅れていても、試合の途中で進行が止まっていても、期限を過ぎた部屋を開いて生き返らせない。
+  // 次の1手を進めている間（AI の返事待ちなど）は消さない。進み終わると、使った時刻が新しくなる
   async gone() {
-    if (this.room && Date.now() >= this.expiresAt()) await this.expire();
+    if (this.room && !this.stepping && Date.now() >= this.expiresAt()) await this.expire();
     return !this.room;
   }
 
