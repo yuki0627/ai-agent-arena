@@ -127,6 +127,14 @@ test("勝つ方の予想を受け付けている間にだれかが倒れたら�
   const { fans, asked, free } = slowSeats("ask win-1"), units = ["blue", "orange"].map((side, i) => ({ id: i + 1, side, number: 1, dead: i === 1 })); fans.run(() => fans.guess(1)); await pass(500); fans.saw(1, [["die", 2, 0, 1]], units); await pass(1000); await free(); assert.ok(!asked.includes("close win-1")); await pass(1000); assert.ok(asked.includes("close win-1"));
 });
 
+test("兵士の上の名前は、終わった試合の推しと声援を使わない。声援だけの試合でも、選んだ応援先に名前が出る", () => {
+  const stay = (no, state = "flipped") => ({ id: `fan-${no}`, state, picks: { a: "blue-1" } }), names = (view, past) => Object.fromEntries(namesOn({ people: [{ id: "a", name: "ゆき", to: view.to }], ...view }, past));
+  assert.deepEqual(names({ stay: stay(1) }, 0), { "blue-1": ["ゆき"] }); assert.deepEqual(names({ stay: stay(1) }, 1), {}, "前の試合の推しが、次の試合の兵士に付いている");
+  assert.deepEqual(names({ stay: stay(1), cheer: { id: "cheer-1" }, to: "blue-2" }, 1), {}, "前の試合の応援先"); assert.deepEqual(names({ stay: stay(2, "open") }, 1), { "blue-1": ["ゆき"] });
+  for (const state of ["flipped", "shown"]) assert.deepEqual(names({ stay: stay(1, state), cheer: { id: "cheer-2" }, to: "blue-3" }, 1), { "blue-3": ["ゆき"] }, `声援だけの試合 ${state}`);
+  assert.deepEqual(names({ stay: null, cheer: { id: "cheer-2" }, to: "blue-3" }, 0), { "blue-3": ["ゆき"] }, "推しを一度も聞いていない部屋"); assert.deepEqual(names({ stay: stay(2, "shown"), cheer: { id: "cheer-2" }, to: "blue-3" }, 1), {}, "発表の後");
+});
+
 test("会場の隅の参加用QRコードは、推しを締め切った後も、だれかが倒れるまで出しておく", () => {
   const cheer = (n) => ({ options: Array(n).fill({}) }), closed = { state: "flipped" };
   assert.deepEqual([{ stay: { state: "open" } }, { stay: closed, cheer: cheer(10) }, { stay: closed, cheer: cheer(9) }, { stay: { state: "shown" }, cheer: null }].map(inviting), [true, true, false, false]);

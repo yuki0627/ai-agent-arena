@@ -6,9 +6,11 @@ import { crowdBoard } from "/crowd.js";
 const split = (id) => { const [side, n] = id.split("-"); return { side, number: Number(n) }; };
 
 // 兵士 → その上に出す名前。いま応援している兵士（to。声援のボタンが出ている間だけ届く）の上に出す。まだなら、最初の推しの上
-export function namesOn({ people, stay }) {
-  const out = new Map(); if (!stay || stay.state === "shown") return out;
-  for (const p of people) { const id = p.to ?? stay.picks?.[p.id]; if (id) out.set(id, [...(out.get(id) ?? []), p.name]); }
+// past: 終わった試合の番号。すぐ再戦すると、発表までは前の試合の推しと声援が残っているので、この番号までの物は使わない
+const fresh = (x, past) => (x && Number(x.id.split("-")[1]) > past ? x : null);
+export function namesOn({ people, stay, cheer }, past = 0) {
+  const out = new Map(), fan = fresh(stay, past), on = fresh(cheer, past); if (fan?.state === "shown") return out;
+  for (const p of people) { const id = (on && p.to) ?? fan?.picks?.[p.id]; if (id) out.set(id, [...(out.get(id) ?? []), p.name]); }
   return out;
 }
 
@@ -17,13 +19,14 @@ export const inviting = ({ stay, cheer }) => stay?.state === "open" || cheer?.op
 
 // onview: 観客席の様子が変わるたびに呼ぶ
 export function seats({ room, key, stage, onview = () => {} }) {
-  let last = null;
+  let last = null, past = 0; // past: 決着を見せた試合の番号
+  const names = () => { stage.fans = last ? namesOn(last, past) : new Map(); };
   const board = crowdBoard({
     game: "kijo", room, key,
     onview: (v) => {
-      last = v; stage.fans = namesOn(v); el.dataset.open = String(inviting(v)); el.dataset.now = String(!!v.poll); el.dataset.people = String(v.people.length); draw(); onview(v); // people:0人の時に、準備の画面（foyer.css）で空の名札を見せる ／ 試合中の隅には、誘っている間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
+      last = v; names(); el.dataset.open = String(inviting(v)); el.dataset.now = String(!!v.poll); el.dataset.people = String(v.people.length); draw(); onview(v); // people:0人の時に、準備の画面（foyer.css）で空の名札を見せる ／ 試合中の隅には、誘っている間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
-    oncheer: ({ option, word, id }) => { stage.fans = namesOn(last); stage.cheer(split(option), word, last.people.find((p) => p.id === id)?.name ?? ""); }, // 送った人の to は、共通の部品がもう直している
+    oncheer: ({ option, word, id }) => { if (!fresh(last.cheer, past)) return; names(); stage.cheer(split(option), word, last.people.find((p) => p.id === id)?.name ?? ""); }, // 送った人の to は、共通の部品がもう直している
   });
   const el = h("section", { class: "seats", "data-people": "0" }, board.join, board.el, board.seats), list = h("section", { class: "fans", hidden: true });
 
@@ -43,7 +46,7 @@ export function seats({ room, key, stage, onview = () => {} }) {
   return {
     el, list,
     // 試合が終わった時に、1回だけ呼ぶ
-    result(no, result, alive) { match = { no, last: result, alive }; draw(); },
+    result(no, result, alive) { match = { no, last: result, alive }; past = no; names(); draw(); }, // 決着の場面では、名前はもう描いていない
     start() { match = null; list.hidden = true; },
     close() { board.close(); stage.fans = new Map(); },
   };
