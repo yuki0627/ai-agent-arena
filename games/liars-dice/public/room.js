@@ -28,6 +28,7 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
   let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
+  const begun = new Set(); // 読み始めた文の id
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
@@ -67,7 +68,7 @@ export function enterRoom(root, roomId, role, token) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
     if (v && v.hold !== next.hold && next.hold && next.rev === v.rev) return; // 答えが届いた後に、遅れて届いた伏せた状態
-    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
+    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && next.votes?.total === v.votes?.total && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
     // 選んでいなければ、人が戦う時だけ隠す。会場の画面は、戦っている人からも見えるため
@@ -84,17 +85,17 @@ export function enterRoom(root, roomId, role, token) {
     const missed = opening && !doubted; // 途中から見た公開の場面。過ぎた声を、後から読まない
     if (fresh) stageTimers = at.map((ms, i) => ms > 0 && setTimeout(() => show(i + 1), ms)).filter(Boolean).concat(opening ? plan.cups.slice(up).map((x, i, rest) => setTimeout(() => lift(plan.cups.length - rest.length + i), x.at - v.since)) : [])
       .concat(opening && plan.fate && !plan.cups.length && !fated ? setTimeout(() => { fated = true; render(v); sfx.play("open"); }, plan.fate.at - v.since) : []); // まとめて開ける時も、運命のサイコロは後から開ける
-    if (missed) voice.hush(); else speak(prev, doubted);
+    if (opening && prev?.hold && prev.matchNo === v.matchNo && prev.game.round === v.game.round) goOn(); else if (missed) voice.hush(); else speak(prev, doubted);
     if (!watching && prev?.game?.round !== v.game?.round) globalThis.scrollTo?.(0, 0); // スマホで下まで動かしていても、次のラウンドは上から見せる
     const start = v.phase === "bidding" && v.game.round === 1 && !v.game.bids.length;
     if (start && (prev ? prev.matchNo !== v.matchNo : v.now - v.stats.matchStartedAt < 2000)) versus();
   }
 
   // 観客席。会場の画面には名札を並べる。鍵は、観客席を開き直すと変わる。
-  // 手元の画面は、この端末の番号を部屋に知らせる。この端末で開いた観客席では、出番の間、「ウソ」「本当」を選べなくなる
+  // 手元の画面は、試合ごとに、この端末の番号を部屋に知らせる。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる
   function sit() {
     if (!v.crowd) return;
-    if (!watching) { if (!seat) { const key = deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }); if (tell({ type: "seat", key })) seat = key; } return; }
+    if (!watching) { if (v.game && seat !== v.matchNo && tell({ type: "seat", key: deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }) })) seat = v.matchNo; return; }
     const key = v.crowd.screen; if (key === seat) return;
     seat = key;
     board?.close(); board = crowdBoard({ game: "liars-dice", room: roomId, key, onview: () => lobby?.update() });
@@ -219,7 +220,7 @@ export function enterRoom(root, roomId, role, token) {
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
     const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
     const away = watching && v.phase === "bidding" && v.players[g.turn].kind === "human" && (!v.players[g.turn].connected || slow === v.rev);
-    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}:${!!v.best}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
+    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}:${!!v.best}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}:${v.votes.total}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
     const { rev } = v;
     fill(panel, done ? summary() : away ? [h("p", { class: "note" }, `${nameOf(g.turn)}の手を待っています。同じURLを開き直せば、続きから遊べます。`), press("練習プログラムが代わりに1手進める", "small plain", () => post("standin", { rev }))] : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
@@ -260,7 +261,7 @@ export function enterRoom(root, roomId, role, token) {
   function playerLobby() {
     const special = ruleBoard();
     const form = fighterForm(role, v.players[role], { title: "あなたの設定", onchange: () => save.touch() }), save = saver(form.take, form.settle);
-    const go = press("準備完了", "gold big", async () => { await save.flush(); await post("start", { seen: rulesOf(v.mode, v.tricks) }); }), note =h("p", { class: "note" });
+    const go = press("準備完了", "gold big", async () => { const seen = rulesOf(v.mode, v.tricks); await save.flush(); await post("start", { seen }); }), note =h("p", { class: "note" });
     return {
       kids: [askSound(sfx), special.el, form.el, h("div", { class: "ready" }, go, note), howto()],
       update: () => { special.update(v.tricks); form.update(v.players[role]); const ready = v.players[role].ready; go.textContent = ready ? "準備完了しました" : "準備完了"; note.textContent = ready ? (v.hosted ? "会場の画面で、試合が始まるのを待っています。" : `${nameOf(other(role))}の準備を待っています。`) : `ルールは「${RULES.find(([m]) => m === v.mode)[1]}」。${RULE_NOTE[v.mode]}`; },
@@ -345,9 +346,15 @@ export function enterRoom(root, roomId, role, token) {
     if (prev && v.lines?.length && v.lines[0].id !== prev.lines?.[0]?.id) {
       const from = Date.now(), sooner = (step) => { if (step && watching) stageTimers.push(setTimeout(() => show(step), Math.max(0, plan.min[step - 1] - (Date.now() - from)))); };
       const done = doubted && plan.cups.at(-1)?.at, hold = (line) => (done && /-count$/.test(line.id) ? { ...line, after: done + 300 } : line); // 最後のカップを開ける前に、声が数を言わないようにする
-      const loud = voice.play(v.lines.map(hold), { cut: doubted, onstart: (line) => { if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
+      const loud = voice.play(v.lines.map(hold), { cut: doubted, onstart: (line) => { begun.add(line.id); if (doubted && v.lines[0]?.id === scene) sooner(STAGE[line.id.split("-").at(-1)]); } });
       if (loud && v.waits) { reading = v.rev; tell({ type: "reading", rev: v.rev }); }
     }
+  }
+
+  // 観客が選び終わって、答えが届いた。まだ読んでいない文を、残りの時間に合わせて続ける
+  function goOn() {
+    const last = plan.cups.at(-1)?.at, from = (line) => Math.max(0, (last && /-count$/.test(line.id) ? last + 300 : line.after ?? 0) - v.since);
+    voice.play(v.lines.filter((x) => !begun.has(x.id)).map((x) => ({ ...x, after: from(x) })));
   }
 
   connect();

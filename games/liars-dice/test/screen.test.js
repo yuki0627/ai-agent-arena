@@ -33,8 +33,8 @@ async function play(body, run) {
   const open = async (role) => { const el = root(); if (role === "vote") enterVote(el, r.roomId); else enterRoom(el, r.roomId, role, r.tokens[role]); await settle(); return el; };
   const tick = async (ms) => { mock.timers.tick(ms); await settle(); }, ring = async () => { await r.ring(); await settle(); await tick(200); };
   const press = async (el, text) => { const b = [...el.querySelectorAll("button")].find((x) => x.textContent.startsWith(text)); a.ok(b, `「${text}」のボタン: ${el.textContent.slice(0, 200)}`); b.click(); await settle(); await tick(200); };
-  const join = async (name) => { const el = await open("vote"), form = el.querySelector("form"); form.querySelector("input").value = name; form.dispatchEvent(new window.Event("submit", { cancelable: true })); await settle(); await tick(200); return el; };
-  try { await run({ s, r, seats, open, tick, ring, press, join }); } finally { mock.timers.reset(); mock.restoreAll(); globalThis.fetch = nodeFetch; }
+  const enter = async (el, name) => { const form = el.querySelector("form"); form.querySelector("input").value = name; form.dispatchEvent(new window.Event("submit", { cancelable: true })); await settle(); await tick(200); return el; }, join = async (name) => enter(await open("vote"), name);
+  try { await run({ s, r, seats, open, tick, ring, press, join, enter }); } finally { mock.timers.reset(); mock.restoreAll(); globalThis.fetch = nodeFetch; }
 }
 const QR = ".crowd-join svg";
 
@@ -49,9 +49,9 @@ t("みんなで見破る: 会場の QR コードは1つ。スマホで予想し�
   await ring(); await ring(); a.match(phone.textContent, /当たり！/); a.match(phone.textContent, /1点/);
 }));
 
-t("みんなで見破る: 出番の人の端末で会場の QR コードを開くと、観客ではなく出番の人として入り、答えられない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, tick }) => {
-  const guest = await join("客"); store.clear(); const early = await join("ゆうき"), mine = await open("blue"); await r.post("spectator", "start"); await tick(200);
-  a.equal(JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key, r.obj.room.crowd.seats.blue);
+t("みんなで見破る: 出番の人の端末で開いた観客席からは、先に開いていても、名前を入れる途中でも、答えられない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
+  const guest = await join("客"); store.clear(); const early = await open("vote"), mine = await open("blue"); await enter(early, "ゆうき"); await r.post("spectator", "start"); await tick(200);
+  a.deepEqual([JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key], r.obj.room.crowd.seats.blue);
   const phone = await open("vote"); a.equal(phone.querySelector("form"), null, "名前を聞かない"); a.equal(seats.obj.people.size, 2, "先に開いていた観客席と、同じ人");
   const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200);
   for (const el of [phone, early]) a.match(el.textContent, /今回は、ほかの人が答えます/); a.match(mine.querySelector(".center").textContent, /そろってから開けます/); a.doesNotMatch(mine.textContent, /ウソ！|本当！|あなたの勝ち|あなたの負け/);
@@ -59,13 +59,30 @@ t("みんなで見破る: 出番の人の端末で会場の QR コードを開�
   for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.match(mine.textContent, /あなたの勝ち|あなたの負け/, "選び終わると、手元にも答えが届いて、続きが動く");
 }));
 
-t("前の試合に出た人も、次に出番でなければ答えられる。名前を変えると名札も変わり、別の人と替わると観客に戻る", () => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
+t("手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("cups", "crowd") }, async ({ r, open, join, tick }) => {
+  const heard = []; globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  globalThis.speechSynthesis = window.speechSynthesis = { getVoices: () => [], speak(u) { heard.push(u.text); u.onstart?.(); setTimeout(() => u.onend?.(), 400); }, cancel() {} };
+  try {
+    await join("客"); const mine = await open("blue"); await r.post("spectator", "start"); mine.querySelector(".voice button, button[aria-pressed]")?.click(); await tick(500); r.obj.room.game.score = { blue: 2, red: 2 };
+    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await tick(3000); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); const lines = (await r.state("spectator")).lines.map((x) => x.text);
+    for (let i = 0; i < 60; i++) { if (r.obj.room.cues?.[0]?.at <= Date.now()) await r.ring(); await tick(500); }
+    const after = heard.slice(heard.indexOf(lines[0])); a.deepEqual(after, lines, JSON.stringify(heard));
+  } finally { delete globalThis.speechSynthesis; delete window.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
+}));
+
+t("準備完了: 名前を保存している間にルールが変わったら、押した時のルールで断られる", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("cups") }, async ({ r, open, press }) => {
+  const mine = await open("blue"), real = globalThis.fetch, sent = []; let changed = false;
+  globalThis.fetch = async (path, init) => { if (/\/start/.test(path)) sent.push(JSON.parse(init.body)); if (/\/config/.test(path) && !changed) { changed = true; const out = await real(path, init); await r.post("spectator", "config", { tricks: { fate: true } }); await settle(); return out; } return real(path, init); };
+  const name = mine.querySelector(".fighter input[type=text]"); name.value = "ゆきこ"; name.dispatchEvent(new window.Event("input", { bubbles: true })); await press(mine, "準備完了");
+  a.equal(changed, true); a.deepEqual(sent, [{ seen: "rounds" }]); a.equal(r.obj.room.ready.blue, false);
+}));
+
+t("前の試合に出た人も、次に出番でなければ答えられる。人が替わると、前の人はまた答えられる", () => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
   const g = async () => { for (let i = 0; i < 200 && (r.obj.room.game.phase !== "match_over" || r.obj.room.cues?.length); i++) { const { game, rev } = r.obj.room; if (game.phase === "bidding" && game.turn === "blue") await r.post("spectator", "standin", { rev }); else await ring(); } };
-  const sit = async (n) => { const key = String(n).repeat(22), ws = await seats.phone(n, key); await r.say(await r.socket("blue"), JSON.stringify({ type: "seat", key })); return ws; }, again = async (blue) => { await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue }); await r.post("spectator", "start"); };
+  const hand = await r.socket("blue"), sit = (n) => r.say(hand, JSON.stringify({ type: "seat", key: String(n).repeat(22) })), again = async (blue) => { await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue }); await r.post("spectator", "start"); };
   const doubt = async () => { while (r.obj.room.game.phase === "bidding") { const { game, rev } = r.obj.room; if (game.turn === "blue" && r.obj.room.config.sides.blue.kind === "human") await r.post("spectator", "standin", { rev }); else await ring(); } }, can = (ws) => seats.view(ws).poll.can;
-  const me = await sit(1), other = await seats.phone(2, "2".repeat(22)); await r.post("spectator", "start"); await doubt(); a.deepEqual([can(me), can(other)], [false, true]); await g();
-  await again({ name: "ゆきこ" }); a.equal(seats.view(me).me.name, "ゆきこ"); await g();
-  await sit(2); await again({ name: "けん" }); await doubt(); a.deepEqual([can(me), can(other), seats.view(me).me.name, seats.view(other).me.name], [true, false, "ゆきこ", "けん"], "青を別の人に替えた"); await g();
+  const [me, other] = [await seats.phone(1, "1".repeat(22)), await seats.phone(2, "2".repeat(22))]; await r.post("spectator", "start"); await sit(1); await doubt(); a.deepEqual([can(me), can(other)], [false, true]); await g();
+  await again({ name: "けん" }); await sit(2); await doubt(); a.deepEqual([can(me), can(other), seats.view(me).me.name], [true, false, "客1"], "青を別の人に替えた"); await g();
   await again({ kind: "program" }); await doubt(); a.equal(r.obj.room.game.history.at(-1).asked, true); a.deepEqual([can(me), can(other)], [true, true]);
 }));
 

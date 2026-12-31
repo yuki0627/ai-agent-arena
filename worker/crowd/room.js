@@ -74,13 +74,10 @@ export class CrowdRoom extends DurableObject {
   async status() { return this.meta && { here: this.here().size, total: this.people.size }; }
 
   // ゲームにもう名前のある人（大会の出場者など）を入れる。鍵を返すので、その人の画面だけに渡す。同じ who なら、同じ人の鍵を返す
-  // key: その人の端末の番号（site/crowd.js の deviceKey）。渡すと、もう観客として入っている端末も、点を残したまま出場者になる。同じ who の前の人は、観客に戻る
-  async admit({ who, name, key = null }) {
-    if (!this.meta || (key !== null && !KEY.test(key))) return null;
-    const people = [...this.people.values()], as = String(who); let p = people.find((x) => (key === null ? x.who === as : x.key === key));
-    if (key !== null) for (const old of people) if (old.who === as && old !== p) { old.who = null; this.savePerson(old); }
-    if (p && p.who !== as) { p.who = as; this.savePerson(p); }
-    if (!p) { if (this.people.size >= LIMITS.people) return null; p = this.add(key ?? newKey(), name, { who: String(who) }); } else if (name && p.asked !== cut(name, LIMITS.name)) this.rename(p, name);
+  async admit({ who, name }) {
+    if (!this.meta) return null;
+    let p = [...this.people.values()].find((x) => x.who === String(who));
+    if (!p) { if (this.people.size >= LIMITS.people) return null; p = this.add(newKey(), name, { who: String(who) }); } else if (name && p.asked !== cut(name, LIMITS.name)) this.rename(p, name);
     this.changed(); return { id: p.id, key: p.key };
   }
 
@@ -89,7 +86,7 @@ export class CrowdRoom extends DurableObject {
   //   points: true なら、show で正解した人に1点
   //   secret: false なら、答えの割れ方と、だれが何を選んだかを、受付中から見せる
   //   stay: true なら、試合の間ずっと残す（推しを選ぶ、勝つ方を予想する）。stay でない物が出ている間は隠れ、片付くと戻る
-  //   except: 答えられない人（admit に渡した who）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
+  //   except: 答えられない人（admit に渡した who か、端末の番号〔site/crowd.js の deviceKey〕）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
   async ask(what) {
     if (!this.meta) return null;
     const poll = pollOf(what);
@@ -99,7 +96,7 @@ export class CrowdRoom extends DurableObject {
     await this.touch(); this.changed(true); const here = this.here();
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
   }
-  canPick(poll, p) { return !poll.except.includes(p.who) && (!poll.only || poll.only.includes(p.who)); }
+  canPick(poll, p) { return !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
   // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]

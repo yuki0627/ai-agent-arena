@@ -81,17 +81,16 @@ function clock() {
 }
 
 /* ---------- 参加する人のスマホ ---------- */
-// この端末の、観客席での番号。出場者の手元の画面で呼び、ゲームの部屋へ送って admit の key に渡すと、この端末を「出番の人」として扱う。
+// この端末の、観客席での番号と名前。なければ作って、すぐに覚える（別のタブで後から開いても、同じ番号になるように）
+function device(save, name = "") { const saved = recall(save), mine = { key: saved?.key ?? newKey(), name: saved?.name || name }; keep(save, mine); return mine; }
+// 出場者の手元の画面で呼び、ゲームの部屋へ送る。ask の except に渡すと、この端末で開いた観客席からは答えられない。
 // 先に観客席を開いていても、後から会場の QR コードを開いても同じ番号になる。別の端末までは分からない
-export function deviceKey({ game, room, name = "" }) {
-  const save = `arena-crowd-${game}-${room}`, saved = recall(save), mine = { key: saved?.key ?? newKey(), name: saved?.name || name };
-  keep(save, mine); return mine.key;
-}
+export const deviceKey = ({ game, room, name }) => device(`arena-crowd-${game}-${room}`, name).key;
 // key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
 // title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
 export function crowdPhone({ root, game, room, key = null, title = true }) {
   style();
-  const save = `arena-crowd-${game}-${room}`, saved = recall(save), mine = { key: key ?? saved?.key ?? newKey(), name: saved?.name ?? recall("arena-crowd-name") ?? "" };
+  const save = `arena-crowd-${game}-${room}`, saved = key ? recall(save) : device(save), mine = { key: key ?? saved.key, name: saved?.name || (recall("arena-crowd-name") ?? "") };
   let v = null, net = null, sig = "", late = "", wanted = null, editing = !key && !saved?.name, option = null, told = 0;
   const heading = h("p", { class: "game" }), score = h("p", { class: "score" }), status = h("p", { class: "status", role: "status" }), news = h("p", { class: "news", role: "alert", hidden: true }), body = h("section"), time = clock(), badge = tag(mine.name);
   const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
