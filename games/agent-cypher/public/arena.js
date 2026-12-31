@@ -16,7 +16,9 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n)), lerp = (a, b, k) => a + 
 
 /* ---------- 絵の用意 ---------- */
 // 絵の番号。0 立ち、1 走り、2 攻撃（紹介や表彰で使う）、3 残骸、4 溜め、5 攻撃を伸ばしきった所、6 よろけ、7 走りの2枚目、8 倒れ込み
-const POSE = [0, 1, 3, 4, 5, 6, 7, 8];
+//   格闘の間の絵。9 踏み込み、10 振り抜き、11 腕を戻す、12 当たった瞬間、13 吹き飛び、14 立て直し。読めなかった時は STAND_IN の絵で代える
+const POSE = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], STAND_IN = { 9: 4, 10: 5, 11: 0, 12: 6, 13: 6, 14: 0 };
+const WIND = 8, BACK = 9; // 殴る動きを、当たる何刻み前から始め、何刻み後まで見せるか（1刻みは0.05秒）。見せ方だけで、当たる時刻は変えない
 const images = new Map();
 // 1回の失敗で、その機体がずっと見えなくならないよう、間をあけて5回まで読み直す
 const load = (name) => {
@@ -169,17 +171,35 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   }
 
   // 体の重さ。殴る前に溜め、振り抜いて戻る。殴られたら後ろへ弾かれ、撃ったら反動で下がり、倒れる時は跳ねて落ちる
-  function motion(i, b, t, swing, falling) {
+  // いまの姿勢の絵。t は、手応えの分だけずらした時刻（held）。swing は motion にも渡す
+  function posture(i, b, t) {
+    if (b.dead) return { swing: null, body: null };
+    const done = swings.findLast((e) => e.by === i && t >= e.t && t < e.t + BACK), coming = swings.find((e) => e.by === i && t < e.t && t >= e.t - WIND), took = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 14);
+    const blow = took && hits.find((q) => q.to === i && q.t === took.t && q.blow), since = took ? t - took.t : 99, hurt = blow ? since < 14 : since < 10;
+    // 殴る直前は、殴られても腕を止めない。それ以外は、後から起きた方の姿勢にする
+    if (coming && (coming.t - t < 4 || (!hurt && !done))) { const d = t - coming.t; return { swing: coming, body: d < -WIND + 1.5 ? 11 : d < -1.5 ? 4 : 9 }; }
+    if (hurt && !(done && done.t > took.t)) return { swing: null, body: blow ? (since < 9 ? 13 : 14) : since < 2 ? 12 : since < 6 ? 6 : 14 };
+    if (done) { const d = t - done.t; return { swing: done, body: d < 2 ? 5 : d < 4.5 ? 10 : 11 }; }
+    return { swing: null, body: null };
+  }
+  function motion(i, b, t, swing, falling, state) {
     const m = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 };
     if (falling < 12) { const f = falling / 12; m.up = Math.abs(Math.sin(f * Math.PI * 2)) * 1.7 * (1 - f); m.turn = -b.dir * 0.5 * Math.max(0, 1 - f * 1.6); }
     if (b.dead) return m;
     if (swing) {
-      const d = t - swing.t;
-      if (d < 0) { const f = (d + 4) / 4; m.x = -b.dir * 0.9 * f; m.turn = -b.dir * 0.14 * f; m.wide = 1 + 0.07 * f; m.tall = 1 - 0.09 * f; }
-      else { const f = d < 1.6 ? d / 1.6 : 1 - (d - 1.6) / 5.4; m.x = b.dir * 2 * f; m.turn = b.dir * 0.16 * f; m.wide = 1 + 0.1 * f; m.tall = 1 - 0.05 * f; }
+      // 引く → 踏み込む → 伸ばしきって止まる → 振り抜いて戻る。引く時はゆっくり、踏み込みは一気に
+      const d = t - swing.t, soft = (f) => f * f * (3 - 2 * f), set = (x, turn, wide, tall) => { m.x = b.dir * x; m.turn = b.dir * turn; m.wide = wide; m.tall = tall; };
+      if (d < -1.5) { const f = soft(clamp((d + WIND) / (WIND - 2.5), 0, 1)); set(-1.1 * f, -0.13 * f, 1 + 0.06 * f, 1 - 0.08 * f); }
+      else if (d < 0) { const f = (d + 1.5) / 1.5; set(lerp(-1.1, 1.5, f), lerp(-0.13, 0.1, f), 1.06, lerp(0.92, 0.98, f)); }
+      else if (d < 2) set(lerp(1.5, 2.1, d / 2), 0.12, 1.08, 0.96);
+      else { const f = soft(clamp((d - 2) / (BACK - 2), 0, 1)); set(2.1 * (1 - f), 0.12 * (1 - f), 1 + 0.08 * (1 - f), 1 - 0.04 * (1 - f)); }
+    } else if (b.speed < 1.6 && !b.jam) {
+      // 打ち合いの間合いでは、前後に細かく踏んで構える。離れている時は、ゆっくり息をする
+      const near = state.some((o, j) => j !== i && !o.dead && Math.hypot(o.x - b.x, o.y - b.y) < 6), beat = t * (near ? 0.34 : 0.13) + i * 1.9, k = near ? 1 : 0.55;
+      m.x = near ? b.dir * 0.42 * Math.sin(beat) : 0; m.up = near ? Math.max(0, Math.cos(beat)) * 0.22 : 0; m.tall = 1 + 0.022 * k * Math.sin(beat * 2); m.wide = 1 - 0.016 * k * Math.sin(beat * 2);
     }
     const last = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9), e = last && (hits.find((q) => q.to === i && q.t === last.t && q.blow) ?? last); // 同じ瞬間に何発か当たったら、弾き飛ばした一撃で動かす
-    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; if (e.blow) { m.turn += away * 6.283 * (1 - f) * (1 + f); m.up += Math.sin((1 - f) * Math.PI) * 2.6; return m; } m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
+    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; if (e.blow) { m.turn = away * 0.75 * Math.sin((1 - f) * Math.PI * 0.8); m.up += Math.sin((1 - f) * Math.PI) * 2.9; return m; } m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
     const s = shots.findLast((q) => q.by === i && t >= q.t && t < q.t + 3); if (s) m.x -= b.dir * (s.kind === "missile" ? 0.8 : 0.25) * (1 - (t - s.t) / 3);
     return m;
   }
@@ -248,13 +268,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     const steady = (i, u) => { const p = read.bot(i, u); if (!close) return p; const near7 = [-6, -4, -2, 0, 2, 4, 6].map((d) => read.bot(i, clamp(u + d, 0, rec.ticks))), mean = (k) => near7.reduce((q, v) => q + v[k], 0) / 7; return { x: lerp(p.x, mean("x"), close), y: lerp(p.y, mean("y"), close) }; };
     const S = 8.4 * BIG * K, at = roster.map((_, i) => held(i)), aside = apart(t), state = roster.map((_, i) => { const b = read.bot(i, t), u = at[i]; const { x: bx, y: by } = steady(i, u); return { ...b, x: bx + (u === t ? aside : apart(u))[i], y: by }; });
     // 殴る時と殴られた時は、必ず相手の方を向く。上下に並んだ2機が、背中合わせで打ち合って見えないように
-    const facing = state.map((b, i) => { const s = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), e = s ? s.to : hits.findLast((q) => q.to === i && q.kind === "melee" && t >= q.t && t < q.t + 6)?.by, d = e === undefined ? 0 : state[e].x - b.x; return Math.abs(d) > 0.05 ? Math.sign(d) : 0; });
+    const facing = state.map((b, i) => { const s = posture(i, b, at[i]).swing, e = s ? s.to : hits.findLast((q) => q.to === i && q.kind === "melee" && t >= q.t && t < q.t + 14)?.by, d = e === undefined ? 0 : state[e].x - b.x; return Math.abs(d) > 0.05 ? Math.sign(d) : 0; });
     state.forEach((b, i) => { if (facing[i]) b.dir = facing[i]; });
     state.forEach((b, i) => {
       jobs.push([b.dead && t - b.out > 12 ? -99 : b.y, () => { // 残骸は、生きている機体の下に描く
-        const px = X(b.x), py = Y(b.y), swing = swings.find((e) => e.by === i && t >= e.t - 4 && t < e.t + 7), falling = b.dead ? t - b.out : 99, pose = !b.dead && b.speed > 1.6 ? 1 : 0;
-        const reel = hits.some((e) => e.to === i && e.kind !== "gun" && t >= e.t && t < e.t + 6), body = b.dead ? (falling < 15 && !quiet ? 8 : 3) : swing ? (t < swing.t ? 4 : 5) : reel ? 6 : pose && Math.floor(t / 4) % 2 ? 7 : pose, img = bodies[i][body] ?? bodies[i][0];
-        const hurt = lit.some((e) => e.who === i && t >= e.t && t < e.t + 2), run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, at[i], swing, falling);
+        const px = X(b.x), py = Y(b.y), { swing, body: acting } = posture(i, b, at[i]), falling = b.dead ? t - b.out : 99, pose = !b.dead && b.speed > 1.6 ? 1 : 0;
+        const body = b.dead ? (falling < 15 && !quiet ? 8 : 3) : acting ?? (pose && Math.floor(t / 4) % 2 ? 7 : pose), img = bodies[i][body] ?? bodies[i][STAND_IN[body]] ?? bodies[i][0];
+        const hurt = lit.some((e) => e.who === i && t >= e.t && t < e.t + 2), run = pose === 1 && !quiet && !swing, hop = run ? Math.abs(Math.sin(t * 0.42 + i)) * 0.5 * K : 0, m = quiet ? STILL : motion(i, b, at[i], swing, falling, state);
         if (run && !b.dead) for (let q = 1; q < 4; q++) { const p = read.bot(i, Math.max(0, t - q * 3)), f = q / 4; x.globalAlpha = 0.3 * (1 - f); x.fillStyle = "#cfc8ba"; x.beginPath(); x.arc(X(p.x) - b.dir * K, Y(p.y) + K * 0.4 - f * K * 0.5, K * (0.35 + f * 0.6), 0, 7); x.fill(); } x.globalAlpha = 1;
         x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.ellipse(px, py, K * 2.6 * BIG, K * 1.15 * BIG, 0, 0, 7); x.fill();
         // 会場の画面では、殴っている機体の足元を、その機体の色で塗る。だれが殴ったかが、混戦でも分かるように
