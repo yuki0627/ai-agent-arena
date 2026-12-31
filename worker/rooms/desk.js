@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { passOf } from "./index.js";
 
 // PUBLIC: だれでも使える分の合計。SOURCE: そのうち、1つの接続元が使える分（10か所以上が使い切らないと、全体は止まらない）。
-// HALL: 会場用の合言葉がある人の分。3つのゲームで分け合う合計。たとえば1日に、AGENT CYPHER の大会15回（3,300ずつ）とライアーズダイス60試合（350ずつ）と机上作戦38試合（人どうしで375ずつ）で84,750。
+// HALL: 会場用の合言葉がある人の分。3つのゲームで分け合う合計。たとえば1日に、AGENT CYPHER の大会15回（3,300ずつ）とライアーズダイス60試合（350ずつ）と机上作戦35試合（人どうしで405ずつ）で84,675。
 // TOTAL: 全部の合計。PUBLIC は、合言葉を登録している間は HALL を丸ごと空け、消した後も HALL の使った分を除いた残りまで。
 // HALL の方は TOTAL で止めない（見積もりは多めなので、会場の試合を先に止めない）。だから、合言葉は使う日の前日までに登録する
 export const LIMITS = { ROOM_PUBLIC_LIMIT: 50_000, ROOM_SOURCE_LIMIT: 5_000, ROOM_HALL_LIMIT: 85_000 };
