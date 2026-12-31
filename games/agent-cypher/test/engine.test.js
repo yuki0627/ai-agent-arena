@@ -65,8 +65,8 @@ t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だ
   }
   a.ok(fired > 30, `${fired}`);
   // 反対の意味や相手の大技は、読まずに知らせる。「大技を撃て」は行動
-  for (const x of ["一騎打ちになるまで逃げる", "最終対決になる前は離れる", "大技が使えないうちは撃つ", "大技が使えるまで待つ", "相手の大技がたまったら逃げる", "大技がなければ離れる"]) { const r = readWords(x); a.equal(r.rules.length, 0, x); a.ok(r.missed.length, x); }
-  for (const [x, kind, act] of [["一騎打ちになったら大技を撃て", "duel", "shoot"], ["大技が使えるならよける", "super_ready", "dash_side"], ["大技がたまったら近づきながら撃つ", "super_ready", "shoot"], ["大技を撃て", "always", "shoot"], ["大技がたまっている時は格闘する", "super_ready", "melee"]]) { const [r] = readWords(x).rules; a.deepEqual([r?.when[0].kind, r?.do], [kind, act], x); }
+  for (const x of ["一騎打ちになるまで逃げる", "最終対決になる前は離れる", "大技が使えないうちは撃つ", "大技が使えるまで待つ", "相手の大技がたまったら逃げる", "大技がなければ離れる", "相手に大技がたまったら逃げる", "相手が先に大技を使えるなら逃げる", "一騎打ちになるまえは逃げる", "大技が使える前、逃げる", "一騎打ちじゃない時は撃つ", "一騎打ち以外は撃つ", "大技を撃つ前に離れる", "大技を撃ったら離れる"]) { const r = readWords(x); a.equal(r.rules.length, 0, x); a.ok(r.missed.length, x); }
+  for (const [x, kind, act] of [["一騎打ちになったら大技を撃て", "duel", "shoot"], ["大技が使えるならよける", "super_ready", "dash_side"], ["大技がたまったら近づきながら撃つ", "super_ready", "shoot"], ["大技を撃て", "always", "shoot"], ["大技がたまっている時は格闘する", "super_ready", "melee"], ["大技を撃てるようになってから近づく", "super_ready", "approach"], ["一騎打ちになったら目の前の敵を殴る", "duel", "melee"], ["一騎打ちになったら最後まで撃つ", "duel", "shoot"], ["大技が使えるなら敵の近くまで近づく", "super_ready", "approach"], ["一騎打ちなら敵が見えなければ探す", "duel", "search"]]) { const [r] = readWords(x).rules; a.deepEqual([r?.when[0].kind, r?.do], [kind, act], x); }
   // ためている間は「大技が使えるなら」は働かない。「近づく」は、近づき終わったら次の行へ進む
   let ready = 0, near = 0; for (let i = 0; i < 80; i++) {
     const r = simulate([{ ...practiceBot(0), rules: readWords("大技が使えるならダッシュで離れる。").rules.concat(practiceBot(0).rules) }, ...[1, 2, 3].map(practiceBot)], i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity;
@@ -74,6 +74,12 @@ t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だ
     const n = simulate([{ ...practiceBot(0), rules: readWords("敵が見えたら近づく。敵が近ければ格闘する。").rules }, ...[1, 2, 3].map(practiceBot)], i); near += n.events.some((e) => e.type === "hit" && e.by === 0 && e.kind === "melee");
   }
   a.ok(ready > 10 && near > 40, `${ready} ${near}`);
+  // 使えるようになった瞬間から、「大技が使えるなら」の行が選ばれる。下の「見えたら撃つ」が、先に大技を使わない
+  let picked = 0, early = 0; for (let i = 0; i < 200; i++) {
+    const r = simulate([{ ...practiceBot(0), rules: readWords("大技が使えるなら格闘する。敵が近ければ格闘する。敵が見えたら撃つ。それ以外は敵を探す。").rules }, ...[1, 2, 3].map(practiceBot)], i);
+    for (const e of r.events) { if (e.type === "shot" && e.shot.kind === "super" && e.shot.by === 0) early++; if (e.type === "swing" && e.big && e.by === 0) { a.equal(e.row, 0); picked++; } }
+  }
+  a.ok(picked > 10 && early === 0, `${picked} ${early}`);
   for (let i = 0; i < 400; i++) { const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 3600 + i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; a.ok(r.events.every((e) => e.type !== "overheat" || e.t < duo), `種${3600 + i}`); }
 });
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {

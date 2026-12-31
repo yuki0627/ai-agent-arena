@@ -305,7 +305,8 @@ function run(fighters, seed, gift, arena) {
   let nextId = 1, lastAt = Infinity, boost = 1; // lastAt は一騎打ちが始まる刻み、boost はその後の威力の倍率
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
   const alive = () => s.bots.filter((b) => b.outAt === null);
-  const charge = (b) => { b.heat = 0; b.charged = true; b.superAt = s.tick + sec(T.super.ready); add("charge", { by: b.i }); }; // 大技をためる。superAt までは、射撃でも格闘でも出せない
+  const readyAt = (t) => { const at = t + sec(T.super.ready); return at % 2 ? at : at + 1; }; // 使えるようになるのは、行動を選ぶ刻み（奇数）。そうしないと、「大技が使えるなら」の行を選ぶ前に、ほかの行の射撃が大技を使ってしまう
+  const charge = (b) => { b.heat = 0; b.charged = true; b.superAt = readyAt(s.tick); add("charge", { by: b.i }); }; // 大技をためる。superAt までは、射撃でも格闘でも出せない
   const snap = () => frames.push(s.bots.map((b) => (b.outAt !== null && b.outAt < s.tick ? 0 : [
     Math.round(b.x * 50), Math.round(b.y * 50), Math.round(b.fx * 9), Math.round(b.fy * 9), Math.ceil(b.hp / 100), Math.round(b.heat), Math.round((b.energy / b.d.energy) * 100),
     b.row, ACT.indexOf(b.act), (b.dodge ? 1 : 0) + (b.jam > 0 ? 2 : 0) + (b.swing > 0 ? 4 : 0) + (b.charged ? 8 : 0), b.ammo])));
@@ -445,7 +446,7 @@ function run(fighters, seed, gift, arena) {
     // 8. 一騎打ち（決勝では最終対決）。最後の撃破を見せる間を置いてから始める。円が縮む前に2機になっていたら、縮み始めるまで待つ
     if (left === 2 && lastAt === Infinity) { lastAt = Math.max(now + TICK, s.rule.ZONE_START * TICK + TICK); lastAt += lastAt % 2; } // 様子を残すのは偶数の刻みだけ。そこに合わせ、時間を止めている間に、回復した後の数字が見えるようにする
     if (now === lastAt && left === 2) {
-      boost = RULE.LAST_ATTACK; s.duel = true; for (const b of alive()) Object.assign(b, { heat: 0, jam: 0, charged: b.kills > 0, superAt: now + sec(T.super.ready) }, arena && { hp: Math.min(RULE.HP * 100, b.hp + RULE.LAST_HEAL * 100), energy: b.d.energy, ammo: Math.max(1, b.ammo) });
+      boost = RULE.LAST_ATTACK; s.duel = true; for (const b of alive()) Object.assign(b, { heat: 0, jam: 0, charged: b.kills > 0, superAt: readyAt(now) }, arena && { hp: Math.min(RULE.HP * 100, b.hp + RULE.LAST_HEAL * 100), energy: b.d.energy, ammo: Math.max(1, b.ammo) });
       add(arena ? "last" : "duo", { bots: alive().map((b) => b.i) });
     }
     if (now % 2 === 0 || left <= 1) snap();

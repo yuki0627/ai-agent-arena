@@ -14,7 +14,7 @@ const BY = { ai: "AIが読み取った行動", preset: "見本の作戦の行動
 
 // last は、前の戦いで使った { rules, ticks }。同じ行には、使われた時間の割合を添える
 export function rulesView(d, last = null) {
-  const end = d.rules.findIndex(isAlways), above = shadowed(d.rules); // 「いつでも」より下の行と、上の行がいつも先に当てはまる行は、順番が回ってこない
+  const end = d.rules.findIndex((r) => isAlways(r) && r.do !== "approach"), above = shadowed(d.rules); // 「いつでも」より下の行と、上の行がいつも先に当てはまる行は、順番が回ってこない
   const same = last && JSON.stringify(last.rules) === JSON.stringify(d.rules), total = same && (last.ticks.reduce((a, b) => a + b, 0) || 1);
   return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "AIを使わず、決まった言葉から作った行動" : BY[d.by] ?? BY.preset),
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
