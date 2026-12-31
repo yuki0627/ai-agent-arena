@@ -140,6 +140,12 @@ t("スマホ: 名前を入れてから入る。答えは押した時にすぐ選
   mock.timers.tick(5000); a.equal(root.querySelector(".options"), null); a.match(root.textContent, /「ウソ」で締め切り/);
   ws.give({ ...mine({ state: "shown", answer: "lie", pick: "lie", counts: { lie: 3, true: 1 }, total: 4 }), me: { ...ME, score: 2, streak: 2 } }); a.match(root.textContent, /当たり！.*2連続/); a.equal(root.querySelector(".crowd-tag").dataset.state, "right"); a.match(root.querySelector(".score").textContent, /2点/);
 }));
+t("スマホ: サーバーが断った時の番号ごとに理由を出し、つなぎ直さない。ただ切れた時は、つなぎ直す", () => withPage(({ window, sockets, crowdPhone }) => {
+  for (const [code, text] of [[CLOSED.key, /この席には入れません/], [CLOSED.gone, /観客席は閉まりました/], [CLOSED.full, /満席です/], [1006, null]]) {
+    const root = window.document.createElement("main"), page = crowdPhone({ root, game: "liars-dice", room: ROOM, key: key(1) }), before = sockets.length, ws = sockets.at(-1); ws.readyState = 3; ws.onclose({ code }); mock.timers.tick(20000);
+    if (text) a.match(root.textContent, text); a.equal(sockets.length, before + (text ? 0 : 1), `${code}`); page.close();
+  }
+}));
 t("スマホ: 声援は、1回目をすぐ送り、続きは2秒ぶんをまとめる", () => withPage(({ window, sockets, crowdPhone }) => {
   const root = window.document.createElement("main"); crowdPhone({ root, game: "liars-dice", room: ROOM, key: key(1) }); const [ws] = sockets; ws.give({ ...BASE, cheer: { id: "go", title: "応援", options: YESNO, words: ["いけー！", "まもれ！"], of: null }, me: ME });
   a.equal(root.querySelector(".words"), null); root.querySelectorAll(".targets button")[1].click(); const tap = (i) => root.querySelectorAll(".words button")[i].click(); tap(0); a.deepEqual(ws.sent, [{ type: "cheer", id: "go", option: "true", hits: { 0: 1 } }]);

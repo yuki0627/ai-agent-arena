@@ -53,8 +53,9 @@ export function createSfx({ base, audience = false, synth = {} }) {
   // 一覧や mp3 を読み込めなくても、合成音か無音になるだけで、ゲームは止めない
   let known = null, asking = false, again = false, stops = 0;
   const get = () => fetch(`${base}sounds.json`).then((r) => (r.ok ? r.json() : {})).then((x) => { list = x; }).catch(() => {}), none = () => !Object.keys(list).length;
-  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に1回だけ取り直す
-  function ask() { if (!none()) return; if (asking) { again = true; return; } asking = true; known = get().then(() => (again && none() ? get() : null)).finally(() => { asking = again = false; }); }
+  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に取り直す。頼まれていなければ、くり返さない
+  async function fetchList() { do { again = false; await get(); } while (again && none()); asking = false; }
+  function ask() { if (!none()) return; if (asking) { again = true; return; } asking = true; known = fetchList(); }
   ask();
   // 前に読み込めなかった一覧と mp3 だけを、取り直す
   function reload() { ask(); if (loading) loading = loading.then(() => { loading = null; return load(); }); }

@@ -21,8 +21,9 @@ export function createBgm({ audience = false, track = null } = {}) {
   // 一覧や曲を読み込めなくても、BGM が鳴らないだけで、ゲームは止めない
   let known = null, asking = false, again = false, paused = false;
   const get = () => fetch("/bgm/tracks.json").then((r) => (r.ok ? r.json() : [])).then((x) => { list = x; fill(); }).catch(() => {});
-  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に1回だけ取り直す
-  function ask() { if (list.length) return; if (asking) { again = true; return; } asking = true; known = get().then(() => (again && !list.length ? get() : null)).finally(() => { asking = again = false; }); }
+  // 読み込んでいる途中でもう一度頼まれたら、失敗した時に取り直す。頼まれていなければ、くり返さない
+  async function fetchList() { do { again = false; await get(); } while (again && !list.length); asking = false; }
+  function ask() { if (list.length) return; if (asking) { again = true; return; } asking = true; known = fetchList(); }
   ask();
 
   // ブラウザは、画面が一度押されるまで音を出させない
