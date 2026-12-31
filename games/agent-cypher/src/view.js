@@ -19,7 +19,7 @@ const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot:
 function bestLine(r, m, id) {
   const p = r.players.find((x) => x.id === id), i = m.players.indexOf(id), dealt = m.dealt?.[i]; if (!p || p.bot || !p.live || !dealt) return null;
   const sum = m.stats[i].damage, n = dealt.indexOf(Math.max(...dealt)), text = m.rules[i][n]?.source?.trim().replace(/[。、]+$/u, "");
-  return dealt[n] > 0 && text ? { text, share: Math.round((dealt[n] / sum) * 100) } : null;
+  return dealt[n] >= sum * 0.2 && text ? { text, share: Math.round((dealt[n] / sum) * 100) } : null; // 2割に届かない行は「効いた」とは言えない
 }
 const neat = (t) => t.map(({ id, points, kills, damage, last, each, place, drawn }) => ({ id, points, kills, damage: Math.round(damage / 100), last, each, place, drawn }));
 

@@ -234,8 +234,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   }
 
   const eased = { ms: -1e9, up: [], y: undefined };
+  // 何機が固まっているか。2機までは0、4機で1。前後1.5秒をならし、大きさが急に変わらないようにする
+  const pack = (u) => { const live = roster.map((_, i) => read.bot(i, clamp(u, 0, rec.ticks))).filter((b) => !b.dead); return clamp((Math.max(0, ...live.map((a) => live.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 10).length)) - 2) / 2, 0, 1); };
+  const packed = (t) => { let sum = 0; for (let d = -30; d <= 30; d += 6) sum += pack(t + d); return sum / 11; };
   function draw(t, ms) {
-    const cam = camera(t); if (stage) BIG = lerp(1.25, 1.1, zoomed); // 寄った場面で大きいままだと、強い点滅になる（README の「点滅」）
+    const cam = camera(t); if (stage) { const p = packed(t); cam.k *= 1 - 0.12 * p; BIG = lerp(1.25, 1.1, zoomed) * (1 - 0.16 * p); } // 寄った場面や、3機以上が固まった場面で大きいままだと、強い点滅になる（README の「点滅」）
     const w =Math.max(54, cam.k * 6), fs = Math.max(11, cam.k * 1.02);
     x.font = `700 ${fs}px "Zen Kaku Gothic New", sans-serif`;
     const wides = roster.map((_, i) => Math.max(w + 4, x.measureText(label(i)).width + fs * 1.6)), up = lifts(t, cam.k, wides, fs * 1.4 + Math.max(6, cam.k * 0.5) + 6), level = cam.y;
