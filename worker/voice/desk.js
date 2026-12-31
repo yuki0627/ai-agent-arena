@@ -11,7 +11,7 @@ const FAILS = 3; // ほかの失敗も、これだけ続いたら休む。障害
 const QUEUE_MS = 1500; // 同時に作れる数がいっぱいの時や、その声の準備が終わらない時に、待つ長さ
 const READY_MS = 6 * 3_600_000; // 声を一度使ってから、準備ができているとみなす長さ
 const WARM_TEXT = "はい。"; // 声の準備のために読ませる、いちばん短い文
-export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 10000, VOICE_DAILY_LIMIT: 40000, VOICE_CONCURRENCY: 3 };
+export const LIMITS = { VOICE_LINE_LIMIT: 120, VOICE_ROOM_LIMIT: 10000, VOICE_DAILY_LIMIT: 40000, VOICE_TYPED_LIMIT: 4000, VOICE_CONCURRENCY: 3 };
 
 const limitOf = (env, name) => { const n = Number.parseInt(env[name], 10); return Number.isInteger(n) && n >= 0 ? n : LIMITS[name]; };
 const today = () => new Date().toISOString().slice(0, 10); // 世界標準時。日本時間の朝9時に変わる
@@ -47,7 +47,7 @@ export class VoiceDesk extends DurableObject {
   }
 
   // 返り値は { audio } か { error }。どんな失敗でも例外にせず、ゲームを止めない
-  async speak({ room, voice, text, tone }) {
+  async speak({ room, voice, text, tone, typed }) {
     const voiceId = this.idOf(voice);
     if (!voiceId) return { error: "unknown_voice" };
     const line = clean(text);
@@ -59,7 +59,7 @@ export class VoiceDesk extends DurableObject {
     const audio = this.find(key);
     if (audio) return { audio };
     if (!this.jobs.has(key)) {
-      const job = this.make(key, order, room, chars, voiceId).finally(() => this.jobs.delete(key));
+      const job = this.make(key, order, room, chars, voiceId, typed).finally(() => this.jobs.delete(key));
       this.jobs.set(key, job);
       this.ctx.waitUntil(job); // 頼んだ画面が待ちきれずに離れても、作り終えて次に使う
     }
@@ -96,7 +96,7 @@ export class VoiceDesk extends DurableObject {
     return () => { this.opening.delete(voiceId); open(); };
   }
 
-  async make(key, order, room, chars, voiceId) {
+  async make(key, order, room, chars, voiceId, typed) {
     let release = () => {};
     try {
       if (!this.env.ELEVENLABS_API_KEY) throw new VoiceError("off");
@@ -104,7 +104,7 @@ export class VoiceDesk extends DurableObject {
       await this.enter();
       try {
         if (Date.now() < this.restUntil) throw new VoiceError("resting");
-        this.spend(room, chars);
+        this.spend(room, chars, typed);
         const audio = await this.call(order);
         this.keep(key, audio);
         this.ctx.storage.sql.exec("INSERT OR REPLACE INTO ready (voice, at) VALUES (?, ?)", this.slot(voiceId), Date.now());
@@ -146,11 +146,13 @@ export class VoiceDesk extends DurableObject {
 
   /* ---------- 文字数 ---------- */
   // 作る前に数える。途中で落ちても数え漏れない。失敗しても戻さない（費用の安全弁なので、多めに数える側に倒す）
-  spend(room, chars) {
+  // 人が書いた文は、全部の部屋の合計を "typed" の名前でも数える。ほかの文の分まで使い切られないようにする
+  spend(room, chars, typed) {
     const sql = this.ctx.storage.sql, day = today(), used = (name) => sql.exec("SELECT chars FROM usage WHERE day = ? AND room = ?", day, name).toArray()[0]?.chars ?? 0;
     if (used("") + chars > limitOf(this.env, "VOICE_DAILY_LIMIT")) throw new VoiceError("daily_limit");
     if (used(room) + chars > limitOf(this.env, "VOICE_ROOM_LIMIT")) throw new VoiceError("room_limit");
-    for (const name of ["", room]) sql.exec("INSERT INTO usage (day, room, chars) VALUES (?, ?, ?) ON CONFLICT (day, room) DO UPDATE SET chars = chars + excluded.chars", day, name, chars);
+    if (typed && used("typed") + chars > limitOf(this.env, "VOICE_TYPED_LIMIT")) throw new VoiceError("typed_limit");
+    for (const name of ["", room, ...(typed ? ["typed"] : [])]) sql.exec("INSERT INTO usage (day, room, chars) VALUES (?, ?, ?) ON CONFLICT (day, room) DO UPDATE SET chars = chars + excluded.chars", day, name, chars);
   }
 
   /* ---------- 使い回し ---------- */

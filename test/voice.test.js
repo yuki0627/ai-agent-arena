@@ -59,6 +59,10 @@ t("上限: 1文・部屋ごと・1日の合計を超える分は呼ばない。�
   a.ok((await b.say("あいうえお")).audio, "作ってあるものは、上限の後も使える"); a.equal(calls.length, 3);
   mock.timers.setTime(Date.UTC(2027, 0, 10, 3)); a.ok((await b.say("たちつてと")).audio);
 });
+t("上限: 人が書いた文は別の小さい上限で止まり、ほかの文はその後も読める", async () => {
+  quiet(); const calls = eleven(), b = makeDesk({ VOICE_TYPED_LIMIT: "5" }), typed = (text, room) => b.desk.speak({ room, voice: "blue", text, typed: true }); a.ok((await typed("あいう", "g:1")).audio); a.equal((await typed("かきく", "g:2")).error, "typed_limit"); a.ok((await typed("かき", "g:3")).audio); a.ok((await b.say("さしすせそ")).audio); a.equal(calls.length, 3);
+  a.equal(b.db.prepare("SELECT chars FROM usage WHERE room = ''").get().chars, 10);
+});
 t("上限: 壊れた値は既定に戻り、0 なら1文字も作らない", async () => {
   quiet(); const calls = eleven(); a.ok((await makeDesk({ VOICE_DAILY_LIMIT: "たくさん" }).say("あ")).audio); a.equal((await makeDesk({ VOICE_DAILY_LIMIT: "0" }).say("あ")).error, "daily_limit"); a.equal(calls.length, 1);
 });
