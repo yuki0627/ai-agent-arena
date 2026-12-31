@@ -8,7 +8,7 @@ import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
 import { giftOf } from "./shows.js";
-import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, comeback, fallenMs, fightMs, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
+import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
 const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
@@ -16,8 +16,10 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n)), lerp = (a, b, k) => a + 
 
 /* ---------- 絵の用意 ---------- */
 // 絵の番号。0 立ち、1 走り、2 攻撃（紹介や表彰で使う）、3 残骸、4 溜め、5 攻撃を伸ばしきった所、6 よろけ、7 走りの2枚目、8 倒れ込み
-//   格闘の間の絵。9 踏み込み、10 振り抜き、11 腕を戻す、12 当たった瞬間、13 吹き飛び、14 立て直し。読めなかった時は STAND_IN の絵で代える
-const POSE = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], STAND_IN = { 9: 4, 10: 5, 11: 0, 12: 6, 13: 6, 14: 0 };
+//   格闘の間の絵。9 踏み込み、10 振り抜き、11 腕を戻す、12 当たった瞬間、13 吹き飛び、14 立て直し、15 大きく引く、16 背中から落ちて滑る、17 落ちる途中（ゴリラには無い）。読めなかった時は STAND_IN の絵で代える
+const POSE = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], STAND_IN = { 9: 4, 10: 5, 11: 0, 12: 6, 13: 6, 14: 0, 15: 4, 16: 6, 17: 13 };
+const posesOf = (type) => (type === "gorilla" ? POSE.slice(0, -1) : POSE);
+const FLY = 6.5, SLIDE = 10, DOWN = 14; // 弾き飛ばされた時の、落ちるまで・滑り終わるまで・起き上がるまで
 const WIND = 8, BACK = 9; // 殴る動きを、当たる何刻み前から始め、何刻み後まで見せるか（1刻みは0.05秒）。見せ方だけで、当たる時刻は変えない
 const images = new Map();
 // 1回の失敗で、その機体がずっと見えなくならないよう、間をあけて5回まで読み直す
@@ -34,7 +36,7 @@ async function sprite(type, pose, color) {
     const img = await load(`${type}-${pose}`); if (!img) { tinted.delete(key); return null; }
     const c = document.createElement("canvas"); c.width = c.height = img.width;
     const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, to = rgb(color), white = document.createElement("canvas"); white.width = white.height = c.width;
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, to = rgb(color);
     if (color !== COLORS[0]) for (let i = 0; i < p.length; i += 4) {
       const r = p[i], g = p[i + 1], b = p[i + 2]; if (!p[i + 3] || r < 40) continue;
       const sat = (r - Math.min(g, b)) / r; if (sat < 0.45 || g > r * 0.62) continue;
@@ -42,9 +44,9 @@ async function sprite(type, pose, color) {
       for (let j = 0; j < 3; j++) p[i + j] = clamp(to[j] * k * (1 - w) + 255 * k * w, 0, 255);
     }
     x.putImageData(d, 0, 0);
-    const dark = document.createElement("canvas"); dark.width = dark.height = c.width;
-    for (const [to2, fill] of [[white, "#fff"], [dark, "#0c0c10"]]) { const y = to2.getContext("2d"); y.drawImage(c, 0, 0); y.globalCompositeOperation = "source-in"; y.fillStyle = fill; y.fillRect(0, 0, c.width, c.width); }
-    return { c, white, dark };
+    // 光った時の白と、縁取りの黒の影絵は、使う時に初めて作る。17枚ぶんを先に全部作ると、スマホのメモリを使いすぎる
+    const flat = (fill) => { const o = document.createElement("canvas"), y = o.getContext("2d"); o.width = o.height = c.width; y.drawImage(c, 0, 0); y.globalCompositeOperation = "source-in"; y.fillStyle = fill; y.fillRect(0, 0, c.width, c.width); return o; };
+    let white, dark; return { c, get white() { return (white ??= flat("#fff")); }, get dark() { return (dark ??= flat("#0c0c10")); } };
   })();
   tinted.set(key, work); return work;
 }
@@ -55,8 +57,15 @@ export function robot(type, color = COLORS[0], pose = 0) {
   portrait(type, color, pose).then((p) => p && c.getContext("2d").drawImage(p, 0, 0)); return c;
 }
 
-// 戦いの前に、床と4機の絵を読んでおく
-export const prepare = (roster) => Promise.all([load("floor"), ...roster.flatMap((r, i) => POSE.map((p) => sprite(r.type, p, COLORS[i])))]);
+// 決勝の3戦は、1戦ごとに競技場の絵と色を変える。art は真上から見た競技場の絵で、disc は、丸い床の直径が絵の幅のどれだけか
+//   line は床の線と文字、out は円の外、zone は円の縁、top・face・band は壁の上の面・手前の面・縞
+const LOOKS = {
+  cross: { art: "arena-gold", disc: 0.878, line: "255,196,60", out: "rgba(58,14,10,.34)", zone: "#ff5a2c", top: "#8b8680", face: "#47464c", band: "#b8901a" },
+  duel: { art: "arena-ice", disc: 0.812, line: "120,214,255", out: "rgba(58,8,34,.34)", zone: "#ff5a8c", top: "#7d93a6", face: "#33424f", band: "#2f8fb8" },
+  core: { art: "arena-lava", disc: 0.85, line: "255,140,70", out: "rgba(52,6,6,.3)", zone: "#ffd23c", top: "#75686a", face: "#3b2f33", band: "#b33a1c" },
+}, PLAIN = { ...LOOKS.cross, art: null, out: "rgba(70,12,16,.6)" };
+// 戦いの前に、床と4機の絵を読んでおく。arena は決勝の戦場の名前
+export const prepare = (roster, arena) => Promise.all([load(LOOKS[arena]?.art ?? "floor"), ...roster.flatMap((r, i) => posesOf(r.type).map((p) => sprite(r.type, p, COLORS[i])))]);
 
 /* ---------- 記録の読み出し ---------- */
 function reader(rec) {
@@ -75,7 +84,7 @@ function reader(rec) {
 
 /* ---------- 画面 ---------- */
 const LESSON = 3.5 * TICK; // 熱と電力の説明を出しておく時間
-const STILL = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 }; // 動きを減らす設定の時
+const STILL = { x: 0, up: 0, turn: 0, wide: 1, tall: 1, bend: 0 }; // 動きを減らす設定の時
 // 決め手になった場面だけを、短く見せ直す。blow は story.js の lastBlow。最後の0.5秒はゆっくり
 export function createReplay({ rec, roster, me, blow }) {
   const from = Math.max(0, blow.t - 56), slow = blow.t - 10, to = blow.t + 18; let start = performance.now(); // 倒れ切るまで流す
@@ -94,8 +103,9 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit })), lit = brightHits(rec);
   const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
   const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = 0, cue = 0, view = { x: 0, k: 1 }, ended = false;
-  roster.forEach((r, i) => POSE.forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; wake(); })));
-  load("floor").then((f) => { floor = f; wake(); });
+  roster.forEach((r, i) => posesOf(r.type).forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; wake(); })));
+  const duel = lastDuel(rec), look = final || duel || rec.arena ? LOOKS[rec.arena ?? "cross"] ?? PLAIN : PLAIN; let ground = null; // ground は決勝の競技場の絵。読めない時は、いつもの床で描く
+  load("floor").then((f) => { floor = f; wake(); }); if (look.art) load(look.art).then((f) => { ground = f; wake(); });
 
   const track = soundTrack(rec, roster), label = (i) => (i === me ? "あなた" : roster[i].name), myEnd = focus ? null : outs.find((e) => e.who === me); // 色は毎回変わるので、自分の機体は「あなた」と出す
 
@@ -112,8 +122,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   const clock = h("div", { class: "clock" }), zoneNote = h("div", { class: "zonenote" }), feed = h("ol", { class: "feed" }), cut = h("div", { class: "cut", "aria-live": "polite" });
   const intro = h("div", { class: "intro" }, title && h("p", { class: "introtitle" }, title), h("div", { class: "lineup" }, roster.map((r, i) => h("div", { class: "entry", vars: { c: COLORS[i], n: i } }, robot(r.type, COLORS[i]), h("b", {}, r.name), h("small", {}, typeName(r.type))))), h("div", { class: "count" }));
   const phrase = h("div", { class: "phrase", "aria-live": "polite" }), again = h("div", { class: "again" }, h("span", { class: "tag" }, "決まり手をもう一度"), h("div", { class: "move" }, h("small", {}, "決まり手"), h("strong", {}, finishName(rec) ?? ""), h("q", {})));
-  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, intro, finish),
+  // 決勝の最終対決の始まり。時間が止まっている間、残った2機を左右から向かい合わせて見せる
+  const versus = h("div", { class: "versus", "aria-live": "polite" }), faceoff = duel && [h("i", { class: "shade" }), duel.bots.map((i, k) => h("div", { class: `half ${k ? "right" : "left"}`, vars: { c: COLORS[i] } }, h("b", {}, label(i)), robot(roster[i].type, COLORS[i], 2), h("small", {}, i === duel.who && duel.amount ? `HP +${duel.amount} 回復` : ""))), h("div", { class: "call" }, h("strong", {}, "最終対決"), h("span", {}, `HPの差は半分に。攻撃は${RULE.LAST_ATTACK}倍！`))];
+  const finish = h("div", { class: "finish" }), root = h("div", { class: `arena ${stage ? "stage" : "hand"}` }, h("div", { class: "view" }, cv, h("div", { class: "top" }, clock, zoneNote, gift && !stage && h("div", { class: "gift" }, `${gift.icon} ${gift.name}`)), feed, cut, phrase, again, versus, intro, finish),
     stage ? [h("div", { class: "side left" }, cards[0].root, cards[1].root), h("div", { class: "side right" }, cards[2].root, cards[3].root)] : h("div", { class: "units" }, cards.map((c) => c.root)));
+  if (look.art) { root.dataset.look = look.art; root.style.setProperty("--look", `url("${art(look.art)}")`); }
   // 熱と電力の説明。その戦いで初めて過熱した時と、それと重ならない最初のダッシュの時に、1回ずつ出す。過熱は1戦に10回ほど起きるので、毎回は出さない
   //   開始から3秒の間は、始まりの合図と重なるので出さない。その時に出せるダッシュが無ければ、もう終わったダッシュのことを、空いた時に「ダッシュした」と出す
   const hot1 = focus ? null : jams[0], free = (e) => !hot1 || Math.abs(e.t - hot1.t) >= LESSON + 30, now1 = focus ? null : dashes.find((e) => e.t >= 60 && free(e));
@@ -172,35 +185,50 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   }
 
   // 体の重さ。殴る前に溜め、振り抜いて戻る。殴られたら後ろへ弾かれ、撃ったら反動で下がり、倒れる時は跳ねて落ちる
+  // 足は地面に着けたまま、上半身だけを前後にしならせて描く。絵を横に細く分け、上へ行くほど大きくずらす。間の絵の間も、動きが止まらない
+  function limber(c, S, bend) {
+    const top = -S * 0.965; if (Math.abs(bend) < S * 0.004) return x.drawImage(c, -S / 2, top, S, S);
+    const n = Math.min(28, Math.ceil(Math.abs(bend) / 1.2) + 6), h = c.height / n, H2 = S / n;
+    for (let k = 0; k < n; k++) { const f = clamp(1 - (k + 0.5) / n - 0.06, 0, 1) / 0.7; x.drawImage(c, 0, k * h, c.width, Math.min(h + 1, c.height - k * h), -S / 2 + bend * f ** 1.5, top + k * H2, S, Math.min(H2 + S / c.height, S - k * H2)); }
+  }
   // いまの姿勢の絵。t は、手応えの分だけずらした時刻（held）。swing は motion にも渡す
   function posture(i, b, t) {
     if (b.dead) return { swing: null, body: null };
     const done = swings.findLast((e) => e.by === i && t >= e.t && t < e.t + BACK), coming = swings.find((e) => e.by === i && t < e.t && t >= e.t - WIND), took = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 14);
     const blow = took && hits.find((q) => q.to === i && q.t === took.t && q.blow), since = took ? t - took.t : 99, hurt = blow ? since < 14 : since < 10;
     // 殴る直前は、殴られても腕を止めない。それ以外は、後から起きた方の姿勢にする
-    if (coming && (coming.t - t < 4 || (!hurt && !done))) { const d = t - coming.t; return { swing: coming, body: d < -WIND + 1.5 ? 11 : d < -1.5 ? 4 : 9 }; }
-    if (hurt && !(done && done.t > took.t)) return { swing: null, body: blow ? (since < 9 ? 13 : 14) : since < 2 ? 12 : since < 6 ? 6 : 14 };
+    if (coming && (coming.t - t < 4 || (!hurt && !done))) { const d = t - coming.t; return { swing: coming, body: d < -5 ? 4 : d < -1.5 ? 15 : 9 }; }
+    if (hurt && !(done && done.t > took.t)) return { swing: null, body: blow ? (since < 1 ? 12 : since < FLY * 0.6 ? 13 : since < FLY ? 17 : since < SLIDE ? 16 : 14) : since < 2 ? 12 : since < 6 ? 6 : 14 };
     if (done) { const d = t - done.t; return { swing: done, body: d < 2 ? 5 : d < 4.5 ? 10 : 11 }; }
     return { swing: null, body: null };
   }
   function motion(i, b, t, swing, falling, state) {
-    const m = { x: 0, up: 0, turn: 0, wide: 1, tall: 1 };
+    const m = { ...STILL };
     if (falling < 12) { const f = falling / 12; m.up = Math.abs(Math.sin(f * Math.PI * 2)) * 1.7 * (1 - f); m.turn = -b.dir * 0.5 * Math.max(0, 1 - f * 1.6); }
     if (b.dead) return m;
     if (swing) {
       // 引く → 踏み込む → 伸ばしきって止まる → 振り抜いて戻る。引く時はゆっくり、踏み込みは一気に
-      const d = t - swing.t, soft = (f) => f * f * (3 - 2 * f), set = (x, turn, wide, tall) => { m.x = b.dir * x; m.turn = b.dir * turn; m.wide = wide; m.tall = tall; };
-      if (d < -1.5) { const f = soft(clamp((d + WIND) / (WIND - 2.5), 0, 1)); set(-1.1 * f, -0.13 * f, 1 + 0.06 * f, 1 - 0.08 * f); }
-      else if (d < 0) { const f = (d + 1.5) / 1.5; set(lerp(-1.1, 1.5, f), lerp(-0.13, 0.1, f), 1.06, lerp(0.92, 0.98, f)); }
-      else if (d < 2) set(lerp(1.5, 2.1, d / 2), 0.12, 1.08, 0.96);
-      else { const f = soft(clamp((d - 2) / (BACK - 2), 0, 1)); set(2.1 * (1 - f), 0.12 * (1 - f), 1 + 0.08 * (1 - f), 1 - 0.04 * (1 - f)); }
+      const d = t - swing.t, soft = (f) => f * f * (3 - 2 * f), set = (x, bend, wide, tall) => { m.x = b.dir * x; m.bend = bend; m.wide = wide; m.tall = tall; };
+      if (d < -1.5) { const f = soft(clamp((d + WIND) / (WIND - 1.5), 0, 1)); set(-0.8 * f, -1.5 * f, 1 + 0.04 * f, 1 - 0.07 * f); }
+      else if (d < 0) { const f = (d + 1.5) / 1.5; set(lerp(-0.8, 1.6, f), lerp(-1.5, 1.2, f), 1.05, lerp(0.93, 0.98, f)); }
+      else if (d < 2) set(lerp(1.6, 2, d / 2), lerp(1.2, 1.7, d / 2), 1.07, 0.96);
+      else { const f = clamp((d - 2) / (BACK - 2), 0, 1), g = 1 - soft(f); set(2 * g, 1.7 * g - 0.5 * Math.sin(f * Math.PI), 1 + 0.07 * g, 1 - 0.04 * g); }
     } else if (b.speed < 1.6 && !b.jam) {
-      // 打ち合いの間合いでは、前後に細かく踏んで構える。離れている時は、ゆっくり息をする
-      const near = state.some((o, j) => j !== i && !o.dead && Math.hypot(o.x - b.x, o.y - b.y) < 6), beat = t * (near ? 0.34 : 0.13) + i * 1.9, k = near ? 1 : 0.55;
-      m.x = near ? b.dir * 0.42 * Math.sin(beat) : 0; m.up = near ? Math.max(0, Math.cos(beat)) * 0.22 : 0; m.tall = 1 + 0.022 * k * Math.sin(beat * 2); m.wide = 1 - 0.016 * k * Math.sin(beat * 2);
+      // 打ち合いの間合いでは、上半身を前後に揺らして構える。離れている時は、ゆっくり息をする
+      const near = state.some((o, j) => j !== i && !o.dead && Math.hypot(o.x - b.x, o.y - b.y) < 6), beat = t * (near ? 0.3 : 0.13) + i * 1.9, k = near ? 1 : 0.5;
+      m.bend = (near ? 0.55 : 0.12) * Math.sin(beat); m.tall = 1 + 0.02 * k * Math.sin(beat * 2); m.wide = 1 - 0.014 * k * Math.sin(beat * 2);
     }
-    const last = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + 9), e = last && (hits.find((q) => q.to === i && q.t === last.t && q.blow) ?? last); // 同じ瞬間に何発か当たったら、弾き飛ばした一撃で動かす
-    if (e) { const f = 1 - (t - e.t) / 9, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1; if (e.blow) { m.turn = away * 0.75 * Math.sin((1 - f) * Math.PI * 0.8); m.up += Math.sin((1 - f) * Math.PI) * 2.9; return m; } m.x += away * 1.5 * f * f; m.turn += away * 0.3 * f; m.up += Math.sin((1 - f) * Math.PI) * 0.9; }
+    const last = hits.findLast((q) => q.to === i && q.kind !== "gun" && t >= q.t && t < q.t + DOWN), e = last && (hits.find((q) => q.to === i && q.t === last.t && q.blow) ?? last); // 同じ瞬間に何発か当たったら、弾き飛ばした一撃で動かす
+    if (e) {
+      const d = t - e.t, away = b.x >= read.bot(e.by, e.t).x ? 1 : -1;
+      if (e.blow) { // 飛ぶ → 背中から落ちて滑る → 起き上がる
+        m.wide = m.tall = 1; m.bend = 0; if (d < FLY) { const f = d / FLY; m.up = Math.sin(f * Math.PI) * 3; m.turn = away * lerp(-0.25, 0.35, f); m.x = 0; }
+        else if (d < SLIDE) { const f = (d - FLY) / (SLIDE - FLY); m.tall = lerp(0.82, 1, f); m.wide = lerp(1.12, 1, f); m.up = Math.max(0, Math.sin(f * Math.PI)) * 0.35; m.x = 0; }
+        else { const f = Math.min(1, (d - SLIDE) / (DOWN - SLIDE)), g = f * f * (3 - 2 * f); m.tall = lerp(0.7, 1, g); m.wide = lerp(1.1, 1, g); m.bend = -1.1 * (1 - g); m.x = 0; } // 低い姿勢から、体を起こす
+        return m;
+      }
+      const f = Math.min(1, d / 0.8) * Math.exp(-d / 3.6); m.x += away * 1.2 * f; m.bend += away * b.dir * 2.6 * f * Math.cos(d * 0.55); // 上半身だけが大きく振られ、揺り戻す
+    }
     const s = shots.findLast((q) => q.by === i && t >= q.t && t < q.t + 3); if (s) m.x -= b.dir * (s.kind === "missile" ? 0.8 : 0.25) * (1 - (t - s.t) / 3);
     return m;
   }
@@ -226,22 +254,26 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     // 撃破と大きな爆発では、画面を1回だけゆっくり沈める。細かく揺らすと、明るい物の縁が1秒に何十回も点滅する
     let sy = 0; if (!quiet) for (const [e, size] of [...near(outs, 14).map((e) => [e, 0.8]), ...near(ends, 14).filter((e) => typeof e.hit === "number").map((e) => [e, 0.4])]) sy += Math.sin(((t - e.t) / 14) * Math.PI) * size * cam.k;
     const X = (v) => W / 2 + (v - cam.x) * cam.k, Y = (v) => H / 2 + (v - cam.y) * cam.k * TILT + sy, K = cam.k; view = cam;
-    x.setTransform(D, 0, 0, D, 0, 0); x.fillStyle = "#17171c"; x.fillRect(0, 0, W, H);
-    if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
+    x.setTransform(D, 0, 0, D, 0, 0); x.fillStyle = ground ? "#0c0c10" : "#17171c"; x.fillRect(0, 0, W, H);
+    if (ground) { const s = ((TUNE.zoneFrom + 0.6) * 2) / look.disc; x.drawImage(ground, X(-s / 2), Y(-s / 2), s * K, s * K * TILT);
+      // 引いて見せる時に絵の端が見えないよう、客席や海の先を闇に沈める
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = [X(dx * s * 0.4), Y(dy * s * 0.4)], b = [X(dx * s * 0.499), Y(dy * s * 0.499)], far = x.createLinearGradient(...a, ...b); far.addColorStop(0, "rgba(12,12,16,0)"); far.addColorStop(1, "#0c0c10"); x.fillStyle = far; x.fillRect(dx ? Math.min(a[0], b[0] + dx * 2) : 0, dy ? Math.min(a[1], b[1] + dy * 2) : 0, dx ? Math.abs(b[0] - a[0]) + 2 : W, dy ? Math.abs(b[1] - a[1]) + 2 : H); } }
+    else if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
     const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
-    // 決勝だけの競技場。床の中央に金の円と文字を描く。機体と弾が見えなくならないよう、薄く、動かさない
+    // 決勝だけの競技場。床の中央に、その戦場の色の円と文字を描く。機体と弾が見えなくならないよう、薄く、動かさない
     if (final) {
-      x.save(); x.translate(X(0), Y(0)); x.scale(1, TILT); const glow = x.createRadialGradient(0, 0, K * 4, 0, 0, K * 30); glow.addColorStop(0, "rgba(255,190,40,.30)"); glow.addColorStop(1, "rgba(255,150,20,.04)"); x.fillStyle = glow; x.beginPath(); x.arc(0, 0, K * 30, 0, 7); x.fill();
-      x.strokeStyle = "rgba(255,196,60,.55)"; for (const [r, w] of [[13.5, 0.5], [12.4, 0.16], [22, 0.22]]) { x.lineWidth = K * w; x.beginPath(); x.arc(0, 0, K * r, 0, 7); x.stroke(); }
-      for (let n = 0; n < 24; n++) { x.rotate(Math.PI / 12); x.fillStyle = "rgba(255,196,60,.4)"; x.fillRect(-K * 0.18, -K * 16.4, K * 0.36, K * 2); }
-      x.fillStyle = "rgba(255,206,84,.5)"; const split = rec.arena === "duel"; x.font = `italic 900 ${K * (split ? 3.4 : 5)}px ${NUM}`; x.textAlign = "center"; x.textBaseline = "middle"; for (const at of split ? [-6.4, 6.4] : [0]) x.fillText("FINAL", K * at, K * (split ? 0 : 5.2)); x.restore(); // 真ん中に壁がある戦場では、左右に分けて書く
+      const tone = (a) => `rgba(${look.line},${a})`;
+      x.save(); x.translate(X(0), Y(0)); x.scale(1, TILT); const glow = x.createRadialGradient(0, 0, K * 4, 0, 0, K * 30); glow.addColorStop(0, tone(ground ? 0.1 : 0.3)); glow.addColorStop(1, tone(ground ? 0.02 : 0.04)); x.fillStyle = glow; x.beginPath(); x.arc(0, 0, K * 30, 0, 7); x.fill();
+      x.strokeStyle = tone(ground ? 0.3 : 0.55); for (const [r, w] of [[13.5, 0.5], [12.4, 0.16], [22, 0.22]]) { x.lineWidth = K * w; x.beginPath(); x.arc(0, 0, K * r, 0, 7); x.stroke(); }
+      for (let n = 0; n < 24; n++) { x.rotate(Math.PI / 12); x.fillStyle = tone(ground ? 0.2 : 0.4); x.fillRect(-K * 0.18, -K * 16.4, K * 0.36, K * 2); }
+      x.fillStyle = tone(0.45); const split = rec.arena === "duel"; x.font = `italic 900 ${K * (split ? 3.4 : 5)}px ${NUM}`; x.textAlign = "center"; x.textBaseline = "middle"; for (const at of split ? [-6.4, 6.4] : [0]) x.fillText("FINAL", K * at, K * (split ? 0 : 5.2)); x.restore(); // 真ん中に壁がある戦場では、左右に分けて書く
     }
     // 円の外。赤い斜線で塗る
     const zr = zoneRadius(now, rule), moving = now >= rule.ZONE_START && now < rule.ZONE_STOP;
     x.save(); x.beginPath(); x.rect(0, 0, W, H); x.moveTo(X(zr), Y(0)); x.ellipse(X(0), Y(0), zr * K, zr * K * TILT, 0, 0, Math.PI * 2); x.closePath(); x.clip("evenodd");
-    x.fillStyle = stage ? "rgba(70,12,16,.6)" : "rgba(150,16,10,.42)"; x.fillRect(0, 0, W, H); x.strokeStyle = stage ? "rgba(255,74,38,.16)" : "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); // 会場の画面では、円の外を暗く沈め、機体の方を目立たせる
+    x.fillStyle = stage || ground ? look.out : "rgba(150,16,10,.42)"; if (!ground || now >= rule.ZONE_START) x.fillRect(0, 0, W, H); // 競技場の絵がある決勝では、縮み始めるまで、外の客席や海をそのまま見せる x.strokeStyle = stage ? "rgba(255,74,38,.16)" : "rgba(255,74,38,.34)"; x.lineWidth = Math.max(2, K * 0.28); // 会場の画面では、円の外を暗く沈め、機体の方を目立たせる
     x.beginPath(); const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
-    ring(zr, K * 0.5, INK); ring(zr, K * 0.26, moving && Math.floor(t / 5) % 2 ? "#ffcf24" : "#ff5a2c"); ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
+    ring(zr, K * 0.5, INK); ring(zr, K * 0.26, moving && Math.floor(t / 5) % 2 ? (look.zone === "#ffd23c" ? "#ff5a2c" : "#ffcf24") : look.zone); ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
     // 回復
     const itemOn = ev.reduce((s, e) => (e.t > t ? s : e.type === "item" ? true : e.type === "heal" ? false : s), false);
     x.save(); x.translate(X(0), Y(0)); x.scale(1, TILT); x.lineWidth = K * 0.12; x.strokeStyle = itemOn ? "#7fe0ae" : "rgba(242,240,234,.25)"; x.beginPath(); x.arc(0, 0, K * 1.9, 0, 7); x.stroke(); x.restore();
@@ -251,13 +283,13 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
       const a = X(w.x - w.w), b = X(w.x + w.w), top = Y(w.y - w.h), low = Y(w.y + w.h), up = K * 2.1;
       x.fillStyle = "rgba(0,0,0,.45)"; x.fillRect(a + K * 0.5, top + K * 0.4, b - a, low - top); x.lineWidth = Math.max(1.5, K * 0.16); x.strokeStyle = INK; x.lineJoin = "round";
       // 上の面は、床と同じ絵の鉄板を明るくして張る。手前の面は、黄色と黒の縞で縁取った鋼の壁
-      x.fillStyle = "#8b8680"; x.fillRect(a, top - up, b - a, low - top);
+      x.fillStyle = look.top; x.fillRect(a, top - up, b - a, low - top);
       if (floor) { const s = 1024 / 48; x.save(); x.globalCompositeOperation = "overlay"; x.globalAlpha = 0.9; x.drawImage(floor, 600, 785, Math.min(360, w.w * 2 * s * 1.6), Math.min(200, w.h * 2 * s * 1.6), a, top - up, b - a, low - top); x.restore(); }
       const lip = K * 0.3; x.fillStyle = "rgba(255,250,240,.34)"; x.fillRect(a, top - up, b - a, lip * 0.6); x.fillRect(a, top - up, lip * 0.6, low - top); x.fillStyle = "rgba(12,12,16,.3)"; x.fillRect(b - lip * 0.6, top - up, lip * 0.6, low - top);
       for (const [p, q] of [[a + lip * 1.9, top - up + lip * 1.9], [b - lip * 1.9, top - up + lip * 1.9], [a + lip * 1.9, low - up - lip * 1.9], [b - lip * 1.9, low - up - lip * 1.9]]) { x.fillStyle = INK; x.beginPath(); x.arc(p, q, K * 0.24, 0, 7); x.fill(); x.fillStyle = "#c9c3b8"; x.beginPath(); x.arc(p - K * 0.05, q - K * 0.05, K * 0.13, 0, 7); x.fill(); }
       x.strokeRect(a, top - up, b - a, low - top);
-      x.fillStyle = "#47464c"; x.fillRect(a, low - up, b - a, up); x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(a, low - up * 0.3, b - a, up * 0.3);
-      const band = K * 0.55; x.save(); x.beginPath(); x.rect(a, low - up, b - a, band); x.clip(); x.fillStyle = "#b8901a"; x.fillRect(a, low - up, b - a, band); x.fillStyle = INK; for (let q = a - band; q < b + band; q += band * 1.5) { x.beginPath(); x.moveTo(q, low - up + band); x.lineTo(q + band * 0.75, low - up + band); x.lineTo(q + band * 1.75, low - up); x.lineTo(q + band, low - up); x.fill(); } x.restore();
+      x.fillStyle = look.face; x.fillRect(a, low - up, b - a, up); x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(a, low - up * 0.3, b - a, up * 0.3);
+      const band = K * 0.55; x.save(); x.beginPath(); x.rect(a, low - up, b - a, band); x.clip(); x.fillStyle = look.band; x.fillRect(a, low - up, b - a, band); x.fillStyle = INK; for (let q = a - band; q < b + band; q += band * 1.5) { x.beginPath(); x.moveTo(q, low - up + band); x.lineTo(q + band * 0.75, low - up + band); x.lineTo(q + band * 1.75, low - up); x.lineTo(q + band, low - up); x.fill(); } x.restore();
       x.strokeRect(a, low - up, b - a, up);
     }]);
     if (itemOn) jobs.push([0, () => { const s = K * 1.15, yy = Y(0) - K * (1.7 + (quiet ? 0 : Math.sin(t / 5) * 0.25)); x.fillStyle = "#7fe0ae"; x.strokeStyle = INK; x.lineWidth = K * 0.22; x.beginPath(); const c = X(0), q = s * 0.36; for (const [a, b] of [[-q, -s], [q, -s], [q, -q], [s, -q], [s, q], [q, q], [q, s], [-q, s], [-q, q], [-s, q], [-s, -q], [-q, -q]]) x.lineTo(c + a, yy + b); x.closePath(); x.stroke(); x.fill(); }]);
@@ -282,7 +314,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
         const lead = stage && swing && !b.dead; if (lead) { x.globalAlpha = 0.55 * Math.sin(clamp((t - swing.t + 4) / 11, 0, 1) * Math.PI); x.fillStyle = COLORS[i]; x.beginPath(); x.ellipse(px, py, K * 3.4 * BIG, K * 1.6 * BIG, 0, 0, 7); x.fill(); x.globalAlpha = 1; }
         if (!b.dead) { x.strokeStyle = COLORS[i]; x.lineWidth = Math.max(2, K * (i === me ? 0.36 : 0.22)); x.beginPath(); x.ellipse(px, py, K * 2.7 * BIG, K * 1.25 * BIG, 0, 0, 7); x.stroke(); }
         if (!img) return;
-        const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox + m.x * K, py + oy + K * (0.7 - m.up) - hop); x.rotate(m.turn + (run ? Math.sin(t * 0.42 + i) * 0.06 : 0)); x.scale(b.dir * m.wide, m.tall); x.drawImage(c, -S / 2, -S * 0.965, S, S); x.restore(); };
+        const one = (c, ox, oy, alpha) => { x.save(); x.globalAlpha = alpha; x.translate(px + ox + m.x * K, py + oy + K * (0.7 - m.up) - hop); x.rotate(m.turn + (run ? Math.sin(t * 0.42 + i) * 0.06 : 0)); x.scale(b.dir * m.wide, m.tall); limber(c, S, m.bend * K); x.restore(); };
         if (b.dash) for (const q of [4, 2]) { const p = read.bot(i, Math.max(0, t - q)); one(img.c, X(p.x) - px, Y(p.y) - py, 0.28); }
         one(img.c, 0, 0, 1); if (b.dead && falling > 15) one(img.dark, 0, 0, 0.55); if (hurt) one(img.white, 0, 0, quiet ? 0.2 : stage ? 0.26 : 0.45);
         if (b.jam) { x.strokeStyle = "rgba(242,240,234,.75)"; x.lineWidth = K * 0.2; for (let q = 0; q < 3; q++) { const u = ((t * 0.05 + q / 3) % 1), ox = (q - 1) * K * 1.1; x.globalAlpha = 1 - u; x.beginPath(); x.moveTo(px + ox, py - K * (4 + u * 3)); x.bezierCurveTo(px + ox + K * 0.7, py - K * (4.7 + u * 3), px + ox - K * 0.7, py - K * (5.3 + u * 3), px + ox, py - K * (6 + u * 3)); x.stroke(); } x.globalAlpha = 1; }
@@ -311,10 +343,10 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     // 会場の画面では、叫びの文字は一番新しい一撃の1つだけにし、殴った機体の色で縁取る。弾き飛ばした一撃は、後の一撃に消されない
     const struck = near(swings, 7).filter((e) => e.hit), loud = struck.findLast((e) => e.blow) ?? struck.at(-1);
     // 当たった火花は3刻みで消す。よろけた姿勢が見えるように
-    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, ax = lerp(X(a.x), X(b.x), 0.6), ay = lerp(Y(a.y), Y(b.y), 0.6) - K * 2.4; x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; if (!stage || e === loud) shout(e.blow ? "ドッゴォォン！" : e.t % 3 ? "ドガッ" : "ガギィン", ax + a.dir * K * 2, ay - K * (2.2 + f * 1.4), K * (e.blow ? 2.5 : 1.9), stage ? BONE : "#ffcf24", 1 - f * f, a.dir * -0.14, stage && COLORS[e.by]); } x.globalAlpha = 1; }
+    for (const e of near(swings, 7)) { const a = state[e.by], b = state[e.to], f = (t - e.t) / 7, far = stage ? 1.05 : 0.6, ax = lerp(X(a.x), X(b.x), far), ay = lerp(Y(a.y), Y(b.y), far) - K * 2.4; /* 会場の画面では、伸ばした腕を隠さないよう、火花と弧は拳の先に出す */ x.save(); x.translate(ax, ay); x.scale(a.dir, 1); x.globalAlpha = 1 - f; for (const [w, col] of [[1.1, INK], [0.7, COLORS[e.by]], [0.25, "#fff"]]) { x.strokeStyle = col; x.lineWidth = K * w * (1 - f * 0.6); x.beginPath(); x.arc(-K, 0, K * 2.9, -1.3 + f, 0.5 + f * 0.8); x.stroke(); } x.restore(); if (e.hit) { if (t - e.t < 3 && glow(e.to, e.t)) burst(ax, ay, K * (stage ? 0.85 + f * 1.2 : 1.1 + f * 1.6), 11, "#ffe9c0", e.t); x.globalAlpha = 1; if (!stage || e === loud) shout(e.blow ? "ドッゴォォン！" : e.t % 3 ? "ドガッ" : "ガギィン", stage ? lerp(X(a.x), X(b.x), 0.5) : ax + a.dir * K * 2, stage ? Math.min(H - K * 2, Math.max(Y(a.y), Y(b.y)) + K * (4.6 + f * 0.6)) : ay - K * (2.2 + f * 1.4), K * (e.blow ? 2.5 : 1.9), stage ? BONE : "#ffcf24", 1 - f * f, a.dir * -0.14, stage && COLORS[e.by]); } x.globalAlpha = 1; }
     for (const e of near(ends, 12)) { const f = (t - e.t) / 12, px = X(e.x), py = Y(e.y) - K * 1.8, big = typeof e.hit === "number"; x.globalAlpha = 1 - f; burst(px, py, K * (big ? 2.2 + f * 3 : 1.3 + f * 1.5), 13, "#ff7a2a", e.t); burst(px, py, K * (big ? 1.4 + f * 1.8 : 0.8 + f), 9, "#fff0a8", e.t + 3); x.globalAlpha = 1; if (big) shout("ズドォン", px, py - K * (3 + f * 1.5), K * 2.2, "#ff8a3c", 1 - f * f, -0.1); }
-    for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1 || (stage && !big)) continue; /* 銃の細かい数字は、会場の画面では出さない。HPの棒で分かる */ x.globalAlpha = 1 - f * f; text(`${v}`, X(b.x) + K * (((e.t * 7) % 5) - 2) * 0.6, Y(b.y) - K * (6.4 + f * 2.2), K * (e.blow ? 3.8 : big ? 2.6 : 1.05), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
-    for (const e of near(heals, 24)) { const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
+    for (const e of near(hits, 14)) { const b = read.bot(e.to, e.t), f = (t - e.t) / 14, big = e.kind !== "gun", v = Math.round(e.dmg); if (v < 1 || (stage && !big)) continue; /* 銃の細かい数字は、会場の画面では出さない。HPの棒で分かる */ x.globalAlpha = 1 - f * f; const off = stage && big && e.by !== undefined ? (b.x >= read.bot(e.by, e.t).x ? 1 : -1) * (e.blow ? 5.4 : 4) : 0; /* 殴られた機体の体に重ならない、外側へ出す */ text(`${v}`, X(b.x) + K * (off + (((e.t * 7) % 5) - 2) * 0.6), Y(b.y) - K * (6.4 + f * 2.2), K * (e.blow ? 3.8 : big ? 2.6 : 1.05), big ? "#ffcf24" : BONE, `800 `, NUM); x.globalAlpha = 1; }
+    for (const e of near(heals, 24)) { if (!e.amount) continue; const b = state[e.who], f = (t - e.t) / 24; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (1.5 + f * 4), "#7fe0ae"); text(`+${e.amount}`, X(b.x), Y(b.y) - K * (6.5 + f * 3), K * 2.2, "#7fe0ae", "800 ", NUM); x.globalAlpha = 1; }
     for (const e of near(jams, 18)) { const b = state[e.by], f = (t - e.t) / 18; if (!b.dead && (!stage || hot1 === e)) shout("過熱！", X(b.x), Y(b.y) - K * (7 + f), K * 1.7, "#ff8a3c", 1 - f * f, 0.05); }
     for (const e of near(outs, 30)) { const b = state[e.who], f = (t - e.t) / 30, px = X(b.x), py = Y(b.y) - K * 1.6; x.globalAlpha = 1 - f; ring2(px, py + K, K * (2 + f * 13), BONE); if (f < 0.2) { burst(px, py, K * (3 + f * 24), 16, "#ff5a2c", e.t); burst(px, py, K * (2 + f * 13), 12, "#ffe27a", e.t + 5); } for (let j = 0; j < 12; j++) { const a = j * 0.53 + e.who, r = K * (1 + f * (5 + (j * 37) % 5)); x.fillStyle = j % 3 ? COLORS[e.who] : "#8d8a86"; x.save(); x.translate(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.7 + f * f * K * 6); x.rotate(f * 9 + j); x.fillRect(-K * 0.35, -K * 0.2, K * 0.7, K * 0.4); x.restore(); } x.globalAlpha = 1; }
     /* 名札 */
@@ -361,7 +393,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   function hud(t, state) {
     const left = Math.max(0, RULE.SECONDS - t / TICK), sec = Math.ceil(left), now = t / TICK;
     put("clock", sec, (v) => { clock.textContent = v; clock.classList.toggle("hurry", v <= 15); });
-    put("zone", now < 4 ? 0 : now < rule.ZONE_START - 5 ? 4 : now < rule.ZONE_START ? 1 : now < rule.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", ""][v]; zoneNote.classList.toggle("warn", v === 1 || v === 2); });
+    put("zone", duel && t >= duel.t ? 5 : now < 4 ? 0 : now < rule.ZONE_START - 5 ? 4 : now < rule.ZONE_START ? 1 : now < rule.ZONE_STOP ? 2 : 3, (v) => { zoneNote.textContent = ["安全な円の中で戦え", "まもなく円が縮む", "円が縮んでいる", "円の縮小が止まった", "", `最終対決 攻撃${RULE.LAST_ATTACK}倍`][v]; zoneNote.classList.toggle("warn", [1, 2, 5].includes(v)); });
+    if (duel && !focus) put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
     if (!focus) put("mood", t >= rec.ticks ? 0 : outs.filter((e) => e.t <= t).length >= 2 ? 3 : now >= rule.ZONE_START ? 2 : 1, mood); // 曲を、円が縮み始めた時と、残り2機になった時に厚くする
     state.forEach((b, i) => {
       const c = cards[i], kills = outs.filter((e) => e.by === i && e.t <= t).length;

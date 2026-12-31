@@ -7,6 +7,7 @@ export const TICK = 20; // 1秒の刻み
 export const RULE = {
   SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
   MISSILES: 3, HIDE_SECONDS: 10, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
+  LAST_ATTACK: 1.5, // 決勝だけの「最終対決」。円が縮み始めた後に残り2機になると始まる。HPの差が半分になり（少ない方が回復する）、どちらも熱が0・電力が満タンに戻り、ミサイルが1発は撃て、攻撃の威力がこの倍になる
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
@@ -32,7 +33,7 @@ export const SPAWNS = [{ x: 0, y: -TUNE.spawn }, { x: TUNE.spawn, y: 0 }, { x: 0
 const turn = (list) => list.flatMap(({ x, y, w, h }) => [{ x, y, w, h }, { x: -y, y: x, w: h, h: w }, { x: -x, y: -y, w, h }, { x: y, y: -x, w: h, h: w }]);
 export const ARENAS = {
   cross: { walls: WALLS, spawns: SPAWNS },
-  duel: { walls: [{ x: 0, y: -8, w: 1.2, h: 6 }, { x: 0, y: 8, w: 1.2, h: 6 }], spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
+  duel: { walls: [{ x: 0, y: -9, w: 1.2, h: 5 }, { x: 0, y: 9, w: 1.2, h: 5 }], /* 壁の間は、4機が同時に来ても中央の回復に届く広さにする。狭いと、押し合ったまま動けなくなる */ spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
   core: { walls: turn([{ x: 6.5, y: -14.5, w: 1.6, h: 1.6 }, { x: -6.5, y: -14.5, w: 1.6, h: 1.6 }]), spawns: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: -5, y: 5 }, { x: 5, y: 5 }] },
 }; // A B C D の順。決勝では1戦ごとに A→B→C→D と1つずつ移る。一番遠い相手が3戦とも変わる順にしてある（近い相手が同じだと、毎回同じ2機から始まる）
 export const arenaOf = (id) => ARENAS[Object.hasOwn(ARENAS, id ?? "") ? id : "cross"];
@@ -272,7 +273,8 @@ function blowTo(b, e, zone) {
 /* ---------- 1戦 ---------- */
 // fighters: 4機ぶんの { stats, rules, slot }。slot は出発位置 0〜3（省くと並び順）
 //   arena は戦場（ARENAS の名前）。途中で待つ所がないので、壁を入れ替えても、ほかの戦いの計算とは混ざらない
-export function simulate(fighters, seed, gift = null, arena = "cross") {
+//   戦場を渡した戦いは決勝で、残り2機で「最終対決」が始まる。予選と準決勝は渡さない
+export function simulate(fighters, seed, gift = null, arena = null) {
   walls = arenaOf(arena).walls;
   // 計算の中の並び順は、戦いごとに種で混ぜ、記録だけ元の番号に戻す。ぶつかった時や同時の時の、先に計算した方の得が、いつも同じ番号に付かないように
   const lot = random(seed ^ 0x5bd1e995), order = fighters.map((_, i) => ({ i, k: lot() })).sort((p, q) => p.k - q.k || p.i - q.i).map((x) => x.i);
@@ -283,6 +285,7 @@ function renumber(rec, order) {
   const real = (k) => (Number.isInteger(k) ? order[k] : k), sorted = (list) => { const out = []; list.forEach((x, k) => { out[order[k]] = x; }); return out; };
   for (const e of rec.events) {
     for (const key of ["by", "to", "who"]) if (key in e) e[key] = real(e[key]);
+    if (e.bots) e.bots = e.bots.map(real).sort((p, q) => p - q);
     if (e.shot) { e.shot.by = real(e.shot.by); e.shot.hit = real(e.shot.hit); }
   }
   for (const key of ["slots", "used", "dealt", "shade", "bots"]) rec[key] = sorted(rec[key]);
@@ -292,7 +295,7 @@ function renumber(rec, order) {
 function run(fighters, seed, gift, arena) {
   const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift), hand: seed % 2 ? 1 : -1 };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
-  let nextId = 1;
+  let nextId = 1, lastAt = Infinity, boost = 1; // lastAt は最終対決が始まる刻み、boost はその後の威力の倍率
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
   const alive = () => s.bots.filter((b) => b.outAt === null);
   const snap = () => frames.push(s.bots.map((b) => (b.outAt !== null && b.outAt < s.tick ? 0 : [
@@ -346,7 +349,7 @@ function run(fighters, seed, gift, arena) {
         if (gun || missile) {
           const w = gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
           const u = unit(p.at.x + p.at.vx * lead - b.x, p.at.y + p.at.vy * lead - b.y), j = gun ? (rnd() + rnd() - 1) * T.gun.spread : 0, d = unit(u.x - u.y * j, u.y + u.x * j);
-          const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
+          const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack * boost, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
           s.shots.push(m); b.firedAt = now; b.heat += w.heat;
           if (gun) b.gunAt = now + sec(w.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
           m.log = { id: m.id, kind: m.kind, by: b.i, row: b.row, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
@@ -362,7 +365,7 @@ function run(fighters, seed, gift, arena) {
     for (const e of new Set(landed.map(([, to]) => to))) {
       const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, strong = chain < T.melee.chain ? null : by[by.length > 1 ? Math.floor(rnd() * by.length) : 0];
       for (const b of by) {
-        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
+        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * boost * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
         pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
         if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
         add("swing", { by: b.i, to: e.i, hit: true, row: b.swingRow, ...(blow && { blow }) });
@@ -426,12 +429,20 @@ function run(fighters, seed, gift, arena) {
       const b = e.outAt === now && e.ko ? s.bots[e.ko.by] : null; if (!b || b.outAt !== null) continue;
       const from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.KILL_HEAL * 100); if (b.hp > from) add("spoil", { who: b.i, amount: Math.round((b.hp - from) / 100) });
     }
+    // 8. 決勝の最終対決。最後の撃破を見せる間を置いてから始める。円が縮む前に2機になっていたら、縮み始めるまで待つ
+    if (arena && left === 2 && lastAt === Infinity) lastAt = Math.max(now + TICK, s.rule.ZONE_START * TICK + TICK);
+    if (now === lastAt && left === 2) {
+      boost = RULE.LAST_ATTACK; for (const b of alive()) Object.assign(b, { heat: 0, jam: 0, energy: b.d.energy, ammo: Math.max(1, b.ammo) });
+      // HPが大きく離れたままだと、始まる前から勝ちが見えてしまう。少ない方は、差の半分だけ回復する。多い方の有利は残る
+      const [low, high] = alive().sort((p, q) => p.hp - q.hp), gain = Math.floor((high.hp - low.hp) / 2); low.hp += gain;
+      add("last", { bots: alive().map((b) => b.i), who: low.i, amount: Math.round(gain / 100) });
+    }
     if (now % 2 === 0 || left <= 1) snap();
     if (left <= 1) break;
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ...(gift && { gift }), ...(arena !== "cross" && { arena }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ...(arena && arena !== "cross" && { arena }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];

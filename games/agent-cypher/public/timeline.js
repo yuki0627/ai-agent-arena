@@ -6,6 +6,8 @@ export const INTRO_MS = 5200; // 機体の紹介と 3・2・1
 export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せるまで
 export const REPLAY_MS = 4800; // 決まり手の見せ直し
 export const OUTRO_MS = 3000; // 勝者の画面
+export const DUEL_MS = 2600; // 最終対決の始まりで、時間を止めておく長さ
+export const lastDuel = (rec) => rec.events.find((e) => e.type === "last") ?? null; // 決勝の最終対決。{ t, bots: [残った2機] }
 export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
 // 同じ瞬間に落ちた機体が、互いに倒し合ったか。円の外などで一緒に落ちただけなら false
 export const mutual = (outs) => outs.some((p) => outs.some((q) => p !== q && p.by === q.who && q.by === p.who));
@@ -23,6 +25,7 @@ function table(rec) {
   const speed = Array(rec.ticks).fill(1), slow = (t, w) => { for (let k = Math.max(0, t - w.before); k < Math.min(rec.ticks, t + w.after); k++) speed[k] = Math.min(speed[k], w.slow); };
   if (rec.show?.focus) for (const e of rec.events) if (e.type === "out" && e.t < rec.ticks) slow(e.t, DOWN);
   if (rec.bots.filter((b) => b.alive).length <= 1) slow(rec.ticks, LAST);
+  const duel = lastDuel(rec); if (duel && duel.t < rec.ticks) speed[duel.t] = 1000 / TICK / DUEL_MS; // 最終対決の始まりは、時間を止めて2機を並べて見せる
   at = [0]; for (const v of speed) at.push(at.at(-1) + 1000 / TICK / v);
   tables.set(rec, at); return at;
 }

@@ -28,7 +28,7 @@ let closeNow = null;
 export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
 //   field は戦場。決勝の修正中は、次の戦場で練習する
 export function practice(loadout, name, field) {
-  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? "cross"), from = performance.now();
+  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? null), from = performance.now();
   let arena; const close = () => { arena.stop(); settle(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる

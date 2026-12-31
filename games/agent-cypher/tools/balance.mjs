@@ -6,7 +6,7 @@ import { STANDARD } from "../public/rules.js";
 const LOADOUT = (k) => (k === "standard" ? STANDARD_LOADOUT : presetLoadout(k));
 // plan: own=型ごとの見本の作戦 / same=全機が標準の作戦 / mixed=型と作戦をばらばらに組み合わせる
 // arena: 戦場（engine.js の ARENAS の名前）
-export function measure(rounds, plan = "own", arena = "cross") {
+export function measure(rounds, plan = "own", arena = null) {
   const ids = [...TYPE_IDS, "standard"], stat = Object.fromEntries(ids.map((k) => [k, { n: 0, win: 0, points: 0, kills: 0 }]));
   const kinds = { gun: 0, melee: 0, missile: 0 }, secs = []; let timeouts = 0, zoneOuts = 0, outs = 0, seed = 1;
   // 7種類から4種類を選ぶ35通りを、出発位置を回しながら同じ回数ずつ

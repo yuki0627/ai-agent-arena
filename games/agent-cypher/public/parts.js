@@ -3,7 +3,7 @@ import { robot } from "./arena.js";
 import { RULE, arenaOf } from "./engine.js";
 import { candidates, typeName } from "./presets.js";
 import { isAlways, ruleText } from "./rules.js";
-import { FIELDS } from "./shows.js";
+import { FIELDS, LAST_NOTE } from "./shows.js";
 import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
@@ -54,7 +54,7 @@ export function fieldCard(id, slots, head = "この戦いは") {
   x.fillStyle = "#33333b"; x.beginPath(); x.arc(110, 110, 106, 0, 7); x.fill(); x.strokeStyle = "#ff5a2c"; x.lineWidth = 6; x.stroke();
   x.fillStyle = "#c9c3b8"; for (const w of walls) x.fillRect(P(w.x - w.w), P(w.y - w.h), w.w * 7.2, w.h * 7.2);
   spawns.forEach((p, s) => { x.fillStyle = slots ? COLORS[slots.indexOf(s)] : "#fff"; x.strokeStyle = "#0c0c10"; x.lineWidth = 4; x.beginPath(); x.arc(P(p.x), P(p.y), 13, 0, 7); x.stroke(); x.fill(); });
-  return h("div", { class: "fieldcard" }, c, h("div", {}, h("small", {}, head), h("b", {}, FIELDS[id].name), h("span", {}, FIELDS[id].note)));
+  return h("div", { class: "fieldcard" }, c, h("div", {}, h("small", {}, head), h("b", {}, FIELDS[id].name), h("span", {}, FIELDS[id].note), h("em", {}, LAST_NOTE)));
 }
 export const lineup = (v,ids = v.match.players, note = (id) => typeName(who(v, id).type)) => h("div", { class: "lineup still" }, ids.map((id, i) => { const e = who(v, id); return h("div", { class: `entry${mine(v, id)}`, vars: { c: COLORS[i % 4], n: i } }, robot(e.type, COLORS[i % 4]), h("b", {}, e.name), h("small", {}, note(id))); }));
 

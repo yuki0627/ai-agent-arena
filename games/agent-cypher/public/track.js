@@ -3,7 +3,7 @@
 import { finisher } from "./director.js";
 import { RULE, TICK, ruleOf, zoneRadius } from "./engine.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
-import { HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "./timeline.js";
+import { DUEL_MS, HIT_AT, INTRO_MS, fallenMs, lastDuel, msAt, replayMs, winMs } from "./timeline.js";
 
 const HEAVY = 24; // 攻撃の能力がこれ以上の機体は、重い銃声にする
 const LOW_HP = 30, BIG = 6; // 警告を鳴らす残り HP と、機体が声を上げるダメージ
@@ -34,8 +34,11 @@ export function soundTrack(rec, crew) {
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
     else if (e.type === "heal" || e.type === "spoil") tick(e.t, "heal", { x: where(e.who, e.t) });
     else if (e.type === "item") tick(e.t, "item", { x: 0 });
-    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); if (--left === 2 && e.t < rec.ticks) put(msAt(rec, e.t) + 700, "duel"); }
+    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); if (--left === 2 && e.t < rec.ticks && !lastDuel(rec)) put(msAt(rec, e.t) + 700, "duel"); }
   }
+
+  // 決勝の最終対決。2機が左右から並ぶ所で重い音を2つ、文字が出る所で一騎打ちの合図、動き出す所で始めの合図
+  const duel = lastDuel(rec); if (duel && duel.t < rec.ticks) { const from = msAt(rec, duel.t); put(from + 120, "entry", { x: -14 }); put(from + 420, "entry", { x: 14 }); put(from + 800, "duel"); put(from + DUEL_MS, "go"); }
 
   /* 円と時間 */
   const during = (seconds, name) => { if (seconds * TICK < rec.ticks) tick(seconds * TICK, name); };
