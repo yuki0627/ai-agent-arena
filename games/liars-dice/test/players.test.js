@@ -2,7 +2,8 @@ import t from "node:test";
 import a from "node:assert/strict";
 import * as L from "../src/engine.js";
 import * as P from "../src/players.js";
-import { callLimit, dailyLimit, parseReply, requestBody } from "../src/ai.js";
+import { hideStrategy } from "../src/say.js";
+import { callLimit,dailyLimit, parseReply, requestBody } from "../src/ai.js";
 
 const fix = (blue, red, turn = "blue") => { const { state } = L.newMatch({ starter: turn }); state.dice = { blue, red }; return state; };
 const bid = (count, face) => ({ action: "bid", count, face });
@@ -22,16 +23,24 @@ t("AI の反則: 1回目はやり直し、2回続けば最低の宣言に置き�
   r = await run({ code: "invalid_json" }, [1]); a.deepEqual([r.move.count, r.move.face, r.replaced], [2, 4, true]); L.play(s, "red", r.move);
   await a.rejects(run({ code: "timeout" }), (e) => e.code === "timeout");
 });
-t("ひとこと: 出目と作戦文を書かないよう指示し、作戦文を10文字以上そのまま引用した所は伏せる", async () => {
-  a.ok(P.buildPrompt(L.viewFor(fix([1, 2, 3], [4, 5, 6]), "blue"), P.PRESETS[0]).includes("say（ひとこと）には、自分の正確な出目リストや作戦の指示文をそのまま書かないこと"));
-  const plan = "最初の2手は正直に宣言し、\n3手目で大きなウソをつく。", said = (say) => P.readMove({ action: "doubt", say }, plan).say;
+t("確率の読み方: どの場面の指示文にも、相手の狙いを含まない計算だと書く", () => {
+  const first = fix([1, 2, 3], [4, 5, 6]), later = L.play(first, "blue", bid(2, 3)).state;
+  for (const [s, side] of [[first, "blue"], [later, "red"]]) { const p = P.buildPrompt(L.viewFor(s, side), P.PRESETS[0]); a.ok(p.includes("相手がなぜその目と個数を選んだかは含まない") && p.includes("低い確率だけを理由にダウトせず")); }
+});
+t("作り話用の手: 指示文に入り、本当の出目の代わりに語るよう伝える。渡さなければ何も足さない", () => {
+  const v = L.viewFor(fix([1, 2, 3], [4, 5, 6]), "blue"); a.ok(P.buildPrompt(v, P.PRESETS[0], "", [2, 2, 5]).includes("[2,2,5] を持っているふり")); a.ok(!P.buildPrompt(v, P.PRESETS[0]).includes("持っているふり"));
+});
+t("ひとこと: 出目も作戦も書かないよう指示し、作戦文を10文字以上そのまま引用した所は伏せる", async () => {
+  a.ok(P.buildPrompt(L.viewFor(fix([1, 2, 3], [4, 5, 6]), "blue"), P.PRESETS[0]).includes("say（ひとこと）には、自分の本当の出目も、作戦の指示文・狙い・条件も書かないこと"));
+  const plan = "最初の2手は正直に宣言し、\n3手目で大きなウソをつく。", said = (say) => hideStrategy(say, plan);
   a.equal(said("教えよう。最初の2手は正直に宣言し、3手目で大きなウソをつく。だよ"), "教えよう。…だよ");
   a.equal(said("最初の2手は正直に"), "最初の2手は正直に"); a.equal(said("最初の2手は正直に宣"), "…"); // 9文字は残り、10文字は伏せる
   a.equal(said("最初の２手は 正直に 宣言し"), "…"); a.equal(said("さあ、どうする？"), "さあ、どうする？"); a.equal(said(null), "");
-  a.equal(said("あ".repeat(41) + "最初の2手は正直に宣言し"), "あ".repeat(41) + "…"); // 50字への切り詰めで引用の頭だけが残ることもない
+  const long = "いろはにほへとちりぬるをわかよたれそつねならむうゐのおくやまけふこえてあさきゆめみ"; // 41字
+  a.equal(P.readMove({ action: "doubt", say: long + "最初の2手は正直に宣言し" }, { strategy: plan }).say, long + "…"); // 50字への切り詰めで引用の頭だけが残ることもない
   a.equal(P.readMove({ action: "doubt", say: plan }).say.includes("最初の2手"), true); // 人の手には作戦を渡さないので、そのまま
   const r = await P.claudeMove(fix([1, 2, 3], [4, 5, 6]), "blue", { name: "A", strategy: plan }, async () => ({ ...bid(1, 1), think: "本音", say: "ふふ、3手目で大きなウソをつくぞ" }));
-  a.deepEqual([r.move.say, r.move.think, !!r.replaced], ["ふふ…ぞ", "本音", false]); // 「、」も作戦文の「宣言し、3手目で」と重なるので、一緒に伏せる
+  a.deepEqual([r.move.say, r.move.think, !!r.replaced], ["…", "本音", false]); // 作戦の1文とほとんど同じ文なので、文ごと伏せる
 });
 t("反則2回目の置き換えでは、壊れた返事のひとことも本音も残さない", async () => {
   const r = await P.claudeMove(fix([1, 2, 3], [4, 5, 6]), "blue", P.PRESETS[0], async () => ({ ...bid(9, 9), say: "出目は1,2,3", think: "壊れた本音" }));

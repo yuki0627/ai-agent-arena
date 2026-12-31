@@ -1,4 +1,4 @@
-// 入口の画面。タイトル、部屋づくり、できた3つのURL。
+// 入口の画面。タイトル、部屋づくり、できた4つのURL。
 import { api, copyButton, h, toast } from "./util.js";
 import { BASE } from "./base.js";
 import { beast, cupScene, logo } from "./art.js";
@@ -36,10 +36,10 @@ export function home(root) {
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { keyNote.textContent = "いまはAIにつながっていません。AIを選んだ側は、練習プログラムが代わりに戦います。"; keyNote.hidden = false; } }).catch(() => {});
 }
 
-const CARDS = [["spectator", "📺 観戦用", "両方の出目と本音が見えます。試合の開始と設定もここから。"], ["blue", "🔵 プレイヤーA用", "青の手元。相手に見せないでください。"], ["red", "🔴 プレイヤーB用", "赤の手元。相手に見せないでください。"]];
+const CARDS = [["spectator", "📺 観戦用", "両方の出目と本音が見えます。試合の開始と設定もここから。"], ["blue", "🔵 プレイヤーA用", "青の手元。相手に見せないでください。"], ["red", "🔴 プレイヤーB用", "赤の手元。相手に見せないでください。"], ["vote", "🙋 観客の予想用", "どちらが勝つかを予想できます。だれに渡しても大丈夫。観戦の画面にはQRコードも出ます。"]];
 function made(form, urls) {
   const title = h("h2", { tabindex: -1 }, "対戦ルームができました");
-  form.replaceWith(h("section", { class: "glass made" }, title, h("p", { class: "note" }, "3つのURLはこの画面でしか確認できません。閉じる前に、渡す相手ごとにコピーしてください。"),
+  form.replaceWith(h("section", { class: "glass made" }, title, h("p", { class: "note" }, "この部屋のURLは、この画面でしか確認できません。閉じる前に、渡す相手ごとにコピーしてください。最後に使ってから14日で、部屋は自動で消えます。"),
     h("div", { class: "links" }, CARDS.map(([role, label, text]) => h("article", { class: `link ${role}` }, h("h3", {}, label), h("p", {}, text),
       h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label}のURL`, onfocus: (e) => e.target.select() }),
       h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: "btn small plain", href: urls[role] }, "この画面で開く")))))));

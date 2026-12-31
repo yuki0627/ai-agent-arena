@@ -24,10 +24,12 @@ export function toast(text) {
   clearTimeout(timer); timer = setTimeout(() => box.classList.remove("show"), 4500);
 }
 
-export async function api(path, body) {
+// token は部屋の鍵。URL に載せると記録に残るので、Authorization ヘッダーで送る
+export async function api(path, body, token) {
   let res;
+  const headers = token ? { authorization: `Bearer ${token}` } : {};
   try {
-    res = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetch(path, body === undefined ? { cache: "no-store", headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch { throw new Error("通信できませんでした。電波の状態を確かめて、もう一度押してください"); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error(data?.error?.message || "サーバーで問題が起きました"), { status: res.status });

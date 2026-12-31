@@ -1,10 +1,13 @@
 // 部屋の画面。サーバーから届く「自分の役割に見えるもの」だけを描く。勝敗や確率の計算はここではしない。
-import { KIND, api, bidText, copyButton, fill, h, percent, seconds, toast } from "./util.js";
+import { KIND, bidText, copyButton, fill, h, percent, seconds, svg, toast } from "./util.js";
 import { BASE } from "./base.js";
 import { beast, cupScene, die, emptySlot, logo, mystery } from "./art.js";
 import { choices, choose, editing, fighterForm } from "./form.js";
 import { draft } from "./draft.js";
 import { RULES, RULE_NOTE } from "./home.js";
+import { live } from "./live.js";
+import { qrSvg } from "./qr.js";
+import { hitText, split } from "./vote.js";
 
 const STALL_MS = 5000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
 const canSpeak = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
@@ -12,10 +15,12 @@ const SIDES = ["blue", "red"], other = (s) => (s === "blue" ? "red" : "blue");
 const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "🔴 赤の手元" };
 
 export function enterRoom(root, roomId, role, token) {
-  const query = `?role=${role}&token=${encodeURIComponent(token)}`, watching = role === "spectator";
-  const post = (action, body = {}) => api(`${BASE}/api/rooms/${roomId}/${action}${query}`, body).then(apply);
-  const refresh = () => api(`${BASE}/api/rooms/${roomId}/state${query}`).then(apply);
-  let v = null, panelKey = "", lobby = null, voiceOn = false;
+  const watching = role === "spectator";
+  let v = null, panelKey = "", lobby = null, voiceOn = false, cut = false, stall = 0;
+  const { connect, post, refresh, nudge } = live({
+    root, roomId, role, token, apply, onended: () => clearTimeout(stall),
+    onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
+  });
 
   /* ---------- 骨組み ---------- */
   const status = h("p", { class: "status", role: "status" }, "接続しています…"), corner = { blue: h("section", { class: "corner blue" }), red: h("section", { class: "corner red" }) };
@@ -28,34 +33,11 @@ export function enterRoom(root, roomId, role, token) {
   panel.addEventListener("focusout", () => setTimeout(() => lobby?.update(), 0));
 
   /* ---------- 通信 ---------- */
-  const ended = (title, text) => { clearTimeout(stall); root.replaceChildren(h("main", { class: "glass lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn gold", href: `${BASE}/` }, "最初の画面へ"))); };
-  let retry = 0, socket = null, asked = false, stall = 0;
-  async function connect() {
-    try { await refresh(); } catch (e) {
-      if (e.status === 401) return ended("このURLでは入れません", "URLが途中で切れていないか確かめて、もう一度開いてください。");
-      if (e.status === 404) return ended("部屋が見つかりません", "URLを確かめるか、新しい部屋を作ってください。");
-      return again();
-    }
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}${query}`);
-    socket = ws; asked = false;
-    let alive = true; const beat = setInterval(() => { if (!alive) return ws.close(); alive = false; if (ws.readyState === 1) ws.send("ping"); }, 25000);
-    ws.onopen = () => { retry = 0; };
-    ws.onmessage = (e) => { alive = true; if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") { asked = false; apply(m.view); } };
-    ws.onclose = () => { clearInterval(beat); again(); };
-  }
-  let cut = false;
-  function again() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; setTimeout(connect, Math.min(15000, 800 * 2 ** retry++)); }
-
   // 自動で進むはずの場面（AI・練習プログラムの番、公開中）で更新が途絶えたら、問い合わせる。サーバーは、その時に止まった進行も直す。
-  // まず WebSocket で聞き、前回の返事がまだなら HTTP で取り直す。つなぎ直している間は connect に任せる
   function watchStall() {
     clearTimeout(stall);
     if (v.phase !== "reveal" && !(v.phase === "bidding" && v.players[v.game.turn].kind !== "human")) return;
-    stall = setTimeout(() => {
-      if (socket?.readyState === 1 && !asked) { asked = true; socket.send("sync"); }
-      else if (!cut) refresh().catch(() => {});
-      watchStall();
-    }, STALL_MS);
+    stall = setTimeout(() => { nudge(); watchStall(); }, STALL_MS);
   }
 
   function apply(next) {
@@ -84,7 +66,7 @@ export function enterRoom(root, roomId, role, token) {
     const face = over ? g.bids.at(-1).face : 0, kids = [];
     const pts = g && (v.mode === "dice" ? h("span", { class: "score" }, `残り${g.count[side]}個`) : h("span", { class: "score", role: "img", "aria-label": `${g.score[side]}本` }, [0, 1].map((i) => h("i", { class: i < g.score[side] ? "on" : "" }))));
     kids.push(h("header", {}, beast(side), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
-    if (!g) kids.push(h("p", { class: "catch" }, `「${p.summary || p.catch}」`), h("p", { class: "note" }, p.ready ? "準備完了" : p.connected ? "入室しています" : p.kind === "human" ? "まだ入室していません" : "いつでも戦えます"));
+    if (!g) kids.push(h("p", { class: "catch" }, `「${p.catch}」`), h("p", { class: "note" }, p.ready ? "準備完了" : p.connected ? "入室しています" : p.kind === "human" ? "まだ入室していません" : "いつでも戦えます"));
     else {
       const dice = g.dice[side] ? g.dice[side].map((d) => die(d, over ? (d === face ? "hit" : "dim") : "")) : Array.from({ length: g.count[side] }, mystery);
       kids.push(h("div", { class: `dice ${dealt ? "roll" : ""} ${opened && !mine && !watching ? "open" : ""}` }, dice));
@@ -124,9 +106,19 @@ export function enterRoom(root, roomId, role, token) {
   function drawPanel() {
     const g = v.game;
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
-    const key = v.phase === "match_over" ? `over:${v.matchNo}` : v.options ? `move:${v.rev}` : "none";
+    const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
+    const key = v.phase === "match_over" ? `over:${v.matchNo}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
-    fill(panel, v.phase === "match_over" ? summary() : v.options ? movePanel(v.options) : []);
+    fill(panel, v.phase === "match_over" ? summary() : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
+  }
+
+  // 試合前の観戦画面に出す、観客の予想の入口。スクリーンに映せば、スマホで読み取って参加できる
+  function voteGate() {
+    const url = `${location.origin}${BASE}/r/${roomId}/vote`, now = h("div", { class: "now" });
+    let code = null; try { code = svg(qrSvg(url)); } catch { /* URL が長すぎて QR にできない時は、コピーのボタンだけにする */ }
+    const el = h("section", { class: "gate" }, code, h("div", {}, h("h2", {}, "🙋 どちらが勝つ？ 予想受付中"),
+      h("p", { class: "note" }, `${code ? "QRコードをスマホで読み取ると" : "下のURLを配ると、スマホで"}予想できます。試合を始めると締め切ります。`), now, copyButton("予想用URLをコピー", url, "btn small plain")));
+    return { el, update: () => fill(now, h("p", {}, `${v.votes.total}人が予想`), v.votes.total > 0 && split(v.votes, nameOf)) };
   }
 
   const press = (label, cls, job) => { const b = h("button", { type: "button", class: `btn ${cls}`, onclick: async () => { b.disabled = true; try { await job(); } catch (e) { toast(e.message); } b.disabled = false; } }, label); return b; };
@@ -154,14 +146,15 @@ export function enterRoom(root, roomId, role, token) {
   }
 
   function hostLobby() {
-    const rule = draft({ mode: v.mode }), forms = {};
+    const rule = draft({ mode: v.mode }), forms = {}, gate = voteGate();
     for (const s of SIDES) forms[s] = fighterForm(s, v.players[s], { title: s === "blue" ? "プレイヤーA（青）" : "プレイヤーB（赤）", secret: true, onchange: () => save.touch() });
     const save = saver(() => { const body = rule.take(); for (const s of SIDES) { const patch = forms[s].take(); if (Object.keys(patch).length) body[s] = patch; } return body; },
       (ok) => { rule.settle(ok); for (const s of SIDES) forms[s].settle(ok); });
     const ruleNote = h("p", { class: "note" }), ruleBox = choices("ルール", RULES, v.mode, (mode) => { rule.edit({ mode }); ruleNote.textContent = RULE_NOTE[mode]; save.touch(); }), keyNote = !v.aiReady && h("p", { class: "note warn" }, "いまはAIにつながっていません。AIの側は練習プログラムが代わりに戦います。");
     return {
-      kids: [press("試合を始める", "gold big", async () => { await save.flush(); await post("start"); }), keyNote, ruleBox, ruleNote, h("div", { class: "versus" }, forms.blue.el, forms.red.el)],
+      kids: [press("試合を始める", "gold big", async () => { await save.flush(); await post("start"); }), keyNote, gate.el, ruleBox, ruleNote, h("div", { class: "versus" }, forms.blue.el, forms.red.el)],
       update: () => {
+        gate.update();
         for (const s of SIDES) forms[s].update(v.players[s]);
         if (!editing(ruleBox)) { rule.merge(v); choose(ruleBox, rule.now.mode); }
         ruleNote.textContent = RULE_NOTE[rule.now.mode];
@@ -202,14 +195,16 @@ export function enterRoom(root, roomId, role, token) {
     const g = v.game, s = v.stats, a = s.aiStats, card = (k, x, note) => h("div", {}, h("dt", {}, k), h("dd", {}, x), note && h("dd", { class: "note" }, note));
     const score = v.mode === "dice" ? `残り ${g.count.blue} 対 ${g.count.red}` : `${g.score.blue} 対 ${g.score.red}`;
     return [h("div", { class: `champion ${g.winner}` }, beast(g.winner), h("div", {}, h("h2", {}, `${nameOf(g.winner)}の優勝！`), h("p", {}, score))),
+      watching && v.votes.total > 0 && h("section", { class: "guess" }, h("h2", {}, "会場の予想"), h("p", {}, hitText(v.votes)), split(v.votes, nameOf)),
       h("dl", { class: "stats" }, card("試合時間", seconds(s.durationMs)), card("手数", `${s.totalMoves}手`), card("ラウンド", `${s.totalRounds}回`), card("AIの1手の平均", a.avgLatencyMs == null ? "—" : `${(a.avgLatencyMs / 1000).toFixed(1)}秒`, a.calls ? a.model : "AIの呼び出しなし"), card("代打ち", `${a.fallbacks}回`)),
-      h("div", { class: "acts" }, press("同じ部屋でもう1試合", "gold big", () => post("rematch")), press("作戦を変えて再戦", "plain big", () => post("rematch", { edit: true })))];
+      h("div", { class: "acts" }, press("同じ部屋でもう1試合", "gold big", () => post("rematch")), press("作戦を変えて再戦", "plain big", () => post("rematch", { edit: true }))),
+      watching && h("p", { class: "note" }, "観客の予想を受け付けるのは「作戦を変えて再戦」です。「同じ部屋でもう1試合」はすぐに始まります。")];
   }
 
   /* ---------- 入場演出 ---------- */
   function versus() {
     document.querySelector(".vs")?.remove();
-    const card = (s) => { const p = v.players[s]; return h("div", { class: `side ${s}` }, beast(s), h("div", {}, h("strong", {}, p.name), h("span", { class: "kind" }, KIND[p.kind]), h("p", {}, `「${p.summary || p.catch}」`))); };
+    const card = (s) => { const p = v.players[s]; return h("div", { class: `side ${s}` }, beast(s), h("div", {}, h("strong", {}, p.name), h("span", { class: "kind" }, KIND[p.kind]), h("p", {}, `「${p.catch}」`))); };
     const box = h("button", { type: "button", class: "vs", "aria-label": `${nameOf("blue")} 対 ${nameOf("red")}。押すと飛ばします`, onclick: () => box.remove() }, card("blue"), h("span", { class: "mark" }, "VS"), card("red"));
     document.body.append(box); setTimeout(() => box.remove(), 2200);
   }
