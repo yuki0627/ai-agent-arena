@@ -24,7 +24,7 @@
 | Interface Sounds | Kenney | <https://kenney.nl/assets/interface-sounds> |
 | Sci-Fi Sounds | Kenney | <https://kenney.nl/assets/sci-fi-sounds> |
 
-どの音をどう重ねたかは、`games/<id>/sfx.json` の `mix` にあります。
+どの音をどう重ねたかは、`games/<id>/sfx.json` の `mix` か `source` にあります。机上作戦の音は、`games/kijo/tools/make-sounds.mjs` で、計算で作った合成音も重ねています。
 
 ## 作り直す
 

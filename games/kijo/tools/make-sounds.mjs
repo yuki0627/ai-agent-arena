@@ -7,7 +7,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hashOf } from "../../../scripts/sfx.js";
 
 const RATE = 44100, HERE = path.dirname(fileURLToPath(import.meta.url)), GAME = path.join(HERE, ".."), OUT = path.join(GAME, "public", "sfx"), LIST = path.join(GAME, "sfx.json");
 const SOURCE = process.argv[2];
@@ -20,12 +19,14 @@ const decode = (file, rate = RATE) => floats(ffmpeg(["-i", file, "-ac", "1", "-a
 
 /* ---------- 1つの音。計算した波形と音源を、重ねていく ---------- */
 class Clip {
-  constructor(seconds, seed) { this.x = new Float32Array(frames(seconds)); this.seed = seed; }
+  constructor(seconds, seed) { this.x = new Float32Array(frames(seconds)); this.seed = seed; this.files = new Set(); }
+  source() { return this.files.size ? `Kenney（CC0 1.0）の ${[...this.files].join("・")} と、計算で作った合成音` : "計算で作った合成音"; }
   random() { this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 2 ** 32; }
   mix(at, samples, volume) { const from = frames(at); for (let i = 0; i < samples.length && from + i < this.x.length; i++) this.x[from + i] += samples[i] * volume; return this; }
 
   // Kenney の音源。from 秒から time 秒ぶんを切り、speed で高さを変え、終わりを短く消す
   use(name, volume = 1, { at = 0, from = 0, time = 9, speed = 1, rise = 0, fade = 0.03 } = {}) {
+    this.files.add(name);
     const all = decode(path.join(SOURCE, `${name}.ogg`), Math.round(RATE / speed)), x = all.slice(frames(from), frames(from + time)), up = frames(rise), down = Math.min(x.length, frames(fade));
     for (let i = 0; i < up && i < x.length; i++) x[i] *= i / up;
     for (let i = 0; i < down; i++) x[x.length - 1 - i] *= i / down;
@@ -195,16 +196,14 @@ mkdirSync(OUT, { recursive: true });
 console.log("| 名前 | 長さ（秒） | 頂点 dBFS | RMS dBFS | 最大0.1秒の RMS | volume | 鳴る時の RMS |\n|---|---:|---:|---:|---:|---:|---:|");
 let bytes = 0;
 for (const [i, name] of names.entries()) {
-  const [seconds, target, make] = SOUNDS[name], x = tidy(make(new Clip(seconds, 7919 * (i + 1))).x), file = path.join(OUT, `${name}.mp3`);
+  const [seconds, target, make] = SOUNDS[name], clip = make(new Clip(seconds, 7919 * (i + 1))), x = tidy(clip.x), file = path.join(OUT, `${name}.mp3`);
   let out = encode(x, file), m = measure(out);
   // mp3 にすると頂点が少し動く。超えた時は、収まるまで元の音を少しずつ下げて書き出し直す
   for (let down = 1; m.peak > LIMIT && down > 0.5;) { down *= gainOf(LIMIT - 0.3 - m.peak); out = encode(x.map((v) => v * down), file); m = measure(out); }
   const volume = Math.round(gainOf(target - m.loud) * 1000) / 1000;
   if (m.peak > LIMIT || m.peak + db(volume) > LIMIT) throw new Error(`${name}: 頂点が ${LIMIT} dBFS を超えます（${m.peak.toFixed(2)}、volume ${volume}）`);
-  list[name].volume = volume; bytes += readFileSync(file).length;
+  const { scene, synth } = list[name]; list[name] = { scene, synth, volume, source: clip.source() }; bytes += readFileSync(file).length;
   console.log(`| ${name} | ${(out.length / RATE).toFixed(2)} | ${m.peak.toFixed(1)} | ${m.rms.toFixed(1)} | ${m.loud.toFixed(1)} | ${volume.toFixed(3)} | ${(m.loud + db(volume)).toFixed(1)} |`);
 }
 writeFileSync(LIST, `{\n${Object.entries(list).map(([name, x]) => `  ${JSON.stringify(name)}: ${JSON.stringify(x)}`).join(",\n")}\n}\n`);
-// 共通の scripts/make-sfx.js に「もう作ってある」と伝える。無いと、ElevenLabs の音で上書きする対象になる
-writeFileSync(path.join(path.dirname(LIST), "sfx-made.json"), `${JSON.stringify(Object.fromEntries(Object.entries(list).map(([name, x]) => [name, hashOf(x)])), null, 2)}\n`);
 console.log(`${names.length}個、合計 ${bytes} バイト`);

@@ -6,7 +6,7 @@ import { FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 const CAUSE = { boom: ["frag", "手榴弾"], snipe: ["scope", "狙い撃ち"], shot: ["shot", "銃"] };
 
-export function hud({ me, voice, sfx, sounds, onarm }) {
+export function hud({ me, audio, sounds, onarm }) {
   const camp = Object.fromEntries(SIDES.map((s) => {
     const c = { name: h("b", { class: "name" }), kind: h("span", { class: "kind" }), wins: h("span", { class: "wins" }), left: h("strong", {}, String(RULES.soldiers)), men: h("ol", { class: "men" }), items: h("ul", { class: "items" }) };
     c.el = h("section", { class: `camp ${s}`, "aria-label": `${SIDE_NAME[s]}軍` }, h("div", { class: "who" }, c.name, h("p", { class: "sub" }, c.kind, c.wins), c.men, c.items), c.left);
@@ -22,7 +22,7 @@ export function hud({ me, voice, sfx, sounds, onarm }) {
     return [k, { b, n }];
   }));
   const bar = h("div", { class: "tools" }, Object.values(tools).map((t) => t.b)), charge = h("i", {}), aimText = h("span", {}), aim = h("p", { class: "aim" }, charge, aimText), orders = h("ol", { class: "orders" });
-  const bottom = h("footer", { class: "bottom" }, words, feed, aim, bar, orders, h("div", { class: "sounds" }, voice, sfx));
+  const bottom = h("footer", { class: "bottom" }, words, feed, aim, bar, orders, h("div", { class: "sounds" }, audio));
   let human = false, readyAt = 0, plan = null, last = null, cooling = false, fired = 0, synced = false, cause = "shot", fallen = { at: -9999, count: 0, side: null }, rank = 0; // cooling: 狙い撃ちを待っている。fired: 動いた決まりの数
   const timers = {}, keys = {};
   const after = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(work, ms); };

@@ -15,7 +15,7 @@ test("一覧・音声ファイル・鳴らし方の決まりが、1対1でそろ
   assert.deepEqual(Object.entries(MIX).flatMap(([n, [, , , kinds]]) => (kinds ? Array.from({ length: kinds }, (_, i) => `${n}-${i + 1}`) : [n])).sort(), names);
   const sizes = await Promise.all(files.map(async (n) => (await stat(file(`public/sfx/${n}`))).size));
   assert.ok(sizes.every((n) => n > 500)); assert.ok(sizes.reduce((a, b) => a + b) <= 1_000_000);
-  for (const [name, x] of Object.entries(list)) { assert.ok(x.prompt && x.scene && x.synth, name); assert.doesNotMatch(x.prompt, /[^\x20-\x7e]/, name); }
+  for (const [name, x] of Object.entries(list)) assert.ok(x.source && x.scene && x.synth, name);
 });
 
 test("撃ち合いが続くほど、銃声1発を小さくする", (t) => {
@@ -52,8 +52,9 @@ test("戦場の絵が呼ぶ名前が、全部そろっている", async (t) => {
   for (const [, name] of stage.matchAll(/sounds\.([a-z]+)\(/g)) assert.equal(typeof s[name], "function", name);
   for (const [, name] of fx.matchAll(/\bA\.([a-z]+)\(/g)) assert.equal(typeof s[name], "function", name);
   for (const [call, name] of [[() => s.snipe(false, 0.1), "snipe"], [() => s.snipe(true, 0.1), "crit"], [() => s.rise(), "rise"],[() => s.tick("wall", 1, 0), "impact-1"], [() => s.play("hit", { pan: 0.4 }), "hit-1"], [() => s.warn(), "warn"], [() => s.finish(), "finish"]]) {
-    c.now += 5000; assert.equal(call(), true, name); assert.equal(sfx.heard.at(-1)[0], name); assert.deepEqual(Object.keys(sfx.heard.at(-1)[1]), ["volume", "rate", "delay"]);
+    c.now += 5000; assert.equal(call(), true, name); assert.equal(sfx.heard.at(-1)[0], name); assert.deepEqual(Object.keys(sfx.heard.at(-1)[1]), ["volume", "rate", "delay", "pan"]);
   }
+  c.now += 5000; s.gun("b", 0.6, -0.4); assert.equal(sfx.heard.at(-1)[1].pan, -0.4, "左で撃った音は、左から");
 });
 
 test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の警告・最後のひとりで鳴らし、字幕を出して消す", async (t) => {
@@ -63,7 +64,7 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
   const rung = [], sounds = Object.fromEntries(["ready", "rule", "warn", "heart"].map((n) => [n, () => rung.push(n)])), part = () => dom.window.document.createElement("div");
   const view = (kind) => ({ wins: { blue: 0, orange: 0 }, sides: { blue: { name: "A", kind, here: true }, orange: { name: "B", kind: "program" } }, mine: { plan: { rules: [{ when: "w", do: "d" }] } } });
   const frame = (at, alive = [5, 5], nades = []) => ({ t: at, nades, items: { blue: RULES.items, orange: RULES.items }, units: [0, 1].flatMap((side) => Array.from({ length: 5 }, (_, i) => [side * 5 + i, side, 0, 0, 0, 0, 0, 0, i < alive[side] ? 3 : 0])) });
-  const stage = { aim: null, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, voice: part(), sfx: part(), sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
+  const stage = { aim: null, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, audio: part(), sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
 
   const H = make("blue", "human");
   H.frame(frame(1), stage); assert.deepEqual(rung, [], "始まった時は鳴らさない");

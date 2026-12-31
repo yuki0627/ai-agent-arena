@@ -41,24 +41,24 @@ const BUSY = 1200; // この間（ミリ秒）に鳴った銃声の数で、次�
 export function createSounds(sfx) {
   const last = {}, ends = {}, turn = {};
   let shots = [];
-  // delay は秒。鳴らせたら true
-  function play(name, { gain = 1, delay = 0 } = {}) {
+  // delay は秒、pan は左右（-1〜1）。鳴らせたら true
+  function play(name, { gain = 1, delay = 0, pan = 0 } = {}) {
     if (!Object.hasOwn(MIX, name)) return false;
     const [every, max, length, kinds] = MIX[name], now = performance.now(), ringing = (ends[name] ?? []).filter((t) => t > now);
     if (now - (last[name] ?? -Infinity) < every || ringing.length >= max) return false;
     const next = ((turn[name] ?? 0) % (kinds ?? 1)) + 1, rate = kinds ? 1 + (Math.random() * 2 - 1) * SHAKE : 1;
-    if (!sfx.play(kinds ? `${name}-${next}` : name, { volume: gain, rate, delay })) return false;
+    if (!sfx.play(kinds ? `${name}-${next}` : name, { volume: gain, rate, delay, pan })) return false;
     last[name] = now; turn[name] = next; ends[name] = [...ringing, now + delay * 1000 + length / rate];
     return true;
   }
   // 撃ち合いが激しいほど、1発を小さくする。大きな音（爆発・倒れる・実況）が埋もれないようにするため
   const crowd = () => { const now = performance.now(); shots = shots.filter((t) => now - t < BUSY); shots.push(now); return 1 / Math.sqrt(1 + shots.length / 4); };
   return {
-    // 1人用と共通の絵の部品（solo/kijo/fx.js）が呼ぶ名前。左右の位置も渡されるが、共通の部品は左右を分けないので使わない
-    gun: (team) => play(team === "b" ? "gun-blue" : "gun-orange", { gain: crowd() }),
-    tick: () => play("impact"), boom: () => play("boom"), smoke: () => play("smoke"),
-    snipe: (hit) => { const ok = play("snipe"); if (hit) play("crit", { delay: 0.06 }); return ok; }, // 当たった時は、銃声のすぐ後に重い一打を足す
-    bag: () => play("bag"), crumble: () => play("crumble"), step: () => play("step"),
+    // 1人用と共通の絵の部品（solo/kijo/fx.js）が呼ぶ名前。渡される大きさは使わず、左右の位置だけを使う
+    gun: (team, _, pan) => play(team === "b" ? "gun-blue" : "gun-orange", { gain: crowd(), pan }),
+    tick: (what, _, pan) => play("impact", { pan }), boom: (_, pan) => play("boom", { pan }), smoke: () => play("smoke"),
+    snipe: (hit, pan) => { const ok = play("snipe", { pan }); if (hit) play("crit", { delay: 0.06, pan }); return ok; }, // 当たった時は、銃声のすぐ後に重い一打を足す
+    bag: (pan) => play("bag", { pan }), crumble: (pan) => play("crumble", { pan }), step: (pan) => play("step", { pan }),
     ready: () => play("ready"), // 狙い撃ちが、また使えるようになった
     warn: () => play("warn"), // 敵の手榴弾が、自分の兵士の近くに落ちる
     rule: () => play("rule"), // AIに任せた作戦の決まりが動いた
