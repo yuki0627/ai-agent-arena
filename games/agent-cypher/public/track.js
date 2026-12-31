@@ -2,7 +2,7 @@
 //   返すのは時刻の順の [{ at: 始まりからのミリ秒, name, x?: 場所（競技場の横の位置）, gain? }]。名前は sfx.json にある
 import { RULE, TICK, zoneRadius } from "./engine.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
-import { INTRO_MS, fightMs, msAt } from "./timeline.js";
+import { FALL_MS, INTRO_MS, fightMs, msAt } from "./timeline.js";
 
 const HEAVY = 24; // 攻撃の能力がこれ以上の機体は、重い銃声にする
 const LOW_HP = 30, BIG = 6; // 警告を鳴らす残り HP と、機体が声を上げるダメージ
@@ -25,7 +25,8 @@ export function soundTrack(rec, crew) {
       const s = e.shot, x = s.x / 50, end = s.ex / 50;
       if (s.kind === "gun") { tick(e.t, power[s.by] >= HEAVY ? "gun-heavy" : "gun", { x }); if (s.hit === "wall") tick(s.end, "wall", { x: end }); }
       else { tick(e.t, "missile", { x }); tick(s.end, typeof s.hit === "number" ? "boom" : "blast", { x: end }); }
-    } else if (e.type === "swing") tick(e.t, e.hit ? `melee-${kind[e.by]}` : "whiff", { x: where(e.by, e.t) });
+    } else if (e.type === "swing" && e.blow) { tick(e.t, `melee-${kind[e.by]}`, { x: where(e.by, e.t) }); tick(e.t, "boom", { x: where(e.to, e.t), gain: 0.7 }); } // 弾き飛ばしは、重い音を重ねる
+    else if (e.type === "swing") tick(e.t, e.hit ? `melee-${kind[e.by]}` : "whiff", { x: where(e.by, e.t) });
     else if (e.type === "hit") { if (e.kind === "gun") tick(e.t, "hit", { x: where(e.to, e.t) }); else if (e.dmg >= BIG) cry(e.to, e.t); }
     else if (e.type === "overheat") { tick(e.t, "overheat", { x: where(e.by, e.t) }); }
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
@@ -46,6 +47,6 @@ export function soundTrack(rec, crew) {
       if (!warned && b[4] > 0 && b[4] <= LOW_HP) { warned = true; tick(t, "low", { x: b[0] / 50 }); }
     }
   });
-  put(INTRO_MS + fightMs(rec) + 350, "win");
+  put(INTRO_MS + fightMs(rec) + FALL_MS, "win");
   return out.sort((a, b) => a.at - b.at);
 }

@@ -54,7 +54,7 @@ t("実況の配り方: 時刻が来るまで、どの画面にも、どの問い
 t("大会の実況: 戦いの前に4機を名前で紹介し、進出と優勝を伝える", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
   try {
-    const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, watch = await r.socket(`auth ${r.tokens.watch}`); await r.join("ユキ"); await r.run("start", host); let intros = 0, v;
+    const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, watch = await r.socket(`auth ${r.tokens.watch}`); for (const x of "アイウエオカキクケ") await r.join(`参加${x}`); await r.run("start", host); let intros = 0, v;
     for (v = await r.view(host); v.phase !== "champion"; v = await r.view(host)) {
       if (v.phase === "ready") { const { lines } = watch.received.filter((m) => m.type === "say").at(-1); a.equal(lines.length, 5); v.match.players.forEach((id, i) => a.ok(lines[i + 1].text.includes(v.entrants.find((e) => e.id === id).name))); intros++; }
       await r.run(v.phase === "ready" ? "start" : v.phase === "battle" ? "skip" : "next", host);
