@@ -34,6 +34,15 @@ test("環境音: 終わる前に、同じ音をちょうど重ねて流し続け
   heard.length = 0; state.shown = false; pass(LONG * 2, "workshop"); assert.equal(heard.length, 0); state.shown = true; pass(1, "workshop"); assert.equal(heard.length, 1, "隠れたタブから戻った時");
 });
 
+test("環境音: 画面を離れた時と、端末が音を止めた時は、鳴っている分を必ず止める。戻ったら、1つだけ鳴らす", (t) => {
+  const c = clock(t), air = createAir(), state = { open: true, hidden: false }; let live = [], stops = 0;
+  const sfx = { on: () => true, open: () => state.open, stop() { stops++; live = []; }, play(name, { delay = 0 }) { if (state.hidden || !state.open) return false; live.push(c.now + (delay + LONG) * 1000); return true; } };
+  const pass = (seconds) => { for (let i = 0; i < seconds * 4; i++) { air.tick(sfx, "night"); c.now += 250; live = live.filter((end) => end > c.now); } };
+  pass(5); assert.equal(live.length, 1); state.hidden = true; air.leave(sfx); assert.equal(live.length, 0, "離れたタブで、鳴り続けている"); pass(3); state.hidden = false; pass(3); assert.equal(live.length, 1, "重なっている");
+  state.open = false; pass(1); assert.equal(live.length, 0, "止まった音が、残っている"); state.open = true; pass(3); assert.equal(live.length, 1, "重なっている");
+  const before = stops; state.open = false; pass(10); assert.equal(stops, before + 1, "止めるのは1回だけ。ほかの効果音を、何度も切らない");
+});
+
 test("撃ち合いが続くほど、銃声1発を小さくする", (t) => {
   const c = clock(t), sfx = recorder(), s = createSounds(sfx);
   for (let i = 0; i < 12; i++) { s.gun(i % 2 ? "b" : "o", 1, 0.2); c.now += 60; }

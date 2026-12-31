@@ -107,7 +107,7 @@ export function enterRoom(root, roomId, role, token) {
     }, limit);
   }
   setInterval(() => { if (ws?.readyState === 1) probe(8000); }, 25000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) probe(3000); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) air.leave(sfx); else probe(3000); });
   for (const name of ["pageshow", "online"]) addEventListener(name, () => probe(3000));
 
   // 絵は、届いた場面を少し遅らせて描いている。見出し・字幕・声は、その出来事が描かれた後に出す（先に出すと、倒れる前に結果が分かる）
