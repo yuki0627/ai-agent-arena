@@ -192,7 +192,7 @@ export class Director {
     }
     if (this.mode === "orbit") { const a = 0.3 + (this.calm ? 0 : Math.sin(t * 0.06) * 0.5); return { eye: [Math.cos(a) * 1.35 * tall, 0.55 * tall, -1.1 + Math.sin(a) * 1.35 * tall], at: [-0.05, 0.03, -1.1], fov: 40, cut: first }; }
     if (!this.live) return this.home(aspect);
-    const w = this.wide(units, dt, aspect), back = !film && !!this.film, plan = this.near !== false && this.due();
+    const w = this.wide(units, dt, aspect), back = !film && !!this.film, due = this.due(), plan = this.near !== false && !this.calm && this.mode === "wide" ? due : null;
     if (film) { // 倒れる瞬間。切り替えたら、倒れきるまで、向きを変えない
       // 試合を決める一発（last）は、その兵士を大きく見せる方を選ぶ。一緒に倒れる人も、撃った人も、入れられる時だけ
       const frame = ({ men }) => { const last = men.find((p) => p.last), by = men.map((p) => p.by).filter(Boolean); return last ? this.compose([last], [...men.filter((p) => p !== last), ...by], aspect) : this.compose(men, by, aspect); };

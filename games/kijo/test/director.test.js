@@ -134,7 +134,8 @@ test("カメラ: 落ちてくる物とピンセットの救助が、どの間隔
 
 test("カメラ: 操作する画面・寄らない設定・動きを減らす設定では、題字を待たせない。倒れる瞬間が続いて映せない時も、題字は落ちる前に出す", () => {
   const plan = () => ({ point: () => ({ x: 0, z: -1, y: 0 }), to: { x: 0, z: -1 }, peak: 8, until: 9.2, back: () => 1.25, sharp: true });
-  for (const set of [(d) => { d.live = false; d.mode = "home"; }, (d) => { d.near = false; }, (d) => { d.calm = true; }]) { const s = setup(); set(s.d); let n = 0; const p = plan(); s.d.follow(p); s.d.tell(p, () => n++); assert.equal(n, 1); }
+  for (const set of [(d) => { d.live = false; d.mode = "home"; }, (d) => { d.near = false; }, (d) => { d.calm = true; }]) { const s = setup(); set(s.d); let n = 0; const p = plan(); s.d.follow(p); s.d.tell(p, () => n++); assert.equal(n, 1); let moved = 0; for (let t = 5; t < 9; t += 1 / 60) { run(s, t, t + 1e-6, 16 / 9); if (s.d.shot === p) moved++; } assert.equal(moved, 0, "寄らない設定なのに、寄った"); }
+  const e = setup(), q = plan(); e.d.set("last", { point: () => e.men[7], by: null }); e.d.follow(q); run(e, 5, 9, 16 / 9); assert.notEqual(e.d.shot, q, "決着の間は、寄らない");
   const s = setup(); let at = 0; const p = plan(); for (let t = 5; t < 10; t += 0.8) s.d.reel.book({ ...s.men[Math.round(t) % 10], t, by: null });
   run(s, 4, 5, 16 / 9); s.d.follow(p); s.d.tell(p, () => { at = s.d.clock; }); run(s, 5, 9.5, 16 / 9); assert.ok(at > 5 && at < 8, `題字 ${at}`);
 });
