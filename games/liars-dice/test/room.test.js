@@ -99,9 +99,9 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
     const seen = await r.state(foe); a.equal(seen.game.dice[first], null); a.ok(!("truth" in seen.game.bids[0])); a.equal(seen.options.low, null); a.equal(seen.options.canDoubt, true);
     a.equal((await r.move(foe, { action: "bid", count: 6, face: 6 })).body.error.code, "not_higher");
     v = (await r.move(foe, { action: "doubt" })).body; rounds++;
-    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 5600); a.equal(v.left, 5600); await r.ring(); }
+    a.ok(v.game.dice[first]); if (v.phase === "reveal") { a.equal(r.ctx.alarmAt - Date.now(), 6600); a.equal(v.left, 6600); await r.ring(); }
   }
-  const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 5600); a.equal(v.stats.aiStats.calls, 0); idle(r);
+  const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 6600); a.equal(v.stats.aiStats.calls, 0); idle(r);
 });
 t("練習プログラム同士: alarm だけで決着まで進む。間隔は700ms。途中で休止しても続く", async () => {
   for (const mode of ["rounds", "dice"]) for (let i = 0; i < 20; i++) {
@@ -328,4 +328,16 @@ t("作り話用の手: ラウンドごとに振り、その間は変わらない
   const v = await finish(r); a.equal(first.at, "1-1"); a.equal(r.obj.room.covers.at, `1-${v.game.history.length}`); for (const p of prompts) a.match(p, /\[[1-6](,[1-6]){2}\] を持っているふり/);
   for (const b of v.game.history[0].bids) { const c = first[b.by], all = (n) => c.every((d) => d === n); a.equal(b.say, all(1) ? "全部1だ。…さあ" : all(2) ? "…全部2だ。さあ" : "…さあ"); }
   for (const x of ws) a.ok(!JSON.stringify(x.received).includes("covers"));
+});
+t("読み終わるまで待つ設定: 読んでいる間は次の手を出さず、読み終わるか、画面が閉じるか、上限の時刻で進む。既定では待たない", async () => {
+  // 練習プログラムの手は毎回変わるので、進んだかどうかは場面の番号（rev）で見る
+  const open = async (env) => { const r = await makeRoom(makeServer(env), { blue: program("A"), red: program("B") }), ws = await r.socket("spectator"); await r.post("spectator", "start"); const at = async () => (await r.state("spectator")).rev; return { r, ws, at, tell: async (type, rev) => r.say(ws, JSON.stringify({ type, rev: rev ?? (await at()) })) }; };
+  let s = await open({}), n = await s.at(); a.equal((await s.r.state("spectator")).waits, false); await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n + 1);
+  s = await open({ VOICE_WAIT: "1" }); n = await s.at(); a.equal((await s.r.state("spectator")).waits, true);
+  await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n, "まだ読んでいる"); a.ok(!JSON.stringify(await s.r.state("spectator")).includes("held")); await s.tell("read", n - 1); await s.r.ring(); a.equal(await s.at(), n + 1, "上限の時刻で進む");
+  await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n + 1); await s.tell("read"); a.equal(s.r.ctx.alarmAt, Date.now()); await s.r.ring(); a.equal(await s.at(), n + 2, "読み終わると、すぐ進む");
+  if ((await s.r.state("spectator")).phase === "match_over") return;
+  const due = s.r.ctx.alarmAt; await s.tell("reading"); await s.tell("read"); a.equal(s.r.ctx.alarmAt, due, "早く読み終わっても、決まった間より速くはならない");
+  await s.r.say(s.ws, "{こわれた"); await s.r.say(s.ws, '{"type":"reading"}'); await s.r.ring(); a.equal(await s.at(), n + 3, "読めない知らせでは待たない");
+  s = await open({ VOICE_WAIT: "1" }); n = await s.at(); await s.tell("reading"); await s.r.ring(); a.equal(await s.at(), n); await s.r.obj.webSocketClose(s.ws.peer); a.equal(s.r.ctx.alarmAt, Date.now(), "読んでいた画面が閉じたら、すぐ進む");
 });

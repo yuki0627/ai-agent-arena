@@ -21,6 +21,11 @@ export function home(root) {
     },
   }, h("h2", {}, "対戦カードを組む"), choices("ルール", RULES, mode, (m) => { mode = m; ruleNote.textContent = RULE_NOTE[m]; }), ruleNote, h("div", { class: "versus" }, blue.el, red.el), keyNote, go);
 
+  const solo = h("button", { type: "button", class: "btn plain big", onclick: async () => {
+    solo.disabled = true;
+    try { location.href = (await api(`${BASE}/api/rooms`, { mode, blue: { name: "あなた", kind: "human", strategy: "", intro: "" }, red: { name: "練習相手", kind: "program", strategy: "", intro: "" } })).urls.blue; } catch (err) { toast(err.message); }
+    solo.disabled = false;
+  } }, "ひとりで練習");
   root.className = "home";
   root.replaceChildren(
     h("header", { class: "hero" },
@@ -28,11 +33,11 @@ export function home(root) {
       h("h1", {}, logo("wide"), logo("tall")),
       h("p", { class: "lead" }, "あなたの作戦で、AIがウソをつく。"), h("p", { class: "sub" }, "騙し切るか。見破るか。"),
       h("div", { class: "faceoff" }, beast("blue"), cupScene(), beast("red")),
-      h("a", { class: "btn gold big", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView(); } }, "対戦をはじめる")),
+      h("a", { class: "btn gold big", href: "#make", onclick: (e) => { e.preventDefault(); form.scrollIntoView(); } }, "対戦をはじめる"), solo),
     h("main", {}, form,
       h("section", { class: "rules" }, h("h2", {}, "遊び方"),
         h("p", {}, "2人がサイコロを3個ずつ振り、自分の出目だけを見ます。「5が2個以上」のように、2人の合計で何個あるかを交互に宣言します。ウソでもかまいません。"),
-        h("p", {}, "次の人は、個数を増やすか、同じ個数で大きい目に上げます。ウソだと思ったら「ダウト！」。全部を開けて、宣言が本当なら宣言した側、ウソならダウトした側の勝ちです。"))));
+        h("p", {}, "次の人は、個数を増やすか、同じ個数で大きい目に上げます。ウソだと思ったら「ダウト！」。全部を開けて、宣言が本当なら宣言した側、ウソならダウトした側の勝ちです。1の目も、ふつうの目として数えます。"))));
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { keyNote.textContent = "いまはAIにつながっていません。AIを選んだ側は、練習プログラムが代わりに戦います。"; keyNote.hidden = false; } }).catch(() => {});
 }
 
@@ -42,6 +47,6 @@ function made(form, urls) {
   form.replaceWith(h("section", { class: "glass made" }, title, h("p", { class: "note" }, "この部屋のURLは、この画面でしか確認できません。閉じる前に、渡す相手ごとにコピーしてください。最後に使ってから14日で、部屋は自動で消えます。"),
     h("div", { class: "links" }, CARDS.map(([role, label, text]) => h("article", { class: `link ${role}` }, h("h3", {}, label), h("p", {}, text),
       h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label}のURL`, onfocus: (e) => e.target.select() }),
-      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: "btn small plain", href: urls[role] }, "この画面で開く")))))));
+      h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: "btn small plain", href: urls[role], target: "_blank", rel: "noopener" }, "別のタブで開く")))))));
   title.scrollIntoView({ block: "center" }); title.focus({ preventScroll: true });
 }

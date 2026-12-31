@@ -37,8 +37,8 @@ t("ダウトの後: 声が出ない時も、開ける・数える・判定の順
   const over = { ...base, turn: null, score: { blue: 1, red: 0 }, dice, bids: last.bids, history: [last] };
   const p = await open("blue"); p.push({}, { phase: "bidding", matchNo: 1, game: live, lines: [], stats: { matchStartedAt: 0 } }); p.push({}, { phase: "reveal", game: over });
   const text = () => p.root.textContent, answer = /ウソ|本当！|取った|の勝ち/; a.doesNotMatch(text(), answer); a.doesNotMatch(text(), /実際は/); a.match(text(), /がダウト！/);
-  mock.timers.tick(500); a.doesNotMatch(text(), /実際は/); mock.timers.tick(500); a.match(text(), /実際は1個/); a.doesNotMatch(text(), answer); p.push({}, {}); a.doesNotMatch(text(), answer);
-  mock.timers.tick(500); a.match(text(), /ウソ！/); a.match(text(), /の勝ち/);
+  mock.timers.tick(2000); a.doesNotMatch(text(), /実際は/); mock.timers.tick(1400); a.match(text(), /実際は1個/); a.doesNotMatch(text(), answer); p.push({}, {}); a.doesNotMatch(text(), answer);
+  mock.timers.tick(1600); a.match(text(), /ウソ！/); a.match(text(), /の勝ち/); a.match(text(), /あなたの勝ち！/);
   const q = await open("blue"); q.push({}, { phase: "reveal", matchNo: 1, game: over, lines: [], stats: { matchStartedAt: 0 } }); a.match(q.root.textContent, /ウソ！/);
 });
 t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ飛んだ時は、すぐ全部見せる。決着は、判定を出すまで画面の並びにも出さない", async () => {
@@ -48,9 +48,9 @@ t("ダウトの後: つなぎ直した時と、別のラウンドの公開中へ
   const over = (round, winner = null) => ({ ...base, round, winner, score: { blue: round, red: 0 }, history: Array.from({ length: round }, (_, i) => ({ ...last, round: i + 1 })) });
   const p = await open("blue"), text = () => p.root.textContent; p.push({}, { phase: "bidding", matchNo: 1, game: live(1), lines, stats });
   await p.lose({}, {}); p.push({}, { phase: "reveal", game: over(1), left: 4900 }); a.match(text(), /ウソ！/);
-  p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), left: 5600 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3) }); a.match(text(), /ウソ！/);
+  p.push({}, { phase: "bidding", game: live(2) }); p.push({}, { phase: "reveal", game: over(2), left: 6600 }); a.doesNotMatch(text(), /ウソ！/); p.push({}, { game: over(3) }); a.match(text(), /ウソ！/);
   const q = await open("blue"); q.push({}, { phase: "bidding", matchNo: 1, game: live(2), lines, stats }); q.push({}, { phase: "match_over", game: over(2, "blue"), stats: { ...stats, aiStats: { calls: 0, fallbacks: 0 } } });
-  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(1500); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
+  a.equal(q.root.dataset.phase, "reveal"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(5000); a.match(q.root.textContent, /ウソ！/); a.equal(q.root.dataset.phase, "reveal", "判定を見せてから、優勝を出す"); a.doesNotMatch(q.root.textContent, /優勝|試合終了/); mock.timers.tick(1900); a.equal(q.root.dataset.phase, "match_over"); a.match(q.root.textContent, /優勝/);
 });
 t("名前欄にいる間も、作戦と種別にはすぐ反映し、名前だけを離れた時に合わせる", async () => {
   const p = await open("blue"); a.deepEqual([p.name.value, p.plan.value, p.kind()], ["元の名前", "元の作戦", "ai"]);
