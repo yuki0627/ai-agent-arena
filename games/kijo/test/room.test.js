@@ -352,7 +352,8 @@ test("部屋を作る回数: 共通の受付に、使う量の見積もりを渡
   const make = (body, headers) => server.call("POST", "/api/rooms", { body, headers });
   assert.equal((await make({ blue: human, orange: program })).status, 201); assert.equal((await make({ blue: { kind: "ai" }, orange: program })).status, 201);
   assert.ok(asked[0].cost > asked[1].cost, "人が操作する部屋は、多めに数える"); assert.equal(asked[0].hall, 0);
-  assert.equal((await make({ blue: human, orange: human }, { "x-arena-pass": pass })).status, 201); assert.deepEqual([asked[2].cost, asked[2].hall], [480, 160], "人どうしは、もっと多い。会場用の合言葉があれば、1試合の分で数える");
+  assert.equal((await make({ blue: human, orange: human }, { "x-arena-pass": pass })).status, 201); assert.deepEqual([asked[2].cost, asked[2].hall], [720, 375], "人どうしは、もっと多い。会場用の合言葉があれば、1試合の分で数える");
+  for (const more of [{ tricks: { fan: false } }, { blue: human, orange: { kind: "program", rival: 0 } }]) assert.equal((await make({ blue: human, orange: program, ...more })).status, 201); assert.deepEqual(asked.splice(3).map((x) => x.cost), [300, 300], "観客席を開かない部屋（仕掛けがオフ・勝ち抜き）には、観客の分を足さない");
   assert.equal((await make({ blue: { kind: "cat" } })).status, 400); assert.equal(asked.length, 3, "形の違う依頼は数えない");
   full = "source"; const no = await make({}); assert.equal(no.status, 429); assert.equal(no.body.error.code, "source_limit"); assert.match(no.body.error.message, /会場用のURL/);
   full = "down"; assert.equal((await make({})).status, 201);
