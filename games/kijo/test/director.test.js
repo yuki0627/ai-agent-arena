@@ -1,6 +1,7 @@
 // 観戦のカメラ。倒れる人が、本当に画面の枠に入るか。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as T from "../public/vendor/three.module.min.js";
 import { Battle } from "../public/shared/battle.js";
 import { cellIndex } from "../public/shared/battlefield.js";
@@ -114,9 +115,16 @@ test("カメラ: 追いつめられた兵士が、どの向きからも見えな
   const s = setup(); s.men = [s.men[0], ...s.men.slice(5)]; s.d.compose = () => null; assert.doesNotThrow(() => run(s, 0, 8, 16 / 9)); assert.ok(!s.d.shot?.view);
 });
 
+test("戦場の絵とカメラ: 関数と同じ名前の値を置かない。置くと、関数が消えて、1コマも描けなくなる", () => {
+  for (const [file, { prototype }] of [["stage", Stage], ["director", Director]]) {
+    const code = readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8"), made = Object.getOwnPropertyNames(prototype).filter((k) => typeof Object.getOwnPropertyDescriptor(prototype, k).value === "function");
+    assert.deepEqual(made.filter((k) => new RegExp(`this\\.${k}\\s*(\\?\\?|\\|\\|)?=(?![=>])`).test(code)), [], `${file}.js`);
+  }
+});
+
 test("戦場の絵: 1コマの描画で問題が起きても、次のコマを予約し、記録に出す。同じ問題は1回だけ書く。閉じたら、予約しない", (t) => {
   const booked = [], wrote = t.mock.method(console, "error", () => {}); t.mock.method(globalThis, "requestAnimationFrame", (f) => booked.push(f));
   let bad = true, drawn = 0; const s = Object.assign(Object.create(Stage.prototype), { before: 0, pace() {}, draw() { if (bad) throw new TypeError("だめ"); drawn++; } });
-  s.turn(16); booked.at(-1)(32); assert.equal(booked.length, 2); assert.equal(wrote.mock.callCount(), 1); assert.match(String(wrote.mock.calls[0].arguments), /kijo_draw_error.*だめ/);
+  s.paintOne(16); booked.at(-1)(32); assert.equal(booked.length, 2); assert.equal(wrote.mock.callCount(), 1); assert.match(String(wrote.mock.calls[0].arguments), /kijo_draw_error.*だめ/);
   bad = false; booked.at(-1)(48); assert.equal(drawn, 1); s.closed = true; booked.at(-1)(64); assert.equal(booked.length, 3);
 });

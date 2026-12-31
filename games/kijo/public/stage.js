@@ -103,12 +103,12 @@ export class Stage {
   async load() {
     await Promise.all([loadSoldier(ASSETS), this.table || new Promise((go) => { this.laid = go; })]);
     this.resize(); this.before = performance.now(); this.ready = true;
-    requestAnimationFrame((t) => this.turn(t));
+    requestAnimationFrame((t) => this.paintOne(t));
   }
   // 1コマ。途中で問題が起きても絵が止まったままにならないよう、描く前に次のコマを予約する。問題は記録に出す（毎コマ続くことがあるので、同じ物は1回だけ）
-  turn(t) {
+  paintOne(t) {
     if (this.closed) return;
-    requestAnimationFrame((next) => this.turn(next));
+    requestAnimationFrame((next) => this.paintOne(next));
     const dt = (t - this.before) / 1000; this.before = t;
     try { this.pace(dt); this.draw(Math.min(0.1, Math.max(0, dt))); } catch (e) {
       this.troubles ??= new Set(); if (this.troubles.has(String(e))) return;
