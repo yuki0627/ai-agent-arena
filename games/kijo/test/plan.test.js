@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AiError, callLimit, dailyLimit, planFromClaude, requestBody } from "../src/ai.js";
-import { DEFAULT_PLAN, DO, LIMITS, PROGRAM_PLAN, SAMPLES, WHEN, checkPlan, describe, planFromWords } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, DO, LIMITS, PROGRAM_PLAN, SAMPLES, WHEN, checkPlan, describe, outline, planFromWords } from "../public/shared/plan.js";
 
 const rulesOf = (text) => planFromWords(text).rules.map((r) => [r.when, r.value, r.do]);
 
@@ -31,13 +31,13 @@ const READINGS = [
   ["煙幕を使わずに攻める。", "attack", []],
   ["手榴弾も煙幕も使わない。土のうだけで守りきる。", "defend", ["start wall*"]],
   ["とにかく突っ込め！手榴弾は惜しまず全部使え！", "attack", ["enemy_cluster2 frag*"]],
-  ["最初の30秒は動かない。その後、横から攻める。", "defend", ["time_after30 flank", "time_after30 attack"]],
+  ["最初の30秒は動かない。その後、横から攻める。", "camp",["time_after30 flank", "time_after30 attack"]],
   ["勝っていたら無理に攻めない。負けていたら突撃する。", "balanced", ["winning defend", "losing attack"]],
   // 時期と条件
   ["最初は守って、後半は一気に攻める。", "defend", ["time_after60 attack"]],
   ["30秒守ってから攻める。", "defend", ["time_after30 attack"]],
   ["残り三十秒までは攻めない。", "defend", ["time_left30 attack"]],
-  ["残り1分になったら攻撃開始。それまでは隠れてじっとする。", "defend", ["time_left60 attack"]],
+  ["残り1分になったら攻撃開始。それまでは隠れてじっとする。", "camp", ["time_left60 attack"]],
   ["攻めるのは残り20秒になってから。それまで絶対に前に出ない。", "defend", ["time_left20 attack"]],
   ["手榴弾は最後まで温存。煙幕は撃たれたら使う。", "balanced", ["time_left30 frag", "under_fire smoke"]],
   ["敵が近づくまで手榴弾は投げない。", "balanced", ["enemy_close frag"]],
@@ -65,6 +65,19 @@ test("言葉の一致: ふつうの人が書く作戦文を、逆の意味に読
   assert.equal(planFromWords("手榴弾は1個だけ使う。").rules[0].times, 1);
   assert.equal(planFromWords("体力が減ったら下がる。").retreatHp, 2);
   assert.equal(planFromWords("味方と離れずに行動する。").formation, "together");
+});
+
+test("回り込む側・動かない守り・残す道具を読み、ひとことの文にも出す", () => {
+  const of = (text) => { const p = planFromWords(text); return [p.stance, p.formation, p.route]; };
+  assert.deepEqual(of("右から回り込む。煙幕で隠れて近づいて、手榴弾を投げる。"), ["attack", "flank", "right"]);
+  assert.deepEqual(of("左から回り込んで、手榴弾を投げる。"), ["balanced", "flank", "left"]);
+  assert.match(outline(planFromWords("右から回り込む。煙幕で隠れて近づいて、手榴弾を投げる。")), /右から回り込む/);
+  assert.equal(planFromWords("動かずに守る。").stance, "camp"); assert.match(outline(planFromWords("動かずに守る。")), /動かずに守る/);
+  for (const text of ["手榴弾は最後まで残す。", "手榴弾を温存する。", "手榴弾はとっておく。"]) assert.ok(!planFromWords(text).rules.some((r) => r.do === "frag" && r.when !== "time_left"), text);
+  assert.match(outline(planFromWords("手榴弾は最後まで残す。")), /残り30秒まで残す/);
+  const { route, ...old } = DEFAULT_PLAN;
+  assert.equal(checkPlan(old).route, route, "前に保存した作戦も読める"); assert.equal(checkPlan({ ...old, route: "up" }).route, "any");
+  assert.doesNotMatch(outline({ ...old, formation: "flank" }), /undefined/);
 });
 
 test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字までで残す", () => {

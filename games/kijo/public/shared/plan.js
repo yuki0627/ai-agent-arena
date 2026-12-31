@@ -3,8 +3,10 @@
 
 export const LIMITS = { name: 16, strategy: 400, rules: 8, summary: 60, unread: 3, unreadText: 60 };
 
-export const STANCE = { attack: "攻める", balanced: "様子を見ながら進む", defend: "守りを固める" };
+export const STANCE = { attack: "攻める", balanced: "様子を見ながら進む", defend: "守りを固める", camp: "動かずに守る" };
 export const FORMATION = { line: "横に広がる", flank: "半分が横から回り込む", together: "まとまって動く" };
+// 回り込む時に通る側。画面で見た右と左で、青も橙も同じ。前に保存した作戦には無い（any とみなす）
+export const ROUTE = { any: "横から", right: "右から", left: "左から", both: "左右から" };
 export const FOCUS = { near: "近い敵", weak: "弱った敵", moving: "走っている敵" };
 // value を使う条件は、[説明, 最小, 最大, 省いた時の値]
 export const WHEN = {
@@ -29,7 +31,7 @@ export const DO = {
 // rules の auto は、本人が書いていない決まり（使いどころを自動で選んだ道具など）の印。
 // unread は、本人の作戦文のうち、兵士に伝えられなかった部分
 export const DEFAULT_PLAN = {
-  summary: "物陰を使い、少しずつ前へ出る", stance: "balanced", formation: "line", focus: "near", retreatHp: 1, snipe: true,
+  summary: "物陰を使い、少しずつ前へ出る", stance: "balanced", formation: "line", route: "any", focus: "near", retreatHp: 1, snipe: true,
   rules: [
     { when: "enemy_cluster", value: 2, do: "frag", times: 3, auto: true },
     { when: "under_fire", value: 0, do: "smoke", times: 2, auto: true },
@@ -77,26 +79,36 @@ export function checkPlan(raw, text = "") {
     rules.push({ when, value: range ? int(r.value || undefined, ...range) : 0, do: act, times: int(r.times, 1, 3, 1), ...(r.auto === true && { auto: true }) });
   }
   return {
-    summary: cut(tidy(raw.summary), LIMITS.summary) || DEFAULT_PLAN.summary, stance: pick(STANCE, raw.stance, "balanced"), formation: pick(FORMATION, raw.formation, "line"),
+    summary: cut(tidy(raw.summary), LIMITS.summary) || DEFAULT_PLAN.summary, stance: pick(STANCE, raw.stance, "balanced"), formation: pick(FORMATION, raw.formation, "line"), route: pick(ROUTE, raw.route, "any"),
     focus: pick(FOCUS, raw.focus, "near"), retreatHp: int(raw.retreatHp, 0, 2, 1), snipe: raw.snipe !== false, rules, unread: checkUnread(raw.unread, text),
   };
 }
 
 // 全員に見せる、作戦のひとこと。Claude が書いた summary には本人の作戦文が混ざることがあるので、選択肢だけから組み立てる
 export function outline(plan) {
-  const tools = Object.keys(TOOLS).filter((k) => plan.rules.some((r) => r.do === k)).map((k) => TOOLS[k]);
-  return `${STANCE[plan.stance]}作戦${tools.length ? `。${tools.join("・")}を使う` : ""}`;
+  const parts = [`${STANCE[plan.stance]}作戦`], now = [], late = [];
+  if (plan.formation === "flank" || plan.rules.some((r) => r.do === "flank")) parts.push(doText("flank", plan));
+  for (const [k, name] of Object.entries(TOOLS)) {
+    const rules = plan.rules.filter((r) => r.do === k);
+    if (!rules.length) continue;
+    if (rules.every((r) => r.when === "time_left")) late.push(`${name}は残り${Math.max(...rules.map((r) => r.value))}秒まで残す`); else now.push(name);
+  }
+  if (now.length) parts.push(`${now.join("・")}を使う`);
+  return [...parts, ...late].join("。");
 }
+const doText = (act, plan) => (act === "flank" ? `${ROUTE[plan.route ?? "any"]}回り込む` : DO[act]);
+// 画面に出す、決まり1つの文
+export const ruleText = (r, plan) => ({ when: WHEN[r.when].text(r.value), do: doText(r.do, plan) });
 
 // 作戦を、本人に見せる日本語の行にする
 export function describe(plan) {
   const times = (n) => (n > 1 ? `（${n}回まで）` : "");
   return {
     basics: [
-      ["構え", STANCE[plan.stance]], ["並び方", FORMATION[plan.formation]], ["狙う相手", FOCUS[plan.focus]],
+      ["構え", STANCE[plan.stance]], ["並び方", plan.formation === "flank" ? `半分が${doText("flank", plan)}` : FORMATION[plan.formation]], ["狙う相手", FOCUS[plan.focus]],
       ["下がる目安", plan.retreatHp ? `体力${plan.retreatHp}で物陰へ` : "下がらない"], ["狙い撃ち", plan.snipe ? "する" : "しない"],
     ],
-    rules: plan.rules.map((r) => ({ when: WHEN[r.when].text(r.value), do: DO[r.do] + times(r.times), auto: !!r.auto })),
+    rules: plan.rules.map((r) => { const t = ruleText(r, plan); return { when: t.when, do: t.do + times(r.times), auto: !!r.auto }; }),
     unread: plan.unread ?? [], // 前に保存した作戦には無い
   };
 }
@@ -159,6 +171,7 @@ const CONDITIONS = [
   ["後半(?:戦)?|折り返し|時間が半分", "time_after", () => 60, "short"],
   ["中盤|途中(?=から|で)", "time_after", () => 40, "short"],
   ["(?:しばらく|少し)(?:し(?=[てた])|た(?=っ)|経|待(?=った))|時間が(?:た(?=っ)|経)", "time_after", () => 30],
+  ["最後の(?:手段|切り札)", "time_left", () => 30, "none"],
   ["最後(?!まで|の(?:手段|砦|切り札|一人|1人|ひとり))|最終|終盤|ラスト|さいご(?!まで)|終わり(?:際|間際|ごろ|が近|に近)|終了間際|時間切れ|時間が(?:な|無|少な|迫)|残り(?:時間)?が?(?:わずか|少し|少な)", "time_left", () => 30, "short"],
   ["最初|さいしょ|はじめ|始め|始ま(?:った|り)|初手|開始|開幕|スタート|序盤|前半|しばらく", "start", null, "none"],
   ["まず(?!い)|すぐ|いきなり", "start", null, "none", "weak"], // ほかの条件が前にある時は、そちらを残す
@@ -175,16 +188,17 @@ const ACTIONS = [
   [`(?<!${FOE}の)(?:煙幕|煙|えんまく|スモーク)`, "smoke"],
   [`(?<!${FOE}の)(?:土のう|土嚢|どのう|バリケード|防壁|壁(?=を(?:作|つく|築|積|建|立|置)))`, "wall"],
   ["道具|アイテム", "tools"],
-  [`回り込(?!ま[れせ])|まわりこ|側面|(?<!の)横から|左右から|両側から|[右左](?:側|手)?から|挟み撃ち|挟[むんめ]|二手に|背後|裏(?:取り|を(?:取|と|かく|かい|突|つ[いく])|[にへ]回|から(?:攻|回|襲|突))|${FOE}の(?:裏|後ろ|横)`, "flank"],
+  [`(?:[右左](?:側|手)?(?:から|[にへを])[^、]{0,6}?)?(?:回り込(?!ま[れせ])|まわりこ)|[右左](?:側|手)?の?(?:端|はし)(?=[をにへか])|側面|(?<!の)横から|左右から|両側から|[右左](?:側|手)?から|挟み撃ち|挟[むんめ]|二手に|背後|裏(?:取り|を(?:取|と|かく|かい|突|つ[いく])|[にへ]回|から(?:攻|回|襲|突))|${FOE}の(?:裏|後ろ|横)`, "flank"],
   ["まとまって|固まら?|かたまら?|集まら?(?=[っなずる])|一緒に|みんなで動|離れ(?:な|ず)|密集", "together"],
   ["広が|散開|散ら|ばらけ|[バば][ラら][バば][ラら]|横一列|横に並", "line"],
-  [`攻撃[はこ]そ?最大の防御|攻め(?!させ)|せめ(?=[るてろ])|突撃|とつげき|突入|突進|特攻|前進|前[にへ](?:出|進|行)|前線を上げ|押し(?=込|て(?:い|行))|突っ込|つっこ|攻撃(?!され|を(?:避|防|受|かわ|耐|しの|警戒)|が|に(?:耐|備))|こうげき|攻勢|進軍|進撃|ラッシュ|詰め(?!込)|畳みかけ|追いかけ|追撃|追い詰め|ガンガン|がんがん|${FOE}に(?:どんどん|一気に|もっと)?近づ|深追い|反撃|反攻|勝負[をに](?:かけ|出)|仕掛け`, "attack"],
+  [`攻撃[はこ]そ?最大の防御|攻め(?!させ)|せめ(?=[るてろ])|突撃|とつげき|突入|突進|特攻|前進|前[にへ](?:出|進|行)|前線を上げ|押し(?=込|て(?:い|行))|突っ込|つっこ|攻撃(?!され|を(?:避|防|受|かわ|耐|しの|警戒)|が|に(?:耐|備))|こうげき|攻勢|進軍|進撃|ラッシュ|詰め(?!込)|畳みかけ|追いかけ|追撃|追い詰め|ガンガン|がんがん|(?:隠れ|かくれ)(?:て|ながら|つつ)[^、]{0,6}?(?:近づ|近寄|接近|攻め|前進|前[にへ]|進[みむん])|近づ(?=い[てた]|く|き|こう|か(?:な|ず))|深追い|反撃|反攻|勝負[をに](?:かけ|出)|仕掛け`, "attack"],
   ["様子を?見|様子見|バランス|臨機応変|少しずつ|じわじわ|物陰から物陰", "balanced"],
-  ["(?<!見)守|まもり|まもる|(?<!期)待[ちつっとた機]|防御|防衛|下が|さがる|引(?:い[てた]|く|け|き下)|退[くいけ避]|撤退|後退|逃げ|にげる|隠れ|かくれ|潜[んむめ]|伏せ|籠|こも[るりっ]|立てこも|じっと|動か(?:な[いく]|ず|んな)|動くな|粘[るっり]|耐え|しのぐ|しのい|迎え撃|迎撃|陰から|裏から撃|(?:物陰|遮蔽物)[にで]|(?:近づけ|寄せ(?:付|つ)け|通さ)(?:な[いく]|ず)", "defend"],
+  [`じっと|(?<!${FOE}[^、]{0,6})(?:動か(?:な[いく]|ず|んな)|動くな)|その場(?=[をにで])|自陣|自分(?:たち)?の(?:陣地?|側)`, "camp"],
+  ["(?<!見)守|まもり|まもる|(?<!期)待[ちつっとた機]|防御|防衛|下が|さがる|引(?:い[てた]|く|け|き下)|退[くいけ避]|撤退|後退|逃げ|にげる|(?<!(?:煙幕?|スモーク)(?:で|に|の(?:中|陰)[にで]))(?:隠れ|かくれ)|潜[んむめ]|伏せ|籠|こも[るりっ]|立てこも|粘[るっり]|耐え|しのぐ|しのい|迎え撃|迎撃|陰から|裏から撃|(?:物陰|遮蔽物)[にで]|(?:近づけ|寄せ(?:付|つ)け|通さ)(?:な[いく]|ず)", "defend"],
 ].map(([source, act]) => [re(source), act]);
 const TOOLS = { frag: "手榴弾", smoke: "煙幕", wall: "土のう" };
 const USUAL = { frag: ["enemy_cluster", 2, 3], smoke: ["under_fire", 0, 2], wall: ["start", 0, 2] }; // 条件が書かれていない道具の使いどころ
-const OPPOSITE = { attack: "defend", defend: "attack", together: "line", line: "together" }; // 「攻めない」は守る、「固まらない」は広がる
+const OPPOSITE = { attack: "defend", defend: "attack", camp: "attack",together: "line", line: "together" }; // 「攻めない」は守る、「固まらない」は広がる
 // 試合を通しての好み。ok は、兵士がもともとしていること（書いてあれば伝わったとみなす）
 const TASTES = [
   [`(?:弱った|弱っている|弱ってる|弱い|傷ついた|体力の(?:少ない|減った|低い)|瀕死の|手負いの)${GUY}|弱(?:った|い|そうな)(?:の|方|ほう|所)?(?:から|を)|集中(?:攻撃|砲火|して)|(?:一人|1人|ひとり)ずつ(?=倒|狙|確実)`, "focus", "weak"],
@@ -206,6 +220,9 @@ const denied = (tail) => {
 };
 const COUNT = /([1-3一二三]|ひと|ふた)[つ個回発]/, ALL = /全部|すべて|全て|ありったけ|惜しま|まくる|まくれ/;
 const FILLER = /絶対に?|とにかく|なるべく|できるだけ|でき(?:れば|たら)|可能なら|みんな|全員で?|必ず|しっかり|落ち着いて|よし|では|じゃあ|あとは?|そして|また|ただし|でも|しかし|その(?:後|あと)[はに]?|最初[はに]?|最後[はに]?|基本(?:は|的には?)?|いい(?:か|ね)?|よろしく(?:お?願いします|ね|頼む)?|お願い(?:します)?|頼(?:む|んだ)ぞ?|作戦[はも:]?|以上|です|ます|[ねよぞはにもを\p{P}\p{S}\s]/gu;
+
+const routeOf = (t) => (/左右|両側|挟|二手|右.*左|左.*右/.test(t) ? "both" : /右/.test(t) ? "right" : /左/.test(t) ? "left" : "any");
+const KEEP = /([1-3一二三]|ひと|ふた)[つ個回発](?:だけ|は|を)*(?:残|温存|(?:取|と)って)/; // 「1つ残す」は、残りを使うという意味
 
 // 1つの文から、言葉を左から順に取り出す
 function tokensOf(s) {
@@ -238,7 +255,7 @@ function tokensOf(s) {
     else add(from, to, { type: "if", name: null, value: 0, mode: "when" });
   });
   each(THEN, (m, from, to) => add(from, to, { type: "then" }));
-  for (const [r, act] of ACTIONS) each(r, (m, from, to) => add(from, to, { type: "act", act, soft: m[0] === "深追い" }));
+  for (const [r, act] of ACTIONS) each(r, (m, from, to) => add(from, to, { type: "act", act, soft: m[0] === "深追い", ...(act === "flank" && { route: routeOf(m[0]) }) }));
   out.sort((a, b) => a.from - b.from);
 
   // 打ち消しは、次の言葉か読点までを見る。「手榴弾も煙幕も使わない」は、並んだ道具の全部にかける
@@ -253,12 +270,14 @@ function tokensOf(s) {
     t.tail = tailOf(i); t.not = denied(t.tail);
     if (t.type !== "act") continue;
     if (isTool(t) && /(?:無駄に|むだに|むやみに|適当に)$/.test(s.slice(0, t.from))) t.not = false; // 「無駄に投げない」は、使うなという意味ではない
+    t.cover = t.act === "smoke" && next?.act === "attack" && /^(?:隠|か)/.test(s.slice(next.from)); // 「煙幕で隠れて近づく」は、進み始める時に使う
+    if (isTool(t) && KEEP.test(t.tail)) { t.not = false; t.keep = num(t.tail.match(KEEP)[1]); }
     const before = s.slice(Math.max(0, s.lastIndexOf("、", t.from) + 1, out[i - 1]?.to ?? 0), t.from);
     t.foe = /(?:敵|相手)[がも]/.test(before); // 敵がすること
     t.some = !isTool(t) && t.act !== "flank" && /(?:半分|[1-4一二三四]人|ひとり|ふたり|残り)(?:だけ|くらい)?(?:は|が|を|に|で|だけ|前)/.test(before + s[t.from]) ; // 一部の兵士だけへの命令
     if (isTool(t) && next?.type === "act" && isTool(next) && /^(?:も|と|や|か|、|・|とか|\s)*$/.test(s.slice(t.to, next.from))) { t.not = next.not; t.tail = next.tail; }
     // 「手榴弾は敵が来たら投げる」「手榴弾は温存して最後に使う」は、後ろの条件を先に読む
-    if (next?.type === "if" && next.mode !== "though" && (/^[^、]{0,6}[はをも]、?(?:絶対に?|必ず|なるべく)?$/.test(s.slice(t.to, next.from)) || HOLD.test(t.tail))) {
+    if (next?.type === "if" && next.mode !== "though" && (/^[^、]{0,6}[はをも]、?(?:絶対に?|必ず|なるべく)?$/.test(s.slice(t.to, next.from)) || (HOLD.test(t.tail) && next.name !== "start"))) {
       t.late = true; t.tail = tailOf(i + 1, next.to); t.not = denied(t.tail) && !(next.name === "time_left" && HOLD.test(t.tail));
       out[i] = next; out[i + 1] = t;
     }
@@ -270,7 +289,8 @@ export function planFromWords(text) {
   const plan = { ...DEFAULT_PLAN, summary: "", rules: [], unread: [] }, banned = new Set();
   let stance = null, gate = null; // stance: 最初の構えと、それを読んだ文 ／ gate:「30秒までは守る」の30秒。次の構えを始める時になる
   let guess = null; // 「攻めない」とだけ書かれた時の構え
-  const rule = (when, value, act, times, auto) => {
+  const rule = (when, value, name, times, auto) => {
+    const act = name === "camp" ? "defend" : name; // 途中からの切り替えは、「守りに切り替える」にまとめる
     if (plan.rules.some((r) => r.when === when && r.value === value && r.do === act && !!r.auto === !!auto)) return true;
     if (act in STANCE && plan.rules.some((r) => r.when === when && r.value === value && r.do in STANCE)) return false; // 同じ時に、2つの構えはとれない
     if (plan.rules.filter((r) => !r.auto).length >= LIMITS.rules) return false;
@@ -291,20 +311,23 @@ export function planFromWords(text) {
     const setStance = (act) => {
       if (!stance) stance = { act, line: base };
       else if (stance.act === act) return true;
+      else if ([stance.act, act].sort().join() === "camp,defend") stance.act = "camp"; // 「動かずに守る」
       else if (cond?.name === "start") { rule("time_after", 30, stance.act, 1); stance = { act, line: base }; } // 「攻める。ただし最初は守る」
       else if (stance.line === base) stance.act = "balanced"; // 「守りながら攻める」
       else return false;
       return true;
     };
     const usual = (t) => {
-      const [when, value, times] = USUAL[t.act];
-      return rule(when, value, t.act, ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true);
+      const [when, value, times] = t.cover ? ["start", 0, 2] : USUAL[t.act];
+      return rule(when, value, t.act, t.keep ? Math.max(1, 3 - t.keep) : ALL.test(t.tail) ? 3 : COUNT.test(t.tail) ? int(num(t.tail.match(COUNT)[1]), 1, 3, times) : times, true);
     };
     // 1つの行動を作戦に写す。写せなければ false（その区切りは unread になる）
     const apply = (t) => {
       const { act, not } = t, tool = act in TOOLS;
       if (act === "tools") return Object.keys(TOOLS).map((k) => apply({ ...t, act: k })).some(Boolean);
       if (t.foe || t.some) return false;
+      if (act === "flank" && not) return true; // 並び方は、もともと回り込まない
+      if (t.route && t.route !== "any") plan.route = plan.route === "any" || plan.route === t.route ? t.route : "both";
       let c = cond;
       if (c?.type === "then") {
         const change = !tool && act in STANCE && stance && stance.act !== act && !not;
@@ -313,7 +336,7 @@ export function planFromWords(text) {
       if (c?.mode === "though") c = null;
       if (c && !c.name) { if (tool && !not) usual(t); return false; }
       if (c?.name === "hurt") { // 傷ついた兵士だけに出せる命令は、物陰へ下がることだけ
-        if (act === "defend" && !not) { plan.retreatHp = c.value; return true; }
+        if ((act === "defend" || act === "camp") && !not) { plan.retreatHp = c.value; return true; }
         if (tool && !not) usual(t);
         return false;
       }

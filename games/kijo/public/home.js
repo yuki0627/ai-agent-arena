@@ -2,6 +2,7 @@
 import { BASE } from "./base.js";
 import { choices, nameField, strategyField } from "./form.js";
 import { guide } from "./guide.js";
+import { qrSvg } from "./qr.js";
 import { KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
 import { SAMPLES } from "./shared/plan.js";
 import { SIDES } from "./shared/rules.js";
@@ -53,6 +54,9 @@ export function home(root) {
   api(`${BASE}/api/meta`).then((m) => { if (!m.aiReady) { warn.textContent = "いまはAI（Claude）につながっていません。作戦文は、言葉の一致で読み取ります。"; warn.hidden = false; } }).catch(() => {});
 }
 
+// スマホのカメラで読むと、その側の画面が開く。この端末の中で絵にするので、URLは外に出ない
+function qrBox(url) { const box = h("div", { class: "code", role: "img", "aria-label": "スマホのカメラで読むQRコード" }); try { box.innerHTML = qrSvg(url); } catch { box.hidden = true; } return box; }
+
 export const linksKey = (roomId) => `kijo-links-${roomId}`, goKey = (roomId) => `kijo-go-${roomId}`;
 // できた部屋の URL。人がいる側だけを「渡す」順に出し、最後に大きな画面を開いてもらう
 function made(form, { roomId, urls }, kinds) {
@@ -60,9 +64,9 @@ function made(form, { roomId, urls }, kinds) {
   const CARDS = [...SIDES.filter((s) => kinds[s] !== "program").map((s) => [s, `${SIDE_NAME[s]}軍の人に渡す`, give[kinds[s]]]), ["spectator", "大きな画面で開く", "観戦用です。試合の開始も、ここからできます。"]];
   // 観戦の画面を同じタブで開いた後も、相手にURLを渡せるように、このタブを閉じるまで覚えておく
   try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); } catch { /* 覚えられなくても遊べる */ }
-  const title = h("h2", { tabindex: -1 }, "部屋ができました");
-  form.replaceWith(h("section", { class: "paper make" }, title, h("p", { class: "note" }, "URLを知っている人だけが入れます。左から順に進めてください。"),
-    h("ol", { class: "links" }, CARDS.map(([role, label, text], i) => h("li", { class: `link ${role}` }, h("h3", {}, h("i", {}, String(i + 1)), label), h("p", {}, text),
+  const title = h("h2", { tabindex: -1 }, "部屋ができました"); form.closest(".home")?.classList.add("ready"); // 入口の大きな絵をたたみ、できたURLを上に出す
+  form.replaceWith(h("section", { class: "paper make" }, title, h("p", { class: "note" }, "URLを知っている人だけが入れます。番号の順に進めてください。QRコードを読んだ人も入れるので、この画面は会場に映さないでください。"),
+    h("ol", { class: "links" }, CARDS.map(([role, label, text], i) => h("li", { class: `link ${role}` }, h("h3", {}, h("i", {}, String(i + 1)), label), h("p", {}, text), role !== "spectator" && qrBox(urls[role]),
       h("input", { type: "text", readonly: true, value: urls[role], "aria-label": `${label} URL`, onfocus: (e) => e.target.select() }),
       h("div", { class: "row" }, copyButton("URLをコピー", urls[role]), h("a", { class: `btn small ${role === "spectator" ? "go" : ""}`, href: urls[role], target: "_blank", rel: "noopener" }, role === "spectator" ? "観戦画面を開く" : "この端末で開く")))))));
   title.scrollIntoView({ block: "center" }); title.focus({ preventScroll: true });

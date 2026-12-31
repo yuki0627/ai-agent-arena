@@ -1,6 +1,6 @@
 // 日本語の作戦文を、兵士に渡す作戦（public/shared/plan.js の形）へ Claude に変えてもらう。
 // 呼ぶのは試合の前に1回だけ。API キーと、エラー応答の本文はどこにも出さない。
-import { DO, FOCUS, FORMATION, LIMITS, STANCE, WHEN, checkPlan } from "../public/shared/plan.js";
+import { DO, FOCUS, FORMATION, LIMITS, ROUTE, STANCE, WHEN, checkPlan } from "../public/shared/plan.js";
 import { FRAG, RULES } from "../public/shared/rules.js";
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
@@ -19,7 +19,7 @@ export const dailyLimit = (env) => limitOf(env.AI_DAILY_LIMIT_GLOBAL, 500); // �
 const oneOf = (table) => ({ type: "string", enum: Object.keys(table) });
 const object = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const SCHEMA = object({
-  summary: { type: "string" }, stance: oneOf(STANCE), formation: oneOf(FORMATION), focus: oneOf(FOCUS),
+  summary: { type: "string" }, stance: oneOf(STANCE), formation: oneOf(FORMATION), route: oneOf(ROUTE), focus: oneOf(FOCUS),
   retreatHp: { type: "integer", enum: [0, 1, 2] }, snipe: { type: "boolean" },
   rules: { type: "array", items: object({ when: oneOf(WHEN), value: { type: "integer" }, do: oneOf(DO), times: { type: "integer", enum: [1, 2, 3] }, auto: { type: "boolean" } }) },
   unread: { type: "array", items: { type: "string" } }, // 数と長さの上限はスキーマで指定できないので、checkPlan で切る
@@ -33,6 +33,8 @@ stance（基本の構え）
 ${table(STANCE)}
 formation（並び方）
 ${table(FORMATION)}
+route（回り込む時に通る側。書かれていなければ any。「右から攻める」「左の端を通る」も、formation を flank にしてここに写す）
+${table(ROUTE)}
 focus（狙う相手）
 ${table(FOCUS)}
 retreatHp: 体力（満タンは${RULES.hp}）がこの数以下の兵士は物陰へ下がる。0 は下がらない。書かれていなければ 1
@@ -49,6 +51,8 @@ ${table(DO)}
 - 作戦文に書かれた意図をできるだけ rules に写す。作戦文に出てこない道具は使わない
 - stance は試合が始まった時の構え。「残り30秒で攻める」「最後は突撃」のように時期や条件の付いた行動は stance に入れず、rules に書く
 - 「攻めない」「投げない」のような打ち消しを、する方に読まない。使わないと書かれた道具は rules に入れない
+- 「煙幕で隠れて近づく」のように、隠れるのが近づくための時は、守りではなく attack。「動かない」「その場で守る」「自分の陣地で待つ」は camp、それ以外の守りは defend
+- 「最後まで残す」と書かれた道具は、time_left の 30 で使う。「残しておく」「温存する」とだけ書かれた道具は、rules に入れない
 - 使いどころが書かれていない道具は、作戦の流れに合う条件を選び、auto を true にする
 - 一部の兵士だけへの命令や、when と do に無い条件・行動は、無理に近い物へ当てはめず unread に入れる
 - 手榴弾は半径${FRAG.radius}の範囲に効くので、かたまった敵か、物陰から動かない敵に使うのが基本

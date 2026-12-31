@@ -64,7 +64,7 @@ test("画面の合図: 狙い撃ちの準備・作戦の決まり・手榴弾の
   const rung = [], sounds = Object.fromEntries(["ready", "rule", "warn", "heart"].map((n) => [n, () => rung.push(n)]));
   const view = (kind) => ({ wins: { blue: 0, orange: 0 }, sides: { blue: { name: "A", kind, here: true }, orange: { name: "B", kind: "program" } }, mine: { plan: { rules: [{ when: "w", do: "d" }] } } });
   const frame = (at, alive = [5, 5], nades = []) => ({ t: at, nades, items: { blue: RULES.items, orange: RULES.items }, units: [0, 1].flatMap((side) => Array.from({ length: 5 }, (_, i) => [side * 5 + i, side, 0, 0, 0, 0, 0, 0, i < alive[side] ? 3 : 0])) });
-  const stage = { aim: null, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
+  const stage = { aim: null, anySight: () => true, list: () => [{ x: 0, z: 0 }] }, make = (me, kind) => { const H = hud({ me, sounds, onarm() {} }); H.state(view(kind)); H.begin(view(kind)); return H; };
 
   const H = make("blue", "human");
   H.frame(frame(1), stage); assert.deepEqual(rung, [], "始まった時は鳴らさない");

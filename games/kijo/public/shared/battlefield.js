@@ -130,27 +130,41 @@ export class Battlefield {
 
   ok(x, z) { const k = cellAt(x, z); return k >= 0 && this.walk[k] === 1; }
 
-  // (x,z) に一番近い、立てる場所
-  near(x, z, reach = 0.5) {
-    if (this.ok(x, z)) return { x, z };
+  // p から、(x,z) に置いてある机の物のふちまでの長さ。物の形は、続いている高い升目から読み取る
+  away(p, x, z) {
+    const start = cellAt(x, z), known = (this.base.things ??= new Map());
+    if (!known.has(start)) {
+      const cells = new Set([start]);
+      for (const k of cells) for (const d of [1, -1, NX, -NX]) if (this.base.H[k + d] > LOW) cells.add(k + d);
+      known.set(start, [...cells].map(pointOf));
+    }
+    return Math.min(...known.get(start).map((q) => dist(p, q)));
+  }
+
+  // (x,z) に一番近い、立てる場所。free を渡すと、それも満たす所を探す
+  near(x, z, reach = 0.5, free = () => true) {
+    if (this.ok(x, z) && free({ x, z })) return { x, z };
     for (let r = CELL; r < reach; r += CELL) for (let a = 0; a < 6.28; a += 0.4) {
       const p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
-      if (this.ok(p.x, p.z)) return p;
+      if (this.ok(p.x, p.z) && free(p)) return p;
     }
     return null;
   }
 
-  clear(a, b) {
+  clear(a, b, shut) {
     const n = Math.ceil((dist(a, b) / CELL) * 1.7);
-    for (let i = 1; i < n; i++) if (!this.ok(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
+    for (let i = 1; i < n; i++) {
+      const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n;
+      if (!this.ok(x, z) || shut?.has(cellAt(x, z))) return false;
+    }
     return true;
   }
 
-  // 物をよけて歩く道（A*）。行けなければ null
-  path(from, to) {
+  // 物をよけて歩く道（A*）。行けなければ null。shut は、通らない升目（ほかの兵士が立っている所）
+  path(from, to, shut) {
     const a = this.near(from.x, from.z), b = this.near(to.x, to.z);
     if (!a || !b) return null;
-    if (this.clear(a, b)) return [b];
+    if (this.clear(a, b, shut)) return [b];
     const start = cellAt(a.x, a.z), goal = cellAt(b.x, b.z), gx = goal % NX, gz = Math.floor(goal / NX);
     const cost = new Float32Array(N).fill(1e9), from_ = new Int32Array(N), heap = new Heap();
     cost[start] = 0; from_[start] = -1; heap.push(start, 0);
@@ -161,7 +175,7 @@ export class Battlefield {
       const c = k % NX, r = Math.floor(k / NX);
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
         const e = k + j * NX + i;
-        if ((!i && !j) || c + i < 0 || c + i >= NX || e < 0 || e >= N || !this.walk[e]) continue;
+        if ((!i && !j) || c + i < 0 || c + i >= NX || e < 0 || e >= N || !this.walk[e] || shut?.has(e)) continue;
         if (i && j && (!this.walk[k + i] || !this.walk[k + j * NX])) continue; // 角は斜めに抜けない
         const v = cost[k] + (i && j ? 1.414 : 1);
         if (v < cost[e] - 1e-4) { cost[e] = v; from_[e] = k; heap.push(e, v + Math.hypot(c + i - gx, r + j - gz)); }
@@ -173,7 +187,7 @@ export class Battlefield {
     const out = []; // まっすぐ行ける所は、間の点を省く
     for (let i = 0; i < cells.length - 1;) {
       let j = Math.min(cells.length - 1, i + 60);
-      while (j > i + 1 && !this.clear(cells[i], cells[j])) j--;
+      while (j > i + 1 && !this.clear(cells[i], cells[j], shut)) j--;
       out.push(cells[j]); i = j;
     }
     return out.length ? out : [b];

@@ -49,6 +49,24 @@ test("作戦文と変換結果は、書いた本人にだけ見える", async (t
   for (const role of ["orange", "spectator"]) assert.equal((await room.post(role, "config", { blue: { strategy: "x" } })).status, 403);
 });
 
+test("動いた決まりは、動いた後に全員へ知らせる。まだ動いていない作戦と、本人の書いた文は、相手と観戦に出さない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: ai(), orange: human }), seats = [await room.join("blue"), await room.join("orange"), await room.join("spectator")];
+  const hidden = () => { for (const s of seats.slice(1)) assert.doesNotMatch(JSON.stringify(s.received), /ひみつ|summary/); };
+  await room.post("blue", "ready"); await room.post("blue", "ready");
+  assert.equal(room.obj.room.phase, "lobby"); assert.ok(room.obj.room.plans.blue, "作戦はできている"); hidden();
+  await room.post("orange", "ready"); play(room, 8); assert.equal(room.obj.room.phase, "playing"); hidden();
+  play(room, RULES.timeLimit + 10); assert.equal(seats[1].last("state").view.phase, "over");
+  for (const s of seats) {
+    const orders = s.received.flatMap((m) => m.events ?? []).filter(([name]) => name === "order");
+    assert.ok(orders.length > 0 && orders.length < 12); assert.deepEqual(orders[0], ["order", 0, "blue", "始まったらすぐ", "煙幕を使う"]);
+    for (const [i, e] of orders.entries()) { assert.equal(e[2], "blue"); assert.doesNotMatch(JSON.stringify(e), /ひみつ|undefined/); assert.notDeepEqual(e, orders[i + 1], "続けて同じ決まりは出さない"); }
+  }
+  const programs = await makeRoom(makeServer(), { blue: program, orange: program }), host = await programs.join("spectator");
+  await programs.post("spectator", "start"); play(programs, 60);
+  assert.ok(!host.received.some((m) => m.events?.some(([name]) => name === "order")), "練習プログラムの決まりは出さない");
+});
+
 test("AI が作戦文をそのまま summary に書いて返しても、ほかの人には届かない", async (t) => {
   clock(t);
   t.mock.method(globalThis, "fetch", async () => Response.json({ content: [{ type: "text", text: JSON.stringify({ ...DEFAULT_PLAN, summary: SECRET, unread: [SECRET] }) }] }));
@@ -201,7 +219,7 @@ test("実況の文は全員に配り、つなぎ直しても前の文は読み�
   const room = await makeRoom(makeServer(), { blue: program, orange: program }), host = await room.join("spectator"), blue = await room.join("blue");
   await room.post("spectator", "start");
   const said = (seat) => seat.received.filter((m) => m.type === "say").flatMap((m) => m.lines);
-  assert.match(said(host)[0].id, /^1-start-both-1$/); assert.deepEqual(said(blue), said(host));
+  assert.match(said(host)[0].id, /^1\d{3}-start-both-1$/); assert.deepEqual(said(blue), said(host));
   play(room, 10); const again = await room.join("spectator"); assert.deepEqual(said(again), []);
   play(room, 130); assert.equal(room.obj.room.phase, "over");
   const all = said(host), order = host.received.map((m) => (m.type === "say" && m.cut ? "end" : m.type === "state" && m.view.phase === "over" ? "over" : "")).filter(Boolean);
@@ -231,7 +249,7 @@ test("だれも見ていない試合は始めず、途中で全員いなくな�
   clock(t);
   const room = await makeRoom(makeServer(), { blue: program, orange: program });
   assert.equal((await room.post("spectator", "start")).status, 409);
-  let host = await room.join("spectator"); await room.post("spectator", "start"); play(room, 5);
+  let host = await room.join("spectator"); await room.post("spectator", "start"); room.obj.battle.hurt = () => {}; play(room, 5); // 途中で決着がつかないよう、だれも傷つかない
   await host.leave(); play(room, EMPTY / 1000 - 5); assert.equal(room.obj.room.phase, "playing"); host = await room.join("spectator"); play(room, 1); assert.equal(room.obj.room.phase, "playing", "戻ってくれば続く");
   await host.leave(); play(room, EMPTY / 1000 + 1); assert.equal(room.obj.timer, null); assert.equal(room.ctx.alarmAt, null); assert.equal(room.obj.room.phase, "lobby");
 });

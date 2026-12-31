@@ -1,4 +1,5 @@
-// 試合の記録（last）から、勝敗を分けたことを1文、次に試すことを1文で伝える。数えられた事実だけから選び、推測は書かない。
+// 試合の記録（last）から、勝敗を分けたことを1文、次に試すことを1文で伝える。
+// 逆転など、流れが変わった出来事を先に選び、無ければ数えた結果を言う。記録にある事実だけを使い、推測は書かない。
 import { RULES, other } from "./rules.js";
 
 const ALL = Object.values(RULES.items).reduce((a, b) => a + b, 0);
@@ -49,6 +50,41 @@ const count = (falls) => {
 };
 const biggestBlast = (falls) => Math.max(0, ...falls.map((f) => falls.filter((g) => g.cause === "frag" && !g.own && f.cause === "frag" && !f.own && g.t === f.t && g.by?.number === f.by?.number).length));
 
+/* ---------- 流れが変わった出来事 ---------- */
+const NAME = { blue: "青", orange: "橙" }, BY = { frag: "手榴弾", snipe: "狙い撃ち", shot: "銃撃" };
+const STREAK = 3; // 1人でこれだけ倒したら、その兵士の働きを言う
+
+// 倒れた順に人数を追い、勝った側に流れが来た所を1つ選ぶ。{ text, key } の key は、次に試すことの選び方。当てはまる物が無ければ null
+function turnOf({ falls, winner }) {
+  if (!winner) return null;
+  const loser = other(winner), left = { blue: RULES.soldiers, orange: RULES.soldiers }, blasts = [], kills = {};
+  let lead = null, flip = null, ahead = null;
+  const blastOf = (f) => (f.cause === "frag" && !f.own ? `${f.t} ${f.by?.side}${f.by?.number}` : null);
+  for (let i = 0, f; (f = falls[i]);) {
+    const from = i, tied = left.blue === left.orange;
+    // 1つの手榴弾で同時に倒れた分は、まとめて1つの出来事にする
+    do {
+      const { side, by, own } = falls[i++];
+      left[side]--;
+      if (by && !own) { const k = by.side + by.number; kills[k] = { ...by, n: (kills[k]?.n ?? 0) + 1 }; }
+    } while (falls[i] && blastOf(f) && blastOf(falls[i]) === blastOf(f));
+    const gap = left[winner] - left[loser], now = gap > 0 ? winner : gap < 0 ? loser : lead, e = { f, n: i - from, score: `${left[winner]}対${left[loser]}` };
+    if (f.side === loser && e.n > 1) blasts.push(e);
+    if (now === winner && lead === loser) flip = e;
+    ahead = gap <= 0 ? null : tied && from ? e : ahead; // 並んだ所から抜け出し、最後まで追いつかれなかった
+    lead = now;
+  }
+  const said = ({ f, n }, then) => {
+    const how = f.own ? `${NAME[f.side]}${f.number}番が味方の手榴弾で倒れ、${NAME[winner]}が` : `${NAME[winner]}${f.by.number}番の${n > 1 ? `手榴弾1つで${n}人倒れ、` : `${BY[f.cause]}で`}`;
+    return { text: `${Math.round(f.t)}秒、${how}${then}`, key: n > 1 ? "blast" : WAYS.find(([, is]) => is(f))[0] };
+  };
+  const [blast] = blasts.sort((a, b) => b.n - a.n), [star] = Object.values(kills).filter((k) => k.side === winner && k.n >= STREAK).sort((a, b) => b.n - a.n);
+  if (flip && !(blast?.n > 2 && blast !== flip)) return said(flip, `${flip.score}に逆転`);
+  if (blast) return { text: `${Math.round(blast.f.t)}秒、${NAME[winner]}${blast.f.by.number}番の手榴弾1つで、${blast.n}人が倒れた`, key: "blast" };
+  if (ahead) return said(ahead, `${ahead.score}とし、そのまま押し切った`);
+  return star ? { text: `${NAME[winner]}${star.number}番が、1人で${star.n}人を倒した`, key: null } : null;
+}
+
 // 時間切れの時の差。side から見て、人数か体力がいくつ違ったか
 function gapOf(last, side) {
   if (last.reason !== "soldiers" && last.reason !== "hp") return null;
@@ -60,11 +96,13 @@ function gapOf(last, side) {
 export function review(last, side, kind) {
   if (!Array.isArray(last?.falls)) return null;
   const mine = last.falls.filter((f) => f.side === side), theirs = last.falls.filter((f) => f.side !== side), gap = gapOf(last, side);
+  const turn = turnOf(last); // 見ていた試合とつながるよう、出来事を先に選ぶ。集計は、当てはまる出来事が無い時だけ
   if (last.winner === side) {
     const [way, n] = count(theirs);
-    return { text: n && (n > 1 || !gap) ? WON[way](n) : gap ?? "先に敵を全員倒した", tip: null };
+    return turn ? { text: turn.text, tip: null } : { text: n && (n > 1 || !gap) ? WON[way](n) : gap ?? "先に敵を全員倒した", tip: null };
   }
   const { used } = last.sides[side], tip = (key) => tipFor(key, kind, used), [way, n] = count(mine), blast = biggestBlast(mine);
+  if (turn) return { text: turn.text, tip: tip(turn.key ?? way) };
   if (blast > 1 && (way === "frag" || blast >= n)) return { text: `手榴弾1つで、${blast}人がまとめて倒れた`, tip: tip("blast") };
   const main = n && { text: `${n === RULES.soldiers ? `${n}人とも` : `${RULES.soldiers}人のうち${n}人が`}、${LOST[way]}`, tip: tip(way) };
   if (n > 1 && n * 2 >= mine.length) return main; // 倒れた人数の半分以上が、同じ倒れ方

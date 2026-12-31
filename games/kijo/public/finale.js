@@ -49,7 +49,10 @@ export class Finale {
   // say(場面の名前) は大きな文字と音を出す側、done は結果の紙を出す時に呼ばれる。short は、開き直した時など、いきなり結果を出す場合
   constructor(stage, { winner, say, done, short }) {
     Object.assign(this, { stage, winner, say, done, t: 0, step: 0, men: [], calm: stage.director.calm });
-    this.history = stage.history.slice(); this.point = () => stage.fell;
+    this.history = stage.history.slice(); this.point = () => this.fall ?? stage.fell;
+    // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
+    const frame = this.history.findLast((f) => f.events.some((e) => e[0] === "die")), die = frame?.events.findLast((e) => e[0] === "die"), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
+    if (die) { this.fall = spot(die[1]); this.by = die[3] ? spot(die[3]) : null; }
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
     stage.rate = this.calm ? 1 : 0.32;
     stage.director.set("last", { point: this.point });
@@ -70,10 +73,10 @@ export class Finale {
   }
 
   again() {
-    const s = this.stage, last = s.fell;
-    if (last) this.point = () => last; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
+    const s = this.stage;
+    this.fall ??= s.fell; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
     this.step = 1; this.t = 0;
-    s.replay(this.history, AGAIN, 0.55); s.cutTo(); s.director.set("replay", { point: this.point });
+    s.replay(this.history, AGAIN, 0.55); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by });
     this.say("replay");
   }
 

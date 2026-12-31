@@ -12,20 +12,21 @@ const fall = (more = {}) => ({ t: 10, side: "blue", number: 1, by: { side: "oran
 // 青が負けた試合。falls は [倒れ方, 人数] の並び
 const lost = (falls, { used = FULL, ...more } = {}) => ({
   winner: "orange", reason: "wipeout", time: 60, left: { blue: 0, orange: 2 }, hp: { blue: 0, orange: 5 }, sides: { blue: { used }, orange: { used } },
-  falls: falls.flatMap(([f, n]) => Array.from({ length: n }, (_, i) => fall({ t: 10 + i, ...f }))), ...more,
+  falls: falls.flatMap(([f, n]) => Array.from({ length: n }, (_, i) => fall({ t: 10 + i, by: { side: "orange", number: 1 + ((i + (f.cause ? 2 : 0)) % 5) }, ...f }))), ...more,
 });
 
 test("負けた側: 一番多かった倒れ方を言い、次に試すことを1つ勧める", () => {
   const told = (falls, more) => review(lost(falls, more), "blue", "human");
   assert.deepEqual(told([[{}, 3], [{ cause: "snipe" }, 2]]), { text: "5人のうち3人が、物の陰に入らずに撃たれた", tip: "物のすぐ後ろまで動かしてから、撃ち合う" });
   assert.deepEqual(told([[{ cause: "frag" }, 3], [{}, 2]]), { text: "5人のうち3人が、手榴弾で倒れた", tip: "赤い輪が出たら、その兵士をすぐ外へ動かす" });
-  assert.match(told([[{ cause: "frag", t: 9 }, 2], [{}, 2], [{ moving: true }, 1]]).text, /手榴弾1つで、2人がまとめて/);
+  assert.match(told([[{ cause: "frag", t: 9, by: { side: "orange", number: 3 } }, 2], [{}, 2], [{ moving: true }, 1]]).text, /手榴弾1つで、2人が倒れた/);
   assert.match(told([[{ moving: true }, 5]]).text, /^5人とも、走っている途中で/);
   assert.match(told([[{ flanked: true }, 3], [{}, 2]]).text, /横から撃たれた/);
   assert.match(told([[{ cause: "snipe" }, 3], [{}, 2]]).text, /狙い撃ち/);
   assert.match(told([[{ cause: "frag", own: true, by: { side: "blue", number: 3 } }, 3], [{}, 2]]).text, /味方の手榴弾/);
   assert.match(told([[{ covered: true }, 1]], { reason: "soldiers", left: { blue: 4, orange: 5 } }).text, /人数が敵より1人少なかった/);
-  assert.match(told([[{ covered: true }, 1], [{}, 1], [{ moving: true }, 1], [{ flanked: true }, 1], [{ cause: "snipe" }, 1]], { used: { ...NONE, wall: 1 } }).text, /道具8個のうち7個を、使わずに/);
+  const by = (number) => ({ by: { side: "orange", number } });
+  assert.match(told([[{ covered: true, ...by(1) }, 1], [by(2), 1], [{ moving: true, ...by(3) }, 1], [{ flanked: true, ...by(4) }, 1], [{ cause: "snipe", ...by(5) }, 1]],{ used: { ...NONE, wall: 1 } }).text, /道具8個のうち7個を、使わずに/);
   assert.match(told([], { winner: null, reason: "draw", used: FULL }).text, /同じまま/);
 });
 
@@ -39,6 +40,21 @@ test("道具を勧めるのは、使える時だけ。練習プログラムに�
 test("勝った側: 効いたことだけを言う", () => {
   assert.deepEqual(review(lost([[{ cause: "frag" }, 3], [{}, 2]]), "orange", "human"), { text: "手榴弾で3人倒した", tip: null });
   assert.match(review(lost([], { reason: "hp", hp: { blue: 12, orange: 14 } }), "orange", "ai").text, /体力の合計が敵より2多かった/);
+});
+
+test("流れが変わった出来事を先に選ぶ。逆転、手榴弾1つで何人も、抜け出した所、1人の働きの順", () => {
+  const down = (side, t, more = {}) => fall({ t, side, by: { side: side === "blue" ? "orange" : "blue", number: 2 }, ...more });
+  const of = (falls, side = "blue") => review({ ...lost([]), falls }, side, "human");
+  const flip = [down("orange", 5), down("blue", 12), down("orange", 14), down("blue", 20), down("blue", 31, { cause: "snipe" })];
+  assert.equal(of(flip).text, "31秒、橙2番の狙い撃ちで3対2に逆転"); assert.ok(of(flip).tip);
+  assert.deepEqual(of(flip, "orange"), { text: "31秒、橙2番の狙い撃ちで3対2に逆転", tip: null }, "勝った側も、見ていた人も同じ出来事");
+  const frag = { cause: "frag" }, own = { cause: "frag", own: true, by: { side: "blue", number: 3 }, number: 4 };
+  assert.equal(of([down("blue", 9, frag), down("blue", 9, frag)]).text, "9秒、橙2番の手榴弾1つで、2人が倒れた");
+  assert.equal(of([down("orange", 5), down("blue", 9, frag), down("blue", 9, frag)]).text, "9秒、橙2番の手榴弾1つで2人倒れ、4対3に逆転");
+  assert.equal(of([down("orange", 5), down("blue", 9), down("blue", 15, own)]).text, "15秒、青4番が味方の手榴弾で倒れ、橙が4対3に逆転");
+  assert.equal(of([down("blue", 5), down("orange", 9), down("blue", 15)]).text, "15秒、橙2番の銃撃で4対3とし、そのまま押し切った");
+  assert.equal(of([down("blue", 5), down("blue", 9), down("blue", 15)]).text, "橙2番が、1人で3人を倒した");
+  assert.match(of([down("blue", 5), down("blue", 9)]).text, /5人のうち2人/, "当てはまる出来事が無ければ、数えた結果");
 });
 
 test("前の形の記録には、何も言わない", () => {

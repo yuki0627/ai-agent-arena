@@ -1,7 +1,7 @@
 // 戦場の地形と戦闘の計算。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Battle } from "../public/shared/battle.js";
+import { BODY, Battle } from "../public/shared/battle.js";
 import { Battlefield, dist } from "../public/shared/battlefield.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, PROGRAM_PLAN, SAMPLES, planFromWords } from "../public/shared/plan.js";
@@ -141,6 +141,49 @@ test("倒れた記録: 倒れた人数だけ残り、倒した数・一番の働
   const b = new Battle(), [thrower, , target] = b.alive("blue");
   b.hurt(target, 3, thrower, 0, 1, "frag");
   assert.deepEqual([b.falls[0].own, b.falls[0].number, b.falls[0].by, b.best()], [true, 3, { side: "blue", number: 1 }, null]);
+});
+
+test("生きている兵士どうしは、試合を通して体が重ならない", () => {
+  const [rush, , flank] = SAMPLES.map((s) => planFromWords(s.text));
+  for (const [seed, a, b] of [[1, DEFAULT_PLAN, DEFAULT_PLAN], [2, rush, flank], [3, rush, rush]]) {
+    const battle = new Battle({ seed }), sides = [new Commander(battle, "blue", a, SKILL.ai), new Commander(battle, "orange", b, SKILL.ai)];
+    let low = 9;
+    while (!battle.result) {
+      for (const c of sides) c.step(); battle.step();
+      const live = battle.units.filter((u) => !u.dead);
+      for (const [i, u] of live.entries()) for (const v of live.slice(i + 1)) low = Math.min(low, dist(u, v));
+    }
+    assert.ok(low >= BODY - 1e-6, `一番近い時 ${low.toFixed(4)}`);
+  }
+});
+
+test("すれ違い: 向かい合って走る2人は、よけて、それぞれの行き先に着く", () => {
+  const b = new Battle(), [u, v] = b.alive("blue"), left = b.field.near(-0.3, -0.45, 0.2), right = b.field.near(0.3, -0.45, 0.2);
+  for (const w of b.units) if (w !== u && w !== v) Object.assign(w, { dead: w.side === "blue" }); // ほかの味方は退場
+  b.random = () => 0.99;
+  Object.assign(u, left, { home: { ...left } }); Object.assign(v, right, { home: { ...right } });
+  b.order("blue", { type: "move", id: u.id, ...right }); b.order("blue", { type: "move", id: v.id, ...left });
+  run(b, 5);
+  assert.ok(dist(u, right) < 0.15 && dist(v, left) < 0.15, `${dist(u, right)} ${dist(v, left)}`);
+});
+
+test("作戦: 右から・左からは、その側の端を通って回り込む。動かずに守る側は、自分の側に残る", () => {
+  for (const [route, sign] of [["right", 1], ["left", -1]]) for (const side of SIDES) {
+    const b = new Battle({ seed: 4 }), plan = { ...DEFAULT_PLAN, stance: "attack", formation: "flank", route, rules: [] }, c = new Commander(b, side, plan); let edge = 0;
+    b.random = () => 0.99; b.hurt = () => {};
+    while (b.time < 20) { c.step(); b.step(); for (const u of b.alive(side)) if (u.z < -0.95 && u.z > -1.4) edge = Math.max(edge, u.x * sign); }
+    assert.ok(edge > 0.42, `${side} ${route} ${edge}`);
+  }
+  const b = new Battle({ seed: 4 }), c = new Commander(b, "blue", { ...DEFAULT_PLAN, stance: "camp", rules: [] });
+  b.random = () => 0.99; b.hurt = () => {};
+  while (b.time < 5) { c.step(); b.step(); for (const u of b.alive("blue")) assert.ok(u.z > -1.05, `前へ出ない ${u.z}`); }
+});
+
+test("一番の働き: 倒した数が同じなら、勝った側、生き残った方、先に倒した方の順", () => {
+  const b = new Battle(), [b1, b2, b3] = b.alive("blue"), [o1, o2, o3, o4] = b.alive("orange"), best = (winner) => { b.result = { winner }; return b.best(); };
+  b.hurt(b3, 3, o1, 0, 1, "shot"); b.time = 5; b.hurt(o2, 3, b1, 0, 1, "shot"); b.time = 9; b.hurt(o3, 3, b2, 0, 1, "shot");
+  assert.deepEqual(best("blue"), { side: "blue", number: 1, kills: 1 }); assert.equal(best("orange").side, "orange");
+  b.hurt(b1, 3, o4, 0, 1, "shot"); assert.deepEqual(best("blue"), { side: "blue", number: 2, kills: 1 }, "生き残った方");
 });
 
 test("AI: だれも倒れない時間が続くと攻めを強め、だれかが倒れると元に戻る。守りの作戦には弱く効く", () => {

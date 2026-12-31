@@ -7,7 +7,7 @@ import { patchBoth, patchSide } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
-import { DEFAULT_PLAN, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, PROGRAM_PLAN, describe, outline, planFromWords, ruleText } from "../public/shared/plan.js";
 import { RULES, SIDES, STEP } from "../public/shared/rules.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
@@ -16,6 +16,7 @@ export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
 const TICK = STEP * 1000, SEND_EVERY = 2; // 計算は1秒に20回、配信はその半分
 const WATCH = 30000; // 試合の途中でサーバーが入れ替わっていないかを見る間隔
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
+const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、全員の画面へ知らせる行動
 const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
@@ -234,7 +235,8 @@ export class KijoRoom extends DurableObject {
 
   setUp() {
     const r = this.room;
-    this.battle = new Battle({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
+    const [seed, talk] = crypto.getRandomValues(new Uint32Array(2));
+    this.battle = new Battle({ seed });
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
       if (kind === "human") return [];
@@ -242,7 +244,7 @@ export class KijoRoom extends DurableObject {
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
     Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
-    this.commentator = new Commentator(r.matchNo);
+    this.commentator = new Commentator(r.matchNo * 1000 + (talk % 1000)); // どの部屋の1試合目も同じ言い方にならないよう、試合ごとに変える
     this.ctx.waitUntil(this.readyVoice());
   }
 
@@ -255,7 +257,7 @@ export class KijoRoom extends DurableObject {
       // 遅れた分は取り戻すが、一度に進めるのは4回まで（長く止まった後に、一気に飛ばさない）
       for (let i = 0; i < 4 && now - this.clock >= TICK && !b.result; i++) {
         this.clock += TICK;
-        for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) c.step();
+        for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) { const from = c.log.length; c.step(); this.showOrders(c, c.log.slice(from)); }
         b.step();
         if (b.tick % SEND_EVERY === 0 || b.result) this.sendFrame();
       }
@@ -264,6 +266,19 @@ export class KijoRoom extends DurableObject {
     } catch (e) {
       console.error("kijo_tick_error", e?.name);
       this.stop({ phase: "lobby", notice: "試合の計算で問題が起きました。もう一度始めてください" });
+    }
+  }
+
+  // AI に任せた作戦の決まりが動いたことを、出来事として全員に見せる。同じ決まりが続く時は、最初の1回だけ。
+  // 文は決まりから組み立てた固定の言い回しで、本人の作戦文は入らない
+  showOrders(c, log) {
+    if (this.room.config[c.side].kind !== "ai") return;
+    for (const { rule } of log) {
+      const r = c.plan.rules[rule];
+      if (c.shown === rule || !SHOWN.has(r.do)) continue;
+      c.shown = rule;
+      const text = ruleText(r, c.plan);
+      this.battle.emit("order", 0, c.side, text.when, text.do);
     }
   }
 
