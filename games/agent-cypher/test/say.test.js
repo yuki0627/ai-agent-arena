@@ -3,7 +3,7 @@ import a from "node:assert/strict";
 import { mock } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
 import { battleCues, fixedLines, spoken } from "../src/commentary.js";
-import { prepare, remember } from "../src/say.js";
+import { createPreparer, remember } from "../src/say.js";
 import { simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 
@@ -24,12 +24,12 @@ t("決まった文: 名前が入らず、重ならず、実際の試合で読む
   const all = new Set(fixedLines().map((l) => l.text)); a.equal(all.size, fixedLines().length); a.ok(![...all].some((x) => [...x].length > 40));
   for (let i = 0; i < 60; i++) for (const c of battleCues(simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 900 + i), i, ["ア", "イ", "ウ", "エ"])) for (const l of c.lines) if (!l.id.endsWith("-finish")) a.ok(all.has(l.text), l.text);
 });
-t("先に作る: 1つずつ順番に頼み、同じ文は1回。続けて失敗したら残りをやめる", async () => {
-  const line = (text, x) => ({ id: text, voice: "host", text, ...x }), ok = fakeDesk();
-  a.deepEqual(await prepare(ok, "r", [line("い"), line("い"), line("ろ"), line("人の文", { local: true }), null]), { ok: true, done: 2 });
-  a.deepEqual(ok.asked, [{ room: "agent-cypher:r", voice: "host", text: "い" }, { room: "agent-cypher:r", voice: "host", text: "ろ" }]); a.equal(ok.most(), 1);
-  const bad = fakeDesk(() => { throw new Error("x"); }); a.equal((await prepare(bad, "r", [..."いろはにほ"].map((x) => line(x)))).ok, false); a.equal(bad.asked.length, 3);
-  const off = fakeDesk(() => ({ error: "daily_limit" })); await prepare(off, "r", [line("い"), line("ろ")]); a.equal(off.asked.length, 1);
+t("先に作る: 1つずつ頼み、同じ文は1回。後から頼まれた文を先に作る。続けて失敗したら残りをやめ、次の試合でまた試す", async () => {
+  const line = (text, x) => ({ id: text, voice: "host", text, ...x }), said = (d) => d.asked.map((x) => x.text).join("");
+  const ok = fakeDesk(), add = createPreparer(ok, "r"), first = add([line("い"), line("い"), line("ろ"), line("は"), line("人の文", { local: true }), null]); add([line("に"), line("は")]);
+  a.equal(await first, true); a.equal(said(ok), "いにはろ"); a.deepEqual(ok.asked[0], { room: "agent-cypher:r", voice: "host", text: "い" }); a.equal(ok.most(), 1);
+  const bad = fakeDesk(() => { throw new Error("x"); }), again = createPreparer(bad, "r"); a.equal(await again([..."いろはにほ"].map((x) => line(x))), false); a.equal(said(bad), "いろは"); await again([line("へ")]); a.equal(said(bad), "いろはへ");
+  const off = fakeDesk(() => ({ error: "daily_limit" })); a.equal(await createPreparer(off, "r")([line("い"), line("ろ")]), false); a.equal(said(off), "い");
 });
 t("配った文の控え: 新しい順に30まで。同じ id は新しい方だけ", () => {
   const many = Array.from({ length: 40 }, (_, i) => ({ id: `${i}` })), said = remember(many, [{ id: "3", text: "new" }]);

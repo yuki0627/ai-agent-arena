@@ -6,29 +6,38 @@ import { fixedLines } from "./commentary.js";
 
 const GAME = "agent-cypher", SAID = 30; // 配った文を覚えておく数
 const GIVE_UP = 3; // 続けてこれだけ作れなかったら、残りは先に作らない
+const STOP = ["off", "resting", "room_limit", "daily_limit"]; // 続けて頼んでも作れない理由
 
 export const voiceReady = (env) => !!(env.ELEVENLABS_API_KEY && env.VOICE_DESK);
 export const remember = (said, lines) => [...lines, ...said.filter((x) => !lines.some((l) => l.id === x.id))].slice(0, SAID);
 export const audioOf = (env, room, line) => voiceResponse(env, { game: GAME, room, line });
 
-// 順番に1つずつ作る。同じ声を同時に頼むと、作れないことがあるため。どんな失敗でも、試合は止めない
-export async function prepare(env, room, lines) {
-  let fails = 0, done = 0;
-  for (const text of new Set(lines.filter((l) => l && !l.local).map((l) => `${l.voice}\n${l.text}`))) {
-    const [voice, ...rest] = text.split("\n");
-    try {
-      const out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text: rest.join("\n") });
-      if (out.audio) { fails = 0; done++; continue; }
-      if (["off", "resting", "room_limit", "daily_limit"].includes(out.error)) return { ok: false, done };
-    } catch { /* 下で数える */ }
-    if (++fails >= GIVE_UP) return { ok: false, done };
+// 先に作る係。同じ声を同時に頼むと作れないことがあるので、1部屋で1つずつ作る。どんな失敗でも、試合は止めない。
+// 後から頼まれた文（いまの試合の分）を先に作る。ほかの試合でも使う決まった文は、その後でよい
+export function createPreparer(env, room) {
+  let queue = [], running = null;
+  async function run() {
+    let fails = 0;
+    while (queue.length) {
+      const { voice, text } = queue.shift(); let out;
+      try { out = await env.VOICE_DESK.getByName("desk").speak({ room: `${GAME}:${room}`, voice, text }); } catch { out = {}; }
+      if (out.audio) { fails = 0; continue; }
+      if (STOP.includes(out.error) || ++fails >= GIVE_UP) { queue = []; return false; }
+    }
+    return true;
   }
-  return { ok: true, done };
+  // 返り値は、頼んだ文まで作り終えたら true
+  return (lines) => {
+    const now = [], same = (p, q) => p.voice === q.voice && p.text === q.text;
+    for (const l of lines) if (l && !l.local && !now.some((x) => same(x, l))) now.push(l);
+    queue = [...now, ...queue.filter((q) => !now.some((x) => same(x, q)))];
+    return (running ??= run().finally(() => { running = null; }));
+  };
 }
 
-// どの試合でも使う決まった文は、サーバーが起きている間に1回だけ作る。できている文は、もう一度作られない（worker/voice/desk.js）
+// 決まった文は、サーバーが起きている間に1回だけ作る。できている文は、もう一度作られない（worker/voice/desk.js）
 let fixed = false;
-export async function prepareFixed(env, room) {
+export async function prepareFixed(add) {
   if (fixed) return;
-  fixed = true; fixed = (await prepare(env, room, fixedLines())).ok;
+  fixed = true; fixed = await add(fixedLines());
 }

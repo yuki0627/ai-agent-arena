@@ -8,7 +8,7 @@ import { showMs } from "../public/timeline.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, newCup, scored, shuffle } from "./cup.js";
 import { battleCues, championCue, introCue, resultCue, spoken, tableCue } from "./commentary.js";
-import { audioOf, prepare, prepareFixed, remember, voiceReady } from "./say.js";
+import { audioOf, createPreparer, prepareFixed, remember, voiceReady } from "./say.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
 import { buildView } from "./view.js";
 
@@ -63,7 +63,7 @@ export class AgentCypherRoom extends DurableObject {
     this.room = { id, mode, tokens, capacity: mode === "cup" ? CUP_SIZE : 4, phase: "lobby", step: 1, rev: 1, players: [], serial: 0, battles: 0, match: null, cup: null, editing: [], startsAt: null, nextAt: null, expiresAt: Date.now() + KEEP_MS, aiCalls: 0, said: [] };
     if (player) this.addPlayer({ ...player, owner: true });
     this.save(); await this.schedule();
-    if (voiceReady(this.env)) this.ctx.waitUntil(prepareFixed(this.env, id));
+    if (voiceReady(this.env)) this.ctx.waitUntil(prepareFixed(this.preparer));
     return this.room.players[0]?.token ?? null;
   }
 
@@ -244,7 +244,8 @@ export class AgentCypherRoom extends DurableObject {
     await this.commit();
   }
   // これから読む文の音声を、サーバーの中だけで先に作っておく（say.js）。返事は待たず、画面にも知らせない
-  ahead(cues) { if (voiceReady(this.env)) this.ctx.waitUntil(prepare(this.env, this.room.id, cues.filter(Boolean).flatMap((c) => c.lines))); }
+  get preparer() { return (this.preparing ??= createPreparer(this.env, this.room.id)); }
+  ahead(cues) { if (voiceReady(this.env)) this.ctx.waitUntil(this.preparer(cues.filter(Boolean).flatMap((c) => c.lines))); }
   // 実況の音声。受け付けるのは、もう読む時刻が来て配った文だけ
   voice(who, id) {
     const line = who.role !== "join" && this.room.said?.find((x) => x.id === id && !x.local);
