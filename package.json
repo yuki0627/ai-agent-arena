@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test \"test/*.test.js\" \"games/*/test/*.test.js\" \"games/*/classic/test/*.test.js\"",
+    "test": "node --test --test-timeout=60000 \"test/*.test.js\" \"games/*/test/*.test.js\" \"games/*/classic/test/*.test.js\"",
     "check": "wrangler deploy --dry-run && wrangler deploy --dry-run --config wrangler.legacy.jsonc",
     "deploy": "wrangler deploy",
     "deploy:legacy": "wrangler deploy --config wrangler.legacy.jsonc"

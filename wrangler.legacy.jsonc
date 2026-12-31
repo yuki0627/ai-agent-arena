@@ -12,5 +12,9 @@
   "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },
   "durable_objects": { "bindings": [{ "name": "LIARS_DICE_ROOM", "class_name": "MatchRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom"] }],
-  "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500" }
+  "vars": { "ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_CALL_LIMIT_PER_ROOM": "60", "AI_DAILY_LIMIT_GLOBAL": "500",
+    // 読み上げ（worker/voice/）。文字数の上限は、1文・1部屋の1日分・全部の合計の1日分。CAST は声の名前と ElevenLabs の voice_id
+    "ELEVENLABS_MODEL": "eleven_v4_turbo", "VOICE_LINE_LIMIT": "120", "VOICE_ROOM_LIMIT": "10000", "VOICE_DAILY_LIMIT": "40000", "VOICE_TYPED_LIMIT": "8000", "VOICE_WAIT": "1", "VOICE_CONCURRENCY": "3",
+    "VOICE_CAST": { "blue": "xya0RvcJtofTcFTOdX4E", "red": "a0MsDWokG5Xsuji8g8er", "host": "GKDaBI8TKSBJVhsCLD6n" }
+  }
 }

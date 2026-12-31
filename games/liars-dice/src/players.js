@@ -59,13 +59,13 @@ export const clip = (t, n) => { const a = [...String(t == null ? "" : t).replace
 
 // guard = { strategy, cover, last } を渡すと、ひとことに混ざった作戦と出目の話を伏せる（人の手には渡さない）。
 // 切り詰めで引用の一部だけが残らないよう、先に伏せる
-export function readMove(x, guard = null) {
+export function readMove(x, guard = null, longest = 50) {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw new LD.RuleError("bad_reply", "決められた形で返っていない");
   const action = String(x.action || "").trim().toLowerCase();
   // 本音は会場の画面に出るので、作戦文の引用だけは伏せる（出目の話はそのまま見せる）
   const m = { action, think: clip(guard?.strategy ? hideStrategy(x.think, guard.strategy) : x.think, 60) };
   if (action === "bid") { m.count = Number(x.count); m.face = Number(x.face); }
-  m.say = clip(guard ? guardSay(x.say, { ...guard, bids: action === "bid" ? [m, guard.last] : [guard.last] }) : x.say, 50);
+  m.say = clip(guard ? guardSay(x.say, { ...guard, bids: action === "bid" ? [m, guard.last] : [guard.last] }) : x.say, longest);
   return m;
 }
 

@@ -13,18 +13,18 @@ t.after(() => fs.rmSync(out, { recursive: true, force: true }));
 assemble(out);
 const page = (file) => new JSDOM(fs.readFileSync(path.join(out, file), "utf8")).window.document;
 // URL を、Cloudflare と同じ決まりでファイルに読み替える
-const exists = (url) => fs.existsSync(path.join(out, url.endsWith("/") ? `${url}index.html` : url));
+const exists = (url) => fs.existsSync(path.join(out, (url = url.split("?")[0]).endsWith("/") ? `${url}index.html` : url));
 
-t("一覧ページ: 登録順にカードが並び、それぞれのゲームへリンクする。最後に「近日追加」の枠がある", () => {
-  const doc = page("index.html"), cards = [...doc.querySelectorAll(".cards > .card")], open = cards.filter((c) => c.classList.contains("open"));
-  a.deepEqual(open.map((c) => c.querySelector("a").getAttribute("href")), GAMES.map((g) => `${baseOf(g)}/`));
-  a.deepEqual(open.map((c) => c.querySelector("h3").textContent), GAMES.map((g) => g.title));
-  a.equal(cards.at(-1).querySelector("h3").textContent, "近日追加"); a.equal(cards.length, GAMES.length + 1);
-  a.ok(!fs.readFileSync(path.join(out, "index.html"), "utf8").includes("<!-- GAMES"));
+t("一覧ページ: 登録順にカードが並び、それぞれのゲームへリンクする。見本の試合があるゲームは、入口からすぐ見られる", () => {
+  const doc = page("index.html"), cards = [...doc.querySelectorAll(".cards > .card")], first = GAMES.find((g) => g.watch);
+  a.deepEqual(cards.map((c) => c.querySelector("a.play").getAttribute("href")), GAMES.map((g) => `${baseOf(g)}/`));
+  a.deepEqual(cards.map((c) => c.querySelector("h3").textContent), GAMES.map((g) => g.title));
+  if (first) a.equal(doc.querySelector(".start a").getAttribute("href"), `${baseOf(first)}/${first.watch}`);
+  a.doesNotMatch(fs.readFileSync(path.join(out, "index.html"), "utf8"), /<!-- (GAMES|WATCH)/);
 });
 t("一覧ページ: 名前を読み上げられ、見出しは1つで、ボタンの行き先が同じページにある", () => {
   const doc = page("index.html"); a.equal(doc.documentElement.lang, "ja"); a.equal(doc.querySelectorAll("h1").length, 1);
-  a.equal(doc.querySelector("h1 svg").getAttribute("aria-label"), "AI AGENT ARENA"); a.ok(doc.querySelector(doc.querySelector(".hero > a.btn").getAttribute("href")));
+  a.equal(doc.querySelector("h1 svg").getAttribute("aria-label"), "AI AGENT ARENA"); a.ok(doc.querySelector(doc.querySelector('.start a[href^="#"]').getAttribute("href")));
   const ids = [...doc.querySelectorAll("[id]")].map((e) => e.id); a.equal(new Set(ids).size, ids.length);
 });
 t("どの HTML も、読み込むファイルとリンク先が実際にあり、CSP で止まる書き方をしていない", () => {
@@ -42,4 +42,8 @@ t("公開するのは site/ と public/ だけ。サーバーのコードや設�
 t("カード: 登録した文字は HTML として解釈しない", () => {
   const html = card({ id: "x", title: "<img src=x onerror=alert(1)>", catch: '"&', description: "a", facts: ["<b>"], art: "card.svg" });
   const doc = new JSDOM(html).window.document; a.equal(doc.querySelectorAll("img").length, 1); a.equal(doc.querySelector("h3").textContent, "<img src=x onerror=alert(1)>"); a.equal(doc.querySelector(".facts li").textContent, "<b>");
+});
+t("カード: 試合の映像があれば、音なしで繰り返す動画にし、絵を代わりの画像にする", () => {
+  const doc = new JSDOM(card({ id: "x", title: "a", catch: "b", description: "c", facts: [], art: "card.svg", clip: "clip.mp4", watch: "?watch" })).window.document, v = doc.querySelector("video");
+  a.equal(v.getAttribute("src"), "/games/x/clip.mp4"); a.equal(v.getAttribute("poster"), "/games/x/card.svg"); for (const k of ["muted", "loop", "playsinline"]) a.ok(v.hasAttribute(k), k); a.equal(doc.querySelector(".go .plain").getAttribute("href"), "/games/x/?watch");
 });

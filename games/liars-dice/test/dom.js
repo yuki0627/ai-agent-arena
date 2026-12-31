@@ -5,6 +5,7 @@ class El {
   setAttribute(k, v) { this.attrs[k] = v; if (["hidden", "disabled", "checked"].includes(k)) this[k] = true; }
   append(...kids) { for (const k of kids) { if (k instanceof El) k.parent = this; this.kids.push(k); } }
   replaceChildren(...kids) { this.kids = []; this.append(...kids); }
+  remove() { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; }
   get textContent() { return this.kids.map((k) => (k instanceof El ? k.textContent : String(k))).join(""); }
   set textContent(text) { this.replaceChildren(text); }
   all() { return this.kids.filter((k) => k instanceof El).flatMap((k) => [k, ...k.all()]); }

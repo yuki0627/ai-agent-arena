@@ -2,6 +2,8 @@
 // 「消す」のではなく「見せてよいものを1つずつ書き写す」。項目が増えても、ここに書かない限り外へ出ない。
 import { SIDES, other, total, lastBid, legalBids, minCount, probability } from "./engine.js";
 import { PRESETS } from "../public/presets.js";
+import { currentLines } from "./lines.js";
+import { talkMs } from "../public/presets.js";
 
 const PHASE = { bidding: "bidding", round_over: "reveal", match_over: "match_over" };
 const KIND_CATCH = { human: "己の口先ひとつで勝負", ai: "オリジナル作戦で参戦", program: "確率だけを信じる練習相手" };
@@ -63,13 +65,23 @@ function votesView(votes, g) {
   return { open: !g, blue, red, total: blue + red, right: g?.phase === "match_over" ? { blue, red }[g.winner] : null };
 }
 
-// 観客（予想だけができる URL）。鍵なしで開けるので、対戦相手に見えてもよいものだけにする。出目・宣言・本音・作戦は入れない
+// 観客に見せる途中経過。対戦する2人の両方に、もう見えているものだけ（いまの宣言と、ダウトの結果）。出目・確率・ひとこと・本音は入れない
+const sinceDoubt = (room, now) => now - (room.openedAt ?? 0);
+function storyView(g, room, now) {
+  const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null;
+  return {
+    turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
+    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, wait: talkMs(r.challenge.say) - sinceDoubt(room, now) }, // wait は、会場の画面より先に答えを出さないための待ち時間
+  };
+}
+
+// 観客（予想だけができる URL）。鍵なしで開けるので、対戦相手に見えてもよいものだけにする。出目・ひとこと・本音・作戦は入れない
 function audienceView(room, info) {
   const g = room.game;
   return {
     roomId: room.id, role: "audience", rev: room.rev, now: info.now ?? 0, phase: g ? PHASE[g.phase] : "lobby", matchNo: room.matchNo, mode: room.config.mode,
     players: Object.fromEntries(SIDES.map((s) => { const a = room.config.sides[s]; return [s, { name: a.name, kind: a.kind, catch: catchOf(a) }]; })),
-    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, votes: votesView(info.votes, g),
+    result: g ? { round: g.round, score: { ...g.score }, count: { ...g.count }, winner: g.winner } : null, story: g ? storyView(g, room, info.now ?? 0) : null, votes: votesView(info.votes, g),
   };
 }
 
@@ -85,10 +97,12 @@ export function buildClientView(room, role, info = {}) {
     if (role === s || role === "spectator") players[s].intro = a.intro ?? "";
   }
   const view = {
-    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady,
-    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null,
+    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady, hosted: !!info.hosted, // hosted: 観戦画面（会場の進行役）が開いている
+   
+    players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };
-  if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g) });
+  if (phase === "reveal" || phase === "match_over") view.since = sinceDoubt(room, view.now); // ダウトからの経過（ミリ秒）。途中から見た画面が、続きから見せるために使う
+  if (role === "spectator") Object.assign(view, { aiUsage: { used: room.aiCalls, limit: info.aiLimit ?? null }, votes: votesView(info.votes, g), waits: !!info.waits });
   else if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   return view;
 }

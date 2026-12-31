@@ -1,0 +1,70 @@
+import t from "node:test";
+import a from "node:assert/strict";
+import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords, ruleText, wordRules } from "../public/rules.js";
+import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
+import { ACT } from "../public/engine.js";
+
+const brief = (list) => list.map((r) => `${r.when.map((c) => c.kind + (c.value ?? "")).join("+")}>${r.do}${r.move ? `/${r.move}` : ""}${r.target ? `@${r.target}` : ""}`);
+t("足す文は、「それ以外は」の前に入り、どの見本でも順番が回ってくる", () => {
+  a.equal(insertPlan("", "弱った敵を撃つ。"), "弱った敵を撃つ。"); a.equal(insertPlan("敵が近ければ格闘する。", "弱った敵を撃つ。"), "敵が近ければ格闘する。\n弱った敵を撃つ。");
+  for (const { text } of Object.values(TYPES)) { const { rules } = readWords(insertPlan(text, "残り2機ならダッシュで近づく。")), at = rules.findIndex((r) => r.when[0].kind === "alive_at_most"); a.ok(at >= 0 && at < rules.findIndex(isAlways), text); }
+});
+const same = (text, want) => a.deepEqual(brief(wordRules(text)), want, text);
+
+t("言葉の一致: よくある書き方", () => {
+  same("円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。", ["outside_zone>return_zone", "enemy_close>melee", "enemy_far>shoot"]);
+  same("円の外なら最優先で戻る。敵が近いときは横にダッシュする。電力が足りなければ格闘する。それ以外は敵を探す。", ["outside_zone>return_zone", "enemy_close>dash_side", "dash_short+enemy_close>melee", "always>search"]);
+  same("敵が近ければ殴る、遠ければミサイル、いなければ中央へ", ["enemy_close>melee", "enemy_far>missile", "always>go_center"]);
+  same("HPが30以下で回復があれば取りに行く！\n敵のHPが50以下なら突撃", ["hp_below30+item_ready>get_item", "enemy_hp_below50>dash_in"]);
+  same("とにかく逃げ回る", ["always>retreat"]);
+  same("30秒以降は中央に向かう。30秒までは隠れる。1対1なら殴る。", ["time_after30>go_center", "time_before30>hide", "alive_at_most2>melee"]); // 数字で始まる条件を、行の番号と間違えない
+  same("1. 円の外なら戻る\n2) 敵が近ければ殴る\n③遠ければ撃つ", ["outside_zone>return_zone", "enemy_close>melee", "enemy_far>shoot"]);
+  same("1近ければ殴る。2遠ければ撃つ。3 敵を探す", ["enemy_close>melee", "enemy_far>shoot", "always>search"]);
+  same("敵が射程内なら止まって\n撃つ\nダッシュで\n離れる", ["in_range>shoot/stop", "always>dash_away"]);
+  same("電力が足りなければ殴る。電力が50%以下なら逃げる。", ["dash_short>melee", "energy_below50>retreat"]);
+  same("敵がいなければ中央へ\n敵が近ければ格闘する", ["no_enemy>go_center", "enemy_close>melee"]);
+  a.equal(wordRules("敵がいなければ中央へ\n敵がいる間は撃つ").length, 2);
+  same("敵が射程内なら止まって\n敵が倒れるまで撃つ", ["in_range>shoot/stop"]);
+  same("電力が80%以上なら横へダッシュ。電力が足りなければ殴る。HPが1000以下なら逃げる", ["energy_above80>dash_side", "dash_short>melee", "hp_below100>retreat"]);
+  same("円の外なら\n戻る\n敵が見えたら撃つ", ["outside_zone>return_zone", "enemy_visible>shoot"]); // 文の途中の改行
+});
+t("言葉の一致: 6つの型の見本は、人が決めた変換と同じになる", () => {
+  for (const [id, x] of Object.entries(TYPES)) a.deepEqual(brief(wordRules(x.text)), brief(x.rules), id);
+});
+t("見本の作戦は300字以内で、すべての行が検査を通る", () => {
+  for (const x of [...Object.values(TYPES), STANDARD_LOADOUT]) { a.ok([...x.text].length <= MAX_TEXT); a.deepEqual(cleanRules(x.rules), x.rules); }
+});
+t("行動を読み取れない文は、空になる", () => { for (const x of ["", "こんにちは", "。。。", null]) a.deepEqual(wordRules(x), []); });
+t("言葉の一致: 条件を読み取れない文は「いつでも」にせず、使われない文として返す", () => {
+  const { rules, missed } = readWords("気分が乗ったらミサイルを撃つ。敵が近ければ格闘する。やばくなったら逃げる");
+  a.deepEqual(rules.map((r) => r.do), ["melee", "retreat"]); a.equal(rules[1].when[0].kind, "hp_below"); a.equal(missed.length, 1); a.match(missed[0], /気分が乗ったら/);
+  a.deepEqual(readWords("敵が近ければ格闘する。無理なら撃つ").missed, []);
+  a.deepEqual(readWords("敵が近くなければ撃つ。敵が遠くないなら殴る。敵が近くにいなければ探す").rules.map((r) => r.when[0].kind), ["enemy_far", "enemy_close", "enemy_far"]);
+  // 打ち消しの文を、逆の行動にしない
+  for (const s of ["敵が近くても格闘しない", "ミサイルは撃つな", "絶対に攻撃しない", "回復は取らない", "敵が近ければ攻撃しません", "HPが50以下でなければ撃つ", "円の外でないなら撃つ"]) a.deepEqual(readWords(s), { rules: [], missed: [s] });
+  for (const [s, ...want] of [["敵が近ければ攻撃せずに離れる", "retreat"], ["敵が見えたら逃げないで撃つ", "shoot"], ["HPが30以下なら動かない", "wait"], ["必ず撃つ", "shoot"], ["敵の攻撃に当たらないように避ける", "dash_side"], ["熱くなったら休む", "wait"], ["まず壁に隠れる", "hide"], ["敵が見えないなら探す", "search"], ["敵がいなければ中央へ向かう", "go_center"], ["電力が足りないなら格闘する", "melee"]]) a.deepEqual(readWords(s).rules.map((r) => r.do), want, s);
+  for (const s of ["敵が射程内でなければ近づく", "ミサイルが残っていなければ逃げる", "ミサイルがなければ逃げる", "HPが減っていなければ撃つ", "撃たれていなければ撃つ", "オーバーヒートしなければ撃つ", "円の外に出ないように中央へ"]) a.deepEqual(readWords(s), { rules: [], missed: [s] });
+  for (const [s, ...want] of [["敵が近くなかったら撃つ", "enemy_far>shoot"], ["敵が見えていなければ探す", "no_enemy>search"], ["敵が近くなったら殴る", "enemy_close>melee"], ["格闘しない\n敵が見えたら撃つ", "enemy_visible>shoot"], ["攻撃しない\n逃げる", "always>retreat"], ["ミサイルを撃たず逃げる", "always>retreat"], ["攻撃しないように逃げる", "always>retreat"], ["ミサイルをまず撃つ", "always>missile"]]) a.deepEqual(readWords(s).rules.map((r) => `${r.when[0].kind}>${r.do}`), want, s);
+  const many = readWords(Array.from({ length: 12 }, (_, i) => `HPが${20 + i}以下なら逃げる`).join("。")); a.equal(many.rules.length, 10); a.equal(many.missed.length, 2);
+});
+t("検査: 知らない行動・条件の行は捨て、値は範囲に収め、余計な項目は残さない", () => {
+  const got = cleanRules([
+    { when: [{ kind: "hp_below", value: 999 }], do: "shoot", move: "away", target: "weak", evil: 1 }, { when: [{ kind: "always" }], do: "delete_all" }, { when: [{ kind: "god_mode" }], do: "shoot" },
+    { when: [{ kind: "enemy_close", value: 5 }], do: "wait", move: "away", target: "weak" }, { do: "shoot" }, null, "x", { when: [], do: "search" }, { when: [{ kind: "constructor" }], do: "toString" }]);
+  a.deepEqual(got, [{ when: [{ kind: "hp_below", value: 100 }], do: "shoot", move: "away", target: "weak" }, { when: [{ kind: "enemy_close" }], do: "wait" }, { when: [{ kind: "always" }], do: "search" }]);
+  for (const x of [null, {}, "a", 3]) a.deepEqual(cleanRules(x), []);
+  a.equal(cleanRules(Array(50).fill({ when: [], do: "wait" })).length, MAX_RULES);
+});
+t("戦闘の計算は、作戦に使える行動をすべて知っている。文にもできる", () => {
+  a.deepEqual([...ACT].sort(), Object.keys(ACTIONS).sort());
+  for (const kind of Object.keys(CONDITIONS)) a.match(ruleText(cleanRules([{ when: [{ kind }], do: "shoot" }])[0]), /^[^→]+ → 撃つ$/);
+});
+t("行動の文: 狙う相手と行動が、自然な助詞でつながる", () => {
+  const x = (r) => ruleText({ when: [{ kind: "hp_below", value: 50 }, { kind: "item_ready" }], ...r });
+  a.equal(x({ do: "retreat", target: "attacker" }), "HPが50以下 かつ 回復が出ている → 撃ってきた敵から離れる"); a.match(x({ do: "shoot", target: "weak", move: "side" }), /HPが低い敵を、横に動きながら撃つ$/);
+});
+t("言葉の一致: 300字の意地悪な文でも、すぐ終わる", () => {
+  const start = performance.now();
+  for (const head of ["", "敵の体力", "熱量", "HP"]) for (const unit of ["1", "1\n", "体力1", "HP1\n", "ﷺ", "ﷺ\n", "\n", "敵が近"]) wordRules([...(head + unit.repeat(300))].slice(0, MAX_TEXT).join(""));
+  a.ok(performance.now() - start < 1000);
+});

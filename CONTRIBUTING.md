@@ -43,6 +43,8 @@
      description: "どんなゲームかを1〜2文で。",
      facts: ["2人で対戦", "約5分"],
      art: "card.svg",
+     // clip: "clip.mp4",  // 試合の映像。public/ に置く。音なし・6〜10秒・1.5MB まで・横1200×縦750
+     // watch: "?watch",   // 開くとすぐに見本の試合が始まる場所。あると、入口に「見るだけ」のボタンが出る
    };
    ```
 4. `games/registry.js` に足す
@@ -81,6 +83,101 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 `wrangler.legacy.jsonc` は以前の Worker 専用です。`vars` を変えた時だけ、同じ内容にそろえてください。
 
 有料の API を呼ぶ時は、ライアーズダイスのように、部屋ごとと1日ごとの上限を必ず付けてください。キーがない時も、遊べるか、そうと分かる表示にします。
+
+### 声を付ける
+
+試合の台詞を ElevenLabs の声で読む、共通の部品があります。キーがない時・上限に届いた時・遅い時は、自動でブラウザの声に切り替わります。つなぐ所は3つです。
+
+1. **部屋（Durable Object）が、読む文を自分の状態から組み立てる。** 画面に送る状態に `lines: [{ id, voice, text }]` を入れる。`voice` は `blue`・`red`・`host`（実況者）で、`wrangler.jsonc` の `VOICE_CAST` で足せる。文は、ふつうの漢字まじりで書く。数字と短い言葉は読み間違えることがあるので、必ず一度作って確かめる（書き方の向き不向きは、声ごとに違う。いまの赤の声は「4の目」を「しのめ」と読むので、宣言は「よんが、さんこ。」とひらがなで書いている）。`tone: "excited"` のように英語1語を足すと、演技の札 `[excited]` が声だけに付く。画面には `text` だけを出せばよい。数字を言う文に付けると聞き取りにくくなり、長い札は同じ言葉を2回読むことがあった
+2. **部屋に、音声を返す道を1つ足す。** 部屋の鍵を確かめた後、届いた `id` の文を、部屋の状態からもう一度組み立てて渡す
+
+   ```js
+   import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
+   // GET /api/rooms/<部屋>/voice/<id>
+   const line = linesOf(this.room).find((x) => x.id === id);
+   if (!line) return failure(404, "no_line", "この文はありません");
+   return voiceResponse(this.env, { game: "my-game", room: this.room.id, line });
+
+   // 部屋を作った時と、試合を始める時。使う声を先に準備する（初めての声は、最初の1回に10秒以上かかり、重ねて頼むと断られる）
+   this.ctx.waitUntil(warmVoices(this.env, ["blue", "red", "host"]));
+   ```
+3. **画面で鳴らす。** `voice.el`（入切のボタンと音量）を画面に置き、新しい場面になるたびに `play` を呼ぶ
+
+   ```js
+   import { createVoice } from "/voice.js";
+   const voice = createVoice({
+     audience: role === "spectator", // 会場で重ならないよう、最初から鳴るのは観戦画面だけ
+     get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, headers }),
+   });
+   voice.play(state.lines); // 前の場面で読み残した文は捨てて、最新の場面へ進む
+   ```
+
+   結果の表示を声に合わせる時は `voice.play(lines, { cut, onstart })` を使う。`onstart(line)` は、その文の声が出始めた時に呼ばれる。`cut: true` は、いまの声を止めて割り込む。声を出せない時は `false` が返るので、待たずに結果を出す。読まれずに捨てられる文もあるので、`onstart` を待つ長さには上限を付ける
+
+守ってほしいこと:
+
+- **実況の種類は、乱数でなく文の `id` から選ぶ。** 音声を頼まれるたびに文を組み立て直すので、同じ `id` なら同じ文にする。種類を増やすのは名前も数字も入らない文だけにすると、作った音声を全部の部屋で使い回せる
+- **伏せている情報は、文にも、種類の選び方にも使わない。** 言い方が変わるだけで手がかりになる。伏せた情報だけが違う2つの状態で、文が同じになることをテストする（例: `games/liars-dice/test/lines.test.js`）
+- **画面から届いた文を `voiceResponse` に渡さない。** だれでも好きな文を読み上げさせられる入口になり、料金がかかります。画面から受け取るのは `id` だけにします
+- **人が書いた文を読むのは、ゲームの手として部屋に保存した、短い文だけにする**（ライアーズダイスのひとことは40字まで）。その文には `typed: true` を付ける。全部の部屋の合計で、別の小さい上限で数える。長い文や、手と関係なく何度でも送れる文は、`local: true` を付けて分ける。画面がブラウザの声で読むので、その `id` が届いたら 404 を返す
+- 決まった言い回しと、毎回変わるひとことは、別の `id` に分ける。決まった方の音声を使い回せて、試合が速い時に捨てられるのも、ひとことの方になる
+- 読む文は、その役割の人に見せてよいものだけにする。相手に隠している手や本音を入れない
+- 読む文は ElevenLabs に送られ、作った音声は使い回すためにサーバーに残る（30日使われなければ、1日1回の片付けで消える）。個人情報を入れない
+- 画面のコードをテストで読み込む時は、`test/site-modules.js` を import した後に、`await import(...)` で読み込む
+
+ライアーズダイスの `src/lines.js`（文の組み立て）・`src/room.js` の `voice`・`public/room.js` の `speak` が見本です。
+
+### 音を付ける（「音」のパネル・効果音・BGM）
+
+声・効果音・BGM は、`/sound.js` の `createSound` がまとめて作ります。`el` を画面に置くと「音」のボタンになり、押すと、3つの入切と音量、BGM の曲を選べます。選んだ内容は次に開いた時も残り、最初から鳴るのは観戦画面だけです。
+
+```js
+import { createSound } from "/sound.js";
+const { el, voice, sfx, bgm } = createSound({
+  audience: role === "spectator",                    // 会場で映す画面だけ true。1人で遊ぶ部屋の手元も true でよい
+  voice: { get: (line, signal) => fetchVoice(line.id, signal) }, // 「声を付ける」の createVoice と同じ設定。省くと声なし
+  sfx: { base: `${BASE}/sfx/` },
+  bgm: { track: "rock" },                            // このゲームの最初の曲（なくてもよい）
+});
+sfx.play("doubt");
+sfx.play("count", { rate: 1.2, delay: 0.3, pan: -0.5, volume: 0.6 }); // 高さ・0.3秒後・左寄り・小さめ
+sfx.stop();     // 鳴っている効果音を全部止める
+bgm.hush(2);    // 2秒だけ BGM を消す（見せ場の前の静けさ）
+bgm.level(0.6); // 場面に合わせて BGM を小さくする（0〜1）
+if (!sfx.chosen()) …; // 手元の画面で、音を出すかを最初に聞く時に使う。答えは、押された時に sfx.turn(true) か sfx.turn(false)
+```
+
+画面が一度押されるまでは鳴りません（ブラウザの決まり）。その間、ボタンには「画面を押すと音が出ます」と出ます。声が流れている間は、効果音と BGM の音量が自動で下がります。
+
+**効果音を足す。** `games/<id>/sfx.json` に書きます。mp3（`games/<id>/public/sfx/<名前>.mp3`、1つのゲームで合計1MBまで）がない音は、ブラウザの合成音で鳴ります。
+
+```json
+{ "slam": { "scene": "カップを伏せる", "synth": "hit", "volume": 0.9, "seconds": 0.6,
+    "mix": [{ "file": "impact-sounds/impactWood_heavy_000" }, { "file": "casino-audio/dice-throw-2", "at": 0.03, "volume": 0.35 }] } }
+```
+
+| 項目 | 意味 |
+|---|---|
+| `scene` | 鳴る場面（必ず書く） |
+| `synth` | mp3 がない時の合成音。`tick`・`click`・`shake`・`whoosh`・`hit`・`open`・`win`・`lose`・`rise`・`fanfare`・`alert`。ゲーム専用の合成音は `sfx: { synth: { 名前: (audio, out, at, rate) => {} } }` で渡せる |
+| `volume` | 音量。1 が標準 |
+| `every` | 同じ音を続けて鳴らさない長さ（ミリ秒。標準は90） |
+| `max` | 同じ音が同時に鳴る数 |
+| `mix`・`seconds` | 重ねる音源と、できあがりの長さ。音源ごとに `at`（始まりの秒）・`rate`（高さ）・`volume`・`low`（この高さより上を削る）を付けられる |
+| `source` | `mix` を使わずに自分で mp3 を作った時の、出どころとライセンス |
+
+`node scripts/make-sound.js --from <音源のフォルダ>` が、`mix` のとおりに重ね、大きさをそろえて mp3 にします（ffmpeg が要ります）。
+
+**BGM の曲を足す。** mp3 を `site/bgm/` に置き、`site/bgm/tracks.json` に1行足すと、全部のゲームのパネルに出ます。
+
+```json
+{ "id": "night", "name": "夜の街", "file": "night.mp3", "author": "作者", "page": "https://配布ページ", "license": "CC0 1.0" }
+```
+
+- 大きさは -23 LUFS くらいにそろえる。曲は全部で8MBまで
+- 繰り返す範囲は `loop: [始まり, 終わり]`（秒）。省くと全体を繰り返す。mp3 は頭と終わりに短い無音が付くので、途切れさせたくない時は、曲の前後に続きの音を0.25秒ずつ足し、その内側を `loop` にする。元の曲と長さが分かれば、`source`・`length` を書いて `make-sound.js` で作れる
+
+**音源の決まり。** 使えるのは、CC0 か、自分で作った音だけです。出どころを必ず書き、[SOUNDS.md](SOUNDS.md) にも足してください。有料サービスで作った音は、単体のファイルとして配ることを禁じている場合があるので入れません。効果音にも、伏せている情報を出さない（相手に見えていない手や出目で、鳴らす音を変えない）でください。
 
 ## 書き方の目安
 

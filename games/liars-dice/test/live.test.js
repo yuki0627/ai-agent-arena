@@ -3,7 +3,9 @@ import t, { mock } from "node:test";
 import a from "node:assert/strict";
 import { element } from "./dom.js";
 import { live } from "../public/live.js";
-import { enterVote, hitText, share } from "../public/vote.js";
+import "../../../test/site-modules.js";
+
+const { enterVote, hitText, share } = await import("../public/vote.js");
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((ok) => setImmediate(ok)); };
@@ -36,9 +38,10 @@ t("終わり方: 鍵が違う・部屋が消えた・満員の時は、つなぎ
 const player = (name) => ({ name, kind: "ai", catch: "ひとこと紹介" });
 const lobby = { rev: 1, role: "audience", phase: "lobby", mode: "rounds", matchNo: 0, players: { blue: player("あお"), red: player("あか") }, result: null, votes: { open: true, blue: 0, red: 0, total: 0, right: null } };
 const live1 = { ...lobby, phase: "bidding", matchNo: 1, result: { round: 1, score: { blue: 0, red: 0 }, count: { blue: 3, red: 3 }, winner: null }, votes: { open: false, blue: 1, red: 0, total: 1, right: null } };
+const picksOf = (root) => root.querySelectorAll("button").filter((b) => b.className.startsWith("pick")); // 音のボタンは除く
 async function openVote(room, view, answer) {
   const seen = net((path, init) => (init.method === "POST" ? answer(JSON.parse(init.body)) : [200, view])), root = element("div"); enterVote(root, room); await settle();
-  return { seen, root, picks: () => root.querySelectorAll("button"), push: (v) => seen.sockets.at(-1).onmessage({ data: JSON.stringify({ type: "state", view: v }) }) };
+  return { seen, root, picks: () => picksOf(root), push: (v) => seen.sockets.at(-1).onmessage({ data: JSON.stringify({ type: "state", view: v }) }) };
 }
 
 t("予想の画面: 押すと送り、開き直しても選んだ側と端末の番号を覚えている。始まると押せなくなり、終わると当たりはずれが出る", async () => {
@@ -63,6 +66,13 @@ t("予想の画面: ほかの人の予想が届いても、ボタンを作り直
 });
 t("予想の画面: 締め切った後に届いた予想は、断られた理由を出し、選んだことにしない", async () => {
   let view = lobby; const seen = net((_p, init) => (init.method === "POST" ? ((view = { ...live1, rev: 2, votes: { ...live1.votes, blue: 0, total: 0 } }), [409, { error: { code: "vote_closed", message: "締め切り" } }]) : [200, view])), root = element("div"); enterVote(root, "ROOM-B"); await settle();
-  root.querySelectorAll("button")[0].fire("click"); await settle(); a.ok(seen.calls.length >= 3); a.ok(root.textContent.includes("予想は締め切りました") && !root.textContent.includes("あなたの予想"));
+  picksOf(root)[0].fire("click"); await settle(); a.ok(seen.calls.length >= 3); a.ok(root.textContent.includes("予想は締め切りました") && !root.textContent.includes("あなたの予想"));
+});
+t("予想の画面: 宣言とダウトは届くが、判定と優勝は、会場の画面より先に出さない", async () => {
+  const play = (rev, story, rest = {}) => ({ ...live1, rev, story: { turn: "red", bid: { by: "blue", count: 3, face: 5 }, doubt: null, ...story }, ...rest }), p = await openVote("ROOM-C", play(2, {})), text = () => p.root.textContent;
+  a.match(text(), /あおの宣言/); const doubt = { by: "red", actual: 1, truth: false, winner: "red", wait: 200 };
+  p.push(play(3, { turn: null, doubt }, { phase: "match_over", result: { ...live1.result, score: { blue: 0, red: 2 }, winner: "red" } }));
+  mock.timers.tick(5100); a.match(text(), /ダウト！/); a.doesNotMatch(text(), /ウソ！|優勝|0 対 2/); a.match(text(), /0 対 1/); mock.timers.tick(200); a.match(text(), /ウソ！/); a.match(text(), /0 対 2/); a.doesNotMatch(text(), /優勝/); mock.timers.tick(2600); a.match(text(), /あかの優勝！/);
+  const q = await openVote("ROOM-C", play(3, { turn: null, doubt: { ...doubt, wait: -4000 } })), seen = () => q.root.textContent; a.doesNotMatch(seen(), /ウソ！/, "途中から開いても、先に見せない"); mock.timers.tick(1000); a.match(seen(), /ウソ！/);
 });
 t("当たった割合の書き方", () => { a.deepEqual([share(1, 3), share(0, 0), hitText({ right: 2, total: 3 }), hitText({ right: 0, total: 0 })], ["33%", "0%", "3人中2人が的中（67%）", "予想した人はいませんでした"]); });
