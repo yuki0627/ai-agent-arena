@@ -1,7 +1,7 @@
 // 試合が終わった後の、観客席の順番: 点を付ける → 片付ける → 次の推しを聞く（src/room.js の openSeats）
 // 失敗は3つに分けて起こす。届かなかった（lost）・済んだのに返事だけ消えた（mute）・1つの操作だけが失敗した
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { clock, crash, decided, pass, settle, sleep } from "./seats.js";
 import { READ } from "../src/fans.js";
 
@@ -68,6 +68,55 @@ test("聞いた物がもう無くて点を付けられない時は、つなが�
   for (const swap of [false, true]) {
     const { seat, room, yuki } = await decided(), tries = () => seat.of("show").length; seat.crowd.polls.delete("fan-1"); await pass(left(room) + 3000); assert.equal(tries(), 2);
     if (swap) { crash(room); await room.join("spectator"); } await pass(30000); assert.equal(tries(), 6); assert.equal(room.obj.room.due, null); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+// 観客席には、もう聞いたかを確かめる口が無く、同じ番号で聞き直すと前の答えが消える（共通部品の仕様）。答えがたまる前に聞き直して、消える分を減らす
+test("推しを聞く頼みごとの返事が無かった時は、試合が始まるまで放っておかず、すぐ聞き直す。その後に選んだ推しは消えない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const how of ["lost", "mute"]) {
+    const { seat, room, yuki } = await decided(), asks = () => seat.of("ask").filter(([, x]) => x.id === "fan-2").length; let n = 1; seat.fault = (m, x) => (m === "ask" && x.id === "fan-2" && n-- > 0 ? how : null);
+    await pass(left(room) + READ + 500); assert.equal(asks(), 1, how); await pass(2200); assert.equal(asks(), 2, how); assert.equal(yuki.view.stay.id, "fan-2");
+    await yuki.say({ type: "pick", poll: "fan-2", option: "blue-3" }); await room.post("spectator", "rematch"); await pass(3000); assert.equal(asks(), 2, how); assert.equal(yuki.view.stay.pick, "blue-3", how);
+  }
+});
+
+test("途中の投票の片付けだけが届かず、声援の画面が隠れたままの時も、片付いてから次の推しを聞く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const how of ["lost", "mute"]) {
+    const { seat, room, yuki } = await decided(), order = () => seat.calls.map(([m, x]) => `${m} ${x?.id ?? x}`); seat.fault = (m, x) => (m === "clear" && x === "win-1" ? how : null);
+    room.obj.crew.left.add("win-1"); await pass(left(room) + READ + 3000); assert.ok(!order().includes("ask fan-2"), `${how}: 片付けが届いたか分からないうちに、次の推しを聞いている`);
+    seat.fault = () => null; const from = order().length; await pass(3000); const after = order().slice(from); assert.ok(after.indexOf("clear win-1") >= 0 && after.indexOf("clear win-1") < after.indexOf("ask fan-2"), after.join()); assert.equal(yuki.view.poll, null); assert.equal(yuki.view.stay.id, "fan-2"); assert.equal(room.obj.crew.left.size, 0);
+  }
+});
+
+test("観戦の画面が全部閉じていても、終わった試合の点は付ける。次の推しは、観戦の画面が開いてから聞く", async (t) => {
+  clock(t);
+  for (const swap of [false, true]) {
+    const { room, venue, yuki, scores } = await decided(); await venue.leave(); if (swap) crash(room);
+    await sleep(room, 60000); assert.deepEqual(scores(), [2, 0], `入れ替わり${swap}`); assert.notEqual(yuki.view.stay?.id, "fan-2"); assert.equal(room.ctx.alarmAt, null, "点が付いた後も、見回っている");
+    await room.join("spectator"); await settle(); assert.equal(yuki.view.stay.id, "fan-2");
+  }
+});
+
+test("だれも見ていないので次の試合を中断した時も、前の試合の点の見回りは残る", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const { seat, room, venue, scores } = await decided(); seat.fault = () => "lost"; await room.post("spectator", "rematch"); await venue.leave(); await pass(21000); assert.equal(room.obj.room.phase, "lobby");
+  assert.ok(room.obj.room.due); assert.notEqual(room.ctx.alarmAt, null); crash(room); seat.fault = () => null; await sleep(room, 40000); assert.deepEqual(scores(), [2, 0]);
+});
+
+test("観客席が止まったままなら、見回りは20回（10分）でやめる。サーバーが入れ替わっても数え直さない。観戦の画面を開くと、また続きをする", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const { seat, room, venue, scores } = await decided(); seat.fault = () => "lost"; let woke = await sleep(room, 200000); crash(room); woke += await sleep(room, 900000);
+  assert.ok(woke >= 15 && woke <= 21, `${woke}回`); assert.equal(room.ctx.alarmAt, null); assert.ok(room.obj.room.due); seat.fault = () => null; await venue.leave(); await room.join("spectator"); await sleep(room, 3000); assert.deepEqual(scores(), [2, 0]);
+});
+
+test("観客席が期限切れで消えていたら、作り直して新しい鍵を会場の画面に渡し、推しを聞く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const when of ["準備中", "点を付ける前"]) {
+    const { seat, room, venue } = await decided(); if (when === "準備中") { await pass(left(room) + READ + 500); await room.post("spectator", "rematch", { edit: true }); await settle(); assert.equal(room.obj.room.asked, 2); mock.timers.tick(25 * 3_600_000); }
+    const old = venue.last("state").view.seat; assert.ok(old); seat.crowd.meta.usedAt = 0; await seat.crowd.alarm(); assert.equal(seat.crowd.meta, null);
+    crash(room); const wide = await room.join("spectator"); await sleep(room, 60000); const { seat: key } = wide.last("state").view; assert.notEqual(key, old, when); assert.equal(key, seat.crowd.meta.screen); assert.ok([...seat.crowd.polls.values()].some((x) => x.id === "fan-2" && x.on), when); assert.equal(room.ctx.alarmAt, null, when);
   }
 });
 
