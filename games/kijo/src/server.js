@@ -4,7 +4,7 @@ import { DEFAULT_MODEL } from "./ai.js";
 import { defaultConfig, patchBoth } from "./config.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|ready|start|rematch)$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|ready|start|rematch|voice\/[\w-]{1,40})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 async function createRoom(request, env, base) {
@@ -25,7 +25,7 @@ async function route(request, env, { base, page }) {
   if (pathname === "/api/meta") { only("GET"); return json({ aiReady: !!env.ANTHROPIC_API_KEY, model: env.ANTHROPIC_MODEL || DEFAULT_MODEL }); }
   if (pathname === "/api/rooms") { only("POST"); return createRoom(request, env, base); }
   const api = pathname.match(API), ws = pathname.match(WS);
-  if (api) { only(api[2] === "state" ? "GET" : "POST"); return env.KIJO_ROOM.getByName(api[1]).fetch(request); }
+  if (api) { only(/^(state|voice\/)/.test(api[2]) ? "GET" : "POST"); return env.KIJO_ROOM.getByName(api[1]).fetch(request); }
   if (ws) {
     only("GET");
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "upgrade", "WebSocketで接続してください");

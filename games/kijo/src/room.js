@@ -2,13 +2,14 @@
 // 試合中の計算はこの中だけで進め、画面には結果を配る。端末どうしで食い違わず、ずるもできない。
 import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
-import { Commentator } from "./commentary.js";
+import { Commentator, allLines, lineOf } from "./commentary.js";
 import { patchBoth, patchSide } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
 import { DEFAULT_PLAN, PROGRAM_PLAN, describe, planFromWords } from "../public/shared/plan.js";
 import { RULES, SIDES, STEP } from "../public/shared/rules.js";
+import { voiceResponse } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
 export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
@@ -80,8 +81,9 @@ export class KijoRoom extends DurableObject {
       if (!this.room) throw new HttpError(404, "no_room", "この部屋は見つかりません");
       const role = this.roleOf(tokenOf(request));
       if (!role) throw new HttpError(401, "bad_token", "このURLでは入れません");
-      const [, area, , , action] = new URL(request.url).pathname.split("/");
+      const [, area, , , action, item] = new URL(request.url).pathname.split("/");
       if (area === "ws") return this.connect(role);
+      if (action === "voice") return await this.voice(item);
       if (action !== "state") await this.act(action, role, await readBody(request));
       return json(this.viewOf(role));
     } catch (e) {
@@ -289,6 +291,7 @@ export class KijoRoom extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [role]);
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
+    if (role === "spectator") this.warm(); // 待たない。できていない声は、ブラウザの声で読む
     if (this.battle) { this.sent = {}; this.sendFrame(false); }
     // 準備完了の後に切れた人が戻ってきて、これで全員そろうことがある。接続の返事は待たせない
     else this.beginIfSet();
@@ -322,6 +325,24 @@ export class KijoRoom extends DurableObject {
       const spoken = this.commentator.watch(this.battle, events);
       if (spoken) for (const role of ROLES) this.send(role, { type: "say", ...spoken });
     } catch (e) { console.error("kijo_comment_error", e?.name); }
+  }
+
+  // 実況の音声。画面から受け取るのは文の番号だけで、文はここで組み立てる
+  voice(id) {
+    const line = lineOf(id);
+    if (!line) throw new HttpError(404, "no_line", "この文はありません");
+    return this.say(line);
+  }
+  say(line) { return voiceResponse(this.env, { game: "kijo", room: this.room.id, line }); }
+
+  // 初めての文は、声ができるまで1秒ほどかかり、撃ち合いに遅れる。観戦画面が開いた時に、まだ無い声を1つずつ作っておく。
+  // 作った声は全部の部屋で使い回すので、2つ目の部屋からは文字数を使わない。1つでも作れなければ、そこでやめて次の機会を待つ
+  async warm() {
+    if (this.warming || !this.env.ELEVENLABS_API_KEY) return;
+    this.warming = true;
+    try {
+      for (const line of allLines()) { const res = await this.say(line); await res.body?.cancel(); if (!res.ok) { this.warming = false; return; } }
+    } catch (e) { this.warming = false; console.warn("kijo_warm_error", e?.name); }
   }
 
   // 役割ごとに見せてよい物だけを入れる。作戦文と変換結果は本人だけ

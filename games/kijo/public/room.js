@@ -7,7 +7,7 @@ import { linksKey } from "./home.js";
 import { hud } from "./hud.js";
 import { Stage, sound } from "./stage.js";
 import { ITEM, KIND, SIDE_NAME, api, copyButton, fill, h, toast } from "./util.js";
-import { createVoice } from "./voice.js";
+import { createVoice } from "/voice.js";
 import { RULES, SIDES, other } from "./shared/rules.js";
 
 export function enterRoom(root, roomId, role, token) {
@@ -19,7 +19,7 @@ export function enterRoom(root, roomId, role, token) {
   let stage;
   const stop = (title, text) => { over = true; root.className = "home"; fill(root, h("main", { class: "paper lost" }, h("h1", {}, title), h("p", {}, text), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ"))); };
   try { stage = new Stage(box, me); } catch { return stop("戦場を表示できません", "この端末かブラウザでは、3Dの表示（WebGL）を使えません。別のブラウザで開いてください。"); }
-  const voice = createVoice({ audience: !me });
+  const voice = createVoice({ audience: !me, get: (line, signal) => fetch(`${BASE}/api/rooms/${roomId}/voice/${line.id}`, { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }) });
   const H = hud({ me, voice: voice.el, onarm: (t) => control.arm(t), onmute: (on) => { sound.audio(); sound.mute(!on); } });
   const control = me && new Control(stage, { send: (cmd) => { if (ws?.readyState === 1) ws.send(JSON.stringify(cmd)); }, onarm: (t) => H.arm(t), stock: () => stage.last?.items[me] ?? {} });
   root.className = `room ${role}`;

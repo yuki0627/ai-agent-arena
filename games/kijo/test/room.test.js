@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { EMPTY, makeRoom, makeServer, readCommand } from "./helpers.js";
 import { DEFAULT_PLAN } from "../public/shared/plan.js";
 import { RULES } from "../public/shared/rules.js";
+import { allLines, lineOf } from "../src/commentary.js";
 
 const SECRET = "ひみつの作戦。最初に煙幕を使う。", human = { kind: "human" }, program = { kind: "program" }, ai = (strategy = SECRET) => ({ kind: "ai", strategy });
 const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
@@ -205,4 +206,20 @@ test("待っていた相手が画面を閉じたら、残りの準備だけで�
   const room = await makeRoom(makeServer(), { blue: human, orange: program }), orange = await room.join("orange"); await room.join("blue");
   await room.post("blue", "ready"); assert.equal(room.obj.room.phase, "lobby");
   await orange.leave(); assert.equal(room.obj.room.phase, "playing");
+});
+
+test("実況の音声: 番号から組み立てた文だけを、鍵のある人に作る。先に作っておくのは1回ずつ", async (t) => {
+  clock(t);
+  const asked = [], desk = (out) => ({ getByName: () => ({ speak: async (x) => { asked.push(x); return out(); } }) });
+  const server = makeServer({ ELEVENLABS_API_KEY: "test", VOICE_DESK: desk(() => ({ audio: new Uint8Array([1, 2, 3]) })) }), room = await makeRoom(server);
+  const get = (id, token = room.tokens.blue) => room.raw("GET", `voice/${id}`, { authorization: `Bearer ${token}` });
+  assert.equal((await get("3-die-blue-2")).status, 200); assert.deepEqual(asked, [{ room: `kijo:${room.roomId}`, voice: "host", text: lineOf("3-die-blue-2").text }]);
+  assert.equal((await get("3-die-blue-2", "x".repeat(22))).status, 401); assert.equal((await get("3-die-both-2")).status, 404); assert.equal(asked.length, 1);
+  await room.join("blue"); await new Promise(setImmediate); assert.equal(asked.length, 1, "対戦する画面だけなら作らない");
+  await room.join("spectator"); await room.join("spectator"); for (let i = 0; i < 200; i++) await new Promise(setImmediate);
+  const made = asked.slice(1).map((x) => x.text); assert.equal(made.length, allLines().length); assert.equal(new Set(made).size, made.length);
+
+  asked.length = 0; const broken = await makeRoom(makeServer({ ELEVENLABS_API_KEY: "test", VOICE_DESK: desk(() => ({ error: "resting" })) }));
+  await broken.join("spectator"); for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.equal(asked.length, 1, "作れなければ、続けて頼まない");
 });

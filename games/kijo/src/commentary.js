@@ -35,6 +35,10 @@ export function lineOf(id) {
   return { id, voice: "host", text: text.replace("◯", TEAM[side]).replace("●", TEAM[other(side)]) };
 }
 
+// 実況で使う文の全部。大事な場面から並べる
+export const allLines = () => Object.entries(SCENES).sort(([, a], [, b]) => b.rank - a.rank)
+  .flatMap(([scene, { lines }]) => lines.flatMap((text, i) => (/[◯●]/.test(text) ? SIDES : ["both"]).map((side) => lineOf(`0-${scene}-${side}-${i}`))));
+
 // 読み終わるまでの、おおよその秒数
 export const secondsOf = (text) => 0.6 + [...text].length * 0.14;
 
