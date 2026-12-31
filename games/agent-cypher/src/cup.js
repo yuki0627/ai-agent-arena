@@ -25,10 +25,11 @@ const make = (stage, group, round, players, slots) => ({ id: `${stage}-${group}-
 export const matchLabel = (m) => (m.stage === "final" ? `決勝 第${m.round + 1}戦` : m.stage === "semi" ? `準決勝 ${LETTER[m.group]}組` : `予選 ${LETTER[m.group]}組 第${m.round + 1}戦`);
 
 // 決勝の3戦。最初の位置は抽選で、次の戦いからは時計回りに1つずつ
-const finals = (four) => [0, 1, 2].map((r) => make("final", 0, r, four, [0, 1, 2, 3].map((s) => (s + r) % 4)));
+//   位置は、機体の並び（色の順）とは別に引く。並びは作戦を直す前に画面へ出るので、そこから位置が分からないように
+const finals = (four, rnd) => { const lot = shuffle([0, 1, 2, 3], rnd); return [0, 1, 2].map((r) => make("final", 0, r, four, lot.map((s) => (s + r) % 4))); };
 export function newCup(people, bots, rnd) {
   const groups = drawGroups(people, bots, rnd), lots = Object.fromEntries(shuffle([...people, ...bots], rnd).map((id, i) => [id, i]));
-  if (groups.length === 1) return { groups, lots, matches: finals(groups[0]), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };
+  if (groups.length === 1) return { groups, lots, matches: finals(groups[0], rnd), at: 0, table: null, semis: null, finalists: groups[0], votes: {}, champion: null };
   // 2戦目は、開始位置を反対側に入れ替える
   const matches = groups.flatMap((g, k) => [make("qual", k, 0, g, [0, 1, 2, 3]), make("qual", k, 1, g, [2, 3, 0, 1])]);
   return { groups, lots, matches, at: 0, table: null, semis: null, finalists: null, votes: {}, champion: null };
@@ -55,7 +56,14 @@ export function totals(matches, lots) {
   }
   return sortRows([...rows.values()], lots);
 }
-export const stageMatches = (cup, stage, group) => cup.matches.filter((m) => m.stage === stage && (group === undefined || m.group === group));
+// 決勝の2戦目までの点で、もう優勝が決まっているか。1位が3戦目で最下位、2位が3戦目で1位でも追いつけない時。
+//   この時は、3戦目の点を伏せても先が読めるので、「優勝を最後に発表する」演出をしない
+//   反則は0点なので、1位の機体が3戦目で反則になったら逆転がある。その時は決まっていなかったことにする
+export function settled(cup) {
+  const [one, two, last] = stageMatches(cup, "final"); if (!one?.ranking || !two?.ranking) return false;
+  const [a, b] = totals([one, two], cup.lots); if (last?.dq.includes(last.players.indexOf(a.id))) return false; return a.points - b.points > RULE.POINTS[0] - RULE.POINTS.at(-1);
+}
+export const stageMatches =(cup, stage, group) => cup.matches.filter((m) => m.stage === stage && (group === undefined || m.group === group));
 
 // 予選の通過者: 各組1位の5人と、2位のうち成績上位3人
 export function qualifiers(cup) {
@@ -71,14 +79,15 @@ export function advance(cup, phase, rnd) {
     if (m.stage === "qual" && m.round === 0) return { phase: "edit", who: m.players };
     if (m.stage === "qual") { cup.table = { kind: "group", group: m.group }; return { phase: "table" }; }
     if (m.stage === "semi" && m.group === 0) { cup.at++; return { phase: "ready" }; }
-    if (m.stage === "semi") { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
+    // 並びは、ここで抽選しておく。進出の画面と決勝で、機体の色が変わらないようにするため
+    if (m.stage === "semi") { cup.finalists = shuffle([0, 1].flatMap((g) => totals(stageMatches(cup, "semi", g), cup.lots).slice(0, 2).map((r) => r.id)), rnd); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (m.round < 2) return { phase: "edit", who: m.players };
     cup.champion = totals(stageMatches(cup, "final"), cup.lots)[0].id; return { phase: "vote" }; // 合計点と優勝者は、投票の後の表彰で初めて見せる
   }
   if (phase === "table") {
     const { kind } = cup.table; 
     if (kind === "group" && m.group < cup.groups.length - 1) { cup.table = null; cup.at++; return { phase: "ready" }; }
-    if (kind === "group" && cup.groups.length === 2) { cup.finalists = [0, 1].flatMap((g) => totals(stageMatches(cup, "qual", g), cup.lots).slice(0, 2).map((r) => r.id)); cup.table = { kind: "finalists" }; return { phase: "table" }; }
+    if (kind === "group" && cup.groups.length === 2) { cup.finalists = shuffle([0, 1].flatMap((g) => totals(stageMatches(cup, "qual", g), cup.lots).slice(0, 2).map((r) => r.id)), rnd); cup.table = { kind: "finalists" }; return { phase: "table" }; }
     if (kind === "group") { const q = qualifiers(cup); cup.semis = shuffle([...q.firsts, ...q.seconds], rnd); cup.table = { kind: "qualified", ...q }; return { phase: "table" }; }
     // 次の戦いの4機は、修正が始まる時に決める。修正の60秒の間に、紹介の声を作っておける
     if (kind === "qualified") {
@@ -86,7 +95,7 @@ export function advance(cup, phase, rnd) {
       const { firsts, seconds } = cup.table; cup.table = null; return { phase: "edit", who: [...firsts, ...seconds] }; // 組と位置は紹介まで伏せるので、予選の順に並べて返す
     }
     if (kind === "finalists") {
-      cup.matches.push(...finals(shuffle(cup.finalists, rnd)));
+      cup.matches.push(...finals(cup.finalists, rnd));
       cup.table = null; return { phase: "edit", who: cup.finalists };
     }
   }
