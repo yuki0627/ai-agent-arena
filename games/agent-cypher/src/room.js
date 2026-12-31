@@ -249,19 +249,19 @@ export class AgentCypherRoom extends DurableObject {
   }
   // 差し入れの投票。出番でない人が1人もいなければ false を返し、そのまま戦いを始める
   async askGift() {
-    const { step, seats, match: m } = this.room; if (!seats) return false;
-    const idle = () => this.sockets((a) => a.id && !m.players.includes(a.id)).length; let here = idle();
-    if (!here) { here = (await this.crowd.status())?.here ?? 0; if (this.room?.step !== step) return true; } // 会場のQRコードから入った人だけの時
-    if (!here) return false;
+    const { seats, match: m } = this.room; if (!seats || !this.sockets((a) => a.id && !m.players.includes(a.id)).length) return false;
     this.go("gift", Date.now() + GIFT_MS, [giftAskCue()]); const id = `gift-${this.room.step}`; m.poll = id;
-    this.seat((crowd) => crowd.ask({ id, title: "観客の差し入れ。どれにする？", options: GIFTS.map(({ id: x, name, note, color }) => ({ id: x, label: name, note, color })), ms: GIFT_MS, except: m.players }));
+    this.seat((crowd) => crowd.ask({ id, title: "観客の差し入れ。どれにする？", note: "大会に登録した人の票で決まります", options: GIFTS.map(({ id: x, name, note, color }) => ({ id: x, label: name, note, color })), ms: GIFT_MS, except: m.players }));
     await this.commit(); return true;
   }
   // 締め切り → 決まった物を3秒見せる → 戦い。だれも選ばなければ、すぐ戦いへ
   async closeGift() {
     const r = this.room, { step, match: m } = r; if (m.gift !== undefined) { this.seat((crowd) => crowd.clear(m.poll)); return this.fight(); }
     r.nextAt = Date.now() + 5000; this.save(); // 待っている間に止まっても、5秒後にやり直す
-    const top = (await this.crowd.close(m.poll, { flip: true }))?.top ?? []; if (this.room !== r || r.step !== step || m.gift !== undefined) return;
+    const votes = (await this.crowd.close(m.poll, { flip: true }))?.people ?? []; if (this.room !== r || r.step !== step || m.gift !== undefined) return;
+    // 会場のQRコードからは、だれでも、何台でも入れる。出場者が別の端末で選べないよう、大会に登録した、出番でない人の票だけを数える
+    const counts = {}; for (const { who, pick } of votes) if (r.players.some((p) => p.id === who) && !m.players.includes(who)) counts[pick] = (counts[pick] ?? 0) + 1;
+    const most = Math.max(0, ...Object.values(counts)), top = Object.keys(counts).filter((k) => counts[k] === most);
     m.gift = top.length ? top[Math.floor(secure() * top.length)] : null; if (!m.gift) return this.closeGift();
     r.nextAt = Date.now() + GIFT_SHOW_MS; r.say = { from: Date.now(), next: 0, cues: [giftCue(m.gift)] }; await this.commit();
   }

@@ -119,8 +119,8 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     const base = wide(t), shot = replaying ? { who: pair, k: 1 } : closeUp(scenes, t); close = 0; if (!shot) return base;
     const n = 6, at = shot.who.flatMap((i) => Array.from({ length: n }, (_, j) => read.bot(i, clamp(t - 9 + j * 4, 0, rec.ticks)))); if (!fits(at)) return base;
     const xs = at.map((p) => p.x), ys = at.map((p) => p.y), mid = (list) => list.reduce((a, b) => a + b, 0) / list.length, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const tight = replaying ? [20, 13, 19] : [30, 20, 28]; // 殴り合いの間は、これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。見せ直しは遅いので、もっと寄る
-    const room = stage && W > 900 ? W * 0.6 : W, k = Math.max(base.k, Math.min(room / Math.max(tight[0], x1 - x0 + tight[1]), H / ((Math.max(tight[0], y1 - y0 + tight[2])) * TILT))); if (!replaying) close = shot.k;
+    // これ以上寄ると、機体の動きが強い点滅になる（README の「点滅」）。ゆっくりの見せ直しでも同じ
+    const room = stage && W > 900 ? W * 0.6 : W, k = Math.max(base.k, Math.min(room / Math.max(36, x1 - x0 + 24), H / (Math.max(36, y1 - y0 + 33) * TILT))); if (!replaying) close = shot.k;
     return { x: lerp(base.x, mid(xs), shot.k), y: lerp(base.y, mid(ys) + (replaying ? 5 : -1), shot.k), k: lerp(base.k, k, shot.k) };
   }
   // 生きている機体が収まるように、ゆっくり寄る。前後の時刻の平均なので、急には動かない
@@ -204,9 +204,15 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     for (const w of WALLS) jobs.push([w.y + w.h, () => {
       const a = X(w.x - w.w), b = X(w.x + w.w), top = Y(w.y - w.h), low = Y(w.y + w.h), up = K * 2.1;
       x.fillStyle = "rgba(0,0,0,.45)"; x.fillRect(a + K * 0.5, top + K * 0.4, b - a, low - top); x.lineWidth = Math.max(1.5, K * 0.16); x.strokeStyle = INK; x.lineJoin = "round";
-      x.fillStyle = "#5c5a5e"; x.fillRect(a, low - up, b - a, up); x.strokeRect(a, low - up, b - a, up);
-      x.fillStyle = "#a19d98"; x.fillRect(a, top - up, b - a, low - top); x.strokeRect(a, top - up, b - a, low - top);
-      x.strokeStyle = "rgba(12,12,16,.55)"; x.lineWidth = Math.max(1, K * 0.07); x.beginPath(); for (let q = a + K * 0.6; q < b - 2; q += K * 0.75) { x.moveTo(q, low - up + K * 0.35); x.lineTo(q, low - K * 0.35); } x.stroke();
+      // 上の面は、床と同じ絵の鉄板を明るくして張る。手前の面は、黄色と黒の縞で縁取った鋼の壁
+      x.fillStyle = "#8b8680"; x.fillRect(a, top - up, b - a, low - top);
+      if (floor) { const s = 1024 / 48; x.save(); x.globalCompositeOperation = "overlay"; x.globalAlpha = 0.9; x.drawImage(floor, 600, 785, Math.min(360, w.w * 2 * s * 1.6), Math.min(200, w.h * 2 * s * 1.6), a, top - up, b - a, low - top); x.restore(); }
+      const lip = K * 0.3; x.fillStyle = "rgba(255,250,240,.34)"; x.fillRect(a, top - up, b - a, lip * 0.6); x.fillRect(a, top - up, lip * 0.6, low - top); x.fillStyle = "rgba(12,12,16,.3)"; x.fillRect(b - lip * 0.6, top - up, lip * 0.6, low - top);
+      for (const [p, q] of [[a + lip * 1.9, top - up + lip * 1.9], [b - lip * 1.9, top - up + lip * 1.9], [a + lip * 1.9, low - up - lip * 1.9], [b - lip * 1.9, low - up - lip * 1.9]]) { x.fillStyle = INK; x.beginPath(); x.arc(p, q, K * 0.24, 0, 7); x.fill(); x.fillStyle = "#c9c3b8"; x.beginPath(); x.arc(p - K * 0.05, q - K * 0.05, K * 0.13, 0, 7); x.fill(); }
+      x.strokeRect(a, top - up, b - a, low - top);
+      x.fillStyle = "#47464c"; x.fillRect(a, low - up, b - a, up); x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(a, low - up * 0.3, b - a, up * 0.3);
+      const band = K * 0.55; x.save(); x.beginPath(); x.rect(a, low - up, b - a, band); x.clip(); x.fillStyle = "#b8901a"; x.fillRect(a, low - up, b - a, band); x.fillStyle = INK; for (let q = a - band; q < b + band; q += band * 1.5) { x.beginPath(); x.moveTo(q, low - up + band); x.lineTo(q + band * 0.75, low - up + band); x.lineTo(q + band * 1.75, low - up); x.lineTo(q + band, low - up); x.fill(); } x.restore();
+      x.strokeRect(a, low - up, b - a, up);
     }]);
     if (itemOn) jobs.push([0, () => { const s = K * 1.15, yy = Y(0) - K * (1.7 + (quiet ? 0 : Math.sin(t / 5) * 0.25)); x.fillStyle = "#7fe0ae"; x.strokeStyle = INK; x.lineWidth = K * 0.22; x.beginPath(); const c = X(0), q = s * 0.36; for (const [a, b] of [[-q, -s], [q, -s], [q, -q], [s, -q], [s, q], [q, q], [q, s], [-q, s], [-q, q], [-s, q], [-s, -q], [-q, -q]]) x.lineTo(c + a, yy + b); x.closePath(); x.stroke(); x.fill(); }]);
 

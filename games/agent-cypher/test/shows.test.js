@@ -97,6 +97,11 @@ t("差し入れ: 出番でない人だけに鍵が届き、10秒後に一番多�
   await r.ring(); v = await r.view(host); a.equal(v.phase, "battle"); a.equal(v.match.gift, "zone"); const first = (await r.record(v.match.no, host)).body; a.equal(first.gift, "zone");
   await r.run("skip", host); await r.run("redo", host); await r.run("start", host); v = await r.view(host); a.equal(v.phase, "battle", "投票は、1つの戦いに1回だけ"); a.equal((await r.record(v.match.no, host)).body.gift, "zone"); a.ok(people.length && ids.length);
 }));
+t("差し入れ: 会場のQRコードから入った人の票は、何台ぶんあっても数えない", () => party(async ({ r, host, idle, desk, pick }) => {
+  const guests = Array.from({ length: 5 }, (_, i) => desk().obj.add(`guest-${i}`, `客${i}`)); await r.run("start", host); await settled(r);
+  const vote = (p, option) => desk().obj.pick({ send() {}, deserializeAttachment: () => ({ role: "phone", person: p.id }) }, p, { poll: [...desk().obj.polls.keys()].at(-1), option });
+  for (const p of guests) vote(p, "heal"); pick(idle()[0], "zone"); while (r.entry.obj.room.match.gift === undefined) await r.tick(); a.equal((await r.view(host)).gift.picked, "zone");
+}));
 t("差し入れ: だれも選ばない時・切ってある時・観客席につながらない時は、待たずに、いつもの条件で始まる", async () => {
   await party(async ({ r, host }) => { await r.run("start", host); await settled(r); a.equal((await r.view(host)).phase, "gift"); await r.ring(); const v = await r.view(host); a.equal(v.phase, "battle"); a.equal((await r.record(v.match.no, host)).body.gift, undefined); });
   await party(async ({ r, host }) => { await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); }, { gift: false });
