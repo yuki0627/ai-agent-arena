@@ -2,10 +2,9 @@
 import t, { mock } from "node:test";
 import a from "node:assert/strict";
 import { element } from "./dom.js";
-import { live } from "../public/live.js";
 import "../../../test/site-modules.js";
 
-const { enterVote, hitText, share } = await import("../public/vote.js");
+const { live } = await import("../public/live.js"), { enterVote, hitText, share } = await import("../public/vote.js");
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((ok) => setImmediate(ok)); };

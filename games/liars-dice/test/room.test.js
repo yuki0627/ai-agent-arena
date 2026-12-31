@@ -240,13 +240,10 @@ t("いま1試合見る: 練習プログラムどうしの試合がすぐ始ま�
     a.equal(ctx.alarmAt - obj.room.usedAt, (edit ? KEEP_MS : 3_600_000) + TOUCH_MS);
   }
 });
-t("部屋を作る回数: 接続元ごとと全体の1日の上限で止まり、見本と対戦は別に数える。日付が変わると戻る。数えられない時は止めない", async () => {
-  const s = makeServer({ ROOM_SOURCE_LIMIT: "2", ROOM_DAILY_LIMIT: "3" }), make = async (path, ip) => { const r = await s.call("POST", path, {}, { "cf-connecting-ip": ip }); return r.body.error?.code ?? r.status; };
-  a.deepEqual([await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.1"), await make("/api/watch", "192.0.2.2"), await make("/api/watch", "192.0.2.3")], [201, 201, "source_limit", 201, "daily_limit"]);
-  a.deepEqual([await make("/api/rooms", "2001:db8:1:2:3::4"), await make("/api/rooms", "2001:db8:1:2:5::6"), await make("/api/rooms", "2001:db8:1:2:7::8")], [201, 201, "source_limit"]);
-  mock.timers.setTime(Date.now() + 86_400_000); a.equal(await make("/api/watch", "192.0.2.1"), 201); a.equal(s.open("__global_quota__").ctx.db.prepare("SELECT count(*) AS n FROM made").get().n, 2, "前の日の接続元は残さない");
-  const real = s.env.LIARS_DICE_ROOM; s.env.LIARS_DICE_ROOM = { getByName: (name) => (name === "__global_quota__" ? { takeRoom: async () => { throw new Error("down"); } } : real.getByName(name)) }; for (let i = 0; i < 4; i++) a.equal(await make("/api/rooms", "192.0.2.1"), 201);
-  const venue = makeServer(); for (let i = 0; i < 300; i++) a.equal((await venue.call("POST", "/api/watch", {}, { "cf-connecting-ip": "192.0.2.9" })).status, 201);
+t("部屋を作る回数: 見本と対戦を同じ受付（worker/rooms/）で数え、いっぱいなら 429。会場用の合言葉があれば作れる", async () => {
+  const PASS = "hall-pass-for-test", s = makeServer({ ROOM_SOURCE_LIMIT: "300", ARENA_PASS: PASS }), make = async (path, more) => { const r = await s.call("POST", path, {}, { "cf-connecting-ip": "192.0.2.1", ...more }); return r.body.error?.code ?? r.status; };
+  a.deepEqual([await make("/api/watch"), await make("/api/rooms"), await make("/api/watch"), await make("/api/rooms")], [201, 201, "source_limit", "source_limit"]);
+  a.equal(await make("/api/rooms", { "x-arena-pass": PASS }), 201); a.equal(await make("/api/rooms", { "x-arena-pass": "wrong-pass-for-test" }), "source_limit");
 });
 t("仕掛け: 最初はオン。観戦者だけが変えられ、全員の画面に届く。開ける長さの分だけ、次のラウンドまでと、観客への答えを遅らせる", async () => {
   const s = makeServer(), r = await makeRoom(s, { blue: program("A"), red: program("B") }), on = { cups: true, tower: true }; for (const role of ["spectator", "blue"]) a.deepEqual((await r.state(role)).tricks, on);

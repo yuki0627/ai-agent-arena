@@ -155,7 +155,8 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
 //   el    … 聞いている物と、名札の列。ask の間だけ出る（stay の物は、受付中だけ）
 //   seats … 客席。参加している人の名札が並び、声援で跳ねる
 // onview(view) は観客席の状態が変わるたび、oncheer({ option, word, n, id }) は声援が届くたびに呼ばれる
-export function crowdBoard({ game, room, onview = () => {}, oncheer = () => {} }) {
+// key は、サーバーの setup が返した screen（会場の画面の鍵）
+export function crowdBoard({ game, room, key, onview = () => {}, oncheer = () => {} }) {
   style();
   const count = h("p", { class: "count", role: "status" }), join = h("div", { class: "crowd-join" }); join.innerHTML = qrSvg(crowdUrl(game, room)); // 中身は、自分で組み立てた数字だけの SVG
   join.append(h("div", {}, h("strong", {}, "スマホで参加"), h("p", {}, "カメラで読み取ると、あなたの名札が並びます"), count));
@@ -178,7 +179,7 @@ export function crowdBoard({ game, room, onview = () => {}, oncheer = () => {} }
     lay(tags, sets.tags, people, (p) => { const pick = poll.picks?.[p.id] ?? null, state = poll.done.includes(p.id) ? stateOf(poll, pick ?? "?") : flipped(poll) ? "flip" : "wait"; return { state, option: optionOf(poll.options, pick), note: noteOf(state, p) }; });
     band.hidden = !(open && people.length > CROWDED); if (!band.hidden) band.replaceChildren(...poll.options.filter((x) => poll.counts[x.id]).map((x) => h("div", { style: `${tint(x)}; flex-grow: ${poll.counts[x.id]}`, class: poll.state === "shown" && poll.answer === x.id ? "right" : "" }, h("span", {}, x.label), h("b", {}, `${Math.round((poll.counts[x.id] / poll.total) * 100)}%`))));
   }
-  const net = link({ game, room, hello: () => ({ role: "screen" }), on: {
+  const net = link({ game, room, hello: () => ({ role: "screen", key }), on: {
     state: (m) => { v = m.view; draw(); onview(v); },
     // まとめて届いた声援を、2秒の中に散らして見せる
     cheer: (m) => { for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, 6); for (let i = 0; i < n; i++) setTimeout(() => sets.seats.get(x.id)?.hop(word, to), (i * CHEER_MS * 0.9) / n); oncheer({ ...x, word }); } },

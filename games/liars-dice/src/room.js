@@ -8,7 +8,7 @@ import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js
 import { patchAgent, patchAll } from "./config.js";
 import { buildClientView, planOf } from "./view.js";
 import { findLine } from "./lines.js";
-import { QUOTA_ID, takeCall, takeRoom } from "./quota.js";
+import { QUOTA_ID, takeCall } from "./quota.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const KEYED = ["spectator", ...SIDES]; // 鍵（トークン）がいる役割
@@ -94,7 +94,6 @@ export class LiarsDiceRoom extends DurableObject {
 
   // QUOTA_ID の部屋だけで使う。1日の回数を数える（quota.js）
   async takeDailyCall() { return takeCall(this.ctx.storage.sql, dailyLimit(this.env)); }
-  async takeRoom(who) { return takeRoom(this.ctx.storage.sql, this.env, who); }
 
   /* ---------- 受付 ---------- */
   async fetch(request) {

@@ -10,4 +10,7 @@ export { VoiceDesk } from "./voice/desk.js";
 // 観客席（全部のゲームで共通）
 export { CrowdRoom } from "./crowd/room.js";
 
+// 部屋を作る受付（全部のゲームで共通）
+export { RoomDesk } from "./rooms/desk.js";
+
 export default serve(route);

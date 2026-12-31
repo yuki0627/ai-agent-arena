@@ -84,6 +84,31 @@ APIキーを使う時や、相手に見せてはいけない情報がある時�
 
 有料の API を呼ぶ時は、ライアーズダイスのように、部屋ごとと1日ごとの上限を必ず付けてください。キーがない時も、遊べるか、そうと分かる表示にします。
 
+### 部屋を作る回数を数える
+
+部屋はだれでも作れるので、放っておくと、1人が1日の無料枠（Durable Objects の呼び出し10万回。全部のゲームの合計）を使い切れます。部屋を作る前に、共通の受付で数えてください。
+
+```js
+// サーバー（src/server.js）。入力を検査した後、部屋を作る直前に1回
+import { takeRoom } from "../../../worker/rooms/index.js";
+const full = await takeRoom(env, request, { cost: 200 });              // 作ってよければ null
+if (full) throw new HttpError(429, full.code, full.message);
+
+// 画面（public/）。部屋を作る通信にだけ付ける
+import { passHeader } from "/pass.js";
+fetch(`${BASE}/api/rooms`, { method: "POST", headers: { ...passHeader(), "content-type": "application/json" }, body });
+```
+
+`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。
+
+| 上限（`worker/rooms/desk.js` の `LIMITS`） | 1日分 | 使う人 |
+|---|---:|---|
+| `ROOM_SOURCE_LIMIT` | 5,000 | 1つの接続元。同じ家や会場は1つと数える（IPv6 は /64） |
+| `ROOM_PUBLIC_LIMIT` | 50,000 | 全員の合計。1つの接続元の10倍 |
+| `ROOM_HALL_LIMIT` | 30,000 | 会場用の合言葉がある人だけ。上の2つとは別に数えるので、使い切られた日でも残る |
+
+変える時は `wrangler.jsonc` の `vars` に書きます。3つのうち `ROOM_PUBLIC_LIMIT` と `ROOM_HALL_LIMIT` の合計は、8万までにしてください（残りは、長く遊ぶ部屋と読み上げの分）。日本時間の朝9時に0へ戻ります。接続元のアドレスは数えるためだけに使い、日付が変わって次に数える時に消します。数える所が動かない時は、対戦を止めないよう、数えずに作ります。会場用の合言葉の登録のしかたは、[README](README.md) の「会場で使う」にあります。
+
 ### 声を付ける
 
 試合の台詞を ElevenLabs の声で読む、共通の部品があります。キーがない時・上限に届いた時・遅い時は、自動でブラウザの声に切り替わります。つなぐ所は3つです。
@@ -226,7 +251,7 @@ lobby.append(ruleNotice(TRICKS, view.tricks) ?? "");  // ルールが変わる�
 import { crowdOf } from "../../../worker/crowd/index.js";
 const crowd = crowdOf(this.env, "my-game", this.room.id); // 1つの部屋に、1つの観客席
 
-await crowd.setup({ title: "ゲームの名前" });              // 部屋を作った時に1回。何度呼んでもよい
+const opened = await crowd.setup({ title: "ゲームの名前" }); // 部屋を作った時に1回。何度呼んでもよい。opened?.screen は会場の画面の鍵
 
 // 聞く → 締め切ってめくる → 正解を出す → 片付ける
 const seat = await crowd.ask({ id: "doubt-3", title: "いまの宣言は、ウソ？ 本当？", options: [{ id: "lie", label: "ウソ", color: "#c8304f" }, { id: "true", label: "本当", color: "#1f7a5c" }], ms: 5000, points: true });
@@ -239,12 +264,12 @@ await crowd.best(1);                                       // [{ name, score, be
 
 | 呼び方 | すること |
 |---|---|
-| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる |
+| `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
 | `ask({ id, title, note, options, ms, points, secret, stay, except })` | 聞く。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人（`admit` の `who`） |
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
-| `cheer({ id, title, options, words, of })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する。`cheer(null)` で片付ける |
+| `cheer({ id, title, options, words, of })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`cheer(null)` で片付ける |
 | `tell(text, { poll, pick, buzz })` | スマホに短い知らせを出す。`poll` と `pick` で、その答えを選んだ人だけに届く |
 | `admit({ who, name })` | 出場者を入れる。`{ id, key }` を返すので、`key` は**その人の画面だけ**に渡す |
 | `best(n)`・`reset()`・`status()` | 点の多い人／点と答えを消す（名前は残る）／`{ here, total }` |
@@ -255,7 +280,7 @@ await crowd.best(1);                                       // [{ name, score, be
 
 ```js
 import { crowdBoard } from "/crowd.js";
-const board = crowdBoard({ game: "my-game", room: roomId, onview: (view) => {}, oncheer: ({ option, word, n, id }) => {} });
+const board = crowdBoard({ game: "my-game", room: roomId, key: screen, onview: (view) => {}, oncheer: ({ option, word, n, id }) => {} });
 lobby.append(board.join);   // QR コードと、いまの人数。試合の前に大きく出す
 stage.append(board.el);     // 聞いている物と名札。聞いている間だけ出る。9人からは割合の帯も出る
 footer.append(board.seats); // 客席。声援を送った人の名札が跳ね、言葉が飛ぶ
@@ -273,7 +298,7 @@ crowdPhone({ root: box, game: "my-game", room: roomId, key, title: false }); // 
 守ってほしいこと:
 
 - **観客がいなくても、つながらなくても、試合を止めない。** どの呼び出しも、失敗した時と2秒たっても返事がない時は `null` を返します（渡す物の形が違う時だけは、例外になります）。試合の進行は、ゲームの側の時計で決めてください
-- **観客席に鍵はない。** URL を知っていれば、出場者も別の端末で開けます。相手の手や、まだ動いていない作戦を、`title`・`options`・`tell` に入れないでください
+- **観客のスマホに鍵はない**（鍵がいるのは、会場の画面だけ）。URL を知っていれば、出場者も別の端末で開けます。相手の手や、まだ動いていない作戦を、`title`・`options`・`tell` に入れないでください
 - `secret` のままなら、めくるまで、割れ方も、だれが何を選んだかも、どの画面にも送られません。答えた人の数と、答えたかどうかだけが出ます
 - 観客が自由に書けるのは、会場に出る名前（10文字まで）だけです。声援の言葉は、ゲームが決めた物から選ばれます
 - スマホからの通信は、声援を連打しても1台あたり2秒に1回までにまとめています。1日の無料枠は、部屋の通信と共通です

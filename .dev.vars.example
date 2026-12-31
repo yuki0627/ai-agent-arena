@@ -3,3 +3,5 @@
 ANTHROPIC_API_KEY=
 # 読み上げに ElevenLabs の声を使う時だけ書く。なければブラウザの声で読む
 ELEVENLABS_API_KEY=
+# 会場用の合言葉（12文字以上の英数字）。手元で「会場用のURL」を試す時だけ書く
+ARENA_PASS=

@@ -16,7 +16,7 @@ function makeCrowd() {
   const say = (ws, m) => obj.webSocketMessage(ws.peer, typeof m === "string" ? m : JSON.stringify(m));
   const open = async (hello) => { const ws = (await visit(`/ws${PATH}`, { upgrade: "websocket" })).webSocket; await say(ws, { type: "hello", ...hello }); return ws; };
   const tick = (ms = 200) => mock.timers.tick(ms), last = (ws, type = "state") => ws.received.filter((m) => m.type === type).at(-1), view = (ws) => { tick(); return last(ws).view; };
-  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen" }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { obj = new CrowdRoom(ctx, env); }, get obj() { return obj; } };
+  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { obj = new CrowdRoom(ctx, env); }, get obj() { return obj; } };
 }
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
@@ -25,7 +25,16 @@ t("入口: 登録されたゲームの観客席だけに画面を返す。用意
   a.equal(await (await c.visit(PATH)).text(), "page /crowd"); a.equal((await c.visit(`/ws${PATH}`)).status, 426);
   a.equal((await c.visit(`/ws${PATH}`, { upgrade: "websocket" })).status, 404); a.deepEqual(c.ctx.tables(), []);
   for (const bad of [`/crowd/nothing/${ROOM}`, "/crowd/liars-dice/short", "/crowd/", `${PATH}/x`]) a.equal((await c.visit(bad)).status, 404, bad);
-  a.equal(await c.crowd.ask({ id: "q", title: "?", options: YESNO }), null, "setup の前は null"); a.deepEqual(await c.crowd.setup({ title: "ゲーム" }), { here: 0, total: 0 });
+  a.equal(await c.crowd.ask({ id: "q", title: "?", options: YESNO }), null, "setup の前は null"); const made = await c.crowd.setup({ title: "ゲーム" }); a.match(made.screen, /^[\w-]{22}$/); a.deepEqual(await c.crowd.setup({ title: "ゲーム" }), { here: 0, total: 0, screen: made.screen });
+});
+t("会場の画面: setup が渡した鍵がなければ、全員の名前と声援は届かない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); await c.phone(1); for (const bad of [undefined, key(1), "x"]) { const ws = await c.open({ role: "screen", key: bad }); a.equal(ws.code, CLOSED.key); a.deepEqual(ws.received, []); }
+  a.equal(c.view(await c.screen()).people.length, 1);
+});
+t("満席: 見ていなくて点も答えもない席から空ける。出場者の席は、観客で埋まらない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); await c.crowd.ask({ id: "q", title: "?", options: YESNO }); const first = await c.phone(0); await c.pick(first, "q", "lie"); first.close(1000);
+  const seats = []; for (let i = 1; i < 260; i++) seats.push(await c.phone(i)); a.equal((await c.phone(900)).code, CLOSED.full); a.ok(await c.crowd.admit({ who: "p", name: "出場者" }));
+  seats[5].close(1000); a.equal((await c.phone(901)).code, null); a.equal((await c.phone(902)).code, CLOSED.full); a.equal(c.view(await c.phone(0)).poll.pick, "lie", "答えた人の席は残る");
 });
 t("止めない: 観客席がない・壊れた・返事が遅い時は null。書き間違いだけは例外", async () => {
   mock.method(console, "warn", () => {}); mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
@@ -54,7 +63,7 @@ t("締め切り: 合図が届かなくても、時間が来れば入らない。
 });
 t("残す物: 推しは試合の間ずっと残り、投票が割り込んでも戻る。推した人だけに知らせが届く", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)];
-  await c.crowd.ask({ id: "fan", title: "推しは？", options: YESNO, stay: true }); await c.pick(p1, "fan", "lie"); await c.pick(p2, "fan", "true"); await c.crowd.close("fan");
+  await c.crowd.ask({ id: "fan", title: "推しは？", options: YESNO, stay: true }); await c.pick(p1, "fan", "lie"); await c.pick(p2, "fan", "true"); await c.crowd.close("fan", { flip: true });
   await c.crowd.cheer({ id: "go", title: "応援", options: YESNO, words: ["いけー！"], of: "fan" }); await c.crowd.ask({ id: "drop", title: "何を落とす？", options: YESNO });
   const v = c.view(p1); a.deepEqual([v.poll.id, v.stay.id, v.stay.pick, v.me.fan], ["drop", "fan", "lie", "lie"]); await c.crowd.clear("drop"); a.equal(c.view(p1).poll, null); a.equal(c.view(p1).stay.pick, "lie");
   await c.crowd.tell("倒した！", { poll: "fan", pick: "lie", buzz: true }); a.deepEqual(c.last(p1, "tell"), { type: "tell", text: "倒した！", buzz: true }); a.equal(c.last(p2, "tell"), undefined);
@@ -64,6 +73,7 @@ t("声援: 選んだ相手だけに、まとめて届く。数を盛っても、
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)], tv = await c.screen();
   await c.crowd.ask({ id: "fan", title: "?", options: YESNO, stay: true }); await c.pick(p1, "fan", "lie"); await c.crowd.cheer({ id: "go", title: "応援", options: YESNO, words: ["いけー！", "まもれ！"], of: "fan" });
   const cheer = (ws, option, hits) => c.say(ws, { type: "cheer", id: "go", option, hits });
+  await cheer(p1, "lie", { 0: 1 }); c.tick(250); a.equal(c.last(tv, "cheer"), undefined, "伏せている間は、選んだ相手が漏れるので届かない"); a.equal(c.view(p1).cheer, null); await c.crowd.close("fan", { flip: true }); a.equal(c.view(p1).cheer.id, "go");
   await cheer(p1, "lie", { 0: 2, 1: 1 }); await cheer(p1, "true", { 0: 1 }); await cheer(p2, "lie", { 0: 1 }); await cheer(p1, "lie", { 0: 999, 5: 3, x: 1 }); c.tick(250);
   a.deepEqual(c.last(tv, "cheer"), { type: "cheer", id: "go", from: [{ id: 1, option: "lie", word: 0, n: 19 }, { id: 1, option: "lie", word: 1, n: 1 }] }); a.equal(c.last(p1, "cheer"), undefined);
   for (const bad of [null, "x", { 0: -1 }, { 0: 1.5 }, { 0: "9" }]) await cheer(p1, "lie", bad); c.tick(250); a.equal(tv.received.filter((m) => m.type === "cheer").length, 1);
