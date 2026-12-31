@@ -33,6 +33,28 @@ test("カメラ: 決着では、映していた兵士が最後の1人の時だ�
   k.d.set("last", { point: () => z, by: null }); run(k, 5, 5.1, 16 / 9); assert.equal(k.d.info.view, view);
 });
 
+// 倒れる瞬間に、その兵士の背の高さが、画面の高さのどれだけになるか
+const tall = (cam, p) => { const deep = -new T.Vector3(p.x, p.y + 0.07, p.z).applyMatrix4(cam.matrixWorldInverse).z; return 0.07 / (deep * Math.tan((cam.fov * Math.PI) / 360)); };
+
+test("カメラ: 決着の一発は、遠くから撃たれても、続けて何人倒れても、倒れる兵士が大きく写る。近い撃ち合いは、2人とも入れる", () => {
+  for (const desk of ["night", "breakfast", "workshop"]) for (const [aspect, least] of [[16 / 9, 0.25], [4 / 3, 0.25], [0.6, 0.2]]) for (const [v, b] of [[0, 7], [4, 9], [8, 2], [6, 3]]) {
+    const s = setup(desk), end = s.men[v], by = s.men[b], mate = s.men[v < 5 ? 5 : 1], name = `${desk} 縦横比${aspect.toFixed(1)} ${v + 1}番`;
+    s.d.reel.book({ ...mate, t: 4.8, by }); s.d.reel.book({ ...end, t: 5, by, last: true });
+    run(s, 3, 5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 倒れる瞬間に、画面の${(tall(s.cam, end) * 100).toFixed(0)}%`);
+    s.d.set("last", { point: () => end, by }); run(s, 5, 5.5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: 決着の場面`);
+    s.d.set("replay", { point: () => end, by }); run(s, 5, 5.5, aspect); assert.ok(inside(s.cam, end) && tall(s.cam, end) > least, `${name}: もう一度`);
+  }
+  const s = setup(), [end, by] = [{ x: 0, z: -1.2, y: 0 }, { x: 0.05, z: -1, y: 0 }];
+  s.d.reel.book({ ...end, t: 5, by, last: true }); run(s, 3, 5, 16 / 9); assert.ok(inside(s.cam, end) && inside(s.cam, by), "近い撃ち合いで、撃った兵士が入っていない");
+});
+
+test("カメラ: 手榴弾で宙を舞って離れていく最後の1人を、カメラの場所を変えずに、目で追う", () => {
+  const s = setup(), end = { ...s.men[2], blown: true }, body = { ...end };
+  s.d.set("last", { point: () => end, by: null, body: () => body }); run(s, 0, 0.5, 16 / 9); const eye = s.d.eye.clone();
+  for (let i = 0; i < 90; i++) { body.x += 0.002; body.z -= 0.002; body.y = Math.sin((i / 90) * Math.PI) * 0.18; run(s, 1 + i / 60, 1 + i / 60 + 1 / 120, 16 / 9); assert.ok(inside(s.cam, body), `${i}コマ目で、画面の外`); }
+  assert.ok(s.d.eye.distanceTo(eye) < 0.01);
+});
+
 test("カメラ: 動きを減らす設定でも、縦長と横長の画面に、どの並びの全員も入る", () => {
   calm.matches = true;
   try {
