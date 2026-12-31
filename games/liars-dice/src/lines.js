@@ -34,7 +34,8 @@ function rising(id, bids, i, total) {
 function winnerLine(id, { history, opt }, at, name, typed) {
   const r = history[at], loser = r.winner === "blue" ? "red" : "blue", wins = (s) => history.slice(0, at + 1).filter((x) => x.winner === s).length, line = (text, tone, ...sides) => ({ id, voice: "host", text: `${name(r.winner)}${text}`, ...(tone && { tone }), ...typed(...sides) });
   if (opt.mode === "dice") return r.dice[loser].length === 2 ? line(`の勝ち！ ${name(loser)}は、残り1個！`, undefined, r.winner, loser) : line("の勝ち！", "excited", r.winner);
-  return wins(loser) ? line("が、取り返した！ 次で決まる！", "excited", r.winner) : line("の勝ち！ 優勝に、王手！", "excited", r.winner);
+  const near = wins(r.winner) === opt.target - 1, level = wins(r.winner) === wins(loser);
+  return line(`${level ? "が、追いついた！" : "の勝ち！"}${near ? (level ? " 次で決まる！" : " 優勝に、王手！") : ""}`, "excited", r.winner);
 }
 
 // 言ったことの文。宣言とひとことは分ける。宣言は36通りしかないので、作った音声を使い回せる。試合が速い時に捨てるのも、ひとことの方になる。

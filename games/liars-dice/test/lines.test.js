@@ -40,7 +40,9 @@ t("名前: 人が自由に付けた名前が入る文だけ、別の上限で数
 });
 t("勝者の文: あと1回で決まる時は、それも言う。数字が入る文には札を付けない", () => {
   const win = (mode, dice, face, count) => (s) => { s = { ...s, starter: "blue", turn: "blue", dice }; return L.play(bid(s, face, count, ""), "red", { action: "doubt", say: "" }).state; }, winner = (s) => currentLines(room(s)).at(-1), six = { blue: [1, 1, 1], red: [2, 2, 2] };
-  let s = win("rounds", six, 1, 3)(L.newMatch({ mode: "rounds" }).state); a.equal(winner(s).text, "あおの勝ち！ 優勝に、王手！"); s = win("rounds", six, 6, 3)(L.nextRound(s).state); a.equal(winner(s).text, "あかが、取り返した！ 次で決まる！"); a.equal(winner(win("rounds", six, 1, 3)(L.nextRound(s).state)).text, "優勝は、あお！");
+  let s = win("rounds", six, 1, 3)(L.newMatch({ mode: "rounds" }).state); a.equal(winner(s).text, "あおの勝ち！ 優勝に、王手！"); s = win("rounds", six, 6, 3)(L.nextRound(s).state); a.equal(winner(s).text, "あかが、追いついた！ 次で決まる！"); a.equal(winner(win("rounds", six, 1, 3)(L.nextRound(s).state)).text, "優勝は、あお！");
+  s = L.newMatch({ mode: "rounds", target: 3 }).state; const said = []; for (const face of [1, 6, 1, 6, 1]) { s = win("rounds", six, face, 3)(s.round > 1 || s.phase === "round_over" ? L.nextRound(s).state : s); said.push(winner(s).text); } // 3本先取
+  a.deepEqual(said, ["あおの勝ち！", "あかが、追いついた！", "あおの勝ち！ 優勝に、王手！", "あかが、追いついた！ 次で決まる！", "優勝は、あお！"]);
   s = win("dice", six, 1, 3)(L.newMatch({ mode: "dice" }).state); a.equal(winner(s).text, "あおの勝ち！"); s = win("dice", { blue: [1, 1, 1], red: [2, 2] }, 1, 3)(L.nextRound(s).state); a.deepEqual([winner(s).text, winner(s).tone], ["あおの勝ち！ あかは、残り1個！", undefined]);
 });
 t("100試合: 番号は重ならず、優勝は最後の1回だけ。本音は1文字も入らない", () => {
