@@ -5,12 +5,15 @@ import { crowdOf } from "../../../worker/crowd/index.js";
 import { DROP, RULES, SIDES } from "../public/shared/rules.js";
 
 const NAME = { blue: "青", orange: "橙" }, COLOR = { blue: "#1f6fc4", orange: "#c2540f" };
-export const PICK_SECONDS = 25; // 推しを選べるのは、最初の1人が倒れるまで。だれも倒れなくても、この長さで締め切る
+// 推しを選べるのは、試合が始まるまで。短い試合は25秒ほどで終わるので、早く声援へ移る。試合の直前や途中に聞いた時だけは、聞いてからこの長さ（ミリ秒）を取る。
+// その間にだれかが倒れたら、そこで締め切る（倒れたのを見てから選べると、1点が不公平になる）
+export const CHOOSE = 8000;
+export const FIRST = 25; // だれも倒れなくても、試合が始まってこの秒数がたったら、推しを締め切り、机に落とす物も聞き始める
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
 export const SEEN = 3600;
 const TRIES = 6, AGAIN = 2000; // 締め切りと声援のボタンが観客席に届かなかった時に、やり直す回数と間
-const BET = 6000; // 勝つ方を予想できる長さ。長くすると、差が付いてから答えられるうえに、声援の画面へ戻るのが遅れる
+const BET = 5000; // 勝つ方を予想できる長さ。この間は声援を送れないので、短くする
 const READ = 12000; // 当たり・はずれを読む長さ。この後に、次の試合の推しを聞く
 export const fanId = (side, number) => `${side}-${number}`;
 const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: COLOR[s] }))).flat();
@@ -25,6 +28,7 @@ export class Fans {
     this.timers = new Set(); this.rest = null; this.voted = null; this.bet = null; // rest: 結果の発表が、まだ済んでいない時の続き ／ voted: 出したままの投票や予想の片付け ／ bet: 勝つ方の予想 { id, open, poll }
     this.left = new Set(); // 片付けが、まだ届いていない投票や予想の番号
     this.closing = null; // 推しの締め切りの印。やり直しは、これが替わったらやめる
+    this.era = {}; // 次の試合へ進むたびに替わる印。前の試合の知らせを出さないために見る
     this.up = SOLDIERS; this.known = ""; this.padded = 0; // up: 会場の画面で、いま立っている兵士 ／ known: 最後に見た、立っている兵士 ／ padded: 声援のボタンを出している試合の番号
   }
   run(work) { return (this.line = this.line.then(work).catch((e) => console.error("kijo_fans_error", e?.name))); }
@@ -74,8 +78,8 @@ export class Fans {
   shut() {
     this.run(async () => {
       const { bet } = this; if (!bet?.open) return;
-      bet.open = false; await this.crowd.close(bet.id, { flip: true });
-      if (bet.poll.live()) this.later(2000, () => this.run(() => bet.poll.live() && bet.poll.put())); // 答えの割れ方を読む間だけ残して、声援の画面へ戻す
+      bet.open = false; await this.crowd.close(bet.id);
+      if (bet.poll.live()) await bet.poll.put(); // すぐ声援の画面へ戻す。当たり・はずれは、結果の時に知らせる
     });
   }
   // 途中で聞く投票と予想は、一度に1つだけ。put() で片付ける。片付けた後と、次へ進んだ後（settle）は live() が false になり、順番や返事を待っていた続きは、何もしない
@@ -101,14 +105,15 @@ export class Fans {
         if (!live()) return;
         const top = (await this.crowd.close(id))?.top ?? [], thing = top[Math.floor(Math.random() * top.length)] ?? null;
         if (!live()) return;
-        const fell = done(thing);
-        // 決まった物を見せるのは、会場の画面に影が出た後。それまでは、割れ方から分からないよう、めくらずに締め切っておく。読む間だけ残して、声援の画面へ戻す
-        this.later(SEEN, () => { if (fell) this.run(() => live() && this.crowd.show(id, thing, { vote: true })); this.later(3000, () => this.run(() => live() && put())); });
+        const { era } = this, fell = done(thing);
+        // 決まった物を知らせるのは、会場の画面に影が出た後。それまで投票の画面を残すと、声援を送れない時間が長くなるので、先に片付けて、短い知らせで出す
+        if (fell) this.later(SEEN, () => this.run(() => this.era === era && this.crowd.tell(`「${THINGS.find((x) => x.id === thing).label}」に決まりました`)));
+        await put();
       }));
     });
   }
   // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
-  // 最初の1人が倒れた時は、まだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
+  // 途中で推しを聞いた時は、最初の1人が倒れてもまだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
   // 知らせが届くのは、最初に選んだ兵士のことだけ
   saw(no, events, units) {
     const up = SOLDIERS.filter((x) => units.some((u) => !u.dead && fanId(u.side, u.number) === x.id)), known = up.map((x) => x.id).join();
@@ -135,6 +140,6 @@ export class Fans {
     this.rest = show; this.later(wait, () => { show(); this.later(READ, next); });
   }
   // 次へ進む時に、残っている知らせをやめる。まだ発表していない結果だけは、点が消えないよう、先に済ませる
-  settle() { for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
+  settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); this.rest?.(); }
   off() { this.settle(); this.likes.clear(); this.bet = null; return this.run(() => this.crowd.clear()); }
 }

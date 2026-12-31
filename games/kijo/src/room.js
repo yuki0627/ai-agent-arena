@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
-import { Fans, PICK_SECONDS, SEEN } from "./fans.js";
+import { CHOOSE, FIRST, Fans, SEEN } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -254,17 +254,18 @@ export class KijoRoom extends DurableObject {
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
       if (!this.tricks.fan || this.starting || (this.battle ? !this.picking : r.phase === "over" && this.crew.timers.size)) return; // 締め切った後の試合中と、結果を発表している間は待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;
-      if (r.asked !== no && await this.crew.ask(no)) { r.asked = no; this.save(); }
+      if (r.asked !== no && await this.crew.ask(no)) { r.asked = no; this.askedAt = Date.now(); this.save(); }
     });
   }
 
-  // 推しの締め切りと、勝つ方の予想。会場の画面で最初の1人が倒れるのを見た時に、推しを締め切り、続けて予想を聞く（差が付く前に答えてもらうため）。
-  // もう決着していたら、聞かない。物を落とす投票もある試合でも、聞かない（同じ置き場を使うので、投票が始まると、予想の答えと点が消える）
+  // 推しの締め切りと、勝つ方の予想。試合が始まったら、だれも倒れないうちに推しを締め切り、続けて予想を聞く。その後は、最後まで声援を送れる。
+  // 試合の直前や途中に聞いた時は、CHOOSE だけ待つ。その間にだれかが倒れたら、会場の画面で倒れるのに合わせて締め切る（先に締め切ると、倒れたことが分かる）。
+  // もう決着していたら、予想は聞かない。物を落とす投票もある試合でも、聞かない（同じ置き場を使うので、投票が始まると、予想の答えと点が消える）
   askFans(b) {
-    const no = this.room.matchNo;
-    if (!this.picking || !(b.falls.length || b.result || b.time >= PICK_SECONDS)) return;
+    const no = this.room.matchNo, down = b.falls.length || b.result || b.time >= FIRST;
+    if (!this.picking || !(down || (this.room.asked === no && Date.now() >= Math.max(this.startsAt, (this.askedAt ?? 0) + CHOOSE)))) return;
     this.picking = false;
-    this.crew.later(SEEN + 100, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
+    this.crew.later(down ? SEEN + 100 : 0, () => this.ctx.waitUntil(this.crew.run(() => this.room.asked === no && this.crew.close(no, () => this.battle === b && !b.result && !this.tricks.drop))));
   }
 
   /* ---------- 作戦の答え合わせ ---------- */
@@ -407,6 +408,7 @@ export class KijoRoom extends DurableObject {
   askDrop(b) {
     const v = this.vote;
     if (!this.tricks.drop || !this.room.seat || !this.sockets("spectator").length || this.picking || v.open || b.result || b.falling || v.made >= DROP.times) return;
+    if (this.tricks.fan && !b.falls.length && b.time < FIRST) return; // 始まってすぐは、推しへの声援を送る時間にする
     if (b.time - Math.max(b.quietFrom, v.at) < DROP.quiet || RULES.timeLimit - b.time < DROP.last) return;
     v.open = true;
     this.ctx.waitUntil(this.crew.vote(this.room.matchNo, ++v.asked, b.field.drops.map((d) => d.kind), () => { if (this.battle === b) b.emit("vote", 0, DROP.vote); }, (kind) => {

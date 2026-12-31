@@ -1,4 +1,5 @@
 // 観戦の画面の、推しの兵士。共通の観客席の部品（/crowd.js）をつなぎ、選んだ人の名前を兵士の上に、声援を兵士のまわりに出す。
+import { RULES } from "./shared/rules.js";
 import { SIDE_NAME, fill, h } from "./util.js";
 import { crowdBoard } from "/crowd.js";
 
@@ -11,12 +12,15 @@ export function namesOn({ people, stay }) {
   return out;
 }
 
+// 参加用のQRコードを、試合中も隅に出しておくか。推しを選べる間と、まだだれも倒れていない間（声援の相手が全員残っている）
+export const inviting = ({ stay, cheer }) => stay?.state === "open" || cheer?.options.length === RULES.soldiers * 2;
+
 export function seats({ room, key, stage }) {
   let last = null;
   const board = crowdBoard({
     game: "kijo", room, key,
     onview: (v) => {
-      last = v; stage.fans = namesOn(v); el.dataset.open = String(v.stay?.state === "open"); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、推しを選べる間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
+      last = v; stage.fans = namesOn(v); el.dataset.open = String(inviting(v)); el.dataset.now = String(!!v.poll); draw(); // 試合中の隅には、誘っている間（open）は参加用のQRコード、投票や予想の間（now）は名札を出す（style.css）
     },
     oncheer: ({ option, word, id }) => { stage.fans = namesOn(last); stage.cheer(split(option), word, last.people.find((p) => p.id === id)?.name ?? ""); }, // 送った人の to は、共通の部品がもう直している
   });

@@ -5,10 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { mock, test } from "node:test";
 import { makeRoom, makeServer } from "./helpers.js";
 import "../../../test/site-modules.js";
-import { Fans, SEEN } from "../src/fans.js";
+import { CHOOSE, Fans, SEEN } from "../src/fans.js";
 import { DROP } from "../public/shared/rules.js";
 
-const { namesOn } = await import("../public/seats.js");
+const { inviting, namesOn } = await import("../public/seats.js"), { COUNTDOWN } = await import("../src/room.js");
 
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
 const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset()); };
@@ -24,7 +24,7 @@ function seats({ picks = [], down = false } = {}) {
 }
 const run = async (room, until) => { for (let i = 0; i < 4000 && !until(); i++) { mock.timers.tick(100); if (i % 10 === 0) await settle(); } await settle(); };
 
-test("観戦の画面が開くと推しを聞き、最初の1人が倒れたら締め切って声援を出し、最後に一番の働きを発表する。続けて次の試合の推しを聞く", async (t) => {
+test("観戦の画面が開くと推しを聞き、試合が始まったら締め切って声援を出し、最後に一番の働きを発表する。続けて次の試合の推しを聞く", async (t) => {
   clock(t);
   const all = ["blue", "orange"].flatMap((s) => [1, 2, 3, 4, 5].map((n) => `${s}-${n}`)), crowd = seats({ picks: all }), room = await makeRoom(makeServer(crowd.env), sides); await settle(); assert.equal(crowd.asked.length, 0, "観戦の画面が無ければ、観客席は開かない");
   await room.join("spectator"); await settle();
@@ -32,10 +32,11 @@ test("観戦の画面が開くと推しを聞き、最初の1人が倒れたら�
   assert.equal(name, `kijo:${room.roomId}`); assert.equal(poll.id, "fan-1"); assert.equal(poll.options.length, 10); assert.ok(poll.stay && poll.points && !poll.secret);
   assert.equal((await room.state("spectator")).seat, "s".repeat(22)); for (const s of ["blue", "orange"]) assert.equal("seat" in (await room.state(s)), false, "会場の画面の鍵は、観戦の画面にだけ渡す");
 
-  assert.equal((await room.post("spectator", "start")).status, 200);
+  await pass(CHOOSE); assert.equal((await room.post("spectator", "start")).status, 200);
+  await pass(COUNTDOWN - 200); assert.equal(crowd.of("close").length, 0, "秒読みの間は、まだ選べる"); await pass(400); assert.equal(crowd.of("close").length, 1, "試合の前から聞いていたので、始まったら締め切る"); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 10);
   await run(room, () => room.obj.battle?.falls.length); const first = room.obj.battle.falls[0];
-  mock.timers.tick(SEEN - 400); await settle(); assert.equal(crowd.of("close").length + crowd.of("tell").length, 0, "会場の画面で倒れるより先に、スマホへ出さない");
-  mock.timers.tick(700); await settle(); assert.equal(crowd.of("close").length, 1); const [, pad] = crowd.of("cheer").at(-1); assert.equal(pad.of, undefined, "推しが倒れた人も、途中から来た人も、応援する兵士を選べる"); assert.ok(pad.options.length >= 5 && !pad.options.some((o) => o.id.endsWith(`${first.side}-${first.number}`)), "倒れた兵士は選べない");
+  mock.timers.tick(SEEN - 400); await settle(); assert.equal(crowd.of("tell").length, 0, "会場の画面で倒れるより先に、スマホへ出さない"); assert.equal(crowd.of("cheer").at(-1)[1].options.length, 10);
+  mock.timers.tick(700); await settle(); const [, pad] = crowd.of("cheer").at(-1); assert.equal(pad.of, undefined, "推しが倒れた人も、途中から来た人も、応援する兵士を選べる"); assert.ok(pad.options.length >= 5 && !pad.options.some((o) => o.id.endsWith(`${first.side}-${first.number}`)), "倒れた兵士は選べない");
   assert.ok(crowd.of("tell").some(([, text, { pick }]) => text.includes("倒れた") && pick === `${first.side}-${first.number}`), "最初に倒れた兵士を推していた人にも知らせる");
   await run(room, () => room.obj.room.phase === "over"); assert.equal(crowd.of("show").length, 0, "決着の場面が終わるまで、発表しない");
   const { best, falls, winner } = room.obj.room.last;
@@ -47,10 +48,10 @@ test("観戦の画面が開くと推しを聞き、最初の1人が倒れたら�
 test("勝つ方の予想は、差が付く前（推しを締め切った直後）に1回だけ聞く。声援のボタンは、その後ろに用意しておく。見ている人がいなければ、すぐ片付ける。決着したら、勝ち負けが出る前に締め切る", async (t) => {
   clock(t);
   for (const picks of [["blue-1"], []]) {
-    const crowd = seats({ picks }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await settle(); await room.post("spectator", "start");
-    const bets = () => crowd.of("ask").filter(([, x]) => x.id === "win-1"); await run(room, () => room.obj.battle?.falls.length); assert.equal(bets().length, 0, "会場の画面より先に聞かない");
-    mock.timers.tick(SEEN + 200); await settle(); const order = crowd.asked.slice(crowd.asked.findIndex(([m]) => m === "close")).map(([m, x]) => `${m} ${x?.id ?? x}`).filter((x) => /^(close fan|ask|cheer)/.test(x));
+    const crowd = seats({ picks }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await pass(CHOOSE); await room.post("spectator", "start");
+    const bets = () => crowd.of("ask").filter(([, x]) => x.id === "win-1"); await pass(COUNTDOWN + 200); assert.equal(room.obj.battle.falls.length, 0); const order = crowd.asked.slice(crowd.asked.findIndex(([m]) => m === "close")).map(([m, x]) => `${m} ${x?.id ?? x}`).filter((x) => /^(close fan|ask|cheer)/.test(x));
     assert.deepEqual(order.slice(0, 3), ["close fan-1", "ask win-1", "cheer cheer-1"], "予想を先に出し、声援の画面を一瞬見せてから替えることはしない");
+    await pass(5400); assert.ok(crowd.of("clear").some(([, id]) => id === "win-1"), "予想は5秒で終わり、すぐ声援の画面へ戻る");
     await run(room, () => room.obj.room.phase === "over"); mock.timers.tick(100); await settle(); assert.equal(bets().length, 1); assert.deepEqual(bets()[0][1].options.map((o) => o.id), ["blue", "orange"]);
     assert.equal(crowd.of("close").filter(([, id]) => id === "win-1").length, picks.length); assert.equal(crowd.of("show").length, 0);
     mock.timers.tick(14000); await settle(); assert.equal(crowd.of("show").filter(([, id]) => id === "win-1").length, picks.length); assert.ok(crowd.of("clear").some(([, id]) => id === "win-1"));
@@ -101,6 +102,29 @@ function slowSeats(hold = "") {
 }
 const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
 
+// 試合が始まってから、観戦の画面を開く。推しを聞くのも、それから
+const startLate = async (room, at = 2000) => { await room.join("blue"); await room.post("spectator", "start"); await pass(COUNTDOWN + at); await room.join("spectator"); await settle(); };
+
+test("試合が始まってから推しを聞いた時は、選ぶ時間（CHOOSE）を取ってから締め切る。その間にだれかが倒れたら、会場の画面で倒れるのに合わせて締め切る", async (t) => {
+  clock(t);
+  for (const fall of [false, true]) {
+    const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides), closed = () => crowd.of("close").filter(([, id]) => id === "fan-1").length; await startLate(room); assert.equal(crowd.of("ask").length, 1); const b = room.obj.battle, hurt = b.hurt.bind(b); b.hurt = () => {};
+    if (!fall) { await pass(CHOOSE - 400); assert.equal(closed(), 0); await pass(700); assert.equal(closed(), 1); continue; }
+    await pass(1000); hurt(b.alive("orange")[0], 9, b.alive("blue")[0], 0, 1, "shot"); await pass(SEEN - 200); assert.equal(closed(), 0, "会場の画面より先に締め切ると、だれかが倒れたと分かる"); await pass(500); assert.equal(closed(), 1);
+  }
+});
+
+test("会場の隅の参加用QRコードは、推しを締め切った後も、だれかが倒れるまで出しておく", () => {
+  const cheer = (n) => ({ options: Array(n).fill({}) }), closed = { state: "flipped" };
+  assert.deepEqual([{ stay: { state: "open" } }, { stay: closed, cheer: cheer(10) }, { stay: closed, cheer: cheer(9) }, { stay: { state: "shown" }, cheer: null }].map(inviting), [true, true, false, false]);
+});
+
+test("推しを早く締め切っても、机に落とす物を最初に聞く時は変わらない（最初の1人が倒れた後か、25秒たってから）", async (t) => {
+  clock(t);
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), { ...sides, tricks: { drop: true } }), drops = () => crowd.of("ask").filter(([, x]) => x.id.startsWith("drop")).length; await room.join("spectator"); await settle(); await room.post("spectator", "start"); await settle();
+  room.obj.battle.hurt = () => {}; await pass(COUNTDOWN + 24500); assert.equal(crowd.of("close").length > 0, true); assert.equal(drops(), 0); await pass(1500); assert.equal(drops(), 1);
+});
+
 test("次の試合へ進んだら、順番を待っていた前の試合の投票と予想は開かない", async (t) => {
   clock(t);
   const { fans, asked, free } = slowSeats("tell slow"), told = []; fans.run(() => fans.crowd.tell("slow")); await settle();
@@ -117,7 +141,7 @@ test("前の試合の投票の返事が、次の試合が始まってから届�
     const { fans, asked, free } = slowSeats(late), old = [], now = []; fans.vote(1, 1, [], () => old.push("begin"), (x) => old.push(x)); await settle(); if (late.startsWith("close")) await pass(DROP.vote * 1000 + 300);
     fans.settle(); fans.vote(2, 1, [], () => now.push("begin"), (x) => (now.push(x), true)); old.length = 0; await free(); assert.deepEqual(now, ["begin"]); const from = asked.length;
     await pass(DROP.vote * 1000 - 100); assert.deepEqual(asked.slice(from), [], `${late}: 新しい投票の間に、前の試合の片付けが割り込まない`); assert.deepEqual(old, []);
-    await pass(SEEN + 3700); assert.deepEqual(asked.slice(from), ["close drop-2-1", "show drop-2-1", "clear drop-2-1"], "決まった物は、投票の画面に1回だけ出す。知らせの帯とは重ねない"); assert.deepEqual(now, ["begin", "sugar"]);
+    await pass(400); assert.deepEqual(asked.slice(from), ["close drop-2-1", "clear drop-2-1"], "締め切ったら、すぐ声援の画面へ戻す"); await pass(SEEN + 3300); assert.deepEqual(asked.slice(from + 2), ["tell 「角砂糖」に決まりました"], "決まった物は、短い知らせで1回だけ出す"); assert.deepEqual(now, ["begin", "sugar"]);
   }
   const { fans, asked, free } = slowSeats("close win-1"); fans.run(() => fans.guess(1)); await pass(9500); assert.ok(asked.includes("close win-1")); fans.settle(); fans.vote(2, 1, [], () => {}, () => true); await free(); const from = asked.length;
   await pass(5000); assert.deepEqual(asked.slice(from), [], "前の試合の予想の片付けが、新しい投票を消さない");
@@ -138,7 +162,7 @@ test("投票の片付けが届かなかった時は、次の試合へ進む時�
 test("最初の1人が倒れてすぐ決着した時と、物を落とす投票もある試合では、勝つ方の予想を開かない", async (t) => {
   clock(t);
   for (const drop of [false, true]) {
-    const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), { ...sides, tricks: { drop } }); await room.join("spectator"); await settle(); await room.post("spectator", "start"); await run(room, () => room.obj.battle.falls.length); const b = room.obj.battle; assert.ok(!b.result, "まだ決着していない");
+    const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), { ...sides, tricks: { drop } }); if (drop) { await room.join("spectator"); await settle(); await room.post("spectator", "start"); } else await startLate(room); await pass(1000); const b = room.obj.battle; b.hurt(b.alive("orange")[0], 9, b.alive("blue")[0], 0, 1, "shot"); await pass(300); assert.ok(!b.result, "まだ決着していない");
     if (drop) await run(room, () => room.obj.room.phase === "over"); else for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot");
     await pass(15000); assert.equal(room.obj.room.phase, "over"); assert.equal(crowd.of("ask").filter(([, x]) => x.id === "win-1").length, 0);
   }
@@ -146,7 +170,7 @@ test("最初の1人が倒れてすぐ決着した時と、物を落とす投票�
 
 test("最初の1人が倒れたのと同時に決着した時も、会場の画面より先に締め切らない", async (t) => {
   clock(t);
-  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await room.join("spectator"); await settle(); await room.post("spectator", "start"); await pass(5000); const b = room.obj.battle; assert.equal(b.falls.length, 0);
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), sides); await startLate(room); await pass(1000); const b = room.obj.battle; assert.equal(b.falls.length, 0); assert.equal(crowd.of("ask").length, 1);
   for (const u of b.alive("orange")) b.hurt(u, 9, b.alive("blue")[0], 0, 1, "shot"); await pass(SEEN - 200); assert.equal(room.obj.room.phase, "over"); assert.equal(crowd.of("close").length, 0, "決着したことが、スマホで先に分かる"); await pass(600); assert.equal(crowd.of("close").length, 1);
   // 受付中の予想は、決着したらすぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えて1点を取れる
   const { fans, asked } = slowSeats(); fans.run(() => fans.guess(1)); await pass(500); fans.end(1, null, "blue", 9000, () => {}); await pass(100); assert.ok(asked.includes("close win-1"), "決着の後も、予想を変えられる");
@@ -166,11 +190,12 @@ test("本物の観客席を通して: 推しが倒れたら、残っている兵
   const seat = await realSeats(), room = await makeRoom(makeServer(seat.env), sides); await room.join("spectator"); await settle();
   const wide = await seat.screen(), [yuki, haru, late] = [await seat.phone("ゆき"), await seat.phone("はる"), await seat.phone("そら")]; await pass(300);
   await yuki.say({ type: "pick", poll: "fan-1", option: "blue-3" }); await haru.say({ type: "pick", poll: "fan-1", option: "blue-1" }); assert.match(yuki.view.stay.note, /最初の推し/, "点の決まり方を、選ぶ前に書いておく");
-  await room.post("spectator", "start"); await pass(6000); const b = room.obj.battle, hurt = b.hurt.bind(b), at = (id) => b.units.find((u) => `${u.side}-${u.number}` === id), down = (id, by) => hurt(at(id), 9, at(by), 0, 1, "shot"); b.hurt = () => {}; // ここからは、決めた兵士だけが倒れる
+  await pass(CHOOSE); await room.post("spectator", "start"); await pass(6000); const b = room.obj.battle, hurt = b.hurt.bind(b), at = (id) => b.units.find((u) => `${u.side}-${u.number}` === id), down = (id, by) => hurt(at(id), 9, at(by), 0, 1, "shot"); b.hurt = () => {}; // ここからは、決めた兵士だけが倒れる
   const shouts = () => wide.got.filter((m) => m.type === "cheer").flatMap((m) => m.from.map((x) => x.option));
-  down("blue-1", "orange-1"); await pass(SEEN - 200); assert.equal(can(haru).length, 0, "会場の画面で倒れるより先に出さない"); await pass(700);
-  assert.equal(haru.view.poll.id, "win-1", "先に、勝つ方の予想"); assert.ok(haru.got.some((m) => m.type === "tell" && /青1番が倒れた/.test(m.text) && /選んで/.test(m.text))); for (const p of [yuki, haru, late]) await p.say({ type: "pick", poll: "win-1", option: "blue" });
-  await pass(9000); assert.equal(haru.view.poll, null, "予想が片付いて、声援の画面になる"); assert.equal(can(haru).length, 9); assert.ok(!can(haru).includes("blue-1")); assert.equal(haru.view.cheer.of ?? null, null); assert.match(haru.view.cheer.title, /最初の推し/);
+  assert.equal(haru.view.poll.id, "win-1", "先に、勝つ方の予想"); for (const p of [yuki, haru, late]) await p.say({ type: "pick", poll: "win-1", option: "blue" });
+  await pass(3500); assert.equal(haru.view.poll, null, "予想が片付いて、声援の画面になる"); assert.equal(can(haru).length, 10); assert.equal(haru.view.me.to, "blue-1");
+  down("blue-1", "orange-1"); await pass(SEEN - 200); assert.equal(can(haru).length, 10, "会場の画面で倒れるより先に、ボタンを減らさない"); await pass(700);
+  assert.ok(haru.got.some((m) => m.type === "tell" && /青1番が倒れた/.test(m.text) && /選んで/.test(m.text))); assert.equal(can(haru).length, 9); assert.ok(!can(haru).includes("blue-1")); assert.equal(haru.view.cheer.of ?? null, null); assert.match(haru.view.cheer.title, /最初の推し/);
   await cheer(haru, "blue-2"); await cheer(late, "blue-2"); assert.deepEqual(shouts(), ["blue-2", "blue-2"], "途中から来た人も送れる");
   down("blue-2", "orange-1"); await pass(SEEN + 400); assert.equal(can(haru).length, 8); await cheer(haru, "blue-3"); assert.equal(shouts().at(-1), "blue-3", "2人目が倒れても、また選び直せる");
   for (const id of ["blue-4", "blue-5"]) down(id, "orange-1"); for (let n = 1; n <= 5; n++) down(`orange-${n}`, "blue-3"); await pass(SEEN + 400);
@@ -202,9 +227,9 @@ test("本物の観客席を通して: 声援を送った直後に別の兵士が
 test("本物の観客席を通して: 机に落とす物は、会場の画面に影が出るまで、決まった物も割れ方もスマホに出ない。出す時は、当たり・はずれと言わない", async (t) => {
   clock(t);
   const seat = await realSeats(), fans = new Fans(seat.env, "x".repeat(22)); await fans.open(); const yuki = await seat.phone("ゆき"); fans.vote(1, 1, [], () => {}, () => true); await pass(300);
-  await yuki.say({ type: "pick", poll: "drop-1-1", option: "sugar" }); await pass(DROP.vote * 1000); assert.equal(yuki.view.poll.state, "closed"); const from = yuki.got.length;
-  await pass(SEEN - 300); assert.ok(!yuki.got.slice(from).some((m) => m.type === "tell" || m.view?.poll?.counts || m.view?.poll?.answer), "影より先に出ている"); assert.equal(yuki.view.poll.counts, null);
-  await pass(600); const { poll, me } = yuki.view; assert.deepEqual([poll.state, poll.answer, poll.vote, me.score], ["shown", "sugar", true, 0]); await pass(3500); assert.equal(yuki.view.poll, null);
+  await yuki.say({ type: "pick", poll: "drop-1-1", option: "sugar" }); const from = yuki.got.length; await pass(DROP.vote * 1000 + 100); assert.equal(yuki.view.poll, null, "締め切ったら、すぐ声援の画面へ戻る");
+  await pass(SEEN - 300); assert.ok(!yuki.got.slice(from).some((m) => m.type === "tell" || m.view?.poll?.counts || m.view?.poll?.answer), "影より先に出ている");
+  await pass(600); assert.deepEqual(yuki.got.slice(from).filter((m) => m.type === "tell").map((m) => m.text), ["「角砂糖」に決まりました"]); assert.equal(yuki.view.me.score, 0);
 });
 
 test("落とさなかった時は、投票の結果をスマホに出さない", async (t) => {
