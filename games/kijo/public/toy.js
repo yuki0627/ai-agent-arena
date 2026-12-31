@@ -1,5 +1,6 @@
 // 兵士を、青と橙の1色で成形したプラスチックの人形に見せる。形と動きは 1人用（solo/kijo/soldier.js）と同じ。
 import * as T from "./vendor/three.module.min.js";
+import { dress } from "./kit.js";
 
 export const PAINT = { blue: 0x2689cc, orange: 0xf0560c }; // 電球の光で紫に寄るので、青は少し緑寄りにしてある
 const COLOR = { blue: [PAINT.blue, 0x7fd0ff], orange: [PAINT.orange, 0xffb35c] }; // 地の色と、ふちの光
@@ -33,10 +34,11 @@ const make = (map, base, rim, dead) => {
   return m;
 };
 
-let made = null;
+let made = null, dressed = null;
 // 倒れた兵士は、生きている兵士と見分けられるよう、色を沈める
 export function paint(unit) {
   const mesh = unit.skin.mesh;
-  made ??= Object.fromEntries(Object.entries(COLOR).map(([side, [base, rim]]) => [side, { live: make(mesh.material.map, base, rim, false), dead: make(mesh.material.map, new T.Color(base).lerp(new T.Color(0x2a2c33), 0.72), rim, true) }]));
+  made ??= Object.fromEntries(Object.entries(COLOR).map(([side, [base, rim]]) => [side, { live: make(mesh.material.map, base, rim, false), dead: make(mesh.material.map, new T.Color(base).lerp(new T.Color(0x2a2c33), 0.86), rim, true) }]));
+  if (mesh.geometry !== dressed) mesh.geometry = dressed ??= dress(mesh.geometry, mesh.skeleton.bones);
   mesh.material = made[unit.side][unit.dead ? "dead" : "live"];
 }

@@ -2,14 +2,15 @@
 // 画面のどこかを押すと、結果の紙まで飛ばせる。
 import * as T from "./vendor/three.module.min.js";
 
+import { DESKS } from "./shared/desks.js";
+import { SIDES } from "./shared/rules.js";
 import { PAINT } from "./toy.js";
 
-const BOOK = { x: 0.33, z: -1.45, top: 0.07 }; // 本の表紙の中央。tools/desk3d.py の本と合わせる
 const PLACES = [[-0.05, 0.05], [0.07, 0.05], [-0.13, 0.0], [0.15, -0.01], [0.0, -0.09]]; // 旗のまわりの立ち位置（カメラから見て、右・手前）
-const FACE = 0.92; // カメラのある向き（director.js の cheer と合わせる）
-const AGAIN = 1.9; // もう一度見せる長さ（試合の中の秒数）
+const AGAIN = 1.5, SLOW = 0.55; // もう一度見せる長さ（倒れる瞬間までの、試合の中の秒数）と、流す速さ
 
-const place = ([right, near]) => ({ x: BOOK.x + Math.cos(FACE) * near + Math.sin(FACE) * right, z: BOOK.z + Math.sin(FACE) * near - Math.cos(FACE) * right });
+// at: 旗を立てる台（shared/desks.js の flag）
+const place = (at, [right, near]) => ({ x: at.x + Math.cos(at.face) * near + Math.sin(at.face) * right, z: at.z + Math.sin(at.face) * near - Math.cos(at.face) * right });
 
 // 旗の柄。軍の色の地に、白い帯とマグカップ
 function banner(side) {
@@ -23,8 +24,8 @@ function banner(side) {
 
 // 風になびく旗
 class Flag {
-  constructor(side) {
-    this.root = new T.Group(); this.root.position.set(BOOK.x, BOOK.top, BOOK.z); this.root.rotation.y = Math.PI / 2 - FACE;
+  constructor(side, at) {
+    this.root = new T.Group(); this.root.position.set(at.x, at.top, at.z); this.root.rotation.y = Math.PI / 2 - at.face;
     this.pole = new T.Mesh(new T.CylinderGeometry(0.0035, 0.0045, 0.36, 10), new T.MeshStandardMaterial({ color: 0xd8c9a0, roughness: 0.5 })); this.tip = new T.Mesh(new T.SphereGeometry(0.008, 14, 10), new T.MeshStandardMaterial({ color: 0xe0b050, roughness: 0.25, metalness: 0.6 }));
     this.pole.position.y = 0.18; this.tip.position.y = 0.364;
     this.shape = new T.PlaneGeometry(0.21, 0.125, 18, 8); this.base = this.shape.attributes.position.array.slice();
@@ -47,12 +48,18 @@ class Flag {
 
 export class Finale {
   // say(場面の名前) は大きな文字と音を出す側、done は結果の紙を出す時に呼ばれる。short は、開き直した時など、いきなり結果を出す場合
-  constructor(stage, { winner, say, done, short }) {
-    Object.assign(this, { stage, winner, say, done, t: 0, step: 0, men: [], calm: stage.director.calm });
-    this.history = stage.history.slice(); this.point = () => stage.fell;
+  // again は、最後の一発をもう一度見せるか（仕掛けの設定）。wiped は、全員を倒して決着したか。時間切れには最後の一発が無いので、勝ち名乗りから始める
+  constructor(stage, { winner, say, done, short, again = true, wiped = true }) {
+    Object.assign(this, { stage, winner, say, done, repeat: again, t: 0, step: 0, men: [], calm: stage.director.calm, at: DESKS[stage.field.desk].flag });
+    this.history = stage.history.slice(); this.point = () => this.fall ?? stage.fell;
+    // 最後に倒れた兵士と、倒した兵士の場所。絵が追いつく前に、届いている場面から先に調べておく
+    // 同じ時に勝った側の兵士も倒れることがあるので、負けた側の兵士を選ぶ
+    const decisive = (f) => f.events.findLast((e) => e[0] === "die" && (!winner || SIDES[f.units.find((u) => u[0] === e[1])?.[1]] !== winner)), frame = this.history.findLast(decisive), die = frame && decisive(frame), spot = (id) => { const r = frame.units.find((u) => u[0] === id) ?? stage.units.get(id); return !r ? null : Array.isArray(r) ? { x: r[2], z: r[3], y: r[4] } : { x: r.x, z: r.z, y: r.y }; };
+    if (die) { this.fall = spot(die[1]); this.by = die[3] ? spot(die[3]) : null; }
     if (short || !this.history.length) { this.step = 3; stage.settleAll(); stage.director.set("orbit"); done(); return; }
+    if (!wiped) return void this.cheer();
     stage.rate = this.calm ? 1 : 0.32;
-    stage.director.set("last", { point: this.point });
+    stage.director.set("last", { point: this.point, by: this.by });
     say("decided");
   }
 
@@ -62,18 +69,20 @@ export class Finale {
     for (const u of this.men) { // 勝った兵士は、順番に腕を振り上げる
       if (u.st === "throw" && !u.one) u.st = "hold";
       if ((u.cheer -= dt) < 0) { u.cheer = 1.5 + Math.random() * 1.2; u.st = "throw"; u.hop = 0; this.stage.fx.anim(u, "throw"); }
-      u.hop = (u.hop ?? 9) + dt; u.y = BOOK.top + (this.calm || u.hop > 0.84 ? 0 : Math.abs(Math.sin((u.hop / 0.42) * Math.PI)) * 0.016); // 人形らしく、2回はねる
+      u.hop = (u.hop ?? 9) + dt; u.y = this.at.top + (this.calm || u.hop > 0.84 ? 0 : Math.abs(Math.sin((u.hop / 0.42) * Math.PI)) * 0.016); // 人形らしく、2回はねる
     }
-    if (this.step === 0 && this.t > 2.3) { if (this.calm || this.history.length < 8) this.cheer(); else this.again(); }
-    else if (this.step === 1 && this.t > AGAIN / 0.55 + 0.5) this.cheer();
-    else if (this.step === 2 && this.t > 4.6) this.finish();
+    const after = this.t - (this.step === 1 ? AGAIN / SLOW : 0); // 弾が当たってからの秒数
+    if (this.step < 2 && !this.calm && after > 0) this.stage.rate = after < (this.step ? 0.5 : 1) ? 0.32 : 0.9; // 当たる瞬間はゆっくり、その後は、倒れきるまでを見せる
+    if (this.step === 0 && this.t > 2.4) { if (this.calm || !this.repeat || this.history.length < 8) this.cheer(); else this.again(); }
+    else if (this.step === 1 && after > 1.9) this.cheer();
+    else if (this.step === 2 && this.t > 3.8) this.finish();
   }
 
   again() {
-    const s = this.stage, last = s.fell;
-    if (last) this.point = () => last; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
+    const s = this.stage;
+    this.fall ??= s.fell; // 流し直すと前に倒れた兵士の分も届くので、最後の1人の場所を控えておく
     this.step = 1; this.t = 0;
-    s.replay(this.history, AGAIN, 0.55); s.cutTo(); s.director.set("replay", { point: this.point });
+    s.replay(this.history, AGAIN, SLOW); s.cutTo(); s.director.set("replay", { point: this.point, by: this.by });
     this.say("replay");
   }
 
@@ -82,15 +91,15 @@ export class Finale {
     this.step = 2; this.t = 0;
     s.settleAll(); s.cutTo(); s.rate = 1;
     if (this.winner) this.gather();
-    s.director.set(this.winner ? "cheer" : "orbit", { point: BOOK });
+    s.director.set(this.winner ? "cheer" : "orbit", { point: this.at });
     this.say("winner");
   }
 
   // 生き残った兵士を、本の上の旗のまわりに集める
   gather() {
     const s = this.stage;
-    this.men = s.list(this.winner); this.flag = new Flag(this.winner); s.scene.add(this.flag.root);
-    this.men.forEach((u, i) => Object.assign(u, place(PLACES[i % PLACES.length]), { y: BOOK.top, st: "hold", post: "stand", to: null, kick: 0, yaw: Math.PI / 2 - FACE + (i % 2 ? -0.2 : 0.2), cheer: 0.5 + i * 0.3 }));
+    this.men = s.list(this.winner); this.flag = new Flag(this.winner, this.at); s.scene.add(this.flag.root);
+    this.men.forEach((u, i) => Object.assign(u, place(this.at, PLACES[i % PLACES.length]), { y: this.at.top, st: "hold", post: "stand", to: null, kick: 0, yaw: Math.PI / 2 - this.at.face + (i % 2 ? -0.2 : 0.2), cheer: 0.5 + i * 0.3 }));
   }
 
   finish() { if (this.step === 3) return; if (this.step < 2) this.cheer(); this.step = 3; this.stage.director.aside = true; this.done(); }
