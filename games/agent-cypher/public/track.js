@@ -1,8 +1,9 @@
 // 1戦の効果音の一覧。どの瞬間に、どの音を、どこで鳴らすかを、戦闘の記録から先に全部決める。画面にも音の道具にも触らない。
 //   返すのは時刻の順の [{ at: 始まりからのミリ秒, name, x?: 場所（競技場の横の位置）, gain? }]。名前は sfx.json にある
+import { finisher } from "./director.js";
 import { RULE, TICK, zoneRadius } from "./engine.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
-import { FALL_MS, INTRO_MS, fightMs, msAt } from "./timeline.js";
+import { HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "./timeline.js";
 
 const HEAVY = 24; // 攻撃の能力がこれ以上の機体は、重い銃声にする
 const LOW_HP = 30, BIG = 6; // 警告を鳴らす残り HP と、機体が声を上げるダメージ
@@ -47,6 +48,8 @@ export function soundTrack(rec, crew) {
       if (!warned && b[4] > 0 && b[4] <= LOW_HP) { warned = true; tick(t, "low", { x: b[0] / 50 }); }
     }
   });
-  put(INTRO_MS + fightMs(rec) + FALL_MS, "win");
+  // 決まり手の見せ直し。当たる瞬間の音だけを、もう一度鳴らす
+  const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
+  put(winMs(rec), "win");
   return out.sort((a, b) => a.at - b.at);
 }

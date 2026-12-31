@@ -1,6 +1,7 @@
 // 役割ごとに、見せてよいものだけを組み立てる。作戦を守る境目はここ。
 //   作戦の文と行動の一覧は、本人と、本人が公開に同意した時にだけ出す。
 //   同意した人の分も、出すのは文だけで、自分が出た戦いの結果と、優勝した時の表彰に限る。
+import { showDefaults } from "../public/shows.js";
 import { cupMatches, guessHits, guessMatch, matchLabel, qualifiers, scored, seers, stageMatches, totals, favorites, STAGE } from "./cup.js";
 
 const told = (r, key, now) => now >= (r.award?.[key] ?? 0);
@@ -15,6 +16,14 @@ function entrant(r, p, here, now) {
 const rows = (m) => (m.ranking ? scored(m).map(({ who, ...r }) => ({ ...r, slot: m.slots[who], damage: Math.round(r.damage / 100), hp: Math.ceil(m.stats[who].hp / 100), outAt: m.stats[who].outAt })) : null);
 const neat = (t) => t.map(({ id, points, kills, damage, last, each, place, drawn }) => ({ id, points, kills, damage: Math.round(damage / 100), last, each, place, drawn }));
 
+// 決勝の点を、下の順位から1人ずつ開く。2戦目までの点は最初から見せ、3戦目の点は、発表した人の分だけ送る
+const TIE = [["kills", "撃破数の差"], ["damage", "与えたダメージの差"], ["last", "3戦目の順位の差"]];
+function raceView(r, now) {
+  const fights = stageMatches(r.cup, "final"), end = totals(fights, r.cup.lots), all = told(r, "champion", now), [a, b] = end;
+  const v = { on: told(r, "race", now), rows: fights[0].players.map((id) => ({ id, each: end.find((x) => x.id === id).each.slice(0, 2) })), open: Object.fromEntries(end.filter((x) => all || (x.place > 2 && told(r, `place${x.place}`, now))).map((x) => [x.id, { place: x.place, last: x.each[2], points: x.points }])) };
+  if (all && a.points === b.points) v.tie = TIE.find(([k]) => a[k] !== b[k])?.[1] ?? "抽選";
+  return v;
+}
 function cupView(r, now) {
   const c = r.cup, done = (m) => m.ranking && !(m === c.matches[c.at] && r.phase === "battle");
   const sum = (stage, g) => neat(totals(stageMatches(c, stage, g).filter(done), c.lots));
@@ -26,7 +35,7 @@ function cupView(r, now) {
   if (r.phase === "vote" || (r.phase === "result" && c.at === cupMatches(c) - 1)) v.final = [];
   if (r.phase === "vote") v.voted = Object.keys(c.votes).length;
   // 表彰は、それぞれを発表する時刻（award）が来るまで、誰の画面にも送らない
-  if (r.phase === "champion") { v.award = r.award; if (told(r, "champion", now)) v.champion = c.champion; else v.final = []; if (told(r, "favorite", now)) v.favorites = favorites(c.votes); if (told(r, "seers", now)) v.seers = seers(c); }
+  if (r.phase === "champion") { v.award = r.award; if (r.award?.race) v.race = raceView(r, now); if (told(r, "champion", now)) v.champion = c.champion; else v.final = []; if (told(r, "favorite", now)) v.favorites = favorites(c.votes); if (told(r, "seers", now)) v.seers = seers(c); }
   const open = guessMatch(c, r.phase, r.editing), m = open ?? (["battle", "result"].includes(r.phase) ? c.matches[c.at] : null);
   if (m) { // 誰が誰を選んだかは、本人にしか見せない。みんなには、それぞれ何人が選んだかだけ
     const picks = Object.values(m.guesses ?? {}), players = r.phase === "edit" ? r.editing : m.players; v.guess = { open: !!open, players, count: Object.fromEntries(players.map((id) => [id, picks.filter((x) => x === id).length])) };
@@ -40,13 +49,14 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (who.role === "join") return { ...v, full: v.count >= r.capacity, open: r.phase === "lobby" };
   v.entrants = r.players.map((p) => entrant(r, p, here, now));
   v.canRun = who.role === "host" || !!who.player?.owner;
+  if (r.mode === "cup") v.show = { ...showDefaults(), ...r.show };
   if (r.phase === "lobby" && (who.role !== "player" || who.player.owner)) v.joinToken = r.tokens.join;
   if (v.canRun) v.watchToken = r.tokens.watch;
   const m = r.match;
   if (m) {
     v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
-    if (["result"].includes(r.phase)) v.match.rows = rows(m);
+    if (r.phase === "result") { v.match.rows = rows(m); if (r.cup && { ...showDefaults(), ...r.show }.secret && r.cup.at === cupMatches(r.cup) - 1) { v.match.sealed = true; for (const x of v.match.rows) delete x.points; } } // 最後の戦いの点は、表彰まで伏せる
   }
   if (r.phase === "edit") v.edit = { until: r.nextAt, who: r.editing };
   if (r.cup) v.cup = cupView(r, now);

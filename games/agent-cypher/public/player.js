@@ -25,7 +25,7 @@ export function enterPlayer(root, room, token) {
     key = k; arena?.stop(); if (closePractice()) toast("本番の場面が変わったので、練習を終わりました"); arena = null; update = null;
     const head = h("header", { class: "bar" }, h("strong", {}, v.me.name), h("span", {}, v.mode === "cup" ? "大会" : "対戦"), h("div", { class: "audio" }, sounds.el));
     const main = h("main", { class: "phone" }); root.replaceChildren(head, main); scrollTo(0, 0); update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; closePractice(); arena?.stop(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }));
+  }, (why, hint) => { key = ""; closePractice(); arena?.stop(); sounds?.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice?.play(lines, { cut }), (w) => arena?.speak(w));
 
   const share = (v) => { const url = location.origin + pageUrl("join", room, v.joinToken); return h("details", { class: "share" }, h("summary", {}, "友達を呼ぶ（自分を入れて4人まで）"), qrCanvas(url), button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }), h("small", {}, "空いた席には練習機が入ります。")); };
   const wait = (t) => h("p", { class: "waiting" }, t), sendGuess = (id) => api.post("guess", { id });

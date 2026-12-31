@@ -103,7 +103,7 @@ export function createEditor({ api, me, locked, room = "", start = null }) {
     h("section", { class: "block" }, h("h3", {}, h("label", { for: "plan" }, "作戦を書く"), count), text,
       h("div", { class: "phrases" }, h("small", {}, "押すと、文を足せます"), h("div", {}, PHRASES.map((p) => h("button", { type: "button", onclick: () => { text.value = insertPlan(text.value, p); status.textContent = ""; keep(); paint(); } }, p)))),
       !locked && h("button", { type: "button", class: "mini", onclick: () => { text.value = TYPES[s.type].text; paint(); } }, "この型の見本に戻す"),
-      out, h("label", { class: "agree" }, agree, h("span", {}, "作戦の文を全員に見せてよい（自分が出た戦いの結果と、優勝した時の画面）"))),
+      out, h("label", { class: "agree" }, agree, h("span", {}, "作戦の文を全員に見せてよい（戦闘中はそのとおりに動いた行だけ、終わったら結果の画面に全文。優勝した時の表彰にも出ます）"))),
     h("div", { class: "actions" }, status, h("div", { class: "row" }, readBtn, tryBtn, saveBtn)),
   ];
   paint();

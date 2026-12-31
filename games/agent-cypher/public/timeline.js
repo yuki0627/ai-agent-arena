@@ -1,16 +1,39 @@
 // 戦闘の記録を、実際の時間に合わせて再生するための対応。サーバー（終わりの時刻）と全部の画面が同じものを使う。
+//   rec.show は、司会者が選んだ演出（始める時に決まる）。focus: 倒れる瞬間をゆっくり見せる、replay: 決まり手をもう一度見せる
+import { finisher } from "./director.js";
 import { TICK } from "./engine.js";
 export const INTRO_MS = 5200; // 機体の紹介と 3・2・1
-export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せて、勝者の画面を出すまで
-export const OUTRO_MS = FALL_MS + 3000; // 決着の余韻
+export const FALL_MS = 1500; // 決着の一撃から、倒れる姿を見せるまで
+export const REPLAY_MS = 6000; // 決まり手の見せ直し
+export const OUTRO_MS = 3000; // 勝者の画面
 export const CLOSE_HP = 10; // 残りHPがこれ以下の勝ちは、特別に見せる
-const SLOW = 0.3, SLOW_TICKS = 12; // 最後の一撃の前後だけ、ゆっくり見せる
+const LAST = { slow: 0.3, before: 12, after: 0 }, DOWN = { slow: 0.4, before: 5, after: 3 }; // 最後の一撃と、途中の撃破の前後だけ、ゆっくり見せる
 
-const slowFrom = (rec) => (rec.bots.filter((b) => b.alive).length <= 1 ? Math.max(0, rec.ticks - SLOW_TICKS) : rec.ticks);
+// 刻みごとの、始めからのミリ秒。ゆっくり見せる所では、1刻みが長くなる
+const tables = new WeakMap();
+function table(rec) {
+  let at = tables.get(rec); if (at) return at;
+  const speed = Array(rec.ticks).fill(1), slow = (t, w) => { for (let k = Math.max(0, t - w.before); k < Math.min(rec.ticks, t + w.after); k++) speed[k] = Math.min(speed[k], w.slow); };
+  if (rec.show?.focus) for (const e of rec.events) if (e.type === "out" && e.t < rec.ticks) slow(e.t, DOWN);
+  if (rec.bots.filter((b) => b.alive).length <= 1) slow(rec.ticks, LAST);
+  at = [0]; for (const v of speed) at.push(at.at(-1) + 1000 / TICK / v);
+  tables.set(rec, at); return at;
+}
 // 記録の中の刻み → 始まりからのミリ秒。tickAt の逆
-export const msAt = (rec, t) => { const s = slowFrom(rec); return INTRO_MS + ((t <= s ? t : s + (t - s) / SLOW) * 1000) / TICK; };
+export const msAt = (rec, t) => { const at = table(rec), k = Math.min(rec.ticks, Math.max(0, Math.floor(t))), f = Math.min(1, Math.max(0, t - k)); return INTRO_MS + at[k] + (k < rec.ticks ? (at[k + 1] - at[k]) * f : 0); };
 export const fightMs = (rec) => msAt(rec, rec.ticks) - INTRO_MS;
-export const showMs = (rec) => Math.ceil(INTRO_MS + fightMs(rec) + OUTRO_MS);
+// 決着から後の区切り。倒れる姿 →（決まり手の見せ直し）→ 勝者の画面
+export const replayMs = (rec) => (rec.show?.replay && finisher(rec) ? REPLAY_MS : 0);
+export const fallenMs = (rec) => INTRO_MS + fightMs(rec) + FALL_MS;
+export const winMs = (rec) => fallenMs(rec) + replayMs(rec);
+export const showMs = (rec) => Math.ceil(winMs(rec) + OUTRO_MS);
+// 見せ直しの始まりからのミリ秒 → 記録の中の刻み。一撃までをゆっくり見せ、当たった所で止め、倒れる所をまたゆっくり見せる
+export const HIT_AT = 2600; const RUN_UP = 26, HOLD = 1500;
+export function replayTick(rec, ms) {
+  const e = finisher(rec); if (ms < HIT_AT) return Math.max(0, e.t - RUN_UP * (1 - ms / HIT_AT));
+  return e.t + (ms < HIT_AT + HOLD ? Math.min(0.4, (ms - HIT_AT) / 100) : 0.4 + ((ms - HIT_AT - HOLD) / 1000) * TICK * 0.45);
+}
+export const replayHit = (ms) => ms >= HIT_AT;
 // 明るく光らせてよい当たり。会場の大きな画面で強い点滅にならないよう、1機につき0.5秒に1回まで。撃破、大きな当たり、銃の順に選ぶ
 export const LIT_GAP = TICK / 2;
 export function brightHits(rec) {
@@ -20,6 +43,7 @@ export function brightHits(rec) {
 }
 // 始まりからの経過ミリ秒 → 記録の中の刻み（小数）
 export function tickAt(rec, ms) {
-  const t = ((ms - INTRO_MS) * TICK) / 1000, s = slowFrom(rec);
-  return Math.max(0, Math.min(rec.ticks, t <= s ? t : s + (t - s) * SLOW));
+  const at = table(rec), x = ms - INTRO_MS; if (x <= 0) return 0; if (x >= at[rec.ticks]) return rec.ticks;
+  let a = 0, b = rec.ticks; while (b - a > 1) { const m = (a + b) >> 1; if (at[m] <= x) a = m; else b = m; }
+  return a + (x - at[a]) / (at[b] - at[a]);
 }

@@ -50,7 +50,7 @@ export function button(label, cls, run) {
 }
 
 // 部屋とのつながり。様子が変わるたびに onView を呼ぶ。切れたら自分でつなぎ直す
-export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
+export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords = () => {}) {
   let ws, tries = 0, view = null, ended = false, skew = 0, best = Infinity;
   const got = (v, delay = 0) => {
     if (ended || (view && v.rev < view.rev)) return;
@@ -75,7 +75,7 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}) {
     if (ended) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${room}`);
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
-    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else got(d.view, 80); };
+    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else if (d.type === "words") { if (view?.step === d.step) onWords(d); } else got(d.view, 80); };
     ws.onclose = (e) => {
       if (e.code === 4001) return over("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。");
       if (e.code === 4004) return over("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。");

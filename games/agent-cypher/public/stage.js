@@ -4,6 +4,7 @@ import { BASE } from "./base.js";
 import { LETTER, championView, countdown, feat, foulBox, groupsView, guessCount, howto, lineup, nominees, resultTable, tableView, who } from "./parts.js";
 import { cupShape } from "./presets.js";
 import { qrCanvas } from "./qr.js";
+import { SHOWS } from "./shows.js";
 import { silent, soundPanel } from "./sound.js";
 import { button, h, joinRoom, pageUrl, toast } from "./util.js";
 
@@ -25,7 +26,7 @@ export function enterStage(root, room, token) {
     key = k; arena?.stop(); arena = null; const main = h("main", { class: `hall ${v.phase}` });
     root.replaceChildren(main, h("footer", { class: "desk" }, h("span", { class: "pos" }, v.cup ? (["lobby", "draw", "vote", "champion"].includes(v.phase) ? "" : `全${v.cup.matchTotal}戦の ${v.cup.matchNo}戦目`) : "", v.role === "host" && NOW[v.phase] && h("small", {}, NOW[v.phase])), h("div", { class: "row" }, v.role === "host" ? controls(v) : null), sounds.el));
     update = screens[v.phase](main, v) ?? null; update?.(v);
-  }, (why, hint) => { key = ""; arena?.stop(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }));
+  }, (why, hint) => { key = ""; arena?.stop(); sounds.end(); root.replaceChildren(lost(why, hint)); }, ({ lines, cut }) => voice.play(lines, { cut }), (w) => arena?.speak(w));
 
   function controls(v) {
     const run = (label, action, cls = "go", body) => button(label, cls, () => api.run(action, body));
@@ -49,7 +50,9 @@ export function enterStage(root, room, token) {
     lobby(main, v) {
       const people = h("ul", { class: "people" }), n = h("b", {}), shape = h("p", { class: "note" }), url = location.origin + pageUrl("join", room, v.joinToken);
       main.append(h("div", { class: "gate" }, h("div", {}, h("h1", { class: "logo" }, "AGENT CYPHER"), howto()), h("div", { class: "entrance" }, qrCanvas(url), h("p", {}, "スマホで読み取って参加"), h("p", { class: "seats" }, n, ` / ${v.capacity}人`), v.mode === "cup" && shape, v.role === "host" && button("参加用のURLをコピー", "", async () => { await navigator.clipboard.writeText(url); toast("コピーしました"); }))), people);
-      return (w) => { n.textContent = w.count; shape.textContent = cupShape(w.count); people.replaceChildren(...w.entrants.map((e) => h("li", { class: e.saved ? "ok" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "準備中"), w.role === "host" && h("button", { type: "button", class: "mini", "aria-label": `${e.name}の参加を取り消す`, onclick: () => { if (confirm(`${e.name} の参加を取り消しますか。`)) api.run("remove", { id: e.id }).catch((x) => toast(x.message)); } }, "×")))); };
+      // 演出の入り切り。開かなくても、最初の設定のまま始められる
+      const boxes = {}; if (v.role === "host" && v.show) main.append(h("details", { class: "shows" }, h("summary", {}, "会場の演出を選ぶ"), h("div", {}, SHOWS.map((s) => h("label", {}, boxes[s.id] = h("input", { type: "checkbox", onchange: (e) => api.run("show", { id: s.id, on: e.target.checked }).catch((x) => { e.target.checked = api.view.show[s.id]; toast(x.message); }) }), h("span", {}, h("b", {}, s.name), h("small", {}, s.note)))))));
+      return (w) => { for (const [id, box] of Object.entries(boxes)) box.checked = w.show[id]; n.textContent = w.count; shape.textContent = cupShape(w.count); people.replaceChildren(...w.entrants.map((e) => h("li", { class: e.saved ? "ok" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "準備中"), w.role === "host" && h("button", { type: "button", class: "mini", "aria-label": `${e.name}の参加を取り消す`, onclick: () => { if (confirm(`${e.name} の参加を取り消しますか。`)) api.run("remove", { id: e.id }).catch((x) => toast(x.message)); } }, "×")))); };
     },
     draw(main, v) {
       const n = v.cup.groups.length; if (n === 1) return void main.append(h("h2", {}, "決勝に出る4機"), lineup(v, v.cup.groups[0]), h("p", { class: "note" }, "全3戦。順位点の合計が一番高い機体が優勝です。1戦ごとに、作戦を直せます。"));

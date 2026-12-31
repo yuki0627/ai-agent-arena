@@ -4,7 +4,8 @@
 //   tone は演技の札。声を張る文にだけ付ける。名前の入らない文は、何試合しても同じ音声を使い回せる。
 import { RULE, TICK } from "../public/engine.js";
 import { typeName } from "../public/presets.js";
-import { CLOSE_HP, FALL_MS, INTRO_MS, fightMs, msAt } from "../public/timeline.js";
+import { FINISH_NAME, finishName } from "../public/director.js";
+import { CLOSE_HP, HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "../public/timeline.js";
 
 const COLOR = ["赤", "青", "黄色", "緑"]; // public/util.js の COLORS と同じ順
 const GROUP = ["エー", "ビー", "シー", "ディー", "イー"];
@@ -32,6 +33,7 @@ const pick = (kind, no, i = 0) => pooled(kind, POOL[kind][(hash(`${no}-${kind}`)
 // 声に出す名前。記号は読まない（[ ] などは、読み方の指示として働くことがある）。記号だけの名前は、機体の型で呼ぶ
 //   1文字が何文字にも伸びる文字（㍿ など）があるので、直した後にも長さを切る
 export const spoken = (name, type = "standard") => [...name.normalize("NFKC").replace(/[\p{P}\p{S}\s]+/gu, " ").trim()].slice(0, 16).join("").trim() || typeName(type);
+const AGAIN = ["いまの一撃を、もう一度！"], MOVE = (name) => hot(`決まり手は、${name}！`);
 const KO_BOTH = hot("なんと、同時に脱落！");
 const TITLE = { qual: (g) => hot(`予選、${GROUP[g]}組！`), semi: (g) => hot(`準決勝、${GROUP[g]}組！`), final: ["いよいよ、決勝です！", "決勝の、次の戦いです！", "決勝も、最後の戦いです！"].map(hot) };
 const TABLE = { qualified: hot("準決勝へ進む機体が、出そろいました！"), finalists: hot("決勝へ進む機体が、決まりました！") };
@@ -46,17 +48,18 @@ export function introCue(match, players) {
 
 // 1戦ぶん。大事な文から場所を取り、重なる時は少し遅らせるか、読まない。names は、出場順の声に出す名前
 export function battleCues(rec, no, names) {
-  const end = INTRO_MS + fightMs(rec) + FALL_MS - 500, taken = [], cues = [];
+  const down = fallenMs(rec) - 500, again = replayMs(rec), end = winMs(rec) - 500, taken = [], cues = []; // down から先は、倒れる姿と決まり手の見せ直し
   const add = (at, id, says, { late = 0, cut = false } = {}) => {
     const need = says.reduce((n, [text]) => n + speakMs(text), 0); let from = at;
     for (const [a, b] of [...taken].sort((x, y) => x[0] - y[0])) if (from < b && from + need > a) from = b;
-    if (from - at > late || (from < end && from + need > end)) return false; // 決着の声にかぶる文は読まない
+    if (from - at > late || (from < down && from + need > down)) return false; // 決着の声にかぶる文は読まない
     taken.push([from, from + need]); cues.push({ at: Math.round(from), cut, lines: says.map((s, i) => line(`${no}-${id}${i || ""}`, s)) }); return true;
   };
   const of = (type) => rec.events.filter((e) => e.type === type), ms = (t) => msAt(rec, t), outs = of("out"), hits = of("hit"), during = (seconds) => seconds * TICK < rec.ticks;
   const alone = rec.bots.filter((b) => b.alive).length === 1, win = rec.ranking[0].who, timeup = rec.ticks >= RULE.SECONDS * TICK && !alone;
   // 決着と勝者の名前は、1つの文にする。分けると、すぐ後の順位の合図で名前が捨てられることがある
   taken.push([end, Infinity]); cues.push({ at: Math.round(end), cut: true, lines: [line(`${no}-finish`, hot(`${alone && rec.bots[win].hp <= CLOSE_HP * 100 ? "残りわずかからの、大逆転！" : alone || timeup ? pick(timeup ? "timeup" : "finish", no)[0] : "最後は、相打ち！ 判定です！"} 勝者、${names[win]}！`))] });
+  if (again) { taken.push([down, end]); cues.push({ at: Math.round(down + 300), cut: true, lines: [line(`${no}-again`, AGAIN)] }, { at: Math.round(down + 500 + HIT_AT + 250), cut: true, lines: [line(`${no}-move`, MOVE(finishName(rec)))] }); }
   add(150, "open", [pick("open", no)], { cut: true });
   add(INTRO_MS, "go", [pick("go", no)], { cut: true });
   // 撃破。同じ瞬間に2機落ちたら1つにまとめる。最後の撃破は、決着の声が受け持つ
@@ -88,15 +91,17 @@ export function battleCues(rec, no, names) {
 export const resultCue = (no, rows, cut, names) => ({ at: 0, cut, lines: [line(`${no}-rank${rows.map((r) => r.who + (r.dq ? "x" : "")).join("")}`, [rows.map((r, i) => (r.dq ? `${names[r.who]}は、反則。` : i < 2 ? `${i + 1}位、${names[r.who]}。` : "")).join("")])] });
 export const tableCue = (kind) => (TABLE[kind] ? { at: 0, cut: true, lines: [line(`cup-${kind}`, TABLE[kind])] } : null);
 export const voteCue = () => ({ at: 0, cut: true, lines: [line("cup-vote", VOTE)] });
-const CEREMONY = ["お待たせしました。表彰です！"], DRUM = ["そして、優勝は……"];
+const CEREMONY = ["お待たせしました。表彰です！"], DRUM = ["そして、優勝は……"], RACE = ["では、伏せていた決勝3戦目の点を、下の順位から開きます！"];
 const some = (names) => `${names.slice(0, 2).join("と、")}${names.length > 2 ? "、ほか" : ""}`;
 // 表彰。予想の名人 → 人気賞 → 優勝の順に発表する。名前は、声に出す名前。show は、その時に画面へ出す物（parts.js）
-export function awardCues({ champion, favorites = [], seers = [] }) {
+//   losers は、決勝の4位と3位の名前。渡した時は、伏せていた点を下の順位から1人ずつ開き、最後の2人は優勝の発表と一緒に開く
+export function awardCues({ champion, favorites = [], seers = [], losers = null }) {
   let at = 0; const cues = [], add = (id, says, show = null, gap = 900) => { cues.push({ at, cut: !cues.length || show === "champion", show, lines: [line(`cup-${id}`, says)] }); at += speakMs(says[0]) + gap; };
   add("ceremony", CEREMONY);
   if (seers.length) add("seers", [`予想の名人は、${some(seers)}！`], "seers");
   if (favorites.length) add("favorite", [`人気賞は、${some(favorites)}！`], "favorite");
-  add("drum", DRUM, "drum", 1200);
+  if (losers) { add("race", RACE, "race", 1000); add("place4", [`4位は、${losers[0]}。`], "place4", 1200); add("place3", [`3位は、${losers[1]}。`], "place3", 1400); }
+  add("drum", DRUM, "drum", losers ? 2200 : 1200);
   add("champion", hot(`${champion}！ おめでとうございます！`), "champion");
   return cues;
 }
@@ -104,6 +109,6 @@ export function awardCues({ champion, favorites = [], seers = [] }) {
 // 名前の入らない、どの試合でも使い回す文の全部。先に音声を作っておくため（say.js）
 export function fixedLines() {
   // 続けて読む文は battleCues と同じく別々の文。勝者の名前が続く「決着」は、ここには入らない
-  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, ...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE, CEREMONY, DRUM];
+  const list = [...Object.entries(POOL).filter(([k]) => k !== "finish" && k !== "timeup").flatMap(([k, v]) => v.map((x) => pooled(k, x))), KO_BOTH, AGAIN, ...[...Object.values(FINISH_NAME), "三連撃"].map(MOVE), RACE,...GROUP.map((_, g) => TITLE.qual(g)), TITLE.semi(0), TITLE.semi(1), ...TITLE.final, ...Object.values(TABLE), VOTE, CEREMONY, DRUM];
   return list.map((says, i) => line(`fixed-${i}`, says));
 }
