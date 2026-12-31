@@ -1,9 +1,11 @@
 // 部屋の状態から、その役割に見せてよいものだけを組み立てる純粋関数。
 // 「消す」のではなく「見せてよいものを1つずつ書き写す」。項目が増えても、ここに書かない限り外へ出ない。
 import { SIDES, other, total, lastBid, legalBids, minCount, probability } from "./engine.js";
-import { PRESETS } from "../public/presets.js";
+import { PRESETS, STAGE_MS } from "../public/presets.js";
 import { currentLines } from "./lines.js";
-import { talkMs } from "../public/presets.js";
+import { revealPlan } from "../public/reveal.js";
+import { TRICKS } from "../public/tricks.js";
+import { mergeTricks } from "../../../site/tricks.js";
 
 const PHASE = { bidding: "bidding", round_over: "reveal", match_over: "match_over" };
 const KIND_CATCH = { human: "己の口先ひとつで勝負", ai: "オリジナル作戦で参戦", program: "確率だけを信じる練習相手" };
@@ -67,11 +69,13 @@ function votesView(votes, g) {
 
 // 観客に見せる途中経過。対戦する2人の両方に、もう見えているものだけ（いまの宣言と、ダウトの結果）。出目・確率・ひとこと・本音は入れない
 const sinceDoubt = (room, now) => now - (room.openedAt ?? 0);
+// 終わったラウンドを、どの順番と時刻で見せるか。画面（public/room.js）も、届いた view から同じ計算をする
+export const planOf = (room, r) => revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: mergeTricks(TRICKS, room.config.tricks) });
 function storyView(g, room, now) {
   const last = lastBid(g), over = g.phase !== "bidding", r = over ? g.history.at(-1) : null;
   return {
     turn: over ? null : g.turn, bid: last ? { by: last.by, count: last.count, face: last.face } : null,
-    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, wait: talkMs(r.challenge.say) - sinceDoubt(room, now) }, // wait は、会場の画面より先に答えを出さないための待ち時間
+    doubt: r && { by: r.challenge.by, actual: r.actual, truth: r.truth, winner: r.winner, waits: planOf(room, r).at.slice(2).map((ms) => ms - sinceDoubt(room, now)), wait: planOf(room, r).at[2] - STAGE_MS[2] - sinceDoubt(room, now) }, // wait は、更新する前から開いている画面のための、前の形。waits は、会場の画面より先に答えを出さないための、判定と優勝までの待ち時間
   };
 }
 
@@ -97,7 +101,7 @@ export function buildClientView(room, role, info = {}) {
     if (role === s || role === "spectator") players[s].intro = a.intro ?? "";
   }
   const view = {
-    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, aiReady: !!info.aiReady, hosted: !!info.hosted, // hosted: 観戦画面（会場の進行役）が開いている
+    roomId: room.id, role, rev: room.rev, now: info.now ?? 0, phase, matchNo: room.matchNo, mode: room.config.mode, tricks: mergeTricks(TRICKS, room.config.tricks), aiReady: !!info.aiReady, hosted: !!info.hosted, // hosted: 観戦画面（会場の進行役）が開いている
    
     players, game: g ? gameView(g, role) : null, stats: statsView(room.stats), options: null, lines: currentLines(room),
   };

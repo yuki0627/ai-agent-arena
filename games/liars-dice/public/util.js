@@ -1,4 +1,6 @@
 // 画面づくりの小さな道具。人が書いた文章は必ず文字として入れる（HTML として解釈させない）。
+import { passHeader } from "/pass.js";
+
 export function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -24,10 +26,10 @@ export function toast(text) {
   clearTimeout(timer); timer = setTimeout(() => box.classList.remove("show"), 4500);
 }
 
-// token は部屋の鍵。URL に載せると記録に残るので、Authorization ヘッダーで送る
+// token は部屋の鍵。URL に載せると記録に残るので、Authorization ヘッダーで送る。会場用の合言葉は、部屋を作る時だけ付ける
 export async function api(path, body, token) {
   let res;
-  const headers = token ? { authorization: `Bearer ${token}` } : {};
+  const headers = token ? { authorization: `Bearer ${token}` } : body !== undefined && /\/api\/(rooms|watch)$/.test(path) ? passHeader() : {};
   try {
     res = await fetch(path, body === undefined ? { cache: "no-store", headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch { throw new Error("通信できませんでした。電波の状態を確かめて、もう一度押してください"); }

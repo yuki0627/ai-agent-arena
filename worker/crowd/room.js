@@ -1,0 +1,296 @@
+// 観客席。スマホで参加する人の名前・答え・点を預かる Durable Object。1つの対戦の部屋に、1つの観客席が付く。
+// ゲームの部屋とは別に動くので、ここが混んだり止まったりしても、試合は続く。
+// 観客席に、鍵はない（URL を知っていれば入れる）。だから、対戦する人に不利な情報は、最初から渡さないこと。
+import { DurableObject } from "cloudflare:workers";
+import { LIMITS, cut, padOf, pollOf } from "./form.js";
+
+export const KEEP_MS = 24 * 3_600_000; // 最後に使ってから、名前ごと消すまで
+const TOUCH_MS = 3_600_000;
+const BATCH_MS = 150; // みんなが続けて答えた時に、まとめて送る間隔
+const CHEER_MS = 250; // 声援を、まとめて会場の画面へ送る間隔
+const CHEERS = { most: 100, perSecond: 10 }; // 1人の声援として数える数。超えた分は捨てる。画面は長くて10秒ぶんをまとめて送る（site/crowd.js の bundleMs）
+const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る通信の数。超えたら切る（無料枠を1台に使い切られないため）
+const RESERVED = 40; // 出場者のために空けておく席
+const HELLO_MS = 15_000;
+export const CLOSED = { key: 4401, gone: 4404, late: 4408, busy: 4413, full: 4429 };
+const KEY = /^[\w-]{22}$/;
+
+const hangUp = (ws, code) => { try { ws.close(code); } catch { /* すでに閉じている */ } };
+const noteOf = (ws) => ws.deserializeAttachment() ?? {};
+const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+
+export class CrowdRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.meta = null; this.people = new Map(); this.polls = new Map(); // people: 番号 → 人。polls: 名前 → { …, picks: Map(番号 → 答え) }
+    this.taps = new Map(); this.cheers = new Map(); this.sending = 0; this.cheering = 0;
+    this.load();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /* ---------- 保存 ---------- */
+  load() {
+    const { sql } = this.ctx.storage;
+    if (!sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length) return; // でたらめな URL で開かれても、何も書かない
+    this.meta = JSON.parse(sql.exec("SELECT data FROM meta WHERE id = 1").toArray()[0].data);
+    this.people = new Map(sql.exec("SELECT id, key, data FROM person ORDER BY id").toArray().map((x) => [x.id, { id: x.id, key: x.key, ...JSON.parse(x.data) }]));
+    this.polls = new Map(sql.exec("SELECT id, data FROM poll").toArray().map((x) => [x.id, { ...JSON.parse(x.data), picks: new Map() }]));
+    for (const x of sql.exec("SELECT poll, person, answer FROM pick").toArray()) this.polls.get(x.poll)?.picks.set(x.person, x.answer);
+  }
+  saveMeta() { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (id, data) VALUES (1, ?)", JSON.stringify(this.meta)); }
+  savePerson({ id, key, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO person (id, key, data) VALUES (?, ?, ?)", id, key, JSON.stringify(data)); }
+  savePoll({ picks, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO poll (id, data) VALUES (?, ?)", data.id, JSON.stringify(data)); }
+  dropPoll(id) { this.polls.delete(id); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ?", id); this.ctx.storage.sql.exec("DELETE FROM poll WHERE id = ?", id); }
+
+  // 使っている間は、消す時刻を先へ延ばす。書き込みを減らすため、1時間おきにだけ直す
+  async touch() {
+    const at = Date.now(); if (this.meta.usedAt && at - this.meta.usedAt < TOUCH_MS) return;
+    this.meta.usedAt = at; this.saveMeta(); await this.ctx.storage.setAlarm(at + KEEP_MS + TOUCH_MS);
+  }
+  async alarm() {
+    if (!this.meta) return;
+    if (Date.now() < this.meta.usedAt + KEEP_MS) return this.ctx.storage.setAlarm(this.meta.usedAt + KEEP_MS + TOUCH_MS);
+    await this.ctx.storage.deleteAll();
+    this.meta = null; this.people.clear(); this.polls.clear();
+    for (const ws of this.ctx.getWebSockets()) hangUp(ws, CLOSED.gone);
+  }
+
+  /* ---------- ゲームの部屋から呼ぶ（外からは届かない。index.js の crowdOf を通す） ---------- */
+  // 返り値の screen は、会場の画面の鍵。全員の名前と声援が届くので、観戦（司会）の画面だけに渡す。何度呼んでも同じ鍵を返す
+  // title は、スマホの上に出すゲームの名前。join: false なら、admit で渡した鍵を持つ人だけが入れる
+  async setup({ title = "", join = true } = {}) {
+    if (!this.meta) {
+      const { sql } = this.ctx.storage;
+      sql.exec("CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, data TEXT NOT NULL)");
+      sql.exec("CREATE TABLE IF NOT EXISTS poll (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+      sql.exec("CREATE TABLE IF NOT EXISTS pick (poll TEXT NOT NULL, person INTEGER NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (poll, person))");
+      sql.exec("CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
+      this.meta = { title: "", join: true, cheer: null, usedAt: 0, screen: newKey() };
+    }
+    Object.assign(this.meta, { title: cut(title, LIMITS.title), join: join !== false }); this.saveMeta(); await this.touch();
+    if (!this.meta.join) for (const ws of this.sockets("phone")) if (!this.people.get(noteOf(ws).person)?.who) hangUp(ws, CLOSED.key); // 前に入っていた観客は、ここで出る
+    this.changed(true); return { ...(await this.status()), screen: this.meta.screen };
+  }
+  async status() { return this.meta && { here: this.here().size, total: this.people.size }; }
+
+  // ゲームにもう名前のある人（大会の出場者など）を入れる。鍵を返すので、その人の画面だけに渡す。同じ who なら、同じ人の鍵を返す
+  async admit({ who, name }) {
+    if (!this.meta) return null;
+    let p = [...this.people.values()].find((x) => x.who === String(who));
+    if (!p) { if (this.people.size >= LIMITS.people) return null; p = this.add(newKey(), name, { who: String(who) }); } else if (name && p.asked !== cut(name, LIMITS.name)) this.rename(p, name);
+    this.changed(); return { id: p.id, key: p.key };
+  }
+
+  // 観客に聞く。返り値の here（いま見ていて、答えられる人数）が 0 なら、待たずに進めてよい
+  //   ms: 答えられる長さ。省くと、close を呼ぶまで
+  //   points: true なら、show で正解した人に1点
+  //   secret: false なら、答えの割れ方と、だれが何を選んだかを、受付中から見せる
+  //   stay: true なら、試合の間ずっと残す（推しを選ぶ、勝つ方を予想する）。stay でない物が出ている間は隠れ、片付くと戻る
+  //   except: 答えられない人（admit に渡した who）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
+  async ask(what) {
+    if (!this.meta) return null;
+    const poll = pollOf(what);
+    for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
+    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null });
+    this.polls.set(poll.id, { ...poll, picks: new Map() }); this.savePoll(poll);
+    await this.touch(); this.changed(true); const here = this.here();
+    return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
+  }
+  canPick(poll, p) { return !poll.except.includes(p.who) && (!poll.only || poll.only.includes(p.who)); }
+
+  // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
+  // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]
+  async close(id, { flip = false } = {}) {
+    const poll = this.polls.get(id); if (!poll) return null;
+    if (poll.state === "open") poll.state = "closed";
+    if (flip && poll.state === "closed") poll.state = "flipped";
+    this.savePoll(poll); this.changed(true); return this.tally(poll);
+  }
+
+  // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
+  async show(id, answer = null) {
+    const poll = this.polls.get(id); if (!poll) return null;
+    if (poll.state !== "shown") {
+      Object.assign(poll, { state: "shown", answer }); this.savePoll(poll);
+      if (poll.points && answer !== null) for (const [n, pick] of poll.picks) {
+        const p = this.people.get(n); if (!p) continue;
+        if (pick === answer) { p.score += 1; p.streak += 1; p.best = Math.max(p.best, p.streak); } else p.streak = 0;
+        this.savePerson(p);
+      }
+      this.changed(true);
+    }
+    return this.tally(poll);
+  }
+  // 出している物を片付ける。id を省くと、声援のボタンも含めて全部。答えは次に聞くまで残るので、tell や cheer の of に使える
+  async clear(id = null) {
+    if (!this.meta) return null;
+    for (const poll of this.polls.values()) if (poll.on && (id === null || poll.id === id)) { poll.on = false; this.savePoll(poll); }
+    if (id === null && this.meta.cheer) { this.meta.cheer = null; this.dropCheers(); this.saveMeta(); }
+    this.changed(true); return this.status();
+  }
+
+  // 声援のボタンを出す。null で片付ける。options は応援する相手、words は送れる言葉。of に ask の id を書くと、その時に選んだ相手だけを応援できる。except は送れない人（admit に渡した who）
+  async cheer(pad) {
+    if (!this.meta) return null;
+    const { except = [], ...shown } = padOf(pad) ?? {}; // 送れない人は、画面へ送る cheer とは別に持つ
+    this.meta.cheer = pad ? shown : null; this.meta.mute = except; this.dropCheers(); this.saveMeta(); await this.touch(); this.changed(true); return this.status();
+  }
+
+  // まだ送っていない声援を捨てる。次の応援先に混ざらないようにするため
+  dropCheers() { clearTimeout(this.cheering); this.cheering = 0; this.cheers.clear(); }
+
+  // スマホに短い知らせを出す。poll と pick を書くと、その答えを選んだ人だけに出す。buzz: true なら振動もする
+  async tell(text, { poll = null, pick = null, buzz = false } = {}) {
+    if (!this.meta) return null;
+    const picks = poll && this.polls.get(poll)?.picks, message = JSON.stringify({ type: "tell", text: cut(text, LIMITS.text), buzz: !!buzz });
+    for (const ws of this.sockets("phone")) if (!poll || (pick !== null && picks?.get(noteOf(ws).person) === pick)) this.send(ws, message);
+    return this.status();
+  }
+
+  // 点の多い順。同点は、続けて当てた数の多い順。0点の人は入れない
+  async best(n = 3) { return [...this.people.values()].filter((p) => p.score > 0).sort((a, b) => b.score - a.score || b.best - a.best || a.id - b.id).slice(0, n).map(({ id, who, name, score, best }) => ({ id, who, name, score, best })); }
+  // 点と、前の試合の答えを消す。名前は残す
+  async reset() {
+    if (!this.meta) return null;
+    for (const p of this.people.values()) { Object.assign(p, { score: 0, streak: 0, best: 0 }); this.savePerson(p); }
+    for (const id of [...this.polls.keys()]) this.dropPoll(id);
+    this.meta.cheer = null; this.dropCheers(); this.saveMeta(); this.changed(true); return this.status();
+  }
+
+  tally(poll) {
+    const counts = Object.fromEntries(poll.options.map((x) => [x.id, 0])); for (const x of poll.picks.values()) counts[x] += 1;
+    const most = Math.max(...Object.values(counts));
+    return { total: poll.picks.size, counts, top: most ? Object.keys(counts).filter((k) => counts[k] === most) : [], people: [...poll.picks].map(([n, pick]) => ({ id: n, who: this.people.get(n)?.who, name: this.people.get(n)?.name, pick })) };
+  }
+
+  /* ---------- 参加する人 ---------- */
+  add(key, name, more = {}) {
+    const id = Math.max(0, ...this.people.keys()) + 1, p = { id, key, name: "", asked: "", score: 0, streak: 0, best: 0, ...more };
+    this.people.set(id, p); this.rename(p, name); return p;
+  }
+  // 同じ名前の人がいたら、後ろに番号を付ける
+  rename(p, wanted) {
+    const base = cut(wanted, LIMITS.name) || `ゲスト${p.id}`, used = new Set([...this.people.values()].filter((x) => x !== p).map((x) => x.name));
+    let name = base; for (let n = 2; used.has(name); n++) name = `${[...base].slice(0, LIMITS.name - String(n).length).join("")}${n}`;
+    p.asked = cut(wanted, LIMITS.name); p.name = name; this.savePerson(p);
+  }
+  // 席がいっぱいなら、もう見ていなくて、点も答えもない観客の席を空ける。RESERVED の分は、出場者（admit）のために残す
+  makeSeat() {
+    if (this.people.size < LIMITS.people - RESERVED) return true;
+    const here = this.here(), gone = [...this.people.values()].find((p) => !p.who && !p.score && !here.has(p.id) && ![...this.polls.values()].some((x) => x.picks.has(p.id)));
+    if (gone) { this.people.delete(gone.id); this.ctx.storage.sql.exec("DELETE FROM person WHERE id = ?", gone.id); }
+    return !!gone;
+  }
+  here() { return new Set(this.sockets("phone").map((ws) => noteOf(ws).person)); }
+
+  /* ---------- 画面との通信 ---------- */
+  async fetch() {
+    const [client, server] = Object.values(new WebSocketPair()), now = Date.now(), all = this.ctx.getWebSockets().filter((ws) => ws.readyState < 2);
+    for (const ws of all) { const x = noteOf(ws); if (!x.role && now - x.since > HELLO_MS) hangUp(ws, CLOSED.late); }
+    // 断る時も、つないでから理由の番号で切る。404 などで断ると理由が画面に届かず、つなぎ直しが続く。acceptWebSocket の直後に切っても番号が届かないので、ここだけ accept を使う
+    const no = !this.meta ? CLOSED.gone : all.filter((ws) => ws.readyState < 2).length >= LIMITS.sockets ? CLOSED.full : 0;
+    if (no) { server.accept(); hangUp(server, no); } else { this.ctx.acceptWebSocket(server); server.serializeAttachment({ since: now, line: newKey() }); }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // 続けて使える数を most まで貯め、1秒に perSecond ずつ戻す。使えた数を返す
+  allow(key, { most, perSecond }, n = 1) {
+    const now = Date.now(), x = this.taps.get(key) ?? { left: most, at: now };
+    x.left = Math.min(most, x.left + ((now - x.at) / 1000) * perSecond); x.at = now; this.taps.set(key, x);
+    const ok = Math.min(n, Math.floor(x.left)); x.left -= ok; return ok;
+  }
+
+  async webSocketMessage(ws, text) {
+    if (!this.meta) return hangUp(ws, CLOSED.gone);
+    const { role, person, line } = noteOf(ws);
+    if (!this.allow(line, MESSAGES)) return hangUp(ws, CLOSED.busy);
+    let m = null; try { if (typeof text === "string" && text.length <= LIMITS.message) m = JSON.parse(text); } catch { /* 読めないものは捨てる */ }
+    if (!m || typeof m !== "object") return;
+    if (!role) return this.hello(ws, m, line);
+    if (role !== "phone") return;
+    const p = this.people.get(person); if (!p || (!p.who && !this.meta.join)) return hangUp(ws, CLOSED.key); // 切った後に、前に送られた物が届くことがある
+    if (m.type === "cheer") this.shout(p, m);
+    if (m.type === "name" && !p.who && typeof m.name === "string") { this.rename(p, m.name); this.changed(); }
+    if (m.type === "pick") this.pick(ws, p, m);
+  }
+
+  // 最初のメッセージ。screen は会場の画面、phone は参加する人。key は、端末が自分で作った番号か、admit で受け取った鍵
+  async hello(ws, { type, role, key, name }, line) {
+    if (type !== "hello" || (role !== "screen" && role !== "phone")) return hangUp(ws, CLOSED.key);
+    if (!KEY.test(key)) return hangUp(ws, CLOSED.key);
+    if (role === "screen") { if (key !== this.meta.screen) return hangUp(ws, CLOSED.key); ws.serializeAttachment({ role, line }); await this.touch(); return this.sendTo(ws); }
+    let p = [...this.people.values()].find((x) => x.key === key);
+    if (!p?.who && !this.meta.join) return hangUp(ws, CLOSED.key);
+    if (!p && !this.makeSeat()) return hangUp(ws, CLOSED.full);
+    p ??= this.add(key, typeof name === "string" ? name : "");
+    ws.serializeAttachment({ role, person: p.id, line }); await this.touch();
+    this.sendTo(ws); this.changed();
+  }
+
+  // 締め切りの合図が届かなかった時も、時間が来たら締め切る
+  stateOf(poll) { return poll.state === "open" && poll.until && Date.now() >= poll.until ? "closed" : poll.state; }
+
+  pick(ws, p, { poll: id, option }) {
+    const poll = this.polls.get(id);
+    if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
+    if (poll.picks.get(p.id) === option) return;
+    poll.picks.set(p.id, option); this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pick (poll, person, answer) VALUES (?, ?, ?)", id, p.id, option);
+    this.sendTo(ws); this.changed();
+  }
+
+  // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
+  shout(p, { id, option, hits }) {
+    const pad = this.meta.cheer; if (!pad || pad.id !== id || !pad.options.some((x) => x.id === option) || !hits || typeof hits !== "object") return;
+    if (this.meta.mute?.includes(p.who)) return;
+    if (pad.of && (!this.canCheer() || this.polls.get(pad.of).picks.get(p.id) !== option)) return;
+    pad.words.forEach((_, word) => {
+      const n = Number.isInteger(hits[word]) && hits[word] > 0 ? this.allow(`cheer ${p.id}`, CHEERS, hits[word]) : 0; if (!n) return;
+      const key = `${p.id} ${option} ${word}`; this.cheers.set(key, { id: p.id, option, word, n: (this.cheers.get(key)?.n ?? 0) + n });
+    });
+    if (this.cheers.size) this.cheering ||= setTimeout(() => {
+      this.cheering = 0; const from = [...this.cheers.values()]; this.cheers.clear();
+      if (from.length) for (const ws of this.sockets("screen")) this.send(ws, JSON.stringify({ type: "cheer", id, from }));
+    }, CHEER_MS);
+  }
+
+  /* ---------- 配信 ---------- */
+  sockets(role) { return this.ctx.getWebSockets().filter((ws) => ws.readyState < 2 && noteOf(ws).role === role); }
+  send(ws, text) { try { ws.send(text); } catch { /* 切れた相手には送れない */ } }
+  sendTo(ws) { const { role, person } = noteOf(ws); this.send(ws, JSON.stringify({ type: "state", view: this.viewOf(role === "phone" ? this.people.get(person) : null) })); }
+  // now: ゲームからの合図はすぐ送る。人の操作は、続けて届くのでまとめて送る
+  changed(now = false) {
+    if (now) { clearTimeout(this.sending); this.sending = 0; return this.broadcast(); }
+    this.sending ||= setTimeout(() => { this.sending = 0; this.broadcast(); }, BATCH_MS);
+  }
+  broadcast() {
+    if (!this.meta) return;
+    const screens = this.sockets("screen"), text = screens.length && JSON.stringify({ type: "state", view: this.viewOf(null) });
+    for (const ws of screens) this.send(ws, text);
+    for (const ws of this.sockets("phone")) this.sendTo(ws);
+  }
+
+  // 答えの割れ方と、だれが何を選んだかは、めくった後（secret: false なら受付中から）だけに出す
+  isOpen(poll) { return !poll.secret || poll.state === "flipped" || poll.state === "shown"; }
+  // 声援は、だれがどの相手に送ったかが会場に出る。of の答えがまだ伏せられている間は、そこから漏れないよう、ボタンを出さず、届いても捨てる
+  canCheer() { const { of } = this.meta.cheer, poll = of && this.polls.get(of); return !of || (!!poll && this.isOpen(poll)); }
+  pollView(slot, me) {
+    const poll = [...this.polls.values()].find((x) => x.slot === slot && x.on); if (!poll) return null;
+    return {
+      id: poll.id, title: poll.title, note: poll.note, options: poll.options, state: this.stateOf(poll), points: poll.points, ms: poll.ms, left: poll.until && Math.max(0, poll.until - Date.now()),
+      total: poll.picks.size, counts: this.isOpen(poll) ? this.tally(poll).counts : null, answer: poll.state === "shown" ? poll.answer : null,
+      ...(me ? { can: this.canPick(poll, me), pick: poll.picks.get(me.id) ?? null } : { done: [...poll.picks.keys()], cannot: [...this.people.values()].filter((p) => !this.canPick(poll, p)).map((p) => p.id), picks: this.isOpen(poll) ? Object.fromEntries(poll.picks) : null }),
+    };
+  }
+  // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
+  viewOf(me) {
+    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? this.meta.cheer : null; // 送れない人には、ボタンを出さない
+    const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
+    if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.polls.get(cheer.of)?.picks.get(me.id) ?? null : null } };
+    // 名札。いま見ている人と、もう答えた人
+    const done = new Set([...(view.poll?.done ?? []), ...(view.stay?.done ?? [])]);
+    return { ...view, people: [...this.people.values()].filter((p) => here.has(p.id) || done.has(p.id)).slice(0, 60).map((p) => ({ id: p.id, who: p.who, name: p.name, here: here.has(p.id), score: p.score, streak: p.streak })) };
+  }
+
+  async webSocketClose(ws) { hangUp(ws, 1000); const { role, line } = noteOf(ws); this.taps.delete(line); if (this.meta && role === "phone") this.changed(); }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
+}

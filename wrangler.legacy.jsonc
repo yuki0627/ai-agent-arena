@@ -7,6 +7,7 @@
   "main": "worker/legacy.js",
   "compatibility_date": "2026-12-29",
   "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": true } },
   "build": { "command": "node scripts/assemble.js", "watch_dir": ["site", "games"] },
   "assets": { "directory": "./generated/public", "binding": "ASSETS", "not_found_handling": "none" },

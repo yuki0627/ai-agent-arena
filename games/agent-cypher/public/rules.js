@@ -226,6 +226,14 @@ export function readWords(text) {
 }
 const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 40).map((x) => [...x].slice(0, 60).join(""));
 export const isAlways = (r) => r.when.every((c) => c.kind === "always");
+// 行ごとに、いつも先に当てはまってしまう上の行の番号（なければ -1）。戦わせる前に、書いた順番の間違いを知らせる
+//   敵が見えている時の行動は、「敵が見えたら」と書いていなくても、見えている時にしか動かない
+const SEES = ["enemy_close", "enemy_far", "in_range", "enemy_hp_below"], ACTS = ["shoot", "melee", "approach", "retreat"];
+const facts = (r) => { const w = r.when.filter((c) => c.kind !== "always"); return ACTS.includes(r.do) || w.some((c) => SEES.includes(c.kind)) ? [...w, { kind: "enemy_visible" }] : w; };
+const implies = (c, d) => (c.kind === d.kind ? c.value === undefined || (/below|before|at_most/.test(c.kind) ? c.value <= d.value : c.value >= d.value) : c.kind === "enemy_close" && d.kind === "in_range") || (c.kind === "outside_zone" && d.kind === "near_edge");
+//   撃つ・格闘は、過熱している間は実行できず、下の行へ進む。下の行が攻撃でなければ、使われる時があるので知らせない
+const runs = (up, r) => !ATTACKS.includes(up.do) || ATTACKS.includes(r.do);
+export const shadowed = (rules) => rules.map((r, j) => rules.slice(0, j).findIndex((up) => (ACTS.includes(up.do) || ["wait", "go_center"].includes(up.do)) && runs(up, r) && facts(up).every((d) => facts(r).some((c) => implies(c, d)))));
 // 足す文は、「それ以外は〜」の前に入れる。後ろに足しても、順番が回ってこない
 export function insertPlan(text, phrase) {
   const last = readWords(text).rules.find((r) => isAlways(r) && r.source), at = last ? text.lastIndexOf(last.source) : -1;

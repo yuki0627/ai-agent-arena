@@ -1,0 +1,190 @@
+// 観客席の画面。3つのゲームで共通に使う。使い方は CONTRIBUTING.md の「観客がスマホで参加する」。
+//   crowdPhone … 参加する人のスマホ（/crowd/<ゲーム>/<部屋>。ゲームの手元の画面に埋め込んでもよい）
+//   crowdBoard … 会場の画面に置く部品（QRコード、名札、客席）
+// どちらも「名札」が主役。スマホに出る自分の名札が、会場の画面にも並ぶ。
+import { qrSvg } from "/qr.js";
+
+const CROWDED = 8; // 答えられる人がこれを超えたら、名札に加えて割合の帯も出す
+// 声援を続けて押した時に、まとめて送る間隔。5人までは2秒、20人なら8秒、21人からは10秒。人数が増えても、会場全体の通信の数がほぼ変わらないようにする
+const bundleMs = (here) => 2000 * Math.min(5, Math.max(1, Math.ceil(here / 5)));
+const ENDED = { 4401: ["この席には入れません", "会場のQRコードを、もう一度読み取ってください。"], 4404: ["観客席は閉まりました", "しばらく使われなかった観客席は、自動で消えます。"], 4429: ["満席です", "会場の画面でお楽しみください。"] };
+
+/* ---------- 小さな道具 ---------- */
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) if (v != null && v !== false) { if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v === true ? "" : v); }
+  e.append(...kids.flat(3).filter((x) => x != null && x !== false && x !== "")); return e;
+}
+const style = () => { if (!document.querySelector('link[href="/crowd.css"]')) document.head?.append(h("link", { rel: "stylesheet", href: "/crowd.css" })); };
+const buzz = (x) => { try { navigator.vibrate?.(x); } catch { /* 鳴らせない端末 */ } };
+const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 残せないだけ */ } };
+const tint = (option) => (option?.color ? `--c: ${option.color}` : "");
+const optionOf = (list, id) => list?.find((x) => x.id === id);
+
+export const crowdUrl = (game, room, key = "") => `${location.origin}/crowd/${game}/${room}${key && `#${key}`}`;
+
+/* ---------- 通信。切れたら、間を空けてつなぎ直す ---------- */
+function link({ game, room, hello, on, onlost = () => {}, onended = () => {} }) {
+  let ws = null, retry = 0, timer = 0, over = false;
+  function connect() {
+    clearTimeout(timer); if (over) return;
+    const me = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/crowd/${game}/${room}`); ws = me;
+    let alive = true; const beat = setInterval(() => { if (!alive) return me.close(); alive = false; if (me.readyState === 1) me.send("ping"); }, 45000);
+    me.onopen = () => me.send(JSON.stringify({ type: "hello", ...hello() }));
+    me.onmessage = (e) => { alive = true; if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") retry = 0; on[m.type]?.(m); };
+    me.onclose = (e) => {
+      clearInterval(beat); if (over || ws !== me) return;
+      if (ENDED[e?.code]) { over = true; return onended(ENDED[e.code]); }
+      onlost(retry); timer = setTimeout(connect, Math.min(15000, 800 * 2 ** retry++) * (0.8 + Math.random() * 0.4)); // 会場の全員が同時につなぎ直さないよう、少しずらす
+    };
+  }
+  const wake = () => { if (!document.hidden && !over && ws && ws.readyState > 1) { retry = 0; connect(); } }; // 画面を点け直した時は、待たずにつなぐ
+  document.addEventListener("visibilitychange", wake); connect();
+  return { send(m) { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; }, close() { over = true; clearTimeout(timer); document.removeEventListener("visibilitychange", wake); ws?.close(); } };
+}
+
+/* ---------- 名札 ---------- */
+// 伏せている間は表に名前、めくると答えが出る。会場とスマホで同じ物を使う
+function tag(name) {
+  const face = h("span", { class: "answer" }), mark = h("i", { class: "mark", "aria-hidden": "true" }), who = h("b", {}, name), more = h("small", {});
+  const el = h("div", { class: "crowd-tag" }, h("div", { class: "leaf" }, h("div", { class: "front" }, who, mark), h("div", { class: "back" }, h("b", {}, name), face, more)));
+  return {
+    el,
+    // state: idle（ふだん）・wait（まだ）・done（答えた）・flip（めくった）・right・wrong
+    set({ name: now, state, option = null, note = "" }) {
+      for (const x of el.querySelectorAll("b")) if (x.textContent !== now) x.textContent = now;
+      el.dataset.state = state; el.style.cssText = tint(option); face.textContent = option?.label ?? "―"; more.textContent = note;
+      el.setAttribute("aria-label", `${now}${["flip", "right", "wrong"].includes(state) ? `: ${option?.label ?? "答えなし"}` : state === "done" ? ": 答えました" : ""}`);
+    },
+    // 声援。跳ねて、言葉が飛ぶ
+    hop(word, option) {
+      el.classList.remove("hop"); void el.offsetWidth; el.classList.add("hop");
+      const fly = h("span", { class: "fly", style: `${tint(option)}; --x: ${Math.round(Math.random() * 60 - 30)}px` }, word); el.append(fly); setTimeout(() => fly.remove(), 1200);
+      while (el.querySelectorAll(".fly").length > 2) el.querySelector(".fly").remove();
+    },
+  };
+}
+const flipped = (poll) => poll.state === "flipped" || poll.state === "shown";
+const stateOf = (poll, pick) => (poll.state === "shown" && poll.answer !== null && pick ? (pick === poll.answer ? "right" : "wrong") : flipped(poll) ? "flip" : pick ? "done" : "wait");
+const noteOf = (state, person) => (state !== "right" ? "" : person.streak > 1 ? `${person.streak}連続 正解！` : "正解！");
+
+// 残り時間の帯。長さは CSS のアニメーションで縮める
+function clock() {
+  const bar = h("i"), el = h("div", { class: "crowd-clock", hidden: true }, bar); let shown = null, timer = 0;
+  return { el, set(poll, onend = () => {}) {
+    const key = poll?.state === "open" && poll.ms ? poll.id : null; if (key === shown) return;
+    shown = key; clearTimeout(timer); el.hidden = !key; if (!key) return;
+    bar.style.animation = "none"; void bar.offsetWidth; bar.style.animation = `crowd-clock ${poll.ms}ms linear ${poll.left - poll.ms}ms both`; timer = setTimeout(onend, poll.left);
+  } };
+}
+
+/* ---------- 参加する人のスマホ ---------- */
+// key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
+// title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
+export function crowdPhone({ root, game, room, key = null, title = true }) {
+  style();
+  const save = `arena-crowd-${game}-${room}`, saved = recall(save), mine = { key: key ?? saved?.key ?? newKey(), name: saved?.name ?? recall("arena-crowd-name") ?? "" };
+  let v = null, net = null, sig = "", late = "", wanted = null, editing = !key && !saved?.name, option = null, told = 0;
+  const heading = h("p", { class: "game" }), score = h("p", { class: "score" }), status = h("p", { class: "status", role: "status" }), news = h("p", { class: "news", role: "alert", hidden: true }), body = h("section"), time = clock(), badge = tag(mine.name);
+  const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
+  root.classList.add("crowd-phone"); root.replaceChildren(h("header", {}, title && heading, score), news, h("div", { class: "mine" }, badge.el, rename), status, time.el, body);
+
+  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; if (hitsFor !== null && v.cheer?.id !== hitsFor) forget(); status.textContent = ""; draw(); }, tell } }); };
+  function tell({ text, buzz: shake }) { news.textContent = text; news.hidden = false; news.classList.remove("in"); void news.offsetWidth; news.classList.add("in"); if (shake) buzz([60, 40, 140]); clearTimeout(told); told = setTimeout(() => { news.hidden = true; }, 4000); }
+
+  function join(e) {
+    e.preventDefault(); const name = new FormData(e.target).get("name").trim();
+    Object.assign(mine, { name }); keep(save, mine); if (name) keep("arena-crowd-name", name);
+    editing = false; if (net) net.send({ type: "name", name }); else start(); draw(true);
+  }
+  const form = () => h("form", { class: "entry", onsubmit: join }, h("h1", {}, v ? "名前を変える" : "観客席へようこそ"), h("p", {}, "この名札が、会場の画面に並びます。"),
+    h("label", {}, "会場に出す名前", h("input", { name: "name", maxlength: 10, autocomplete: "off", enterkeyhint: "go", placeholder: "10文字まで", value: mine.name })), h("button", { class: "go" }, v ? "この名前にする" : "参加する"), !v && h("p", { class: "hint" }, "空のままでも参加できます（「ゲスト」になります）"));
+
+  /* 答える */
+  function choose(poll, x) { if (late === poll.id) return; wanted = { id: poll.id, pick: x.id }; buzz(30); if (!net.send({ type: "pick", poll: poll.id, option: x.id })) wanted = null; draw(true); }
+  const pickOf = (poll) => (poll.state === "open" && wanted?.id === poll.id ? wanted.pick : poll.pick);
+  function asking(poll) {
+    const pick = pickOf(poll), chosen = optionOf(poll.options, pick), open = poll.state === "open" && late !== poll.id;
+    if (!poll.can) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
+    if (open) return h("div", { class: "ask" }, h("h1", {}, poll.title), poll.note && h("p", {}, poll.note),
+      h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
+      h("p", { class: "hint" }, pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
+    const won = poll.state === "shown" && poll.answer !== null, right = won && pick === poll.answer;
+    return h("div", { class: `ask ${won && pick ? (right ? "right" : "wrong") : ""}` },
+      h("h1", {}, won ? (!pick ? `答えは「${optionOf(poll.options, poll.answer)?.label}」` : right ? "当たり！" : "はずれ…") : chosen ? `「${chosen.label}」で締め切り` : "締め切りました"),
+      h("p", {}, won ? (right && v.me.streak > 1 ? `${v.me.streak}連続で当てています` : right ? (poll.points ? "1点入りました" : "お見事！") : pick ? `答えは「${optionOf(poll.options, poll.answer)?.label}」でした` : "次は選んでみてください") : "会場の画面を見てください"),
+      poll.counts && h("ul", { class: "counts" }, poll.options.map((x) => h("li", { style: `${tint(x)}; --w: ${poll.total ? (poll.counts[x.id] / poll.total) * 100 : 0}%` }, h("span", {}, x.label), h("b", {}, `${poll.counts[x.id]}人`)))));
+  }
+
+  /* 応援する。1回目はすぐ、続きはまとめて送る（bundleMs） */
+  let hits = {}, hitsFor = null, waiting = 0; // hitsFor は、ためている声援の宛先（cheer の id）
+  function forget() { hits = {}; hitsFor = null; clearTimeout(waiting); waiting = 0; } // 応援先が替わった・なくなった。次の1回目は、またすぐ送る
+  function flush() { waiting = 0; const list = Object.entries(hits); hits = {}; if (!list.length || !v?.cheer) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, option: to, hits: n }); waiting = setTimeout(flush, bundleMs(v.here)); }
+  function shout(pad, to, word) { hitsFor = pad.id; (hits[to.id] ??= {})[word] = (hits[to.id][word] ?? 0) + 1; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
+  function cheering(pad) {
+    const to = optionOf(pad.options, pad.of ? v.me.fan : option) ?? (pad.of || pad.options.length > 1 ? null : pad.options[0]);
+    if (!to && pad.of) return h("div", { class: "ask" }, h("h1", {}, pad.title), h("p", {}, "今回は選んでいません。次の試合で選べます。"));
+    return h("div", { class: "ask cheer" }, h("h1", {}, pad.title), !pad.of && pad.options.length > 1 && h("div", { class: "targets", role: "group", "aria-label": "応援する相手" }, pad.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === to?.id), onclick: () => { option = x.id; draw(true); } }, x.label))),
+      to ? [pad.of && h("p", { class: "target", style: tint(to) }, h("b", {}, to.label), to.note && h("small", {}, to.note)), h("div", { class: `words n${pad.words.length}`, style: tint(to) }, pad.words.map((w, i) => h("button", { type: "button", onclick: () => shout(pad, to, i) }, w)))] : h("p", { class: "hint" }, "応援する相手を選んでください"));
+  }
+
+  function draw(force = false) {
+    const ask = v?.poll ?? v?.stay, done = ask && pickOf(ask);
+    if (v) { heading.textContent = v.title; mine.name = v.me.fixed || mine.name ? mine.name : ""; score.textContent = v.me.score ? `${v.me.score}点` : ""; }
+    const shown = v?.poll ?? (v?.stay && !(v.cheer && v.stay.state !== "open" && v.stay.state !== "shown") ? v.stay : null), state = shown ? (stateOf(shown, done) === "wait" && !shown.can ? "idle" : stateOf(shown, done)) : "idle";
+    badge.set({ name: v?.me.name ?? (mine.name || "ゲスト"), state, option: optionOf(shown?.options, done), note: v ? noteOf(state, v.me) : "" });
+    rename.hidden = editing || !v || v.me.fixed || !!v.poll; badge.el.parentElement.hidden = editing && !v && !mine.name;
+    time.set(editing ? null : shown, () => { late = shown.id; draw(true); });
+    // 受付中は、だれかが答えるたびに届く。押している途中のボタンが入れ替わらないよう、中身が変わった時だけ作り直す
+    const strip = (x) => x && { ...x, left: 0, total: x.counts ? x.total : 0 }, now = JSON.stringify([editing, !!v, strip(v?.poll), strip(v?.stay), v?.cheer, v?.me.fan, v?.me.streak]);
+    if (!force && now === sig) return; sig = now;
+    if (wanted && shown?.pick === wanted.pick) wanted = null;
+    if (editing) { if (!body.querySelector("form")) body.replaceChildren(form()); return; }
+    const focus = document.activeElement?.closest?.("button")?.textContent, inside = body.contains(document.activeElement);
+    body.replaceChildren(...(!v ? [h("p", { class: "hint" }, "接続しています…")] : [shown && asking(shown), !v.poll && v.cheer && !(shown?.state === "open") && cheering(v.cheer)].filter(Boolean)));
+    if (v && !body.children.length) body.append(h("div", { class: "ask rest" }, h("h1", {}, "会場の画面を見てください"), h("p", {}, "出番が来ると、ここにボタンが出ます。画面はこのまま開いておいてください。")));
+    if (inside) [...body.querySelectorAll("button")].find((b) => b.textContent === focus)?.focus();
+  }
+  if (!editing) start(); draw(true);
+  return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); } };
+}
+
+/* ---------- 会場の画面 ---------- */
+// 返す物を、ゲームの画面の好きな所へ置く
+//   join  … 参加用のQRコードと、いまの人数。試合の前に大きく出す
+//   el    … 聞いている物と、名札の列。ask の間だけ出る（stay の物は、受付中だけ）
+//   seats … 客席。参加している人の名札が並び、声援で跳ねる
+// onview(view) は観客席の状態が変わるたび、oncheer({ option, word, n, id }) は声援が届くたびに呼ばれる
+// key は、サーバーの setup が返した screen（会場の画面の鍵）
+export function crowdBoard({ game, room, key, onview = () => {}, oncheer = () => {} }) {
+  style();
+  const count = h("p", { class: "count", role: "status" }), join = h("div", { class: "crowd-join" }); join.innerHTML = qrSvg(crowdUrl(game, room)); // 中身は、自分で組み立てた数字だけの SVG
+  join.append(h("div", {}, h("strong", {}, "スマホで参加"), h("p", {}, "カメラで読み取ると、あなたの名札が並びます"), count));
+  const head = h("h2"), note = h("p", { class: "note" }), time = clock(), tags = h("div", { class: "tags" }), band = h("div", { class: "band", hidden: true }), el = h("section", { class: "crowd-board", hidden: true, "aria-live": "polite" }, h("header", {}, head, note), time.el, tags, band), seats = h("div", { class: "crowd-seats", hidden: true });
+  const sets = { tags: new Map(), seats: new Map() }; let v = null, round = 0; // round: 応援先が替わるたびに増える
+
+  // 名札は作り直さない（めくれる動きを見せるため）。いなくなった人だけを外す
+  function lay(box, map, people, look) {
+    for (const [id, x] of map) if (!people.some((p) => p.id === id)) { x.el.remove(); map.delete(id); }
+    people.forEach((p, i) => { let x = map.get(p.id); if (!x) { x = tag(p.name); map.set(p.id, x); box.append(x.el); } x.el.style.order = i; x.set({ name: p.name, ...look(p) }); x.el.style.setProperty("--i", i); });
+    box.dataset.size = people.length <= 4 ? "l" : people.length <= 8 ? "m" : people.length <= 20 ? "s" : "xs";
+  }
+  function draw() {
+    const poll = v.poll ?? (v.stay?.state === "open" || v.stay?.state === "flipped" ? v.stay : null);
+    count.textContent = v.here ? `いま ${v.here}人 が参加中` : "1人からでも遊べます"; time.set(poll); el.hidden = !poll; seats.hidden = !!poll || !v.people.length; // 名札の列が出ている間は、客席を隠す
+    lay(seats, sets.seats, v.people, () => ({ state: "idle" }));
+    if (!poll) { lay(tags, sets.tags, [], null); return; }
+    const people = v.people.filter((p) => !poll.cannot.includes(p.id)), open = flipped(poll) && poll.counts;
+    head.textContent = poll.title; note.textContent = poll.state === "open" ? `${poll.total} / ${people.length}人` : poll.note; el.dataset.state = poll.state;
+    lay(tags, sets.tags, people, (p) => { const pick = poll.picks?.[p.id] ?? null, state = poll.done.includes(p.id) ? stateOf(poll, pick ?? "?") : flipped(poll) ? "flip" : "wait"; return { state, option: optionOf(poll.options, pick), note: noteOf(state, p) }; });
+    band.hidden = !(open && people.length > CROWDED); if (!band.hidden) band.replaceChildren(...poll.options.filter((x) => poll.counts[x.id]).map((x) => h("div", { style: `${tint(x)}; flex-grow: ${poll.counts[x.id]}`, class: poll.state === "shown" && poll.answer === x.id ? "right" : "" }, h("span", {}, x.label), h("b", {}, `${Math.round((poll.counts[x.id] / poll.total) * 100)}%`))));
+  }
+  const net = link({ game, room, hello: () => ({ role: "screen", key }), on: {
+    state: (m) => { if (m.view.cheer?.id !== v?.cheer?.id) round++; v = m.view; draw(); onview(v); },
+    // まとめて届いた声援を、次が届くまでの間に散らして見せる。1つの言葉につき、1秒に3つまで。応援先が替わったら、残りは出さない
+    cheer: (m) => { if (m.id !== v?.cheer?.id) return; const span = bundleMs(v.here), mine = round; for (const x of m.from) { const to = optionOf(v?.cheer?.options, x.option), word = v?.cheer?.words[x.word] ?? "", n = Math.min(x.n, (span / 1000) * 3); for (let i = 0; i < n; i++) setTimeout(() => { if (mine === round) sets.seats.get(x.id)?.hop(word, to); }, (i * span * 0.9) / n); oncheer({ ...x, word }); } },
+  } });
+  return { el, seats, join, view: () => v, close() { round++; net.close(); } };
+}

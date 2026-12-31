@@ -32,16 +32,15 @@ export function enterPlayer(root, room, token) {
 
   const screens = {
     lobby(main, v) {
-      const people = h("ul", { class: "people" }), go = h("div", { class: "dock" });
-      const editor = createEditor({ api, me: v.me, locked: false, room, solo: v.me.owner }), cup = v.mode === "cup", total = h("summary", {});
-      main.append(h("h2", {}, "作戦を教える"), cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
-      if (v.me.owner) { main.append(share(v), go); go.append(button("保存して対戦を始める", "go big", async () => { if (await editor.ready()) await api.run("start"); })); }
+      const people = h("ul", { class: "people" });
+      const editor = createEditor({ api, me: v.me, locked: false, room, start: v.me.owner ? () => api.run("start") : null }), cup = v.mode === "cup", total = h("summary", {});
+      main.append(h("h2", {}, "作戦を教える"), cup ? h("p", { class: "note" }, "型と能力を決め、作戦を書いて保存します。全員がそろうと、司会者が受付を締め切り、組み分けへ進みます。") : people, ...(v.me.owner ? [share(v)] : []), editor, ...(cup ? [h("details", {}, total, people)] : [])); if (fix) { editor.point(fix); fix = null; }
       return (n) => {
         people.replaceChildren(...n.entrants.map((e) => h("li", { class: e.id === n.me.id ? "mine" : "" }, robot(e.type), h("span", {}, e.name), h("small", {}, e.saved ? "保存済み" : "作戦を準備中"))));
-        total.textContent = `いまの参加者 ${n.count}人`; if (!n.me.owner) go.remove();
+        total.textContent = `いまの参加者 ${n.count}人`;
       };
     },
-    draw(main, v) { const g = v.cup.groups.findIndex((x) => x.includes(v.me.id)); main.append(h("h2", {}, `あなたは予選${"ABCDE"[g]}組`), lineup(v, v.cup.groups[g]), v.me.loadout ? "" : h("p", { class: "missed" }, "作戦が保存される前に受付が終わったので、標準機（能力はすべて20）で出場します。作戦の文は、修正の時間に書けます。"), wait("能力と型は、ここで決まりました。作戦の文だけは、決められた時間に直せます。"), h("details", {}, h("summary", {}, "全部の組を見る"), groupsView(v))); },
+    draw(main, v) { const g = v.cup.groups.findIndex((x) => x.includes(v.me.id)); const only = v.cup.groups.length === 1; main.append(h("h2", {}, only ? "4機で決勝を戦います" : `あなたは予選${"ABCDE"[g]}組`), lineup(v, v.cup.groups[g]), v.me.loadout ? "" : h("p", { class: "missed" }, "作戦が保存される前に受付が終わったので、標準機（能力はすべて20）で出場します。作戦の文は、修正の時間に書けます。"), wait("能力と型は、ここで決まりました。作戦の文だけは、決められた時間に直せます。"), only ? "" : h("details", {}, h("summary", {}, "全部の組を見る"), groupsView(v))); },
     ready(main, v) { const guess = h("div", {}), drawGuess = (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? ""); const mine = v.match.players.includes(v.me.id); main.append(h("h2", {}, v.match.label), h("p", { class: `callout${mine ? " me" : ""}` }, mine ? "あなたの出番です！" : "この戦いは観戦です"), mine ? lineup(v) : guess, wait("司会者の合図で始まります。")); return drawGuess; },
     battle(main, v) {
       let gone = false; const me = v.match.players.indexOf(v.me.id), box = h("div", {}, wait("戦いの記録を読み込んでいます…")); main.classList.add("wide"); main.append(box);

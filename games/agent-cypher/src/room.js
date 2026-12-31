@@ -6,7 +6,7 @@ import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/pres
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
 import { showMs } from "../public/timeline.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
-import { CUP_SIZE, EDIT_MS, advance, favorites, guessMatch, seers, newCup, scored, shuffle } from "./cup.js";
+import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, shuffle } from "./cup.js";
 import { awardCues, battleCues, introCue, resultCue, spoken, tableCue, voteCue } from "./commentary.js";
 import { audioOf, createPreparer, prepareFixed, remember, voiceReady } from "./say.js";
 import { HttpError, bearer, failure, json, newToken, readBody, sameToken } from "./http.js";
@@ -215,7 +215,7 @@ export class AgentCypherRoom extends DurableObject {
     const r = this.room;
     if (r.phase === "lobby" && r.mode === "cup") {
       if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
-      this.fillBots(CUP_SIZE);
+      this.fillBots(cupSize(r.players.length));
       r.cup = newCup(r.players.filter((p) => !p.bot).map((p) => p.id), r.players.filter((p) => p.bot).map((p) => p.id), secure);
       this.go("draw"); this.ahead([this.intro(r.cup.matches[0])]); return void (await this.commit());
     }
@@ -233,8 +233,8 @@ export class AgentCypherRoom extends DurableObject {
     const crew = m.players.map((id) => byId.get(id).loadout ?? STANDARD_LOADOUT);
     m.no = ++r.battles; if (!r.cup) m.id = `b${m.no}`;
     m.seed = Math.floor(secure() * 2 ** 32); m.dq = [];
-    const { used, bots, ranking, ...show } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed);
-    Object.assign(m, { ranking, stats: bots, used, rules: crew.map((l) => l.rules) });
+    const { used, shade, bots, ranking, ...show } = simulate(crew.map((l, i) => ({ stats: l.stats, rules: l.rules, slot: m.slots[i] })), m.seed);
+    Object.assign(m, { ranking, stats: bots, used, shade, rules: crew.map((l) => l.rules) });
     m.players.forEach((id, i) => { const p = byId.get(id); if (!p.bot) p.last = { rules: m.rules[i], ticks: used[i] }; }); // 次に直す時の参考に、本人にだけ見せる
     const rec = { ...show, bots, ranking, players: m.players };
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));

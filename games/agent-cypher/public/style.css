@@ -149,7 +149,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 @media (max-width: 899px) { .result li { grid-template-columns: 2.4rem 58px 1fr; } .result dl { grid-column: 3; justify-content: flex-start; } .result dl div { display: flex; gap: .3rem; align-items: baseline; } .result dd { font-size: 1.3rem; } }
 
 /* みんなで見る画面 */
-.stagepage { font-size: clamp(15px, 1.15vw, 28px); overflow-x: hidden; } .stagepage #app { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; } .stagepage small { font-size: .85em; }
+.stagepage { font-size: clamp(11px, min(1.15vw, 2.05vh), 28px); overflow-x: hidden; } .stagepage #app { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; } .stagepage small { font-size: .85em; }
 .hall { padding: clamp(1rem, 2.2vw, 3rem) clamp(1rem, 3.4vw, 5rem); display: grid; gap: 1.2em; align-content: center; min-width: 0; } .hall > * { min-width: 0; } .hall.battle { padding: 0; align-content: stretch; } .hall h2 { font-size: 2.3em; } .hall .huge { font: 400 4.6em/1.1 var(--shout); color: var(--go); text-align: center; } .hall .note { font-size: 1.1em; } .hall h3 { font-size: 1.4em; }
 .desk { display: flex; align-items: center; gap: 1rem; padding: .5rem 1.2rem; background: var(--deep); border-top: 3px solid var(--line); min-height: 60px; } .desk .row { margin-left: auto; justify-content: flex-end; } .desk .btn { font-size: 16px; } .desk .sound { font-size: 14px; } .pos { color: var(--dim); font-weight: 700; font-size: 16px; }
 .gate { display: grid; gap: 2em; align-items: center; } .entrance { background: var(--bone); color: var(--deep); padding: 1.2em; text-align: center; justify-self: center; font-weight: 900; display: grid; gap: .4em; justify-items: center; } .qr { width: min(22em, 70vw); image-rendering: pixelated; } .seats { font: 800 2em/1 var(--num); } .seats b { font-size: 1.8em; }
@@ -171,7 +171,7 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 .hall.vote h2, .hall.vote .note { text-align: center; } .hall.vote .hugetimer { font-size: 1.3em; } .everyone { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); gap: .5em; } .everyone div { background: var(--panel); text-align: center; padding-bottom: .5em; } .everyone .robot { width: 6em; margin: auto; } .everyone b { font-size: .95em; word-break: keep-all; }
 .hall.champion { padding: 0; align-content: stretch; justify-items: stretch; background: radial-gradient(circle at 50% 42%, transparent 8%, var(--ink) 72%), repeating-conic-gradient(from 0deg at 50% 42%, #7a5f0a 0 6deg, var(--ink) 6deg 15deg); } .hall .champion { align-content: center; } .hall .champion .robot { width: min(31em, 52dvh); } .hall .champion p { font-size: 3.6em; } .hall .champion .fav { font-size: 1.5em; } .hall .champion q { font-size: 1.2em; }
 .stage .cut { inset-inline: 7.6em; } .arena:has(.finish.on) .feed { visibility: hidden; }
-@media (max-width: 899px) { .stage .cut { inset-inline: 0; } }
+@media (max-width: 899px) { .stage .cut { inset-inline: 0; } .stagepage { font-size: 15px; } }
 .desk { position: sticky; bottom: 0; z-index: 30; }
 .stagepage .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.4em, 1fr)); gap: .35em; font-size: .92em; } .stagepage .people li { grid-template-columns: 2.6em minmax(0, 1fr) auto; padding: .1em .3em; } .stagepage .people li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .stagepage .people .mini { border: 0; padding: 0 .5em; font-size: 1.3em; min-height: 40px; min-width: 40px; }
 .hall.lobby { gap: .8em; } .hall.lobby .qr { width: min(18.5em, 70vw); } .editbar ~ .editor .reading { scroll-margin-top: 125px; }
@@ -214,5 +214,8 @@ details ul:not(.people) { display: grid; gap: .4rem; padding-left: 1.2em; list-s
 
 /* 会場の後ろからも読めるように、観戦画面では名前・HP・いまの行動だけを大きく出す */
 @media (min-width: 900px) { .stage .sub { display: none; } .stage .unit:not(.out) .rowno { display: none; } .stage .now { font-size: 1.7em; } .stage .unit strong { font-size: 1.6em; } .stage .hpnum { font-size: 2.7em; white-space: nowrap; } .stage .hp { grid-template-columns: 1fr auto; } .hall .champion .robot { width: min(24em, 38dvh); } .hall .champion p { line-height: 1.3; } }
+/* パソコンの入口でも、「すぐ遊ぶ」までを最初の画面に入れる */
+@media (min-width: 900px) { .hero { min-height: min(38dvh, 420px); } .start .types { grid-template-columns: repeat(6, 1fr); } .start .types b { font-size: .85rem; white-space: nowrap; } .start .stack { grid-template-columns: 1fr 1fr; } }
+.lineup .entry small, .hall .lineup .entry small, .stage .intro .entry small, .chip small, .hall .chip small { color: inherit; }
 /* スマホの入口では、名前と「すぐ遊ぶ」までを早く見せる */
 @media (max-width: 599px) { .hero { min-height: 210px; padding-top: 3.2rem; padding-bottom: 1rem; } .hero .lead { font-size: 1rem; } .home { padding-top: .8rem; gap: 2rem; } .start { gap: .6rem !important; } .start h2 { font-size: 1.2rem; } .start .types { grid-template-columns: repeat(6, 1fr); gap: .25rem; } .start .types button { font-size: .6rem; padding-bottom: .2rem; white-space: nowrap; } }

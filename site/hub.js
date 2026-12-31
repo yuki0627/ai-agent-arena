@@ -1,5 +1,7 @@
 // オープニングの飾り。青と赤の力が中央でぶつかり、火花と火の粉が舞う。
 // 飾りなので、動きを減らす設定の人には動かさず、画面の外にある間は止める。このファイルがなくても一覧は使える。
+import { readPass } from "./pass.js";
+readPass(); addEventListener("hashchange", readPass); // 会場用のURL（/#pass=…）で開いた時だけ働く
 const hero = document.querySelector(".hero"), canvas = document.getElementById("clash"), pen = canvas.getContext("2d");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const [BLUE, RED, GOLD] = ["0,212,255", "255,51,102", "255,207,74"];
