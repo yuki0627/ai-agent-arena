@@ -314,13 +314,31 @@ test("待っていた相手が画面を閉じたら、残りの準備だけで�
   await orange.leave(); assert.equal(room.obj.room.phase, "playing");
 });
 
-test("部屋を作る回数: 共通の受付に、使う量の見積もりを渡す。いっぱいなら429で、部屋を作らない。受付が動かない時は作る", async () => {
-  const costs = []; let full = null; const server = makeServer({ ROOM_DESK: { getByName: () => ({ take: async ({ cost }) => { if (full === "down") throw new Error("down"); costs.push(cost); return full; } }) } });
-  const make = async (body) => (await server.call("POST", "/api/rooms", { body }));
-  assert.equal((await make({ blue: human, orange: program })).status, 201); assert.equal((await make({ blue: { kind: "ai" }, orange: program })).status, 201); assert.ok(costs[0] > costs[1], "人が操作する部屋は、多めに数える");
-  assert.equal((await make({ blue: { kind: "cat" } })).status, 400); assert.equal(costs.length, 2, "形の違う依頼は数えない");
-  full = "source"; const no = await make({}); assert.equal(no.status, 429); assert.equal(no.body.error.code, "source_limit"); assert.match(no.body.error.message, /会場用のURL/);
-  full = "down"; assert.equal((await make({})).status, 201);
+test("作った後に重い設定へ変えると、増えた分だけを数える。行き来しても1回だけ。いっぱいなら断り、設定は変わらない", async () => {
+  const asked = [], gate = []; let full = null, slow = false;
+  const server = makeServer({ ROOM_DESK: { getByName: () => ({ take: async (x) => { asked.push(x); if (slow) await new Promise((go) => gate.push(go)); return full; } }) } }), ai = { kind: "ai" };
+  const light = { blue: ai, orange: program, tricks: { fan: false, drop: false } }, room = await makeRoom(server, light), costs = () => asked.splice(0).map((x) => x.cost);
+  assert.deepEqual(costs(), [150]);
+  const set = (role, body) => room.post(role, "config", body);
+  assert.equal((await set("spectator", { tricks: { drop: true } })).status, 200); assert.deepEqual(costs(), [240], "観客席を開くようにした");
+  for (const on of [false, true]) await set("spectator", { tricks: { drop: on } }); await set("blue", { name: "さくら" }); assert.deepEqual(costs(), [], "同じ重さまでは、もう数えてある");
+  full = "source"; const no = await set("blue", { kind: "human" }); assert.equal(no.status, 429); assert.equal(no.body.error.code, "source_limit"); assert.equal(room.obj.room.config.blue.kind, "ai"); assert.deepEqual(costs(), [150]);
+  assert.equal((await set("blue", { name: "はる" })).status, 200, "いまの重さのままなら、変えられる");
+  full = null; assert.equal((await set("blue", { kind: "human" })).status, 200); assert.deepEqual(costs(), [150]);
+  room.restart(); await set("spectator", { blue: { kind: "ai" } }); await set("spectator", { blue: { kind: "human" } }); assert.deepEqual(costs(), [], "サーバーが入れ替わっても覚えている");
+
+  // 青と橙が同時に「人」に替える。別々に数えた後、2人とも人になった分も数えてから変わる
+  const both = await makeRoom(server, light); costs(); slow = true; const work = Promise.all(["blue", "orange"].map((s) => both.post(s, "config", { kind: "human" })));
+  for (let i = 0; i < 40; i++) { await new Promise(setImmediate); gate.splice(0).forEach((go) => go()); } slow = false;
+  assert.deepEqual((await work).map((x) => x.status), [200, 200]); assert.ok(150 + costs().reduce((a, b) => a + b, 0) >= 480); assert.equal(both.obj.room.paid.cost, 480);
+});
+
+test("勝ち抜きの部屋は、作った後に仕掛けをオンにしても、観客席も落とす物も開かず、数える分も増えない。ふつうの部屋に変えると、増えた分を数える", async () => {
+  const asked = [], calls = [], crowd = { getByName: () => new Proxy({}, { get: (_, m) => async () => { calls.push(m); return m === "setup" ? { screen: "s".repeat(22) } : { here: 1, total: 1 }; } }) };
+  const room = await makeRoom(makeServer({ CROWD_ROOM: crowd, ROOM_DESK: { getByName: () => ({ take: async (x) => { asked.push(x.cost); return null; } }) } }), { blue: human, orange: { kind: "program", rival: 0 } }), settle = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
+  const wide = await room.join("spectator"); assert.equal((await room.post("spectator", "config", { tricks: { fan: true, drop: true, rescue: true } })).status, 200); await settle();
+  const { tricks, seat } = wide.last("state").view; assert.deepEqual([tricks.fan, tricks.drop, tricks.rescue, seat], [false, false, false, null]); assert.deepEqual(calls, []); assert.deepEqual(asked, [300]);
+  await room.post("spectator", "config", { orange: { kind: "ai" } }); await settle(); assert.deepEqual(asked, [300, 240]); assert.ok(calls.includes("ask"), "勝ち抜きでなくなれば、観客席を開く");
 });
 
 test("実況の音声: 番号から組み立てた文だけを、鍵のある人に作る。先に作っておくのは1回ずつ", async (t) => {

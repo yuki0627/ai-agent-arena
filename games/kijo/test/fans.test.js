@@ -65,8 +65,8 @@ test("観客席に渡す物と、観戦の画面に届く物に、対戦する�
 
 test("勝ち抜きの部屋では、観客席を開かず、ルールが変わる仕掛けも入らない", async (t) => {
   clock(t);
-  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), { blue: { kind: "human" }, orange: { kind: "program", rival: 0 }, tricks: { drop: true, rescue: true } }), man = await room.join("blue"); await settle();
-  await room.post("blue", "ready"); await settle(); assert.equal(room.obj.room.phase, "playing");  await run(room, () => room.obj.room.phase === "over"); mock.timers.tick(30000); await settle();
+  const crowd = seats({ picks: ["blue-1"] }), room = await makeRoom(makeServer(crowd.env), { blue: { kind: "human" }, orange: { kind: "program", rival: 0 }, tricks: { drop: true, rescue: true } }), man = await room.join("blue"); await room.join("spectator"); await settle(); // 観戦の画面が開いていても、開かない
+  await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start"); await settle(); assert.equal(room.obj.room.phase, "playing"); await run(room, () => room.obj.room.phase === "over"); mock.timers.tick(30000); await settle();
   assert.equal(crowd.asked.length, 0); const { tricks } = man.last("state").view; assert.equal(tricks.drop || tricks.rescue, false); assert.equal(room.obj.room.last.rescue, undefined);
 });
 

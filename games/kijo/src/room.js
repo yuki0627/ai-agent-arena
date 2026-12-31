@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
-import { patchBoth, patchSide } from "./config.js";
+import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
 import { Fans, PICK_SECONDS, SEEN } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
@@ -13,8 +13,7 @@ import { DROP, RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { countAfter } from "../public/shared/answer.js";
 import { deskFor } from "../public/shared/desks.js";
 import { RIVALS, isRival } from "../public/shared/rivals.js";
-import { TRICKS } from "../public/tricks.js";
-import { mergeTricks } from "../../../site/tricks.js";
+import { takeRoom } from "../../../worker/rooms/index.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
@@ -58,8 +57,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked }));
+    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -67,7 +66,7 @@ export class KijoRoom extends DurableObject {
     if (this.room) throw new Error("room already exists");
     const sql = this.ctx.storage.sql;
     sql.exec("CREATE TABLE room (id INTEGER PRIMARY KEY CHECK (id = 1), room_id TEXT NOT NULL, tokens TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, ai_calls INTEGER NOT NULL DEFAULT 0)");
-    const state = { config, plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
+    const state = { config, paid: priceOf(config), plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
     sql.exec("INSERT INTO room (id, room_id, tokens, created_at, state) VALUES (1, ?, ?, ?, ?)", roomId, JSON.stringify(tokens), Date.now(), JSON.stringify(state));
     this.load();
     this.ctx.waitUntil(this.readyVoice());
@@ -103,7 +102,7 @@ export class KijoRoom extends DurableObject {
       const [, area, , , action, item] = new URL(request.url).pathname.split("/");
       if (area === "ws") return this.connect(role);
       if (action === "voice") return await this.voice(item);
-      if (action !== "state") await this.act(action, role, await readBody(request));
+      if (action !== "state") await this.act(action, role, await readBody(request), request);
       return json(this.viewOf(role));
     } catch (e) {
       if (e instanceof HttpError) return failure(e.status, e.code, e.message);
@@ -115,10 +114,12 @@ export class KijoRoom extends DurableObject {
   // 鍵が、そのまま役割（観戦・青・橙）になる
   roleOf(token) { return ROLES.filter((role) => sameToken(token, this.room.tokens[role]))[0]; }
 
-  async act(action, role, body) {
-    // 作戦を変換している間は、その側の設定を動かさない。もう片方の人は待たなくてよい
-    if (this.starting || this.preparing.has(role) || (role === "spectator" && this.preparing.size)) throw new HttpError(409, "preparing", "作戦を準備しています。少し待ってください");
-    if (action === "config") return this.configure(role, body);
+  // 作戦を変換している間は、その側の設定を動かさない。もう片方の人は待たなくてよい
+  needCalm(role) { if (this.starting || this.preparing.has(role) || (role === "spectator" && this.preparing.size)) throw new HttpError(409, "preparing", "作戦を準備しています。少し待ってください"); }
+
+  async act(action, role, body, request) {
+    this.needCalm(role);
+    if (action === "config") return this.configure(role, body, request);
     if (action === "ready") return this.setReady(role, body);
     if (action === "start") return this.hostStart(role);
     if (action === "rematch") return this.rematch(body);
@@ -128,25 +129,44 @@ export class KijoRoom extends DurableObject {
 
   needLobby() { if (this.room.phase !== "lobby") throw new HttpError(409, "already_started", "試合が始まっているので、設定は変えられません"); }
 
-  configure(role, body) {
-    const r = this.room;
+  // 部屋を作った時に数えた分（paid）より重い設定か。重ければ、増えた分を返す
+  extraOf(config) {
+    const r = this.room, need = priceOf(config), paid = (r.paid ??= priceOf(r.config)), cost = need.cost - paid.cost, match = need.match - paid.match;
+    return cost > 0 || match > 0 ? { need, more: { cost: Math.max(1, cost), match: Math.max(1, match) } } : null;
+  }
+  // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ
+  async charge(request, { need, more }) {
+    const full = await takeRoom(this.env, request, more), r = this.room;
+    if (full) throw new HttpError(429, full.code, "今日使える分がいっぱいなので、この設定には変えられません。いまの設定のままなら遊べます");
+    r.paid = { cost: Math.max(need.cost, r.paid.cost), match: Math.max(need.match, r.paid.match) }; this.save();
+  }
+
+  async configure(role, body, request) {
+    this.checkPatch(role, body);
+    const r = this.room, make = () => (role === "spectator" ? patchBoth(r.config, body) : { ...r.config, [role]: patchSide(r.config[role], body, role) });
+    // 受付を待つ間に、もう片方の人が設定を変えたり、試合が始まったりすることがある。待つたびに作り直して確かめ、足りていたら、間を空けずに変える
+    let next = make(); for (let extra; (extra = this.extraOf(next)); next = make()) { await this.charge(request, extra); this.needCalm(role); this.needLobby(); }
+    const before = r.config, had = hasSeats(before);
+    r.config = next;
+    if (role === "spectator") { for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false; } else {
+      if (r.config[role].strategy !== before[role].strategy) r.wrote = { ...r.wrote, [role]: true }; // 本人が書いた文は、本人が「見せる」を押すまで出さない
+      r.ready[role] = false;
+    }
+    this.commit();
+    if (body.tricks !== undefined || had !== hasSeats(r.config)) this.ctx.waitUntil(this.openSeats());
+  }
+
+  // だれが、何を変えてよいか
+  checkPatch(role, body) {
     this.needLobby();
     if ([body, ...SIDES.map((s) => body[s])].some((x) => x?.rival !== undefined)) throw new HttpError(403, "forbidden", "勝ち抜きの相手は、部屋を作る時にだけ決められます");
     if (role === "spectator") {
       // 作戦文は書いた本人のもの。部屋を作った後は、観戦の画面からは名前と種別だけを変えられる
       if (SIDES.some((s) => body[s]?.strategy !== undefined)) throw new HttpError(403, "forbidden", "作戦を書けるのは、その側の人だけです");
-      r.config = patchBoth(r.config, body);
-      for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false;
     } else {
       if (SIDES.some((s) => body[s] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
       if (body.tricks !== undefined || body.desk !== undefined) throw new HttpError(403, "forbidden", "戦場と仕掛けを変えられるのは、観戦の画面だけです");
-      const before = r.config[role].strategy;
-      r.config = { ...r.config, [role]: patchSide(r.config[role], body, role) };
-      if (r.config[role].strategy !== before) r.wrote = { ...r.wrote, [role]: true }; // 本人が書いた文は、本人が「見せる」を押すまで出さない
-      r.ready[role] = false;
     }
-    this.commit();
-    if (body.tricks !== undefined) this.ctx.waitUntil(this.openSeats());
   }
 
   // プレイヤーの「準備完了」。AI に任せる側は、ここで作戦を変換して本人に見せる
@@ -206,7 +226,7 @@ export class KijoRoom extends DurableObject {
     return this.crew.run(async () => {
       const r = this.room;
       if (!this.tricks.fan && r.asked) { r.asked = 0; this.save(); this.crew.off(); }
-      if ((!this.tricks.fan && !this.tricks.drop) || !this.sockets("spectator").length) return;
+      if (!hasSeats(r.config) || !this.sockets("spectator").length) return;
       if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
       if (!this.tricks.fan || this.starting || (this.battle ? !this.picking : r.phase === "over" && this.crew.timers.size)) return; // 締め切った後の試合中と、結果を発表している間は待つ
       const no = this.battle ? r.matchNo : r.matchNo + 1;
@@ -226,8 +246,7 @@ export class KijoRoom extends DurableObject {
   }
 
   /* ---------- 作戦の答え合わせ ---------- */
-  // いま効いている仕掛け。勝ち抜きの部屋では、だれが遊んでも同じ条件になるよう、ルールが変わる物は入れない
-  get tricks() { const now = mergeTricks(TRICKS, this.room.config.tricks); return SIDES.some((s) => isRival(this.room.config[s].rival)) ? { ...now, ...Object.fromEntries(TRICKS.filter((x) => x.rule).map((x) => [x.id, false])) } : now; }
+  get tricks() { return activeTricks(this.room.config); }
 
   // role の人が「見せる」を押せる側。作戦を書いた本人が押す。
   // 部屋を作った人が書いた作戦（その側の人が画面を開いておらず、書き直してもいない）は、観戦の画面から押せる

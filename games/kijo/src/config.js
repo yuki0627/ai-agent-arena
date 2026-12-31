@@ -18,6 +18,27 @@ export const defaultConfig = () => ({
   orange: { name: DEFAULT_NAME.orange, kind: "human", strategy: SAMPLES[1].text },
 });
 
+/* ---------- 効いている仕掛けと、部屋の見積もり。部屋を作る所（server.js）と部屋（room.js）が、同じ物を使う ---------- */
+// いま効いている仕掛け。勝ち抜きの部屋では、だれが遊んでも同じ条件になるよう、ルールが変わる物も観客席も入れない
+export function activeTricks(config) {
+  const on = mergeTricks(TRICKS, config.tricks);
+  return SIDES.some((s) => isRival(config[s].rival)) ? { ...on, ...Object.fromEntries(TRICKS.filter((x) => x.rule || x.id === "fan").map((x) => [x.id, false])) } : on;
+}
+// 観客席を開く設定か
+export const hasSeats = (config) => { const on = activeTricks(config); return on.fan || on.drop; };
+
+// 1つの部屋が使う Durable Object の呼び出しの見積もり。3つの画面で1試合を見て数えた（2026-12-31、手元）。
+// 1試合に約40回（実況13文の声が、部屋と受付で2回ずつ。それに接続と状態）。人が動かす側は、1人につき約60回を足す（上手な人の操作の数。強い相手だと、半分の試合で74回、1割の試合で96回を超える）
+// 並びは、人が動かす側の数（0・1・2人）。cost は3試合分、match は1試合の分。会場用の合言葉がある人の部屋は、match で数える
+const PLAIN = { cost: [150, 300, 480], match: [120, 120, 160] };
+// 観客席がある部屋の分。通信をつないだ実測ではなく、本物の観客席の処理に作り物のスマホをつなぎ、18試合ずつ計算して数えた真ん中の値（2026-12-31、手元）。
+// 全員が声援を休まず押し続けるとして、1試合に、観客2人なら約80回、20人なら約215回（長い試合で315回）が加わる。cost は観客2人の3試合分、match は観客20人の1試合分（40・100・160 + 215）
+const SEATS = { cost: [390, 540, 720], match: [255, 315, 375] };
+export function priceOf(config) {
+  const { cost, match } = hasSeats(config) ? SEATS : PLAIN, people = SIDES.filter((s) => config[s].kind === "human").length;
+  return { cost: cost[people], match: match[people] };
+}
+
 export function patchSide(current, patch, side) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw bad("設定を読み取れません");
   const next = { ...current };
