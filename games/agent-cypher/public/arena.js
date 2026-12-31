@@ -5,6 +5,7 @@ import { stackLabels } from "./labels.js";
 import { typeName } from "./presets.js";
 import { ACTIONS } from "./rules.js";
 import { play } from "./sound.js";
+import { soundTrack } from "./track.js";
 import { INTRO_MS, fightMs, tickAt } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
@@ -65,9 +66,11 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   const hits = ev.filter((e) => e.type === "hit"), swings = ev.filter((e) => e.type === "swing"), outs = ev.filter((e) => e.type === "out"), dashes = ev.filter((e) => e.type === "dash"), heals = ev.filter((e) => e.type === "heal"), jams = ev.filter((e) => e.type === "overheat");
   const ends = shots.filter((s) => s.kind === "missile").map((s) => ({ t: s.end, x: s.ex / 50, y: s.ey / 50, hit: s.hit }));
   const cv = h("canvas", { class: "field" }), x = cv.getContext("2d");
-  const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = null, ended = false;
+  const bodies = roster.map(() => []); let floor = null, W = 0, H = 0, D = 1, alive = true, prev = 0, cue = 0, view = { x: 0, k: 1 }, ended = false;
   roster.forEach((r, i) => [0, 1, 2, 3].forEach((p) => sprite(r.type, p, COLORS[i]).then((s) => { bodies[i][p] = s; })));
   load("floor").then((f) => { floor = f; });
+
+  const track = soundTrack(rec, roster);
 
   /* 画面の外側の表示（HP・作戦・時間・知らせ） */
   const cards = roster.map((r, i) => {
@@ -118,7 +121,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
     const now = t / TICK, near = (list, len) => list.filter((e) => e.t <= t && e.t > t - len);
     let sx = 0, sy = 0;
     if (!quiet) for (const e of [...near(outs, 14).map((e) => [e.t, 14, 1.1]), ...near(ends, 8).map((e) => [e.t, 8, 0.5]), ...near(hits, 5).filter((e) => e.kind === "melee").map((e) => [e.t, 5, 0.28])]) { const a = (1 - (t - e[0]) / e[1]) * e[2] * cam.k; sx += Math.sin(t * 9.1) * a * 0.35; sy += Math.cos(t * 7.7) * a * 0.35; }
-    const X = (v) => W / 2 + (v - cam.x) * cam.k + sx, Y = (v) => H / 2 + (v - cam.y) * cam.k * TILT + sy, K = cam.k;
+    const X = (v) => W / 2 + (v - cam.x) * cam.k + sx, Y = (v) => H / 2 + (v - cam.y) * cam.k * TILT + sy, K = cam.k; view = cam;
     x.setTransform(D, 0, 0, D, 0, 0); x.fillStyle = "#17171c"; x.fillRect(0, 0, W, H);
     if (floor) { x.globalAlpha = 0.95; for (const [a, b] of [[-48, -48], [0, -48], [-48, 0], [0, 0]]) x.drawImage(floor, X(a), Y(b), 48 * K + 1, 48 * K * TILT + 1); x.globalAlpha = 1; }
     const ring = (r, w, c) => { x.beginPath(); x.ellipse(X(0), Y(0), r * K, r * K * TILT, 0, 0, 7); x.lineWidth = w; x.strokeStyle = c; x.stroke(); };
@@ -219,31 +222,28 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, titl
   }
   function opening(ms) {
     const left = INTRO_MS - ms, n = left > 3000 ? 9 : left > 0 ? Math.ceil(left / 1000) : left > -900 ? 0 : -1;
-    put("intro", n, (v) => { intro.className = `intro ${v === 9 ? "show" : v >= 0 ? "counting" : "gone"}`; if (v >= 0 && v < 9) { const c = intro.querySelector(".count"); c.replaceChildren(h("b", {}, v || "始め！")); play(v ? "count" : "go"); } });
+    put("intro", n, (v) => { intro.className = `intro ${v === 9 ? "show" : v >= 0 ? "counting" : "gone"}`; if (v >= 0 && v < 9) { const c = intro.querySelector(".count"); c.replaceChildren(h("b", {}, v || "始め！")); } });
   }
   function closing(done) {
     put("finish", done, (v) => {
       finish.classList.toggle("on", v); if (!v) return;
       const w = rec.ranking[0], r = roster[w.who], alone = rec.bots.filter((b) => b.alive).length === 1; finish.style.setProperty("--c", COLORS[w.who]);
-      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? "最後の1機" : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : "判定勝ち"), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者"))); play("win");
+      finish.replaceChildren(h("div", { class: "winner" }, robot(r.type, COLORS[w.who], 2), h("p", {}, alone ? "最後の1機" : rec.ticks >= RULE.SECONDS * TICK ? "時間切れ 判定勝ち" : "判定勝ち"), h("h2", {}, r.name), h("b", {}, w.drawn ? "同じ成績のため抽選で 1位" : "勝者")));
     });
   }
-  function noises(a, b) {
-    if (a === null || b <= a || b - a > 12) return;
-    const crossed = (n) => a < n && b >= n;
-    for (const e of ev) { if (e.t > b) break; if (e.t <= a) continue; if (e.type === "shot") play(e.shot.kind); else if (e.type === "swing") play(e.hit ? "punch" : "whiff"); else if (e.type === "hit" && e.kind === "gun") play("tick"); else if (["dash", "overheat", "heal", "item", "out"].includes(e.type)) play(e.type); }
-    for (const e of ends) if (crossed(e.t)) play("boom");
-    if (crossed(RULE.ZONE_START * TICK)) play("zone");
+  // 音の一覧（track.js）を、時刻どおりに鳴らす。裏に回っていた間の分は、まとめて鳴らさない
+  function noises(from, to, cam) {
+    while (cue < track.length && track[cue].at <= to) { const c = track[cue++]; if (c.at > from && to - c.at < 400) play(c.name, { gain: c.gain, pan: c.x === undefined ? 0 : (c.x - cam.x) * cam.k * 2 / Math.max(1, W) }); }
   }
 
   function frame() {
     if (!alive) return;
     const ms = elapsed(), t = tickAt(rec, ms), done = ms >= INTRO_MS + fightMs(rec) + 350;
     if (W > 2) { hud(t, draw(t, ms)); }
-    opening(ms); noises(prev, t); prev = t; closing(done);
+    opening(ms); noises(prev, ms, view); prev = ms; closing(done);
     if (done && !ended) { ended = true; onEnd?.(); }
     requestAnimationFrame(frame);
   }
-  requestAnimationFrame(() => { size(); if (elapsed() < 2000) play("slam"); frame(); });
+  requestAnimationFrame(() => { size(); prev = elapsed() < 1500 ? -1 : elapsed(); frame(); });
   return { root, stop() { alive = false; watch.disconnect(); } };
 }

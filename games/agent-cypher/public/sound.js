@@ -1,49 +1,45 @@
-// 効果音。音の素材は使わず、その場で合成する。
+// 効果音を鳴らす。音の一覧は ../sfx.json、合成は synth.js、対戦中にどこで鳴らすかは track.js。
+import { SYNTH } from "./synth.js";
 import { h, store } from "./util.js";
-let ctx = null, out = null, noise = null, on = store.get("sound") !== false;
-const last = {};
+
+// 名前: [続けて鳴らす最短の間隔（ミリ秒）, 同時に鳴る数, 音量, 長さ（ミリ秒）]。撃ち合いは控えめに、撃破と決着は大きく
+const EACH = { gun: [45, 4, 0.2, 100], "gun-heavy": [55, 4, 0.26, 130], hit: [60, 3, 0.2, 90], wall: [90, 2, 0.12, 100], dash: [60, 3, 0.3, 200], whiff: [80, 2, 0.28, 200], burn: [180, 2, 0.35, 250] };
+const LOUD = { boom: 0.75, blast: 0.4, missile: 0.5, out: 0.95, win: 0.8, champion: 0.85, go: 0.8, zone: 0.75, duel: 0.75, "zone-soon": 0.55, low: 0.35, tock: 0.35, item: 0.55, heal: 0.6, entry: 0.55, join: 0.4, result: 0.5 };
+export const mixOf = (name) => EACH[name] ?? [120, 2, LOUD[name] ?? (name.startsWith("melee-") ? 0.8 : name.startsWith("hurt-") ? 0.42 : name.startsWith("down-") ? 0.6 : 0.6), 2600];
+
+let ctx = null, bus = null, on = null, start = true;
+const last = {}, live = {}, buttons = new Set(), KEY = "sound";
+const wanted = () => on ?? start;
+
+// 最初から鳴らすかどうか。会場では観戦画面だけにする（押せば、どの画面でも鳴らせる）。画面ごとに別々に覚える
+export function soundFrom(audience, quiet) { start = !quiet; on = store.get(`${KEY}-${audience ? "audience" : quiet ? "cup" : "solo"}`); buttons.key = `${KEY}-${audience ? "audience" : quiet ? "cup" : "solo"}`; paint(); }
 
 function wake() {
-  if (!on) return;
+  if (!wanted()) return;
   if (!ctx) {
     const AC = window.AudioContext ?? window.webkitAudioContext; if (!AC) return;
-    ctx = new AC(); out = ctx.createDynamicsCompressor(); const g = ctx.createGain(); g.gain.value = 0.55; out.connect(g).connect(ctx.destination);
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    ctx = new AC(); bus = ctx.createGain(); bus.gain.value = 0.9; const squeeze = ctx.createDynamicsCompressor(); squeeze.threshold.value = -16; squeeze.ratio.value = 5; bus.connect(squeeze).connect(ctx.destination); // 重なった時に割れないようにする
+    ctx.onstatechange = paint;
   }
-  if (ctx.state === "suspended") ctx.resume().then(paint, () => {});
+  if (ctx.state !== "running") ctx.resume().then(paint, () => {});
 }
-const env = (vol, at, len) => { const g = ctx.createGain(); g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0008, at + len); g.connect(out); return g; };
-function tone(type, from, to, len, vol, delay = 0) { const at = ctx.currentTime + delay, o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + len); o.connect(env(vol, at, len)); o.start(at); o.stop(at + len); }
-function hiss(kind, from, to, len, vol, delay = 0, q = 0.8) { const at = ctx.currentTime + delay, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = noise; s.loop = true; f.type = kind; f.Q.value = q; f.frequency.setValueAtTime(from, at); f.frequency.exponentialRampToValueAtTime(to, at + len); s.connect(f).connect(env(vol, at, len)); s.start(at, Math.random()); s.stop(at + len); }
-
-const SOUND = {
-  gun() { tone("square", 720, 160, 0.07, 0.1); hiss("highpass", 2500, 1200, 0.05, 0.12); },
-  missile() { hiss("bandpass", 500, 2600, 0.5, 0.4, 0, 1.5); tone("sawtooth", 110, 300, 0.4, 0.12); },
-  dash() { hiss("bandpass", 900, 3600, 0.16, 0.22, 0, 2); },
-  punch() { tone("sine", 190, 42, 0.2, 0.85); hiss("lowpass", 2400, 300, 0.12, 0.6); tone("square", 90, 40, 0.09, 0.2); },
-  whiff() { hiss("bandpass", 1800, 600, 0.12, 0.14, 0, 2); },
-  tick() { hiss("bandpass", 3600, 1800, 0.04, 0.14, 0, 3); },
-  boom() { tone("sine", 130, 30, 0.55, 0.9); hiss("lowpass", 1800, 90, 0.6, 0.7); },
-  overheat() { hiss("highpass", 5200, 2200, 0.9, 0.22); tone("sawtooth", 420, 90, 0.4, 0.09); },
-  heal() { [523, 659, 784, 1047].forEach((f, i) => tone("triangle", f, f, 0.22, 0.24, i * 0.07)); },
-  item() { [784, 1047].forEach((f, i) => tone("triangle", f, f, 0.18, 0.18, i * 0.1)); },
-  out() { tone("sine", 95, 24, 1.1, 1); hiss("lowpass", 3200, 60, 1.1, 0.9); tone("sawtooth", 300, 40, 0.6, 0.18, 0.05); },
-  zone() { for (const d of [0, 0.3, 0.6]) { tone("square", 440, 440, 0.12, 0.12, d); tone("square", 330, 330, 0.12, 0.12, d + 0.13); } },
-  slam() { tone("sine", 150, 38, 0.22, 0.7); hiss("lowpass", 1500, 200, 0.16, 0.35); },
-  count() { tone("square", 440, 440, 0.12, 0.2); },
-  go() { tone("square", 880, 880, 0.4, 0.22); tone("sine", 110, 40, 0.5, 0.6); },
-  win() { [392, 523, 659, 784, 1047].forEach((f, i) => { tone("triangle", f, f, i === 4 ? 1.1 : 0.2, 0.3, i * 0.12); tone("square", f / 2, f / 2, i === 4 ? 0.9 : 0.16, 0.08, i * 0.12); }); },
-};
-export function play(name) {
-  if (!on || !ctx || ctx.state !== "running" || document.hidden) return;
-  const now = ctx.currentTime; if (now - (last[name] ?? -1) < (name === "gun" || name === "tick" ? 0.045 : 0.03)) return; // 重なり過ぎを防ぐ
-  last[name] = now; SOUND[name]();
+// 声が流れている間は、効果音を下げる
+export function duck(talking) { if (bus) bus.gain.setTargetAtTime(talking ? 0.45 : 0.9, ctx.currentTime, 0.08); }
+export function play(name, { pan = 0, gain = 1 } = {}) {
+  if (!wanted() || !ctx || ctx.state !== "running" || document.hidden) return false;
+  const [every, most, volume, length] = mixOf(name), now = performance.now();
+  if (now - (last[name] ?? -1e9) < every || (live[name] ?? 0) >= most) return false; // 重なり過ぎを防ぐ
+  last[name] = now; live[name] = (live[name] ?? 0) + 1;
+  const out = ctx.createGain(), side = ctx.createStereoPanner?.(); out.gain.value = volume * gain;
+  if (side) { side.pan.value = Math.max(-0.8, Math.min(0.8, pan)); out.connect(side).connect(bus); } else out.connect(bus);
+  try { SYNTH[name]?.(ctx, out); } catch (e) { console.error(e); }
+  setTimeout(() => { live[name]--; (side ?? out).disconnect(); }, length);
+  return true;
 }
-const buttons = new Set();
-function paint() { for (const b of buttons) { const live = on && ctx?.state === "running"; b.textContent = live ? "音 入" : on ? "音を出す" : "音 切"; b.setAttribute("aria-pressed", String(live)); } }
+function paint() { for (const b of buttons) { const sounding = wanted() && ctx?.state === "running"; b.textContent = sounding ? "音 入" : wanted() ? "音を出す" : "音 切"; b.setAttribute("aria-pressed", String(sounding)); } }
 export function soundButton() {
-  const b = h("button", { type: "button", class: "sound", onclick: () => { on = !(on && ctx?.state === "running"); store.set("sound", on); if (on) wake(); paint(); } });
-  buttons.add(b); paint(); return b;
+  const b = h("button", { type: "button", class: "sound", onclick: () => { on = !(wanted() && ctx?.state === "running"); store.set(buttons.key ?? KEY, on); if (on) wake(); paint(); } });
+  buttons.clear(); buttons.add(b); paint(); return b;
 }
 // ブラウザは、画面に触るまで音を出せない。どこかを押した時に出せるようにする
 addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".sound")) wake(); });
