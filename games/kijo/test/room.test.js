@@ -236,7 +236,14 @@ test("狙える敵（can）は、操作している人がつながっている�
   assert.equal(demo.obj.room.phase, "playing"); const a = spy(demo); play(demo, 14); assert.deepEqual(a, { blue: 0, orange: 0 }, "AI に任せた側では、押す人がいない"); assert.ok(mate.last("mine").log, "作戦の進み具合は、今までどおり届く"); assert.deepEqual(mate.last("mine").aim.can, []);
   const room = await makeRoom(makeServer(), { blue: human, orange: program }), blue = await room.join("blue"); await room.join("spectator"); await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start"); const b = spy(room);
   play(room, 12); assert.ok(b.blue > 0); assert.equal(b.orange, 0); assert.ok(blue.received.some((m) => m.type === "mine" && m.aim.can.length), "操作する人には、狙える敵が届く");
-  await blue.leave(); const { blue: n } = b; play(room, 2); assert.equal(b.blue, n, "つながっていない間は、計算しない"); const back = await room.join("blue"); assert.ok(back.last("mine"), "つなぎ直したら、すぐ届く"); assert.ok(b.blue >= n);
+  await blue.leave(); const { blue: n } = b; play(room, 2); assert.equal(b.blue, n, "つながっていない間は、計算しない");
+  const aims = (r) => r.obj.battle.aimOf("blue").can; for (let i = 0; i < 200 && !aims(room).length; i++) play(room, 0.1); const want = aims(room), { blue: m } = b; assert.ok(want.length, "狙える敵がいる場面にならなかった");
+  const back = await room.join("blue"); assert.ok(b.blue > m, "つなぎ直したら、また計算する"); assert.deepEqual(back.last("mine").aim.can, want, "つなぎ直したら、いま狙える敵がすぐ届く");
+  await back.leave(); const same = await room.join("blue"); assert.deepEqual(same.last("mine")?.aim.can, want, "切れる前と中身が同じでも、送り直す");
+  // AI に任せていた側を、次の試合から自分で動かす時も、計算を始める
+  const swap = await makeRoom(makeServer(), { blue: ai(), orange: program }), hand = await swap.join("blue"); await swap.post("blue", "ready"); await swap.post("blue", "ready"); play(swap, 12); // 1回目は、作戦を兵士に伝える
+  assert.deepEqual(hand.last("mine").aim.can, []); play(swap, RULES.timeLimit + 10); assert.equal(swap.obj.room.phase, "over");
+  await swap.post("blue", "rematch", { edit: true }); await swap.post("blue", "config", { kind: "human" }); await swap.post("blue", "ready"); assert.equal(swap.obj.room.phase, "playing"); hand.received.length = 0; play(swap, 12); assert.ok(hand.received.some((x) => x.type === "mine" && x.aim.can.length), "人に替えたのに、狙える敵が届かない");
 });
 
 test("試合の途中でサーバーが入れ替わったら、中断を知らせて準備画面に戻し、やり直せる", async (t) => {
