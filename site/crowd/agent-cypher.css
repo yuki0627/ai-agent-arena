@@ -1,0 +1,23 @@
+/* AGENT CYPHER の観客のスマホ。墨の地に骨の白、黄のボタン。角は丸めず、右下に墨の影を付ける（games/agent-cypher/public/style.css の色と形にそろえる） */
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,900&family=Reggae+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap");
+body.crowd-page { --ink: #15161b; --deep: #0c0c10; --bone: #f2f0ea; --dim: #b9b5ad; --panel: #24252c; --line: #45464f; --go: #ffcf24; --hot: #ff5a2c; background: var(--ink); color: var(--bone); }
+.crowd-page .crowd-phone { --crowd-paper: var(--bone); --crowd-ink: var(--deep); --crowd-gold: var(--go); --crowd-text: "Zen Kaku Gothic New", "Hiragino Sans", sans-serif; font-weight: 500; line-height: 1.65; }
+
+/* 題字。つながって名前が届く前から、同じ所に出しておく */
+.crowd-page .crowd-phone header { align-items: center; } .crowd-page .crowd-phone .game { font: italic 900 1.9rem/1 "Barlow Condensed", "Zen Kaku Gothic New", sans-serif; letter-spacing: -.01em; text-shadow: .06em .06em 0 var(--hot); } .crowd-page .crowd-phone .game:empty::before { content: "AGENT CYPHER"; }
+.crowd-page .crowd-phone .score { padding: 0 .6em; background: var(--go); color: var(--deep); } .crowd-page .crowd-phone .score:empty { display: none; }
+.crowd-page .crowd-phone:has(.entry) .game { margin-top: 1.6rem; font-size: clamp(2.9rem, 15.4vw, 4.2rem); line-height: .9; }
+
+/* 名前を入れる。受付の画面と同じく、左にそろえて上から並べる */
+.crowd-page .crowd-phone .entry { align-content: start; text-align: left; } .crowd-page .crowd-phone .entry .hint { text-align: left; }
+.crowd-page .crowd-phone h1 { text-shadow: none; } .crowd-page .crowd-phone .entry h1, .crowd-page .crowd-phone .ask:is(.right, .wrong) h1 { font: 400 1.65rem/1.35 "Reggae One", "Zen Kaku Gothic New", sans-serif; } .crowd-page .crowd-phone .ask.right h1 { font-size: 2.4rem; }
+.crowd-page .crowd-phone .entry input { border: 2px solid var(--line); border-radius: 0; background: var(--deep); color: var(--bone); font-weight: 700; font-size: 1.25rem; text-align: left; } .crowd-page .crowd-phone .entry input::placeholder { color: var(--dim); }
+.crowd-page .crowd-phone .go { border: 3px solid var(--deep); border-radius: 0; background: var(--go); color: var(--deep); box-shadow: 4px 4px 0 var(--deep); }
+.crowd-page .crowd-phone :is(.hint, .rename) { color: var(--dim); } .crowd-page .crowd-phone .hint { text-wrap: balance; }
+
+/* 名札・ボタン・知らせ */
+.crowd-page .crowd-tag :is(.front, .back), .crowd-page .crowd-tag .fly, .crowd-page .crowd-clock { border-radius: 0; } .crowd-page .crowd-tag .front { box-shadow: 4px 4px 0 var(--deep); } .crowd-page .crowd-tag[data-state="done"] .front { box-shadow: 4px 4px 0 var(--deep), inset 0 0 0 .13em var(--go); }
+.crowd-page .crowd-phone :is(.options, .words, .targets) button { --d: var(--c, var(--panel)); border: 3px solid var(--deep); border-radius: 0; box-shadow: 4px 4px 0 var(--deep); text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0 2px 4px #000; }
+.crowd-page .crowd-phone button:active { transform: translate(3px, 3px); }
+.crowd-page .crowd-phone .counts li { border-radius: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--c, #5c6fa8), #000 35%) var(--w), var(--panel) 0); }
+.crowd-page .crowd-phone .news { border: 3px solid var(--deep); border-radius: 0; background: var(--go); color: var(--deep); box-shadow: 6px 6px 0 #0009; }

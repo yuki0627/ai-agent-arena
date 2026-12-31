@@ -9,6 +9,7 @@ import { FakeContext } from "../games/liars-dice/test/helpers.js"; // cloudflare
 import "./site-modules.js";
 import { GAMES } from "../games/registry.js";
 import { assemble, crowdPage } from "../scripts/assemble.js";
+import { LOOKS } from "../site/crowd/looks.js";
 
 const { CrowdRoom } = await import("../worker/crowd/room.js"), { crowdOf } = await import("../worker/crowd/index.js"), { default: arena } = await import("../worker/index.js"), { qrSvg } = await import("../site/qr.js");
 const ROOM = "r".repeat(22), PATH = `/crowd/liars-dice/${ROOM}`, key = (n) => String(n).padStart(22, "k");
@@ -107,20 +108,22 @@ t("応援先: 片付けて同じ id で出し直した後に、前の回の声�
 });
 
 /* ---------- 見た目 ---------- */
-t("見た目: game.js に crowd を書いたゲームだけ、共通の CSS の後に、自分の CSS を読むページになる", async () => {
+t("見た目: game.js に crowd を書いたゲームは、共通の側の見た目より優先して、共通の CSS の後に、自分の CSS を読むページになる", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "arena-")), [first, ...rest] = GAMES.map((g) => ({ ...g, crowd: undefined }));
   try {
-    assemble(out, [first, ...rest]); a.equal(fs.existsSync(path.join(out, "crowd")), false);
-    assemble(out, [{ ...first, crowd: { css: "style.css", theme: "#123456" } }, ...rest]); a.deepEqual(fs.readdirSync(path.join(out, "crowd")), [`${first.id}.html`]);
+    const pages = () => fs.readdirSync(path.join(out, "crowd")).filter((x) => x.endsWith(".html")).sort(), looks = Object.keys(LOOKS).map((x) => `${x}.html`).sort();
+    assemble(out, [first, ...rest]); a.deepEqual(pages(), looks);
+    for (const [id, look] of Object.entries(LOOKS)) { const html = fs.readFileSync(path.join(out, "crowd", `${id}.html`), "utf8"); a.ok(html.includes(`href="${look.css}"`) && html.includes(`content="${look.theme}"`), id); a.ok(fs.existsSync(path.join(out, look.css)), look.css); }
+    assemble(out, [{ ...first, crowd: { css: "style.css", theme: "#123456" } }, ...rest]); a.deepEqual(pages(), [...new Set([...looks, `${first.id}.html`])].sort());
     const doc = new JSDOM(fs.readFileSync(path.join(out, "crowd", `${first.id}.html`), "utf8")).window.document, css = [...doc.querySelectorAll('link[rel="stylesheet"]')].map((x) => x.getAttribute("href"));
     a.deepEqual(css.slice(-2), ["/crowd.css", `/games/${first.id}/style.css`]); a.equal(doc.title, `${first.title} ─ 観客席 ─ AI AGENT ARENA`); a.equal(doc.querySelector('meta[name="theme-color"]').content, "#123456"); a.ok(doc.querySelector('script[src="/crowd-page.js"]'));
     a.throws(() => assemble(out, [{ ...first, crowd: { css: "nothing.css" } }]), /nothing\.css/);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
   for (const crowd of [{}, { css: "a.png" }, { css: "../../kijo/public/a.css" }, { css: "/a.css" }, { css: "a.css?x.css" }, { css: "a%2f.css" }, { css: "" }, { css: "a.css", theme: "red" }]) a.throws(() => crowdPage(fs.readFileSync(new URL("../site/crowd.html", import.meta.url), "utf8"), { id: "x", title: "x", crowd }), /crowd/);
 });
-t("見た目: 入口は、crowd を書いたゲームにはそのページを、書いていないゲームには共通のページを返す", async () => {
-  const c = await makeCrowd(), game = GAMES.find((g) => g.id === "liars-dice"), before = game.crowd, page = async () => (await c.visit(PATH)).text();
-  try { delete game.crowd; a.equal(await page(), "page /crowd"); game.crowd = { css: "x.css" }; a.equal(await page(), "page /crowd/liars-dice"); } finally { if (before) game.crowd = before; else delete game.crowd; }
+t("見た目: 入口は、見た目を決めたゲームにはそのページを、決めていないゲームには共通のページを返す", async () => {
+  const c = await makeCrowd(), game = GAMES.find((g) => g.id === "liars-dice"), before = game.crowd, look = LOOKS["liars-dice"], page = async () => (await c.visit(PATH)).text();
+  try { delete game.crowd; a.equal(await page(), "page /crowd/liars-dice"); delete LOOKS["liars-dice"]; a.equal(await page(), "page /crowd"); game.crowd = { css: "x.css" }; a.equal(await page(), "page /crowd/liars-dice"); } finally { LOOKS["liars-dice"] = look; if (before) game.crowd = before; else delete game.crowd; }
 });
 
 /* ---------- 画面 ---------- */

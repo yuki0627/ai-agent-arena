@@ -2,11 +2,12 @@
 //   site/              → /
 //   games/<id>/public/ → /games/<id>/   （games/registry.js に登録したものだけ）
 //   games/<id>/sfx.json → /games/<id>/sfx/sounds.json   （効果音の一覧。画面に要る項目だけ）
-//   site/crowd.html と、ゲームの CSS → /crowd/<id>.html   （観客のスマホ。game.js に crowd を書いたゲームだけ）
+//   site/crowd.html と、ゲームの CSS → /crowd/<id>.html   （観客のスマホ。見た目を決めたゲームだけ。site/crowd/looks.js か、game.js の crowd）
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GAMES, baseOf } from "../games/registry.js";
+import { lookOf } from "../site/crowd/looks.js";
 import { manifest } from "./sounds.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,13 +30,14 @@ export const card = (g) => `<li class="card">
         </div>
       </li>`;
 
-// 観客のスマホのページに、ゲームの見た目を足す。crowd は { css, theme }。css は public/ の中のファイルで、共通の /crowd.css の後に読む。theme はスマホの上の帯の色
-export function crowdPage(html, { id, title, crowd: { css, theme = "#070b18" } }) {
-  if (!/^([\w-]+\/)*[\w-]+(\.[\w-]+)*\.css$/.test(css)) throw new Error(`games/${id}/game.js: crowd.css に、public/ の中の CSS の名前を書いてください（使える文字は、半角の英数字と - _ . /）`);
+// 観客のスマホのページに、ゲームの見た目を足す。game.js の crowd は { css, theme }。css は public/ の中のファイルで、共通の /crowd.css の後に読む。theme はスマホの上の帯の色。crowd が無いゲームは site/crowd/looks.js の見た目を使う
+export function crowdPage(html, game) {
+  const { id, title, crowd } = game, { css, theme = "#070b18" } = lookOf(game);
+  if (crowd && !/^([\w-]+\/)*[\w-]+(\.[\w-]+)*\.css$/.test(crowd.css)) throw new Error(`games/${id}/game.js: crowd.css に、public/ の中の CSS の名前を書いてください（使える文字は、半角の英数字と - _ . /）`);
   if (!/^#[0-9a-f]{6}$/i.test(theme)) throw new Error(`games/${id}/game.js: crowd.theme は #rrggbb です`);
   const swap = (text, mark, to) => { if (!text.includes(mark)) throw new Error(`site/crowd.html に印がありません: ${mark}`); return text.replace(mark, () => to); };
   const base = `<link rel="stylesheet" href="/crowd.css">`;
-  return [["<title>観客席", `<title>${esc(title)} ─ 観客席`], [`content="#070b18"`, `content="${theme}"`], [base, `${base}\n  <link rel="stylesheet" href="${esc(`/games/${id}/${css}`)}">`]].reduce((text, [mark, to]) => swap(text, mark, to), html);
+  return [["<title>観客席", `<title>${esc(title)} ─ 観客席`], [`content="#070b18"`, `content="${theme}"`], [base, `${base}\n  <link rel="stylesheet" href="${esc(css)}">`]].reduce((text, [mark, to]) => swap(text, mark, to), html);
 }
 
 // 隠しファイル（.dev.vars など）が紛れていたら、公開せずに止める
@@ -55,9 +57,9 @@ export function assemble(out, games = GAMES) {
     const sounds = manifest(path.join(ROOT, "games", g.id)), dir = path.join(out, "games", g.id, "sfx");
     if (sounds) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "sounds.json"), JSON.stringify(sounds)); }
   }
-  for (const g of games.filter((x) => x.crowd)) {
+  for (const g of games.filter(lookOf)) {
     const page = crowdPage(fs.readFileSync(path.join(out, "crowd.html"), "utf8"), g);
-    if (!fs.existsSync(path.join(out, "games", g.id, g.crowd.css))) throw new Error(`games/${g.id}/public/${g.crowd.css} がありません（game.js の crowd.css）`);
+    if (!fs.existsSync(path.join(out, lookOf(g).css))) throw new Error(`${g.crowd ? `games/${g.id}/public/${g.crowd.css} がありません（game.js の crowd.css）` : `site${lookOf(g).css} がありません（site/crowd/looks.js）`}`);
     fs.mkdirSync(path.join(out, "crowd"), { recursive: true }); fs.writeFileSync(path.join(out, "crowd", `${g.id}.html`), page);
   }
   const index = path.join(out, "index.html"), html = fs.readFileSync(index, "utf8");

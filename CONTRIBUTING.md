@@ -306,7 +306,7 @@ footer.append(board.seats); // 客席。声援を送った人の名札が跳ね�
 
 QR コードの行き先は、`crowdBoard({ …, url })` で替えられます（213バイトまで）。省くと `/crowd/<ゲームの id>/<部屋>` です。
 
-**観客のスマホの見た目**は、`game.js` に `crowd: { css: "seat.css", theme: "#0c1013" }` と書くと、ゲームに合わせられます。`css` は `public/` に置いたファイルで、共通の `/crowd.css` の後に読み込みます。同じセレクタで書けば、ゲームの側が勝ちます（色の変数、背景、`.crowd-phone button` の色と文字の色など。中身の並びは [site/crowd.css](site/crowd.css) を見てください）。`theme` は、スマホの上の帯の色です。書かなければ、共通の見た目のままです。URL も QR コードも変わりません。
+**観客のスマホの見た目**は、`game.js` に `crowd: { css: "seat.css", theme: "#0c1013" }` と書くと、ゲームに合わせられます。`css` は `public/` に置いたファイルで、共通の `/crowd.css` の後に読み込みます。同じセレクタで書けば、ゲームの側が勝ちます（色の変数、背景、`.crowd-phone button` の色と文字の色など。中身の並びは [site/crowd.css](site/crowd.css) を見てください）。`theme` は、スマホの上の帯の色です。書かなければ、[site/crowd/looks.js](site/crowd/looks.js) にあるゲーム（AGENT CYPHER とライアーズダイス）は、`site/crowd/` の CSS の見た目になり、ほかのゲームは共通の見た目のままです。ゲームの画面の色や書体を変えた時は、この CSS もそろえてください。URL も QR コードも変わりません。
 
 **出場者の手元の画面**にも同じ部品を埋め込めます（出番のない時に、声援や投票をしてもらう時など）。
 
