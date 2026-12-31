@@ -5,8 +5,8 @@ import { beast, cupScene, logo } from "./art.js";
 import { choices, fighterForm } from "./form.js";
 import { PRESETS } from "./presets.js";
 
-export const RULES = [["rounds", "2本先取"], ["dice", "サイコロ減少"]];
-export const RULE_NOTE = { rounds: "先に2ラウンド取った方が勝ち。すぐに終わります。", dice: "負けるたびにサイコロが1個減り、0個になったら負け。じっくり戦えます。" };
+export const RULES = [["rounds", "3本先取"], ["dice", "サイコロ減少"]];
+export const RULE_NOTE = { rounds: "先に3ラウンド取った方が勝ち。1試合は2〜3分です。", dice: "負けるたびにサイコロが1個減り、0個になったら負け。じっくり戦えます。" };
 
 export function home(root) {
   let mode = "rounds";

@@ -8,7 +8,7 @@ import { RULES, RULE_NOTE } from "./home.js";
 import { live } from "./live.js";
 import { qrSvg } from "./qr.js";
 import { hitText, split } from "./vote.js";
-import { HELLO, LIMITS, STAGE_MIN, STAGE_MS, talkMs } from "./presets.js";
+import { HELLO, LIMITS, STAGE_MIN, STAGE_MS, TARGET, talkMs } from "./presets.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
 import { createSound } from "/sound.js";
 
@@ -83,7 +83,7 @@ export function enterRoom(root, roomId, role, token) {
 
   /* ---------- 効果音と、画面いっぱいの演出 ---------- */
   // 鳴らし分けに使ってよいのは、その場の全員に見えていることだけ。観戦画面の音はプレイヤーにも聞こえるので、出目や本当かどうかでは変えない
-  const tied = (g) => (v.mode === "dice" ? Math.min(g.count.blue, g.count.red) === 1 : Math.max(g.score.blue, g.score.red) === 1); // あと1回で決まるかもしれない
+  const tied = (g) => (v.mode === "dice" ? Math.min(g.count.blue, g.count.red) === 1 : Math.max(g.score.blue, g.score.red) === TARGET - 1); // あと1回で決まるかもしれない
   function effects(prev, doubted) {
     const g = v.game; if (!prev || !g || prev.rev === v.rev) return;
     if (doubted) {
@@ -133,7 +133,7 @@ export function enterRoom(root, roomId, role, token) {
     const face = over ? g.bids.at(-1).face : 0, kids = [], told = stage >= 3, closed = !mine && (over ? stage === 0 && (!watching || hidden) : hidden);
     const score = g && g.score[side] - (told || last.winner !== side ? 0 : 1), left = g && g.count[side] + (told || v.mode !== "dice" || last.winner === side ? 0 : 1); // 判定を言うまでは、数える前の点
     const fell = over && told && v.mode === "dice" && last.winner !== side; // このラウンドで、サイコロを1個失った
-    const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, [0, 1].map((i) => h("i", { class: i < score ? "on" : "" }))));
+    const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, Array.from({ length: TARGET }, (_, i) => h("i", { class: i < score ? "on" : "" }))));
     kids.push(h("header", {}, beast(side), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
     if (!g) kids.push(h("p", { class: "catch" }, `「${p.catch}」`), h("p", { class: "note" }, p.ready ? "準備完了" : p.connected ? "入室しています" : p.kind === "human" ? "まだ入室していません" : "いつでも戦えます"));
     else {

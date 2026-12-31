@@ -4,7 +4,7 @@ import a from "node:assert/strict";
 import { BASE, ai, human, makeRoom, makeServer, program } from "./helpers.js";
 import { sameToken, newToken } from "../src/http.js";
 
-const { KEEP_MS, MAX_AUDIENCE, MAX_WAITING, TOUCH_MS } = await import("../src/room.js"); // helpers.js の差し替えの後に読む
+const { KEEP_MS, MAX_AUDIENCE, MAX_WAITING, TOUCH_MS, gapOf } = await import("../src/room.js"); // helpers.js の差し替えの後に読む
 
 const KEY = "test-key-not-real";
 const other = (s) => (s === "blue" ? "red" : "blue");
@@ -103,12 +103,16 @@ t("人対人: 決着まで進み、手番・反則・代理の手を断り、相
   }
   const v = await r.state("blue"); a.equal(v.stats.totalMoves, rounds * 2); a.equal(v.stats.totalRounds, rounds); a.equal(v.stats.durationMs, (rounds - 1) * 6600); a.equal(v.stats.aiStats.calls, 0); idle(r);
 });
-t("練習プログラム同士: alarm だけで決着まで進む。間隔は700ms。途中で休止しても続く", async () => {
+t("練習プログラム同士: alarm だけで決着まで進む。だれも観戦していなければ、間隔は1.5秒。途中で休止しても続く", async () => {
   for (const mode of ["rounds", "dice"]) for (let i = 0; i < 20; i++) {
     const r = await makeRoom(makeServer(), { mode, blue: program("A"), red: program("B") }); await r.post("spectator", "start"); await r.ring();
-    let v = await r.state("spectator"); a.equal(v.game.bids.length, 1); a.equal(r.ctx.alarmAt - Date.now(), 700);
+    let v = await r.state("spectator"); a.equal(v.game.bids.length, 1); a.equal(r.ctx.alarmAt - Date.now(), 1500);
     r.restart(); v = await finish(r); a.equal(v.stats.totalRounds, v.game.history.length); a.ok(v.game.winner); a.equal(v.stats.aiStats.fallbacks, 0); idle(r);
   }
+});
+t("宣言の間: 観戦画面が開いている間は2.5秒から始まり、宣言が進むほど3.5秒まで延びる。AI が早く答えても縮めない", async () => {
+  const s = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }); await s.socket("spectator"); await s.post("spectator", "start"); await s.ring(); a.equal(s.ctx.alarmAt - Date.now(), 2750); a.deepEqual([0, 2, 4, 9].map(gapOf), [2500, 3000, 3500, 3500]);
+  mockClaude(); const r = await makeRoom(makeServer({ ANTHROPIC_API_KEY: KEY }), { blue: ai("A"), red: ai("B") }); await r.socket("spectator"); await r.post("spectator", "start"); await r.ring(); const from = Date.now(); await r.ring(); a.equal((await r.state("spectator")).game.bids.length, 2); a.equal(Date.now() - from, 2750);
 });
 t("alarm が早く来ても、予約がないのに来ても、手は進まない。予約が消えたら入れ直す", async () => {
   const r = await makeRoom(makeServer(), { blue: program("A"), red: program("B") }); await r.obj.alarm(); await r.post("spectator", "start");

@@ -82,6 +82,7 @@ export async function makeRoom(server, body = {}) {
       const at = entry.ctx.alarmAt; if (at === null) throw new Error("alarm の予約がない");
       if (at > Date.now()) mock.timers.tick(at - Date.now());
       entry.ctx.alarmAt = null; await entry.obj.alarm();
+      const { room, earliest } = entry.obj; if (room?.held?.rev === room?.rev && earliest?.rev === room?.rev && entry.ctx.alarmAt === earliest?.at && earliest.at > Date.now()) return this.ring(); // AI が早く答えた時は、宣言の間が空くまで待って出す
     },
   };
 }

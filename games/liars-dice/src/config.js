@@ -48,7 +48,7 @@ export function patchAgent(agent, patch, side) {
 export function patchAll(config, body) {
   const next = { mode: config.mode, sides: { ...config.sides } };
   if (body.mode !== undefined) {
-    if (!MODES.includes(body.mode)) throw bad("ルールは 2本先取・サイコロ減少 から選んでください");
+    if (!MODES.includes(body.mode)) throw bad("ルールは 3本先取・サイコロ減少 から選んでください");
     next.mode = body.mode;
   }
   for (const side of SIDES) if (body[side] !== undefined) next.sides[side] = patchAgent(config.sides[side], body[side], side);
