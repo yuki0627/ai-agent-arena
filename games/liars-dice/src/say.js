@@ -8,8 +8,8 @@ const flat = (t) => [...String(t ?? "").replace(/\s+/g, " ").trim()];
 // 全角と半角、大文字と小文字の違いは同じ文字とみなす。空白は、そのまま比べる場合と、除いて比べる場合の両方を調べる
 const QUOTE = 10;
 const letters = (chars, spaces) => chars.flatMap((c, at) => (/\s/.test(c) ? (spaces ? [{ c: " ", at }] : []) : [...c.normalize("NFKC").toLowerCase()].map((x) => ({ c: x, at }))));
-export function hideStrategy(say, strategy) {
-  const chars = flat(say), plan = flat(strategy), hide = new Set();
+function quoted(chars, strategy) {
+  const plan = flat(strategy), hide = new Set();
   for (const spaces of [true, false]) {
     const s = letters(chars, spaces), p = letters(plan, spaces).map((x) => x.c).join("");
     for (let i = 0; i + QUOTE <= s.length; i++) {
@@ -17,10 +17,12 @@ export function hideStrategy(say, strategy) {
       if (p.includes(part.map((x) => x.c).join(""))) for (let at = part[0].at; at <= part.at(-1).at; at++) hide.add(at);
     }
   }
-  return chars.map((c, i) => (!hide.has(i) ? c : hide.has(i - 1) ? "" : "…")).join("");
+  return hide;
 }
+const mask = (chars, hide) => chars.map((c, i) => (!hide.has(i) ? c : hide.has(i - 1) ? "" : "…")).join("").replace(/…{2,}/g, "…");
+export function hideStrategy(say, strategy) { const chars = flat(say); return mask(chars, quoted(chars, strategy)); }
 
-const SENTENCE = /[^。！？!?…\n]+[。！？!?…\n]*/g;
+const SENTENCE = /[^。！？!?…\n]*[。！？!?…\n]+|[^。！？!?…\n]+/g; // つなげると、必ず元の文に戻る
 // 語順や助詞だけを変えた言い換え。2文字ずつに区切り、作戦のどれか1文と半分以上重なれば、同じことを言っているとみなす。
 // 短い文は、口ぐせや決めぜりふのことが多いので調べない
 const PARAPHRASE = 0.5;
@@ -48,38 +50,45 @@ const SOME = new RegExp(`${FACE}[がはもをな][^0-9。]{0,6}?(?:ある(?!わ�
 
 // 文の中の「自分の出目についての話」を、手（目の並び）に当てはまるかを調べる関数の並びにする
 function handClaims(text) {
-  const out = [], add = (fits, face, count) => out.push({ fits, face, count }), of = (hand, f) => hand.filter((d) => d === f).length;
-  for (const [, f, n, word, tail] of text.matchAll(HAVE_FACE)) {
+  const out = [], of = (hand, f) => hand.filter((d) => d === f).length;
+  // at は文の中の位置、bid は「どの目が何個」の形の話だけに付く
+  const each = (pattern, read) => { for (const m of text.matchAll(pattern)) out.push({ at: m.index, ...read(m) }); };
+  each(HAVE_FACE, ([, f, n, word, tail]) => {
     const face = num(f), count = num(n ?? word);
-    add((hand) => (!tail ? of(hand, face) === count : tail === "以上" ? of(hand, face) >= count : of(hand, face) < count), face, count);
-  }
-  for (const [, n, word, f] of text.matchAll(COUNT_FACE)) { const face = num(f), count = num(n ?? word); add((hand) => of(hand, face) === count, face, count); }
-  for (const [, f] of text.matchAll(MANY)) add((hand) => of(hand, num(f)) >= 2);
-  for (const [, a, b] of text.matchAll(ALL)) add((hand) => of(hand, num(a ?? b)) === hand.length);
-  for (const [, list] of [...text.matchAll(LIST), ...text.matchAll(RUN)]) {
-    const said = (list.match(/[1-6]/g) || []).map(Number);
-    add((hand) => said.every((f) => of(said, f) <= of(hand, f)));
-  }
-  for (const [, f] of text.matchAll(NONE)) add((hand) => of(hand, num(f)) === 0);
-  for (const [, f] of text.matchAll(SOME)) add((hand) => of(hand, num(f)) >= 1);
+    return { fits: (hand) => (!tail ? of(hand, face) === count : tail === "以上" ? of(hand, face) >= count : of(hand, face) < count), bid: { face, count } };
+  });
+  each(COUNT_FACE, ([, n, word, f]) => { const face = num(f), count = num(n ?? word); return { fits: (hand) => of(hand, face) === count, bid: { face, count } }; });
+  each(MANY, ([, f]) => ({ fits: (hand) => of(hand, num(f)) >= 2 }));
+  each(ALL, ([, x, y]) => ({ fits: (hand) => of(hand, num(x ?? y)) === hand.length }));
+  for (const pattern of [LIST, RUN]) each(pattern, ([, list]) => { const said = list.match(/[1-6]/g).map(Number); return { list: true, fits: (hand) => said.every((f) => of(said, f) <= of(hand, f)) }; });
+  each(NONE, ([, f]) => ({ fits: (hand) => of(hand, num(f)) === 0 }));
+  each(SOME, ([, f]) => ({ fits: (hand) => of(hand, num(f)) >= 1 }));
   return out;
 }
 
 const MINE = /俺|おれ|オレ|僕|ぼく|ボク|私|わたし|わし|自分|こっち|こちら/, HELD = /持って|握って|抱えて|手元|手の内|手札|出目/;
 const YOURS = /お前|おまえ|てめえ|てめぇ|君|きみ|あなた|あんた|貴様|相手|そっち|そちら/, ASKING = /\?|だろ|でしょ|かな|か[。!]?$/;
+const TRICK = /作り話用|(?:持って(?:い)?る|持った)(?:ふり|フリ)/; // 作り話用の手があること自体を明かす話
 
 // 作り話用の手と合わない出目の話か。相手の手を探る問いかけと、宣言そのものの繰り返しは、新しいことを何も教えないので通す
 export function breaksCover(sentence, cover, bids = []) {
-  const text = sentence.normalize("NFKC"), mine = MINE.test(text);
-  if (!mine && YOURS.test(text) && ASKING.test(text)) return false;
-  const echo = (c) => !mine && !HELD.test(text) && bids.some((b) => b && b.face === c.face && b.count === c.count);
-  return handClaims(text).some((c) => !echo(c) && !c.fits(cover)); // 繰り返しと一緒に言った別の話は、通さない
+  const text = sentence.normalize("NFKC"), mine = MINE.test(text), you = !mine && ASKING.test(text) ? text.search(YOURS) : -1;
+  if (TRICK.test(text)) return true;
+  // どちらも、1つの話ごとに見る。問いかけや繰り返しと一緒に言った、自分の出目の話は通さない
+  const asking = (c) => you >= 0 && you < c.at && !c.list;
+  const echo = (c) => c.bid && !mine && !HELD.test(text) && bids.some((b) => b?.face === c.bid.face && b.count === c.bid.count);
+  return handClaims(text).some((c) => !asking(c) && !echo(c) && !c.fits(cover));
 }
 
-// strategy は作戦文、cover は作り話用の手、bids はこの手の宣言と、直前の相手の宣言。当てはまる文を丸ごと「…」にする
+// strategy は作戦文、cover は作り話用の手、bids はこの手の宣言と、直前の相手の宣言。
+// 作戦の引用と、当てはまる文を「…」にする。どちらも元の文に対して調べてから、まとめて伏せる（片方で伏せた後の文を調べると、もう片方が見逃す）
 export function guardSay(say, { strategy = "", cover = null, bids = [] } = {}) {
-  const text = flat(say).join("");
-  // 文ごとの判定を先にする。引用を先に伏せると文が細切れになり、言い換えを見つけられなくなる
-  const kept = (text.match(SENTENCE) || [text]).map((s) => ((strategy && echoesStrategy(s, strategy)) || (cover && breaksCover(s, cover, bids)) ? "…" : s)).join("");
-  return (strategy ? hideStrategy(kept, strategy) : kept).replace(/…{2,}/g, "…");
+  const chars = flat(say), hide = strategy ? quoted(chars, strategy) : new Set();
+  let at = 0;
+  for (const s of chars.join("").match(SENTENCE) || []) {
+    const end = at + [...s].length;
+    if ((strategy && echoesStrategy(s, strategy)) || (cover && breaksCover(s, cover, bids))) for (let i = at; i < end; i++) hide.add(i);
+    at = end;
+  }
+  return mask(chars, hide);
 }

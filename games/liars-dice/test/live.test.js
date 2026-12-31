@@ -51,6 +51,11 @@ t("予想の画面: 押すと送り、開き直しても選んだ側と端末の
   p.push(over("blue", 1)); a.ok(p.root.textContent.includes("当たり！") && p.root.textContent.includes("1人中1人が的中（100%）")); p.push({ ...over("red", 0), rev: 10 }); a.ok(p.root.textContent.includes("はずれ"));
   p.push({ ...lobby, rev: 11, matchNo: 1 }); a.equal(p.picks().length, 2); a.ok(p.root.textContent.includes("名前を押すと予想できます")); // 次の試合では、前の予想を引き継がない
 });
+t("予想の画面: ほかの人の予想が届いても、ボタンを作り直さない。遅れた返事は、押した時の試合への予想として覚える", async () => {
+  let reply; const sent = [], p = await openVote("ROOM-C", { ...lobby, matchNo: 3 }, (b) => { sent.push(b); return reply; }), before = p.picks(), face = before[0].all()[1];
+  before[0].focus(); p.push({ ...lobby, matchNo: 3, rev: 2, votes: { ...lobby.votes, red: 1, total: 1 } }); a.ok(p.picks().every((b, i) => b === before[i])); a.equal(before[0].all()[1], face); a.equal(document.activeElement, before[0]); a.ok(p.root.textContent.includes("いま1人が予想"));
+  reply = [200, { ...lobby, matchNo: 3, rev: 3 }]; before[0].fire("click"); p.push({ ...lobby, matchNo: 4, rev: 9 }); await settle(); a.equal(sent[0].match, 4); a.ok(p.root.textContent.includes("名前を押すと予想できます"));
+});
 t("予想の画面: 締め切った後に届いた予想は、断られた理由を出し、選んだことにしない", async () => {
   let view = lobby; const seen = net((_p, init) => (init.method === "POST" ? ((view = { ...live1, rev: 2, votes: { ...live1.votes, blue: 0, total: 0 } }), [409, { error: { code: "vote_closed", message: "締め切り" } }]) : [200, view])), root = element("div"); enterVote(root, "ROOM-B"); await settle();
   root.querySelectorAll("button")[0].fire("click"); await settle(); a.ok(seen.calls.length >= 3); a.ok(root.textContent.includes("予想は締め切りました") && !root.textContent.includes("あなたの予想"));

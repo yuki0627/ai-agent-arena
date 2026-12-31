@@ -2,7 +2,7 @@
 // ../classic/players.js を ES モジュールにしたもの（同じ動きであることは test/parity.test.js で確認）。
 // 違うのは次の3つだけ: 指示文に足した行（onlineRules）、「ひとこと」を伏せる処理（say.js）、反則2回目の返事を捨てること。
 import * as LD from "./engine.js";
-import { guardSay } from "./say.js";
+import { guardSay, hideStrategy } from "./say.js";
 export { PRESETS } from "../public/presets.js";
 
 // 元の版にない行。test/parity.test.js は、これを除いた残りが元の版と1文字も違わないことを確かめる
@@ -62,9 +62,10 @@ export const clip = (t, n) => { const a = [...String(t == null ? "" : t).replace
 export function readMove(x, guard = null) {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw new LD.RuleError("bad_reply", "決められた形で返っていない");
   const action = String(x.action || "").trim().toLowerCase();
-  const m = { action, think: clip(x.think, 60) };
+  // 本音は会場の画面に出るので、作戦文の引用だけは伏せる（出目の話はそのまま見せる）
+  const m = { action, think: clip(guard?.strategy ? hideStrategy(x.think, guard.strategy) : x.think, 60) };
   if (action === "bid") { m.count = Number(x.count); m.face = Number(x.face); }
-  m.say = clip(guard ? guardSay(x.say, { ...guard, bids: [m, guard.last] }) : x.say, 50);
+  m.say = clip(guard ? guardSay(x.say, { ...guard, bids: action === "bid" ? [m, guard.last] : [guard.last] }) : x.say, 50);
   return m;
 }
 
