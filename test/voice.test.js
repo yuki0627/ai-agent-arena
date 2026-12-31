@@ -23,6 +23,7 @@ function makeDesk(vars = {}) {
   box.desk = new VoiceDesk(ctx, env); box.env = env; box.db = db;
   box.restart = () => { box.desk = new VoiceDesk(ctx, env); };
   env.VOICE_DESK = { getByName: () => ({ speak: (x) => box.desk.speak(x) }) };
+  box.ready = () => { for (const id of ["id-blue", "id-red"]) db.prepare("INSERT INTO ready (voice, at) VALUES (?, ?)").run(box.desk.slot(id), Date.now()); }; // 声の準備が済んでいる状態にする
   box.say = (text, voice = "blue", room = "g:1") => box.desk.speak({ room, voice, text });
   return box;
 }
@@ -40,7 +41,7 @@ t("作る: 名前で選んだ声と日本語の指定で頼み、音声を返す
   const calls = eleven(), b = makeDesk(), out = await b.say("三が、二個！", "red");
   a.deepEqual([...out.audio], [1, 2, 3]); a.equal(calls.length, 1);
   a.match(calls[0].url, /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/id-red\?output_format=mp3_/); a.equal(calls[0].headers["xi-api-key"], KEY);
-  a.deepEqual([calls[0].body.text, calls[0].body.model_id, calls[0].body.language_code], ["三が、二個！", "eleven_flash_v2_5", "ja"]);
+  a.deepEqual([calls[0].body.text, calls[0].body.model_id, calls[0].body.language_code], ["三が、二個！", "eleven_v4_turbo", "ja"]);
 });
 t("使い回し: 同じ文は、別の部屋でも、休止から戻った後でも作り直さない。声かモデルが違えば作る", async () => {
   const calls = eleven(), b = makeDesk(); await b.say("ダウト！"); await b.say(" ダウト！ ", "blue", "g:2"); b.restart(); a.ok((await b.say("ダウト！")).audio); a.equal(calls.length, 1);
@@ -63,18 +64,35 @@ t("上限: 壊れた値は既定に戻り、0 なら1文字も作らない", asy
 });
 t("同時に作る数: 上限を超えた分は順番を待ち、空かなければブラウザの声に回す", async () => {
   quiet(); mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 9) });
-  const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk({ VOICE_CONCURRENCY: "2" });
+  const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk({ VOICE_CONCURRENCY: "2" }); b.ready();
   // 端末が混んでいると進みが遅いので、回数でなく、状態がそろうまで待つ。頼んだ順に並ぶとは限らない
   const until = async (ok) => { for (const end = performance.now() + 5000; !ok();) { a.ok(performance.now() < end, "進まない"); await tick(); } };
   const jobs = ["一", "二", "三", "四"].map((x) => b.say(x)); await until(() => gates.length === 2 && b.desk.waiting.length === 2); a.equal(calls.length, 2);
   gates[0](); await until(() => gates.length === 3); a.equal(b.desk.waiting.length, 1); mock.timers.tick(1500); gates[1](); gates[2]();
   const out = await Promise.all(jobs); a.equal(out.filter((x) => x.audio).length, 3); a.deepEqual(out.filter((x) => !x.audio), [{ error: "busy" }]); a.equal(b.desk.running, 0);
 });
-t("失敗: キーの間違い・クレジット切れ・混雑の後は1分休む", async () => {
-  for (const status of [401, 402, 403, 429]) {
+t("失敗: キーの間違い・クレジット切れの後は1分休む", async () => {
+  for (const status of [401, 402, 403]) {
     quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const calls = eleven((n) => (n === 1 ? new Response("{}", { status }) : mp3())), b = makeDesk();
     a.equal((await b.say("一")).error, `http_${status}`); a.equal((await b.say("二")).error, "resting"); a.equal(calls.length, 1); mock.timers.tick(60001); a.ok((await b.say("一")).audio); mock.timers.reset(); mock.restoreAll();
   }
+});
+t("混雑: 声の準備中（409）と、同時に頼みすぎ（429）は、少し待って1回だけ頼み直す", async () => {
+  for (const status of [409, 429]) {
+    quiet(); mock.timers.enable({ apis: ["setTimeout"] }); const calls = eleven((n) => (n === 2 || n > 4 ? mp3() : new Response("{}", { status }))), b = makeDesk(), settle = async (job) => { for (let i = 0; i < 40; i++) await tick(); mock.timers.tick(700); return job; };
+    a.ok((await settle(b.say("一"))).audio); a.equal((await settle(b.say("二"))).error, `http_${status}`); a.equal(calls.length, 4); a.ok((await b.say("二")).audio, "混雑では休まない"); mock.timers.reset(); mock.restoreAll();
+  }
+});
+t("声の準備: 初めての声は1つずつ、いちばん短い文で1回だけ呼ぶ。準備が済むまで、同じ声の文を重ねて頼まない", async () => {
+  quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) }); const gates = [], calls = eleven(() => new Promise((ok) => gates.push(() => ok(mp3())))), b = makeDesk(), settle = async () => { for (let i = 0; i < 40; i++) await tick(); };
+  const warm = b.desk.warm(["blue", "blue", "red", "nobody"]), again = b.desk.warm(["blue", "red"]); await settle(); const line = b.say("一"); await settle(); a.equal(calls.length, 1); a.equal(calls[0].body.text, "はい。");
+  gates[0](); await settle(); a.deepEqual(calls.map((c) => c.url.match(/id-\w+/)[0]).sort(), ["id-blue", "id-blue", "id-red"]); gates[1](); gates[2](); await Promise.all([warm, again]); a.ok((await line).audio); a.equal(calls.length, 3);
+  b.restart(); await b.desk.warm(["blue", "red"]); a.equal(calls.length, 3, "再起動しても、準備したことを忘れない"); mock.timers.tick(7 * 3_600_000); const late = b.desk.warm(["blue"]); await settle(); gates[3](); await late; a.equal(calls.length, 4);
+  a.equal(b.db.prepare("SELECT chars FROM usage WHERE room = 'warm'").get().chars, 9, "準備の分も、1日の文字数に数える");
+});
+t("演技の札: v4 にだけ付け、文字数に数える。英語1語でないものは付けない", async () => {
+  const calls = eleven(), b = makeDesk(), say = (tone, text = "ダウト！") => b.desk.speak({ room: "g:1", voice: "blue", text, tone }); await say("excited"); await say(undefined); await say("sports announcer"); await say("excited] [laughs"); a.deepEqual(calls.map((c) => c.body.text), ["[excited] ダウト！", "ダウト！"]);
+  a.equal(b.db.prepare("SELECT chars FROM usage WHERE room = ''").get().chars, 18); b.env.ELEVENLABS_MODEL = "eleven_flash_v2_5"; await say("excited"); a.equal(calls.at(-1).body.text, "ダウト！");
 });
 t("失敗: ほかの失敗は3回続いたら1分休み、障害の間に1日の文字数を使い切らない。成功すれば数え直す", async () => {
   quiet(); mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
@@ -98,7 +116,7 @@ t("失敗: 時間切れ・通信の失敗・音声でない応答でも例外に
   a.equal((await slow).error, "timeout"); a.equal((await b.say("一")).error, "network"); b.desk.remember(0);a.equal((await b.say("一")).error, "http_200"); a.equal((await b.say("一")).error, "bad_audio"); a.ok((await b.say("一")).audio);
 });
 t("文: タグと制御文字を除く。空の文と、知らない声は断る", async () => {
-  const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5");
+  const calls = eleven(), b = makeDesk(); a.equal(clean('待て<break time="3s"/>\n<b>ダウト</b> 3 < 5'), "待て ダウト 3 5"); a.equal(clean("[gunshot] 青 /ˈtə/ 組["), "青 ˈtə 組");
   a.equal((await b.say("<break/>")).error, "empty"); for (const voice of ["narrator", "__proto__", "constructor", undefined]) a.equal((await b.desk.speak({ room: "g:1", voice, text: "あ" })).error, "unknown_voice"); a.equal(calls.length, 0);
 });
 t("片付け: 30日使われない音声と、前の日の記録を消し、空になれば予約をやめる", async () => {
@@ -108,7 +126,7 @@ t("片付け: 30日使われない音声と、前の日の記録を消し、空�
   mock.timers.setTime(Date.UTC(2027, 1, 20)); b.alarm = null; await b.desk.alarm(); a.equal(rows("clips"), 0); a.equal(b.alarm, null);
 });
 t("応答: 音声は MP3、作れない時は 503。キーも読む文も、応答と記録に出さない", async () => {
-  const seen = quiet(); eleven((n) => (n === 1 ? mp3() : new Response(`secret ${KEY}`, { status: 401 }))); const b = makeDesk(), line = { voice: "blue", text: "ひみつの台詞" };
+  const seen = quiet(); eleven((n) => (n === 1 ? mp3() : new Response(`secret ${KEY}`, { status: 401 }))); const b = makeDesk(), line = { voice: "blue", text: "ひみつの台詞", tone: "excited" };
   const ok = await voiceResponse(b.env, { game: "g", room: "1", line }); a.deepEqual([ok.status, ok.headers.get("content-type"), ok.headers.get("cache-control")], [200, "audio/mpeg", "no-store"]);
   const ng = await voiceResponse(b.env, { game: "g", room: "1", line: { ...line, voice: "red" } }), text = await ng.text(); a.equal(ng.status, 503); a.equal(JSON.parse(text).error.code, "http_401");
   for (const x of [text, JSON.stringify(seen.mock.calls.map((c) => c.arguments))]) { a.ok(!x.includes(KEY)); a.ok(!x.includes("ひみつ")); }

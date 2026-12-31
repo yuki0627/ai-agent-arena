@@ -25,6 +25,19 @@ function browserSay({ voice, text }, volume, onstop, onstart) {
   });
 }
 
+// 音声の前後の無音を除いた範囲（秒）。作った音声は、終わりに0.2〜0.3秒の無音が付くことが多く、続けて読むと間のびする
+function sounding(buffer) {
+  const all = { from: 0, length: buffer.duration }, x = buffer.getChannelData?.(0), rate = buffer.sampleRate;
+  if (!x || !rate) return all;
+  const loud = (v) => v > 0.01 || v < -0.01, pad = 0.05;
+  let a = 0, b = x.length - 1;
+  while (a < b && !loud(x[a])) a++;
+  while (b > a && !loud(x[b])) b--;
+  if (a >= b) return all;
+  const from = Math.max(0, a / rate - pad);
+  return { from, length: Math.min(buffer.duration, b / rate + pad) - from };
+}
+
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 覚えられないだけ */ } };
 
@@ -32,8 +45,10 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // audience: 観戦画面なら true。会場で同じ文があちこちから鳴らないよう、最初から鳴らすのは観戦画面だけにする
 // hello: 入れた時に読む文（なくてもよい）
 // onoff: 読み上げが切られた時に呼ぶ（なくてもよい）
+// onidle: 頼まれた文を全部読み終えた時に呼ぶ（なくてもよい）
+// 読んでいる間かどうかは、window の "arena-voice" イベント（detail.speaking）でも知らせる。効果音（/sfx.js）が、声の間だけ音量を下げる
 // 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める
-export function createVoice({ get, audience = false, hello = null, onoff = null }) {
+export function createVoice({ get, audience = false, hello = null, onoff = null, onidle = null }) {
   const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
   let audio = null, gain = null, touched = false, restUntil = 0, queue = [], current = null, busy = false, stop = null;
@@ -94,17 +109,18 @@ export function createVoice({ get, audience = false, hello = null, onoff = null 
   }
   function ring(buffer, begin) {
     return new Promise((done) => {
-      const source = audio.createBufferSource(), finish = () => { clearTimeout(timer); done(); };
+      const { from, length } = sounding(buffer), source = audio.createBufferSource(), finish = () => { clearTimeout(timer); done(); };
       stop = () => { try { source.stop(); } catch { /* もう止まっている */ } finish(); };
-      const timer = setTimeout(stop, buffer.duration * 1000 + 1000);
+      const timer = setTimeout(stop, length * 1000 + 1000);
       source.buffer = buffer; source.connect(gain); source.onended = finish;
-      source.start(); begin();
+      source.start(0, from, length); begin();
     });
   }
   // 取りに行くのは、読む順番が来た文と、その次の文だけ。試合が速くて読まれずに捨てる文に、文字数を使わないため
   const fetchOnce = (job) => { if (job) job.sound ??= load(job); return job?.sound; };
+  const tell = (speaking) => { try { window.dispatchEvent(new window.CustomEvent("arena-voice", { detail: { speaking } })); } catch { /* 効果音の音量が下がらないだけ */ } };
   async function run() {
-    busy = true;
+    busy = true; tell(true);
     while (queue.length) {
       const job = current = queue.shift(), sound = fetchOnce(job); fetchOnce(queue[0]);
       const buffer = await sound;
@@ -114,7 +130,8 @@ export function createVoice({ get, audience = false, hello = null, onoff = null 
       try { await (buffer && open() ? ring(buffer, begin) : browserSay(job.line, volume, (f) => { stop = f; }, begin)); } catch { /* 声が出ないだけ */ }
       stop = null;
     }
-    current = null; busy = false;
+    current = null; busy = false; tell(false);
+    try { onidle?.(); } catch (e) { console.error(e); }
   }
   function drop(jobs) { for (const job of jobs) if (job && !job.started) { job.dead = true; job.ctl.abort(); } }
   // 新しい場面の文。前の場面で読み残した文は捨てるので、遅れは「いまの1文」より長くならない。
