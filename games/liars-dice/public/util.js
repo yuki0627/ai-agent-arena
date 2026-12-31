@@ -29,7 +29,7 @@ export function toast(text) {
 // token は部屋の鍵。URL に載せると記録に残るので、Authorization ヘッダーで送る。会場用の合言葉は、部屋を作る時だけ付ける
 export async function api(path, body, token) {
   let res;
-  const headers = token ? { authorization: `Bearer ${token}` } : /\/api\/(rooms|watch)$/.test(path) ? passHeader() : {};
+  const headers = token ? { authorization: `Bearer ${token}` } : body !== undefined && /\/api\/(rooms|watch)$/.test(path) ? passHeader() : {};
   try {
     res = await fetch(path, body === undefined ? { cache: "no-store", headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch { throw new Error("通信できませんでした。電波の状態を確かめて、もう一度押してください"); }

@@ -51,7 +51,7 @@ export function enterVote(root, roomId) {
     if (at(prev) !== at(v)) {
       timers.forEach(clearTimeout); timers = []; stage = 2;
       if (v.story?.doubt) {
-        const rest = v.story.doubt.waits; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる
+        const rest = v.story.doubt.waits ?? []; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる
         stage = rest.filter((ms) => ms <= 0).length;
         if (prev && !prev.story?.doubt && rest[0] > 0) { sfx.play("doubt"); buzz([90, 50, 220]); }
         timers = rest.map((ms, i) => ms > 0 && setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms)).filter(Boolean);
