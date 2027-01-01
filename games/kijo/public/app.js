@@ -10,3 +10,5 @@ else if (path === "/") home(root);
 else root.replaceChildren(h("main", { class: "paper lost" }, h("h1", {}, "このページはありません"), h("p", {}, "URLが途中で切れていないか確かめてください。"), h("a", { class: "btn go", href: `${BASE}/` }, "最初の画面へ")));
 // 同じ部屋の別のURLを同じタブに貼った時（# だけが違う時）にも開き直す
 addEventListener("hashchange", () => location.reload());
+// 入口から部屋へは、開き直さずに入る（home.js）。戻る・進むの時は、その URL の画面を開き直す
+addEventListener("popstate", () => location.reload());

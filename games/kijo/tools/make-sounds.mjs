@@ -9,8 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RATE = 44100, HERE = path.dirname(fileURLToPath(import.meta.url)), GAME = path.join(HERE, ".."), OUT = path.join(GAME, "public", "sfx"), LIST = path.join(GAME, "sfx.json");
-const SOURCE = process.argv[2];
-if (!SOURCE || !existsSync(path.join(SOURCE, "impact-sounds"))) throw new Error("音源のフォルダを指定します: node games/kijo/tools/make-sounds.mjs <音源のフォルダ>");
+const [SOURCE, ONLY] = process.argv.slice(2); // ONLY: 1つだけ作り直す時の、音の名前。計算だけで作る音なら、音源のフォルダは - でよい
+if (!SOURCE || (!ONLY && !existsSync(path.join(SOURCE, "impact-sounds")))) throw new Error("音源のフォルダを指定します: node games/kijo/tools/make-sounds.mjs <音源のフォルダ>");
 
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9)), gainOf = (d) => 10 ** (d / 20), frames = (s) => Math.round(s * RATE);
 const ffmpeg = (args, input) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", ...args], { input, maxBuffer: 1 << 28 });
@@ -162,6 +162,8 @@ const SOUNDS = {
   }],
   lose: [1.8, -15, (c) => { [[330, 0], [311, 0.27], [294, 0.54]].forEach(([hz, at]) => c.horn(at, 0.24, hz, 0.5).horn(at, 0.24, hz / 2, 0.3)); return c.horn(0.81, 0.9, 220, 0.55).horn(0.81, 0.9, 110, 0.35).drum(0.81, 0.7).drive(1.2); }],
   draw: [1.6, -15, (c) => { c.horn(0, 0.2, 392, 0.5).horn(0.25, 0.2, 392, 0.5); for (const hz of [220, 330, 440]) c.horn(0.5, 1, hz, 0.38); return c.drum(0.5, 0.8).snare(0.5, 0.4).drive(1.2); }],
+  // 明るい鐘が3つ上がる。乱数の種は並び順で決まるので、後から足す音は、いちばん後ろに置く
+  perfect: [1, -14, (c) => { [784, 1175, 1568].forEach((hz, i) => c.chime(i * 0.07, hz, 0.75, 0.5 + i * 0.12)); return c.tone(0.35, 120, 40, 0.9).drive(1.4); }],
 };
 
 /* ---------- 仕上げ ---------- */
@@ -196,6 +198,7 @@ mkdirSync(OUT, { recursive: true });
 console.log("| 名前 | 長さ（秒） | 頂点 dBFS | RMS dBFS | 最大0.1秒の RMS | volume | 鳴る時の RMS |\n|---|---:|---:|---:|---:|---:|---:|");
 let bytes = 0;
 for (const [i, name] of names.entries()) {
+  if (ONLY && name !== ONLY) continue;
   const [seconds, target, make] = SOUNDS[name], clip = make(new Clip(seconds, 7919 * (i + 1))), x = tidy(clip.x), file = path.join(OUT, `${name}.mp3`);
   let out = encode(x, file), m = measure(out);
   // mp3 にすると頂点が少し動く。超えた時は、収まるまで元の音を少しずつ下げて書き出し直す
