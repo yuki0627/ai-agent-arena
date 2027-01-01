@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
-import { patchBoth, patchSide } from "./config.js";
+import { patchBoth, patchSide, priceOf } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -11,6 +11,7 @@ import { DEFAULT_PLAN, DO, PROGRAM_PLAN, describe, outline, planFromWords } from
 import { deskFor } from "../public/shared/desks.js";
 import { RIVALS, isRival } from "../public/shared/rivals.js";
 import { RULES, SIDES, STEP, other } from "../public/shared/rules.js";
+import { takeRoom } from "../../../worker/rooms/index.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
@@ -20,6 +21,7 @@ const WATCH = 30000; // 試合の途中でサーバーが入れ替わってい�
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
 const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、観戦の画面へ知らせる行動
 const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
+const ASK_LIMIT = 5000; // 設定を重くする時に、共通の受付の返事を待つ長さ
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
 const RECHECK = 24 * 3_600_000; // 実況の声が全部そろっているかを、もう一度確かめるまでの長さ（声は、最後に使ってから30日で消える）
@@ -33,6 +35,7 @@ export class KijoRoom extends DurableObject {
     this.timer = null;
     this.preparing = new Set(); // 作戦を変換している側
     this.starting = false; // 開始の手続き中。設定も準備完了も受け付けない
+    this.changing = null; // 重い設定への変更が、共通の受付の返事を待っている列
     this.rates = new WeakMap();
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -46,6 +49,7 @@ export class KijoRoom extends DurableObject {
     const row = sql.exec("SELECT * FROM room WHERE id = 1").toArray()[0];
     if (!row) return;
     this.room = { id: row.room_id, tokens: JSON.parse(row.tokens), ...JSON.parse(row.state), aiCalls: row.ai_calls };
+    this.room.paid ??= priceOf(this.room.config); // 数えた分を覚える前に作られた部屋。いまの設定の分は、数えてあるとみなす
     // 試合の途中でサーバーが入れ替わると、計算の続きができない。黙って止まらず、やり直せる状態に戻す
     if (this.room.phase === "playing") {
       Object.assign(this.room, { phase: "lobby", ready: { blue: false, orange: false }, notice: "サーバーの都合で試合が中断しました。もう一度始めてください" });
@@ -54,8 +58,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, plans, ready, phase, desk, matchNo, wins, last, notice } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, plans, ready, phase, desk, matchNo, wins, last, notice }));
+    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -63,7 +67,7 @@ export class KijoRoom extends DurableObject {
     if (this.room) throw new Error("room already exists");
     const sql = this.ctx.storage.sql;
     sql.exec("CREATE TABLE room (id INTEGER PRIMARY KEY CHECK (id = 1), room_id TEXT NOT NULL, tokens TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, ai_calls INTEGER NOT NULL DEFAULT 0)");
-    const state = { config, plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
+    const state = { config, paid: priceOf(config), plans: { blue: null, orange: null }, ready: { blue: false, orange: false }, phase: "lobby", matchNo: 0, wins: { blue: 0, orange: 0 }, last: null, notice: null };
     sql.exec("INSERT INTO room (id, room_id, tokens, created_at, state) VALUES (1, ?, ?, ?, ?)", roomId, JSON.stringify(tokens), Date.now(), JSON.stringify(state));
     this.load();
     this.ctx.waitUntil(this.readyVoice());
@@ -99,7 +103,7 @@ export class KijoRoom extends DurableObject {
       const [, area, , , action, item] = new URL(request.url).pathname.split("/");
       if (area === "ws") return this.connect(role);
       if (action === "voice") return await this.voice(item);
-      if (action !== "state") await this.act(action, role, await readBody(request));
+      if (action !== "state") await this.act(action, role, await readBody(request), request);
       return json(this.viewOf(role));
     } catch (e) {
       if (e instanceof HttpError) return failure(e.status, e.code, e.message);
@@ -111,10 +115,12 @@ export class KijoRoom extends DurableObject {
   // 鍵が、そのまま役割（観戦・青・橙）になる
   roleOf(token) { return ROLES.filter((role) => sameToken(token, this.room.tokens[role]))[0]; }
 
-  async act(action, role, body) {
-    // 作戦を変換している間は、その側の設定を動かさない。もう片方の人は待たなくてよい
-    if (this.starting || this.preparing.has(role) || (role === "spectator" && this.preparing.size)) throw new HttpError(409, "preparing", "作戦を準備しています。少し待ってください");
-    if (action === "config") return this.configure(role, body);
+  // 作戦を変換している間は、その側の設定を動かさない。もう片方の人は待たなくてよい
+  needCalm(role) { if (this.starting || this.preparing.has(role) || (role === "spectator" && this.preparing.size)) throw new HttpError(409, "preparing", "作戦を準備しています。少し待ってください"); }
+
+  async act(action, role, body, request) {
+    this.needCalm(role);
+    if (action === "config") return this.configure(role, body, request);
     if (action === "ready") return this.setReady(role, body);
     if (action === "start") return this.hostStart(role);
     if (action === "rematch") return this.rematch(body);
@@ -123,22 +129,58 @@ export class KijoRoom extends DurableObject {
 
   needLobby() { if (this.room.phase !== "lobby") throw new HttpError(409, "already_started", "試合が始まっているので、設定は変えられません"); }
 
-  configure(role, body) {
-    const r = this.room;
+  // 部屋を作った時に数えた分（paid）より重い設定か。重ければ、増えた分を返す。cost は人が増えれば必ず増えるので、cost だけで見分ける。
+  // 1試合の分（match）は、人が0人から1人になっても同じ。その時は 0 を渡し、会場の人の分は数えない
+  extraOf(config) {
+    const { paid } = this.room, need = priceOf(config), cost = need.cost - paid.cost, match = need.match - paid.match;
+    return cost > 0 ? { need, more: { cost, match: Math.max(0, match) } } : null;
+  }
+  // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ。
+  // 受付が動かない時も、数えた物として進める。takeRoom の返事では失敗を見分けられず、受付のために対戦を止めないのが、全部のゲームに共通の決まりのため。
+  // 返事が ASK_LIMIT の間に来ない時も、受付が動かない時と同じに進める。遅れて届いた返事は、使わない
+  async charge(request, { need, more }) {
+    let timer; const late = new Promise((go) => { timer = setTimeout(go, ASK_LIMIT, null); });
+    const full = await Promise.race([takeRoom(this.env, request, more), late]), r = this.room; clearTimeout(timer);
+    if (full) throw new HttpError(429, full.code, "今日使える分がいっぱいなので、この設定には変えられません。いまの設定のままなら遊べます");
+    r.paid = { cost: Math.max(need.cost, r.paid.cost), match: Math.max(need.match, r.paid.match) }; this.save();
+  }
+
+  async configure(role, body, request) {
+    this.checkPatch(role, body);
+    const r = this.room, make = () => (role === "spectator" ? patchBoth(r.config, body) : { ...r.config, [role]: patchSide(r.config[role], body, role) });
+    const now = make(); // 形の違う依頼は、順番を待たずにここで断る
+    if (!this.changing && !this.extraOf(now)) return this.change(role, body, now);
+    // 重い変更が受付を待っている間は、軽い変更も後ろに並ぶ。来た順に反映するので、最後の操作が必ず勝ち、同じ分を2回数えることもない。準備完了と開始は並ばない。
+    // 待つ間に、試合が始まったり、作戦の準備が始まったりすることがある。待つたびに確かめて作り直し、足りていたら、間を空けずに変える
+    const work = (this.changing ?? Promise.resolve()).then(async () => {
+      for (;;) {
+        this.needCalm(role); this.needLobby();
+        const next = make(), extra = this.extraOf(next);
+        if (!extra) return this.change(role, body, next);
+        await this.charge(request, extra);
+      }
+    });
+    const line = this.changing = work.catch(() => {}).then(() => { if (this.changing === line) this.changing = null; }); // 断られても、次の人の番は来る
+    return work;
+  }
+
+  change(role, body, next) {
+    const r = this.room; r.config = next;
+    if (role === "spectator") { for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false; } else r.ready[role] = false;
+    this.commit();
+  }
+
+  // だれが、何を変えてよいか
+  checkPatch(role, body) {
     this.needLobby();
     if ([body, ...SIDES.map((s) => body[s])].some((x) => x?.rival !== undefined)) throw new HttpError(403, "forbidden", "勝ち抜きの相手は、部屋を作る時にだけ決められます");
     if (role === "spectator") {
       // 作戦文は書いた本人のもの。部屋を作った後は、観戦の画面からは名前と種別だけを変えられる
       if (SIDES.some((s) => body[s]?.strategy !== undefined)) throw new HttpError(403, "forbidden", "作戦を書けるのは、その側の人だけです");
-      r.config = patchBoth(r.config, body);
-      for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false;
     } else {
       if (SIDES.some((s) => body[s] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
       if (body.desk !== undefined) throw new HttpError(403, "forbidden", "戦場を変えられるのは、観戦の画面だけです");
-      r.config = { ...r.config, [role]: patchSide(r.config[role], body, role) };
-      r.ready[role] = false;
     }
-    this.commit();
   }
 
   // プレイヤーの「準備完了」。AI に任せる側は、ここで作戦を変換して本人に見せる
