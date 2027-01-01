@@ -4,6 +4,9 @@ import { home } from "./home.js";
 import { enterRoom } from "./room.js";
 import { h } from "./util.js";
 
+// 時計と秒読みの太い字を、先に取り寄せておく。使う時に取り寄せると、最初の一瞬だけ、数字が別の細い字で出る。取れなくても遊べる
+document.fonts?.load('400 1em "Dela Gothic One"', "0123456789:開始！").catch(() => {});
+
 const root = document.getElementById("app"), path = location.pathname.slice(BASE.length), m = path.match(/^\/r\/([\w-]{22})\/(spectator|blue|orange)$/);
 if (m) enterRoom(root, m[1], m[2], location.hash.slice(1));
 else if (path === "/") home(root);

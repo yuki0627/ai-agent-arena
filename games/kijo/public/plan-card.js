@@ -10,6 +10,7 @@ export function planCard(plan) {
     h("dl", {}, plan.basics.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
     rules.length ? h("ol", {}, rules.map((r) => h("li", {}, h("span", {}, r.when), h("b", {}, r.do, r.auto && h("small", { class: "auto", title: AUTO }, "自動"))))) : h("p", {}, "道具は使わず、構えだけで戦います。"),
     rules.some((r) => r.auto) && plan.source !== "default" && h("p", { class: "note" }, "「自動」は、使いどころが書かれていなかったので、こちらで決めた命令です。"),
+    plan.fires && h("p", { class: "note" }, "「撃つ」は、伝わっています。兵士は、撃てる敵を自動で撃ちます。"),
     unread.length > 0 && h("div", { class: "unread" }, h("h3", {}, "伝わらなかった文"), unread.map((text) => h("p", {}, `「${text}」`)), h("p", { class: "note" }, "この部分は、書いたとおりには兵士に伝わっていません。言い方を変えると、伝わることがあります。")),
     h("p", { class: `source ${plan.source}` }, SOURCE[plan.source] + (plan.reason ? `（${plan.reason}のため）` : "")));
 }

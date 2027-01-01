@@ -1,16 +1,18 @@
 // 作戦（plan.js の形）のとおりに、片方の兵士5人へ命令を出す。AI の側と練習プログラムの側で使う。
 // 人と同じ order() だけを使うので、人にできないことはしない。
 import { clamp, dist } from "./battlefield.js";
-import { FRAG, RULES, SMOKE, SNIPE, WALL, other } from "./rules.js";
+import { FRAG, LINE, RULES, SMOKE, SNIPE, WALL, other } from "./rules.js";
 
 // 反応の速さと正確さ。練習プログラムは、わざと遅く・雑にしてある
 // fragFrom: 手榴弾を投げ始める時刻（秒）。練習プログラムは、相手の人が操作を覚えるまで待つ
 // push: だれも倒れない時間が何秒続いたら攻めを強め始め、何秒で一番強くするか。練習は動きが遅いので、早めに始める
+// apart: 手榴弾1つでまとめて倒されないよう、味方と離れた所を選ぶ強さ。勝ち抜きの相手（rivals.js）だけが使う。書かなければ 0
 export const SKILL = {
   ai: { think: [2.5, 5], dodge: 0.75, spread: 0.02, snipeEvery: 5, steady: 0.35, fragFrom: 0, push: [10, 14] },
   program: { think: [4.5, 9], dodge: 0.3, spread: 0.06, snipeEvery: 4, steady: 0.2, fragFrom: 15, push: [8, 12] },
 };
 const GAP = 5; // 同じ条件でくり返す時に、あける秒数
+const SCATTER = 12; // apart のある相手が、始まりの固まりから早めに散る時間（秒）
 const MEET = 0.3; // 走っている途中で、これより近くに敵が見えたら、止まって撃ち合う
 const CLOSE = 0.42; // これより近い敵を「近づいてきた」とみなす
 // だれも倒れない時間が続いた時に、攻めを強めた先の値。強まり始める時刻と一番強くなる時刻は SKILL の push。
@@ -19,7 +21,6 @@ const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 
 // 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
 // CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
 const CAMP_WAIT = 4, CAMP_LOOK = 9;
-const LINE = { blue: -0.9, orange: -1.4 }; // 守る側が、ふだん越えない線（z）。あいだが机の真ん中
 // 右から・左から回り込む時に、順に通る所。画面で見た右と左の端で、青の側から並べてある
 const LANES = { left: [{ x: -0.4, z: -0.8 }, { x: -0.53, z: -1.22 }], right: [{ x: 0.4, z: -0.68 }, { x: 0.52, z: -1.15 }] };
 const laneOf = (route, i, n) => { const left = i < (route === "left" ? 2 : 1), right = i >= n - (route === "right" ? 2 : 1); return left && (route === "left" || route === "both") ? "left" : right && (route === "right" || route === "both") ? "right" : null; };
@@ -196,6 +197,7 @@ export class Commander {
     if (u.peek && !this.retreats(u) && this.met(u)) return; // 目の前に敵がいる間は、動かずに撃ち合う
     if (push > 0.3 && u.peek && u.foe && !u.foe.dead && !b.smoked(u, u.foe) && dist(u, u.foe) < PUSH.stay) return;
     if (this.runLane(u, mind)) return;
+    if (this.skill.apart && b.time < SCATTER && this.mine.some((o) => o !== u && dist(o.home, u.home) < FRAG.radius)) mind.thinkAt = Math.min(mind.thinkAt, b.time); // 始まりの固まりから、早めに散る
     if (this.stance === "camp" && push < 0.3 && u.covered && u.blind < 2.4 && !this.beyond(u.home)) return; // 自分の側の物陰に入ったら、動かない
     if (b.time < mind.thinkAt && u.blind < 2.4) return;
     if (this.mine.filter((o) => o.state === "move").length >= Math.max(1, Math.ceil(this.mine.length * 0.4))) { mind.thinkAt = b.time + 0.5; return; } // 一度に走るのは2人まで
@@ -236,6 +238,7 @@ export class Commander {
       if (stay) v -= this.beyond(s) * stay;
       if (flank && mind.lane) v -= Math.max(0, 0.2 + (mind.lane === "left" ? s.x : -s.x)) * 2; // 回り込んだ側に残る
       if (formation === "together" && mates.length) v -= Math.hypot(s.x - cx, s.z - cz) * 1.6;
+      if (this.skill.apart) v -= this.skill.apart * mates.filter((o) => dist(o.home, s) < FRAG.radius + 0.03).length;
       if (formation === "line" && mates.some((o) => Math.abs(o.home.x - s.x) < 0.07)) v -= 0.4;
       if (v > score) { score = v; best = s; }
     }

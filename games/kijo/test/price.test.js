@@ -3,7 +3,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { makeRoom, makeServer } from "./helpers.js";
 
-const ai = { kind: "ai" }, human = { kind: "human" }, program = { kind: "program" }, light = { blue: ai, orange: program };
+const ai = { kind: "ai" }, human = { kind: "human" }, program = { kind: "program" }, light = { blue: ai, orange: program, tricks: { fan: false, drop: false } };
 const spin = async (n = 40) => { for (let i = 0; i < n; i++) await new Promise(setImmediate); };
 // 受付の代わり。desk.full: いっぱいの理由 ／ desk.slow: 返事を open() まで待たせる
 function makeDesk(vars) {
@@ -31,6 +31,15 @@ test("会場の人は、1試合の分の増えた分だけを数える。0人か
 
   const plain = await makeRoom(desk.server, light); desk.costs(); desk.full = "daily";
   for (const given of [undefined, "wrong-pass-for-test"]) { assert.equal((await set(plain, "blue", given)).status, 429, "合言葉がない人は、0人から1人でも数える"); assert.deepEqual(desk.asked.splice(0).map((x) => [x.cost, x.hall]), [[150, 0]]); }
+});
+
+test("人どうしの部屋を AI どうしに変えて観客席を開くと、全体の見積もりは減っても、1試合の分は増える。会場の人は、その分を数える。合言葉がない人は、数えずに通す", async () => {
+  const pass = "for-the-test-hall", desk = makeDesk({ ARENA_PASS: pass }), heavy = { blue: human, orange: human, tricks: { fan: false, drop: false } };
+  const set = (room, body, given) => desk.server.call("POST", `/api/rooms/${room.roomId}/config`, { body, headers: { authorization: `Bearer ${room.tokens.spectator}`, ...(given && { "x-arena-pass": given }) } }), fan = (on) => ({ tricks: { fan: on } });
+  const hall = await makeRoom(desk.server, heavy); desk.costs(); assert.equal((await set(hall, { blue: ai, orange: ai }, pass)).status, 200); assert.deepEqual(desk.asked, []); assert.deepEqual(hall.obj.room.paid, { cost: 480, match: 160 });
+  desk.full = "daily"; assert.equal((await set(hall, fan(true), pass)).status, 429, "1試合の分が増えるのに、数えずに通している"); assert.equal(hall.obj.room.config.tricks.fan, false); assert.deepEqual(desk.asked.splice(0).map((x) => [x.cost, x.hall]), [[0, 125]]);
+  desk.full = null; for (const on of [true, false, true]) assert.equal((await set(hall, fan(on), pass)).status, 200); assert.deepEqual(desk.asked.splice(0).map((x) => x.hall), [125], "行き来しても1回だけ"); assert.deepEqual(hall.obj.room.paid, { cost: 480, match: 285 });
+  const plain = await makeRoom(desk.server, heavy); desk.costs(); await set(plain, { blue: ai, orange: ai }); desk.full = "daily"; assert.equal((await set(plain, fan(true))).status, 200); assert.deepEqual(desk.asked, [], "全体の見積もりは、増えていない");
 });
 
 test("数えた分を覚える前に作られた部屋も、これから重くする分は数える", async () => {
