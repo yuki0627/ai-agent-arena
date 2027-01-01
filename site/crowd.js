@@ -25,7 +25,7 @@ const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(va
 const tint = (option) => (option?.color ? `--c: ${option.color}` : "");
 const optionOf = (list, id) => list?.find((x) => x.id === id);
 
-export const crowdUrl = (game, room, key = "") => `${location.origin}/crowd/${game}/${room}${key && `#${key}`}`;
+export const crowdUrl = (game, room) => `${location.origin}/crowd/${game}/${room}`;
 
 /* ---------- 通信。切れたら、間を空けてつなぎ直す ---------- */
 function link({ game, room, hello, on, onlost = () => {}, onended = () => {} }) {
@@ -97,11 +97,23 @@ const savedOf = (save) => [recall(save), readCookie(save)].find((x) => isKey(x?.
 function remember(save, { key, name }) { keep(save, { key, name }); if (recall(save)?.key !== key) writeCookie(save, { key, name }); return savedOf(save)?.key === key; }
 // 残っている番号が先。なければ key（このページがもう使っている番号）、それもなければ新しく作る
 function device(save, { key = null, name = "" } = {}) { const saved = savedOf(save), mine = { key: saved?.key ?? key ?? newKey(), name: saved?.name || name }; return { ...mine, shared: remember(save, mine) }; }
-// 出場者の手元の画面を開いた時に呼び、ゲームの部屋への全部の通信に付ける（部屋は、これを登録してから、手や出目を返す）。ask の except に渡すと、この端末で開いた観客席からは答えられない。
-// 先に観客席を開いていても、後から会場の QR コードを開いても同じ番号になる。番号を残せないブラウザでは同じにならないが、その観客席は、点の付く質問に答えられない（crowdPhone の apart）。別の端末までは分からない
-// key: 名前を覚えさせるために、もう一度呼ぶ時に、前に受け取った番号を渡す
+// この端末の、いまの番号。key: もう一度呼ぶ時に、前に受け取った番号を渡す。出場者の手元の画面では、これではなく deviceSeat を使う
 export const deviceKey = ({ game, room, name, key }) => device(`arena-crowd-${game}-${room}`, { key, name }).key;
-// key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
+// 出場者の手元の画面を開いた時に1回呼ぶ。返り値は関数で、ゲームの部屋への全部の通信に、その都度呼んだ結果を付ける（部屋は、これを登録してから、手や出目を返す）。ask の except に渡すと、この端末で開いた観客席からは答えられない。
+// 先に観客席を開いていても、後から会場の QR コードを開いても同じ番号になる。別の端末までは分からない
+//   結果は「番号」か「番号,番号,…」。最後に ",apart" が付くのは、番号をまだ残せていない時
+// 呼ぶたびに、残っている番号と照らし合わせる。開いた後に保存できるようになり、観客席が先に別の番号を作っていたら、両方を並べる（部屋は、両方を外す）。
+// apart の間は、この手元より後に観客席へ入った人が、同じブラウザかもしれない。部屋は、その人たちに、点の付く質問を答えさせない（ask の before）
+//   name を渡すと、この端末の観客席での名前として覚える（もう名前があれば、そのまま）
+const SEAT_KEYS = 4; // 並べる番号の数。ゲームの部屋も、これより多い物は受け取らない
+export function deviceSeat({ game, room }) {
+  const save = `arena-crowd-${game}-${room}`; let keys = [];
+  return (name = "") => {
+    const saved = [recall(save), readCookie(save)].map((x) => x?.key).filter(isKey), now = device(save, { key: keys.at(-1), name });
+    keys = [...new Set([...keys, ...saved, now.key])].slice(-SEAT_KEYS); return [...keys, ...(now.shared ? [] : ["apart"])].join(",");
+  };
+}
+// key: 出場者がゲームから受け取った鍵（サーバーの admit が発行した物だけ。ほかの物では入れない）。なければ、この端末の番号で入り、最初に名前を聞く
 // title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
 export function crowdPhone({ root, game, room, key = null, title = true }) {
   style();
@@ -112,7 +124,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
   root.classList.add("crowd-phone"); root.replaceChildren(h("header", {}, title && heading, score), news, h("div", { class: "mine" }, badge.el, rename), status, time.el, body);
 
-  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name, ...(apart && { apart }) }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; sift(v.cheer); status.textContent = ""; draw(); }, tell } }); };
+  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name, ...(key && { issued: true }), ...(apart && { apart }) }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; sift(v.cheer); status.textContent = ""; draw(); }, tell } }); };
   function tell({ text, buzz: shake }) { news.textContent = text; news.hidden = false; news.classList.remove("in"); void news.offsetWidth; news.classList.add("in"); if (shake) buzz([60, 40, 140]); clearTimeout(told); told = setTimeout(() => { news.hidden = true; }, 4000); }
 
   // 名前を入れている間に、別のタブ（手元の画面など）が番号を残していたら、まだつないでいないうちは、そちらに合わせる。つないだ後は、番号も apart も変えない
@@ -122,7 +134,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   }
   function join(e) {
     e.preventDefault(); const name = new FormData(e.target).get("name").trim();
-    mine.name = name; if (key) keep(save, mine); else store(); if (name) keep("arena-crowd-name", name);
+    mine.name = name; if (!key) store(); if (name) keep("arena-crowd-name", name);
     editing = false; if (net) net.send({ type: "name", name }); else start(); draw(true);
   }
   const form = () => h("form", { class: "entry", onsubmit: join }, h("h1", {}, v ? "名前を変える" : "観客席へようこそ"), h("p", {}, "この名札が、会場の画面に並びます。"),

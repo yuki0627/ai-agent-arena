@@ -4,6 +4,7 @@ import a from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { makeServer } from "../games/liars-dice/test/helpers.js"; // cloudflare:workers の代用品も、ここで入る
 import { sourceOf, takeRoom } from "../worker/rooms/index.js";
+import { defaultConfig, priceOf } from "../games/kijo/src/config.js";
 
 const { HELD_SOURCE, LIMITS, TOTAL } = await import("../worker/rooms/desk.js");
 
@@ -35,12 +36,14 @@ t("1試合の分が増えない変更（match: 0）: 会場の人は、どの分
   a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.1", 100), "ok"); a.equal(await s.take("192.0.2.9", 150, PASS, 1), "daily_limit");
   a.equal(await s.take("192.0.2.9", 150, PASS, 0), "ok"); a.deepEqual([used("hall"), used("public")], [100, 100]); a.equal(await s.take("192.0.2.9", 150, undefined, 0), "daily_limit");
 });
-t("会場の1日: 1つの接続元から、20人の大会15回、ライアーズダイス60試合、机上作戦100試合ができる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
+// 机上作戦は、人が動かす側の数で1試合の分が変わる。部屋を作る時の最初の設定は、人間2人
+for (const [people, games] of [[0, 100], [1, 100], [2, 90]]) t(`会場の1日: 1つの接続元から、20人の大会15回、ライアーズダイス60試合、机上作戦${games}試合（人間${people}人）ができる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる`, async () => {
+  const config = defaultConfig(); a.equal(priceOf(config).cost, priceOf({ blue: { kind: "human" }, orange: { kind: "human" } }).cost); if (people < 2) config.orange.kind = "ai"; if (people < 1) config.blue.kind = "ai"; const { cost, match } = priceOf(config);
   const s = server({ ARENA_PASS: PASS }), ip = "192.0.2.1", used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
   for (let i = 0; i < 15; i++) a.equal(await s.take(ip, 3300, PASS), "ok"); // AGENT CYPHER の大会
   for (let i = 0; i < 60; i++) a.equal(await s.take(ip, 500, PASS, 350), "ok"); // ライアーズダイス
-  for (let i = 0; i < 100; i++) a.equal(await s.take(ip, 300, PASS, 120), "ok"); // 机上作戦
-  a.equal(used("public"), 0, "ふつうの分は使わない"); a.ok(used("hall") <= LIMITS.ROOM_HALL_LIMIT);
+  for (let i = 0; i < games; i++) a.equal(await s.take(ip, cost, PASS, match), "ok"); // 机上作戦
+  a.equal(used("public"), 0, "ふつうの分は使わない"); a.ok(used("hall") <= LIMITS.ROOM_HALL_LIMIT); if (people === 2) a.ok(used("hall") + match > LIMITS.ROOM_HALL_LIMIT, "人間2人では、これ以上は会場用の分に入らない");
   a.equal(await s.take("192.0.2.2", HELD_SOURCE + 1), "source_limit");
   let sources = 0; while ((await s.take(`192.0.2.${sources + 2}`, HELD_SOURCE)) === "ok") sources++;
   a.ok(sources >= 3); a.ok(HELD_SOURCE * 3 < TOTAL - LIMITS.ROOM_HALL_LIMIT, "3か所では使い切れない");

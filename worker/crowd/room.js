@@ -20,6 +20,7 @@ const KEY = /^[\w-]{22}$/;
 
 const hangUp = (ws, code) => { try { ws.close(code); } catch { /* すでに閉じている */ } };
 const noteOf = (ws) => ws.deserializeAttachment() ?? {};
+const earlier = (x, y) => (x == null ? y ?? null : y == null ? x : Math.min(x, y)); // 早い方の時刻。null は、決まりなし
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
 export class CrowdRoom extends DurableObject {
@@ -103,13 +104,15 @@ export class CrowdRoom extends DurableObject {
   //   points: true なら、show で正解した人に1点
   //   secret: false なら、答えの割れ方と、だれが何を選んだかを、受付中から見せる
   //   stay: true なら、試合の間ずっと残す（推しを選ぶ、勝つ方を予想する）。stay でない物が出ている間は隠れ、片付くと戻る
-  //   except: 答えられない人（admit に渡した who か、端末の番号〔site/crowd.js の deviceKey〕）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
+  //   except: 答えられない人（admit に渡した who か、端末の番号〔site/crowd.js の deviceSeat〕）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
+  //   before: この時刻から後に初めて入った観客は、点の付く質問に答えられない。端末の番号をまだ残せていない手元の画面がある時に使う（同じブラウザの観客席が、別の番号で入ったかもしれないため。site/crowd.js の deviceSeat）
+  //   mark: 質問の中身を表す文。同じ id で聞き直す時に付け、close と show にも渡すと、聞き直しが届かずに残っていた前の質問の票を数えない
   async ask(what) {
     if (!this.meta) return null;
     const poll = pollOf(what), sent = what.sent ?? Date.now(); // sent: ゲームの部屋が送った時刻（index.js が付ける）
     if (poll.by !== null && Date.now() >= poll.by) return null; // 遅れて届いた、期限の過ぎた質問。いま出している物と、その答えには触らない
     if (this.outdated(poll, sent)) return null; // 遅れて届いた、締め切りや次の質問より前に送られた質問。これも触らない
-    const { barred } = this.meta; if (barred?.id === poll.id) { poll.except = [...new Set([...poll.except, ...barred.who])]; delete this.meta.barred; this.saveMeta(); } // この質問より先に届いていた exclude
+    const { barred } = this.meta; if (barred?.id === poll.id) { poll.except = [...new Set([...poll.except, ...barred.who])]; poll.before = earlier(poll.before, barred.before); delete this.meta.barred; this.saveMeta(); } // この質問より先に届いていた exclude
     for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
     // by は、遅くとも締め切る時刻（index.js が付ける）。ask は、聞くたびに変わる印。同じ名前で聞き直したことを、画面が見分ける（viewOf）
     Object.assign(poll, { state: "open", on: true, until: poll.ms ? Math.min(Date.now() + poll.ms, poll.by ?? Infinity) : null, answer: null, ask: newKey(), sent });
@@ -123,32 +126,42 @@ export class CrowdRoom extends DurableObject {
     return !!this.meta.sealed?.some(([x, at]) => x === id && at > sent);
   }
   // apart: 端末の番号を残せないブラウザの人（hello）。同じブラウザで出場者の手元の画面を開いていても、番号が違うので except では外せない。だから、点の付く質問には答えられない。点の付かない質問と声援は、ふつうに使える
-  canPick(poll, p) { return !(poll.points && p.apart) && !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
+  // before より後に入った人も同じ（ask）。admit で入れた人は、番号に頼らず見分けられるので、どちらも関係ない
+  doubtful(poll, p) { return poll.points && !p.who && (!!p.apart || (poll.before != null && (p.at ?? 0) >= poll.before)); } // at がないのは、前の版で入った人
+  canPick(poll, p) { return !this.doubtful(poll, p) && !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
 
-  // 聞いている途中で、答えられない人を足す（who は ask の except と同じ）。もう答えていたら、正解を出す前なら取り消す。
+  // 聞いている途中で、答えられない人を足す（who と before は、ask の except と before と同じ）。もう答えていたら、正解を出す前なら取り消す。
   // 質問がまだ届いていなければ覚えておき、届いた時に使う。何度呼んでも同じ
-  async exclude(id, who) {
+  async exclude(id, who, { before = null } = {}) {
     if (!this.meta) return null;
     const poll = this.polls.get(id), add = who.map(String);
-    if (!poll) { const { barred } = this.meta; this.meta.barred = { id, who: [...new Set([...(barred?.id === id ? barred.who : []), ...add])] }; this.saveMeta(); return this.status(); }
-    this.bar(poll, add); this.changed(true); return this.status();
+    if (!poll) { const was = this.meta.barred?.id === id ? this.meta.barred : { who: [] }; this.meta.barred = { id, who: [...new Set([...was.who, ...add])], before: earlier(was.before, before) }; this.saveMeta(); return this.status(); }
+    this.bar(poll, add, before); this.changed(true); return this.status();
   }
-  bar(poll, who) {
-    poll.except = [...new Set([...poll.except, ...who])]; this.savePoll(poll);
+  bar(poll, who, before) {
+    poll.except = [...new Set([...poll.except, ...who])]; poll.before = earlier(poll.before, before); this.savePoll(poll);
     if (poll.state !== "shown") for (const n of [...poll.picks.keys()]) { const p = this.people.get(n); if (p && !this.canPick(poll, p)) this.setPick(poll, n, []); }
   }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
   // at: 締め切りの時刻。合図が遅れて届いても、この時刻より後に選んだ答えは数えず、その前の答えに戻す。省くと、届いた時
   // sent: この合図を送った時刻（index.js が付ける）。これより前に送られた ask は、後から届いても受け付けない。質問がまだ届いていなくても覚えておく
+  // mark: ask に付けた物。違えば、聞き直しが届かず、前の質問が残っている。その票は数えずに片付け、0人の結果を返す
   // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]
-  async close(id, { flip = false, at = null, sent = null } = {}) {
+  async close(id, { flip = false, at = null, sent = null, mark = null } = {}) {
     const poll = this.polls.get(id);
     if (!poll) { if (this.meta && sent !== null) { this.meta.sealed = [...(this.meta.sealed ?? []).filter(([x]) => x !== id), [id, sent]].slice(-SEALS); this.saveMeta(); } return null; }
     if (sent !== null) poll.sealed = Math.max(poll.sealed ?? 0, sent);
+    if (this.stale(poll, mark)) return this.discard(poll);
     if (poll.state === "open") { if (at !== null) this.rewind(poll, at); poll.state = "closed"; }
     if (flip && poll.state === "closed") poll.state = "flipped";
     this.savePoll(poll); this.changed(true); return this.tally(poll);
+  }
+  stale(poll, mark) { return mark !== null && poll.mark !== mark; }
+  // 中身の違う、前の質問を、票ごと片付ける。届かなかった聞き直しが後から届いても、もう始めない（outdated）。何度呼んでも同じ
+  discard(poll) {
+    for (const n of [...poll.picks.keys()]) this.setPick(poll, n, []);
+    Object.assign(poll, { state: "closed", on: false, sealed: Math.max(poll.sealed ?? 0, Date.now()) }); this.savePoll(poll); this.changed(true); return this.tally(poll);
   }
   // みんなの答えを、at の時点に戻す
   rewind(poll, at) {
@@ -158,12 +171,14 @@ export class CrowdRoom extends DurableObject {
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
   // vote: true なら、答え合わせではなく「投票で決まった物」として見せる。当たり・はずれと言わず、点も、続けて当てた数も動かさない
   // at: 締め切りの時刻。close が1度も届いていなければ、ここで、その時刻の答えに戻してから確定する（もう締め切っていれば、何もしない）
-  // except: exclude が届いていないかもしれない人。点を入れる前に、答えを取り消す
-  async show(id, answer = null, { vote = false, at = null, except = [] } = {}) {
+  // except と before: exclude が届いていないかもしれない人。点を入れる前に、答えを取り消す
+  // mark: close と同じ。前の質問が残っていたら、正解は見せずに片付ける
+  async show(id, answer = null, { vote = false, at = null, except = [], before = null, mark = null } = {}) {
     const poll = this.polls.get(id); if (!poll) return null;
+    if (this.stale(poll, mark)) return this.discard(poll);
     if (poll.state !== "shown") {
       if (at !== null && poll.state === "open") this.rewind(poll, at);
-      if (except.length) this.bar(poll, except.map(String));
+      if (except.length || before !== null) this.bar(poll, except.map(String), before);
       Object.assign(poll, { state: "shown", answer, ...(vote && { vote: true }) }); this.savePoll(poll);
       if (poll.points && !vote && answer !== null) for (const [n, pick] of poll.picks) {
         const p = this.people.get(n); if (!p) continue;
@@ -243,7 +258,7 @@ export class CrowdRoom extends DurableObject {
 
   /* ---------- 参加する人 ---------- */
   add(key, name, more = {}) {
-    const id = Math.max(0, ...this.people.keys()) + 1, p = { id, key, name: "", asked: "", score: 0, streak: 0, best: 0, ...more };
+    const id = Math.max(0, ...this.people.keys()) + 1, p = { id, key, name: "", asked: "", score: 0, streak: 0, best: 0, at: Date.now(), ...more }; // at: 初めて入った時刻（doubtful）
     this.people.set(id, p); this.rename(p, name); return p;
   }
   // 同じ名前の人がいたら、後ろに番号を付ける
@@ -293,13 +308,14 @@ export class CrowdRoom extends DurableObject {
   }
 
   // 最初のメッセージ。screen は会場の画面、phone は参加する人。key は、端末が自分で作った番号か、admit で受け取った鍵
+  // issued: true は、key が admit の鍵だと言っている（crowdPhone に key を渡した時）。発行した覚えのない鍵なら断る。一般の観客として入れると、出場者が、手元の画面とは別の番号で答えられてしまう
   // apart: true は、端末が、番号を残せなかったと言っている（site/crowd.js）。admit で入れた人は、番号に頼らず見分けられるので、関係ない
-  async hello(ws, { type, role, key, name, apart }, line) {
+  async hello(ws, { type, role, key, name, apart, issued }, line) {
     if (type !== "hello" || (role !== "screen" && role !== "phone")) return hangUp(ws, CLOSED.key);
     if (!KEY.test(key)) return hangUp(ws, CLOSED.key);
     if (role === "screen") { if (key !== this.meta.screen) return hangUp(ws, CLOSED.key); ws.serializeAttachment({ role, line }); await this.touch(); return this.sendTo(ws); }
     let p = [...this.people.values()].find((x) => x.key === key);
-    if (!p?.who && !this.meta.join) return hangUp(ws, CLOSED.key);
+    if (!p?.who && (!this.meta.join || issued === true)) return hangUp(ws, CLOSED.key);
     if (!p && !this.makeSeat()) return hangUp(ws, CLOSED.full);
     p ??= this.add(key, typeof name === "string" ? name : "");
     if (apart === true && !p.who && !p.apart) { p.apart = true; this.savePerson(p); }

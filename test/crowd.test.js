@@ -156,6 +156,23 @@ t("apart: 端末の番号を残せない人は、点の付く質問だけ答え�
   a.equal((await ask("q2", false)).here, 2); for (const p of [solo, guest]) await c.pick(p, "q2", "lie"); a.equal((await c.crowd.close("q2")).total, 2);
   const made = await c.crowd.admit({ who: "p1", name: "出場者" }), player = await c.open({ role: "phone", key: made.key, apart: true }); await ask("q3", true); a.equal(c.view(player).poll.can, true);
 });
+t("issued: admit の鍵だと言って入る人は、発行した鍵でなければ断る。一般の観客としても登録しない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const claim = (k) => c.open({ role: "phone", key: k, name: "x", issued: true }); a.equal((await claim(key(1))).code, CLOSED.key); a.equal(c.obj.people.size, 0);
+  const made = await c.crowd.admit({ who: "p1", name: "出場者" }); a.equal(c.view(await claim(made.key)).me.fixed, true); await c.phone(2); a.equal((await claim(key(2))).code, CLOSED.key, "一般の観客の番号も、鍵ではない"); a.equal(c.obj.people.size, 2);
+});
+t("before: その時刻から後に初めて入った観客は、点の付く質問だけ答えられない。exclude や show で後から伝えても、もう選んだ答えは消える。出場者として入れた人には関係ない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const one = await c.phone(1); c.tick(1000); const before = Date.now(), two = await c.phone(2), made = await c.crowd.admit({ who: "p1", name: "出場者" }), player = await c.open({ role: "phone", key: made.key, issued: true });
+  const all = [one, two, player], can = () => all.map((p) => c.view(p).poll.can), ask = (id, x) => c.crowd.ask({ id, title: "?", options: YESNO, points: true, ...x }), pick = async (id) => { for (const p of all) await c.pick(p, id, "lie"); }, picked = (id) => [...c.obj.polls.get(id).picks.keys()];
+  a.equal((await ask("q1", { before })).here, 2); c.restart(); a.deepEqual(can(), [true, false, true]); await pick("q1"); a.deepEqual(picked("q1"), [1, 3]); await ask("q2", { before, points: false }); a.deepEqual(can(), [true, true, true]);
+  await ask("q3"); await pick("q3"); a.equal(picked("q3").length, 3); await c.crowd.exclude("q3", [], { before }); await c.crowd.exclude("q3", [key(9)]); a.deepEqual(picked("q3"), [1, 3]); a.deepEqual(can(), [true, false, true], "後の exclude で、消えない");
+  await c.crowd.exclude("q4", [], { before }); c.restart(); await ask("q4"); a.deepEqual(can(), [true, false, true], "質問より先に届いた時"); await ask("q5"); await pick("q5"); await c.crowd.show("q5", "lie", { before }); a.deepEqual([1, 2, 3].map((n) => c.obj.people.get(n).score), [1, 0, 1]);
+  await a.rejects(ask("q6", { before: "x" }), TypeError);
+});
+t("mark: close と show の時に、中身の違う前の質問が残っていたら、その票は数えず、点も入れずに片付ける。同じなら数える。書かなければ確かめない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), ask = async (mark) => { c.tick(1); await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true, mark }); await c.pick(p, "q", "lie"); }, score = () => c.obj.people.get(1).score;
+  for (const end of [() => c.crowd.close("q", { mark: "B" }), () => c.crowd.show("q", "lie", { mark: "B" })]) { await ask("A"); c.restart(); const sent = Date.now(); c.tick(1); a.deepEqual((await end()).counts, { lie: 0, true: 0 }); c.restart(); a.deepEqual([c.view(p).poll, c.obj.polls.get("q").picks.size, score()], [null, 0, 0]); a.equal(await c.obj.ask({ id: "q", title: "?", options: YESNO, mark: "B", sent }), null, "遅れて届いた聞き直し"); }
+  await ask("B"); a.equal((await c.crowd.close("q", { mark: "B" })).total, 1); await c.crowd.show("q", "lie", { mark: "B" }); a.equal(score(), 1); await ask("A"); a.equal((await c.crowd.close("q")).total, 1); a.ok(!JSON.stringify(p.received).includes('"mark"'), "スマホには送らない");
+});
 t("only: 書いた人だけが答えられる。here は答えられる人の数。except にもいる人は答えられない", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [m1, m2] = [await c.crowd.admit({ who: "p1", name: "一" }), await c.crowd.admit({ who: "p2", name: "二" })], p1 = await c.open({ role: "phone", key: m1.key }), p2 = await c.open({ role: "phone", key: m2.key }), guest = await c.phone(1), tv = await c.screen(), ask = (x) => c.crowd.ask({ id: "q", title: "?", options: YESNO, ...x });
   a.deepEqual(await ask({ only: ["p1"] }), { here: 1, total: 3 }); for (const p of [p1, p2, guest]) await c.pick(p, "q", "lie"); a.deepEqual([p1, p2, guest].map((p) => c.view(p).poll.can), [true, false, false]); a.deepEqual([c.view(tv).poll.total, c.view(tv).poll.cannot], [1, [2, 3]]);
@@ -219,6 +236,16 @@ t("スマホ: 端末の番号は localStorage、だめなら Cookie に残し、
     lost.ws.give({ ...BASE, poll: { ...POLL, id: "q2", points: false, can: true, pick: null }, me: ME }); a.equal(root.querySelectorAll(".options button").length, 2); browser.close();
   }
   browser = useBrowser(window); const slow = open(); window.localStorage.clear(); const other = deviceKey(at), { hello } = enter(slow); a.deepEqual([hello.key, "apart" in hello], [other, false], "名前を入れている間に、別のタブが番号を残したら、そちらに合わせる"); browser.close();
+}));
+t("手元の番号（deviceSeat）: 残せない間は apart を付ける。後から残せるようになれば、観客席が先に作った番号と両方を言う。手元が先なら、同じ番号になる", () => withPage(({ window, deviceKey, deviceSeat }) => {
+  const at = { game: "liars-dice", room: ROOM }; let browser = useBrowser(window); const plain = deviceSeat(at), one = plain(); a.match(one, /^[\w-]{22}$/); a.equal(plain("ゆき"), one); a.equal(JSON.parse(window.localStorage.getItem(`arena-crowd-liars-dice-${ROOM}`)).name, "ゆき"); a.equal(deviceKey(at), one); browser.close();
+  for (const storage of ["full", "denied"]) for (const heal of [(b) => { b.cookies = true; }, (b) => { b.storage = "ok"; }]) for (const phoneFirst of [true, false]) {
+    browser = useBrowser(window, { storage, cookies: false }); const seat = deviceSeat(at), [mine, mark] = seat().split(","); a.equal(mark, "apart"); a.equal(seat(), `${mine},apart`, "残せない間も、番号は変わらない"); heal(browser);
+    if (phoneFirst) { const phone = deviceKey(at); a.notEqual(phone, mine); for (let i = 0; i < 2; i++) a.equal(seat(), `${mine},${phone}`); } else { a.equal(seat(), mine); a.equal(deviceKey(at), mine); } browser.close();
+  }
+}));
+t("スマホ: admit の鍵を渡した時は、鍵だと伝えて入り、この端末の番号としては残さない", () => withPage(({ window, sockets, crowdPhone }) => {
+  crowdPhone({ root: window.document.createElement("main"), game: "liars-dice", room: ROOM, key: key(1) }); const [ws] = sockets; ws.onopen(); a.deepEqual(ws.sent, [{ type: "hello", role: "phone", key: key(1), name: "", issued: true }]); a.equal(window.localStorage.getItem(`arena-crowd-liars-dice-${ROOM}`), null);
 }));
 t("スマホ: 選び直せる回数を使い切ったら、届いていない答えを選んだように見せず、押せなくする", () => withPage(({ window, sockets, crowdPhone }) => {
   const root = window.document.createElement("main"), view = (x) => ({ ...BASE, poll: { ...POLL, can: true, pick: "lie", ...x }, me: ME }); window.document.body.append(root); crowdPhone({ root, game: "liars-dice", room: ROOM, key: key(1) }); const [ws] = sockets, buttons = () => [...root.querySelectorAll(".options button")], pressed = () => buttons().map((b) => b.getAttribute("aria-pressed"));

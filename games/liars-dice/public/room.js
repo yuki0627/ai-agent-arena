@@ -15,7 +15,7 @@ import { TRICKS, rulesOf } from "./tricks.js";
 import { FLOORS, fallOf, shakeOf, sizeOf, swayOf, towerOf } from "./tower.js";
 import { createSound } from "/sound.js";
 import { createTricks, ruleNotice } from "/tricks.js";
-import { crowdBoard, deviceKey } from "/crowd.js";
+import { crowdBoard, deviceSeat } from "/crowd.js";
 
 const STALL_MS = 8000; // 自動で進むはずの場面で、これだけ更新が来なければ問い合わせる
 const AWAY_MS = 60000; // 人の番がこれだけ続いたら、会場の画面に「代わりに1手進める」を出す（画面を閉じた時は、すぐ出す）
@@ -30,12 +30,15 @@ export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
   let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
   // 手元の画面は、この端末の番号を、最初の通信から全部に付ける。部屋は、それを登録してから出目を返す。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる。
-  // 番号は、ページを開いている間は変えない（保存できない端末で、通信のたびに別の番号になるのを防ぐ）。保存できない端末の観客席は、「ウソ」「本当」を選べない（/crowd.js の apart）
-  const device = watching ? undefined : deviceKey({ game: "liars-dice", room: roomId });
-  const { connect, post, refresh, nudge, sound, tell } = live({
-    root, roomId, role, token, seat: device, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
+  // 一度使った番号は、ページを開いている間、言い続ける（保存できない端末で、通信のたびに別の番号になるのを防ぐ）。保存できない端末の観客席は、「ウソ」「本当」を選べない（/crowd.js の apart）
+  // 後から保存できるようになり、同じブラウザの観客席が別の番号を作っていたら、両方を言う。ほかのタブへ移る時と戻った時、ほかのタブが番号を残した時に、すぐ確かめる
+  const device = watching ? undefined : deviceSeat({ game: "liars-dice", room: roomId });
+  const { connect, post, refresh, nudge, sound, tell, resync } = live({
+    root, roomId, role, token, seat: device, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); for (const [x, name] of checks) x.removeEventListener?.(name, resync); },
     onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
+  const checks = watching ? [] : [[document, "visibilitychange"], [globalThis, "focus"], [globalThis, "storage"]];
+  for (const [x, name] of checks) x.addEventListener?.(name, resync);
 
   /* ---------- 骨組み ---------- */
   const status = h("p", { class: "status", role: "status" }, "接続しています…"), corner = { blue: h("section", { class: "corner blue" }), red: h("section", { class: "corner red" }) };
@@ -99,7 +102,7 @@ export function enterRoom(root, roomId, role, token) {
   // 手元の画面では、この端末で観客席を開いた時に名前を聞き直さないよう、対戦の名前を覚えさせるだけ（番号は、通信のたびに live が送る）
   function sit() {
     if (!v.crowd) return;
-    if (!watching) { if (v.game && seat !== v.matchNo) { deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role), key: device }); seat = v.matchNo; } return; }
+    if (!watching) { if (v.game && seat !== v.matchNo) { device(nameOf(role)); resync(); seat = v.matchNo; } return; }
     const key = v.crowd.screen; if (key === seat) return;
     seat = key;
     board?.close(); board = crowdBoard({ game: "liars-dice", room: roomId, key, onview: () => lobby?.update() });
