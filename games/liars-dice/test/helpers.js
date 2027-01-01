@@ -115,6 +115,18 @@ export async function makeRoom(server, body = {}) {
   };
 }
 
+// 画面のテスト（JSDOM）で、別のブラウザに替える。前に残した物は消える。返り値の storage と cookies は、途中で変えられる。終わったら close を呼ぶ
+//   storage: 観客席の番号を localStorage に、"ok" 残せる・"full" 容量不足（読めるが、書くと例外）・"denied" 拒否（読むだけでも例外）
+//   cookies: false なら、Cookie は例外にならず、黙って捨てられる（本物のブラウザと同じ）
+export function useBrowser(window, { storage = "ok", cookies = true } = {}) {
+  const store = window.localStorage, before = globalThis.localStorage, jar = new Map(); store.clear();
+  const now = { storage, cookies, written: [], close() { globalThis.localStorage = before; delete window.document.cookie; } };
+  const guard = (key, refused) => { if (refused && key.startsWith("arena-crowd")) throw new Error("保存できない"); };
+  globalThis.localStorage = { getItem(k) { guard(k, now.storage === "denied"); return store.getItem(k); }, setItem(k, x) { guard(k, now.storage !== "ok"); store.setItem(k, x); }, removeItem: (k) => store.removeItem(k) };
+  Object.defineProperty(window.document, "cookie", { configurable: true, get: () => (now.cookies ? [...jar].map((x) => x.join("=")).join("; ") : ""), set(text) { now.written.push(text); if (!now.cookies) return; const [pair] = text.split("; "), at = pair.indexOf("="); jar.set(pair.slice(0, at), pair.slice(at + 1)); } });
+  return now;
+}
+
 export const human = (name) => ({ name, kind: "human" });
 export const program = (name) => ({ name, kind: "program" });
 export const ai = (name, strategy = "強気") => ({ name, kind: "ai", strategy });

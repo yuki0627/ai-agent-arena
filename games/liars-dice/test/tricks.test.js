@@ -450,9 +450,20 @@ t("勝者予想: 質問は届いたのに返事だけが失われても、始ま
   }
 });
 
-t("勝者予想: 質問が本当に届いていなかった時も、試合は最後まで進み、正解は送らない。設定を変えると聞き直す", async () => {
+t("勝者予想: 質問の返事と、締め切りが1度も届かなくても、正解を出す時に締め切る。始まった後の票は数えず、試合の後は投票できない", async () => {
+  const s = makeServer(), desk = addCrowd(s), real = s.env.CROWD_ROOM; let broken = true, closes = 0;
+  s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "close" && broken) { closes++; throw new Error("x"); } const out = await real.getByName(name)[m](...x); if (m === "ask" && broken) throw new Error("返事だけが失われた"); return out; } }) };
+  const r = await makeRoom(s, { ...BOTS, tricks: only() }), seats = desk.of(r.roomId), [one, two] = [await seats.phone(1), await seats.phone(2)]; await seats.pick(one, "win-1", "blue");
+  await r.post("spectator", "start"); while (r.obj.room.cues?.length) await r.ring(); a.deepEqual([closes, r.obj.room.crowd.vote.unsure, seats.poll("win-1").state], [4, true, "open"]);
+  broken = false; for (const ws of [one, two]) await seats.pick(ws, "win-1", "red"); a.equal(seats.poll("win-1").picks.size, 2, "締め切りが届くまでは、観客席は受け付けている"); r.restart(); seats.restart();
+  await finish(r); a.deepEqual([seats.poll("win-1").state, seats.poll("win-1").answer], ["shown", r.obj.room.game.winner]); for (const ws of [one, two]) await seats.pick(ws, "win-1", "red"); a.deepEqual([...seats.poll("win-1").picks], [[1, "blue"]]);
+  r.restart(); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red, votes.total], [1, 0, 1]); a.equal(r.obj.room.crowd.vote.unsure, undefined); idle(r);
+});
+
+t("勝者予想: 質問が本当に届いていなかった時も、試合は最後まで進む。正解の合図は、ほかの合図を待たせず、送り直しの後であきらめる。設定を変えると聞き直す", async () => {
   const s = makeServer(), desk = addCrowd(s); let broken = true; breakDesk(s, (m) => m === "ask" && broken); const r = await makeRoom(s, { ...BOTS, tricks: only() }), seats = desk.of(r.roomId); a.equal(seats.poll("win-1"), undefined);
-  await r.post("spectator", "start"); await finish(r); idle(r); a.ok(!desk.calls.includes("show")); a.equal((await r.state("spectator")).votes.total, 0);
+  await r.post("spectator", "start"); while (phaseOf(r) !== "match_over") await r.ring(); a.deepEqual(r.obj.room.cues.map((x) => x.do), ["end", "show"]);
+  await finish(r); idle(r); a.equal(desk.calls.filter((m) => m === "show").length, 4, "最初の1回と、送り直し3回"); a.equal((await r.state("spectator")).votes.total, 0);
   await r.post("spectator", "rematch", { edit: true }); a.equal(seats.poll("win-2"), undefined); broken = false; await r.post("spectator", "config", { blue: { name: "C" } }); a.equal(seats.poll("win-2").state, "open"); a.equal(r.obj.room.crowd.vote.unsure, undefined);
 });
 

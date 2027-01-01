@@ -122,7 +122,8 @@ export class CrowdRoom extends DurableObject {
     for (const x of this.polls.values()) if (((x.id === id || x.slot === slot) && x.sent > sent) || (x.id === id && x.sealed > sent)) return true;
     return !!this.meta.sealed?.some(([x, at]) => x === id && at > sent);
   }
-  canPick(poll, p) { return !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
+  // apart: 端末の番号を残せないブラウザの人（hello）。同じブラウザで出場者の手元の画面を開いていても、番号が違うので except では外せない。だから、点の付く質問には答えられない。点の付かない質問と声援は、ふつうに使える
+  canPick(poll, p) { return !(poll.points && p.apart) && !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
 
   // 聞いている途中で、答えられない人を足す（who は ask の except と同じ）。もう答えていたら、正解を出す前なら取り消す。
   // 質問がまだ届いていなければ覚えておき、届いた時に使う。何度呼んでも同じ
@@ -292,7 +293,8 @@ export class CrowdRoom extends DurableObject {
   }
 
   // 最初のメッセージ。screen は会場の画面、phone は参加する人。key は、端末が自分で作った番号か、admit で受け取った鍵
-  async hello(ws, { type, role, key, name }, line) {
+  // apart: true は、端末が、番号を残せなかったと言っている（site/crowd.js）。admit で入れた人は、番号に頼らず見分けられるので、関係ない
+  async hello(ws, { type, role, key, name, apart }, line) {
     if (type !== "hello" || (role !== "screen" && role !== "phone")) return hangUp(ws, CLOSED.key);
     if (!KEY.test(key)) return hangUp(ws, CLOSED.key);
     if (role === "screen") { if (key !== this.meta.screen) return hangUp(ws, CLOSED.key); ws.serializeAttachment({ role, line }); await this.touch(); return this.sendTo(ws); }
@@ -300,6 +302,7 @@ export class CrowdRoom extends DurableObject {
     if (!p?.who && !this.meta.join) return hangUp(ws, CLOSED.key);
     if (!p && !this.makeSeat()) return hangUp(ws, CLOSED.full);
     p ??= this.add(key, typeof name === "string" ? name : "");
+    if (apart === true && !p.who && !p.apart) { p.apart = true; this.savePerson(p); }
     ws.serializeAttachment({ role, person: p.id, line }); await this.touch();
     this.sendTo(ws); this.changed();
   }

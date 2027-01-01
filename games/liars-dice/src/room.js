@@ -327,8 +327,11 @@ export class LiarsDiceRoom extends DurableObject {
   schedule(asked) {
     const r = this.room, h = r.game.history.at(-1), plan = planOf(r, h), at = r.openedAt, over = r.game.phase === "match_over", id = `doubt-${r.matchNo}-${h.round}`, cues = [];
     if (asked) cues.push({ at: at + plan.vote.flip, do: "flip", id }, { at: at + plan.at[2], do: "show", id, answer: h.truth ? "true" : "lie" });
-    if (over && r.crowd.vote && !r.crowd.vote.unsure) cues.push({ at: at + plan.at[3], do: "show", id: r.crowd.vote.id, answer: r.game.winner, until: r.crowd.vote.at });
+    const vote = over ? r.crowd.vote : null, win = vote && { at: at + plan.at[3], do: "show", id: vote.id, answer: r.game.winner, until: vote.at };
+    if (win && !vote.unsure) cues.push(win);
     if (asked || over) cues.push({ at: at + (over ? plan.at[3] + 1000 : plan.next), do: "end", id: asked ? id : null, match: r.matchNo, best: over && this.tricks().crowd });
+    // 予想が観客席にあるか分からない時も、受け付けたまま残っているかもしれないので、必ず送る。なければ null が返り、送り直しの後であきらめる。その間、ほかの合図を待たせないよう、最後に置く
+    if (win && vote.unsure) cues.push({ ...win, at: cues.at(-1).at });
     r.cues = [...(r.cues ?? []).filter((x) => x.do === "close"), ...cues]; // 予想の締め切りがまだ届いていなければ、残す
   }
 

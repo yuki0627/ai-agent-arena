@@ -2,7 +2,7 @@
 import t, { mock } from "node:test";
 import a from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { BASE, addCrowd, human, makeRoom, makeServer, program } from "./helpers.js";
+import { BASE, addCrowd, human, makeRoom, makeServer, program, useBrowser } from "./helpers.js";
 import { TRICKS } from "../public/tricks.js";
 import { revealPlan } from "../public/reveal.js";
 import "../../../test/site-modules.js";
@@ -83,6 +83,37 @@ t("保存できない端末でも、ページを開いている間は同じ番�
     for (let i = 0; i < 3; i++) { const ws = sockets.at(-1); ws.close(); ws.onclose({ code: 1006 }); await tick(1000); await tick(200); }
     a.equal(sockets.length, 4); a.equal(r.obj.room.crowd.seats.blue.length, 1);
   } finally { globalThis.localStorage = kept; }
+}));
+
+for (const storage of ["full", "denied"]) for (const cookies of [true, false]) for (const early of [true, false]) t(`localStorage に残せないブラウザ（${storage}、Cookie ${cookies ? "あり" : "なし"}、${early ? "観客席" : "手元"}が先）: 手元と観客席を同時に開いても、出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
+  const guest = await join("客"), browser = useBrowser(window, { storage, cookies }); let phone;
+  const sit = async () => { phone = await open("vote"); if (phone.querySelector("form")) await enter(phone, "ゆうき"); };
+  try {
+    if (early) { await sit(); await press(phone, "けん"); a.equal(seats.poll("win-1").picks.size, 1, "点の付かない予想は、どのブラウザからでもできる"); }
+    await open("blue"); await r.post("spectator", "start"); await tick(200); if (!early) await sit();
+    const [one, me] = [...seats.obj.people.values()]; a.equal(seats.obj.people.size, 2); a.equal(r.obj.room.crowd.seats.blue.length, 1); a.equal(r.obj.room.crowd.seats.blue[0] === me.key, cookies, "Cookie に残せれば、同じ番号になる"); a.deepEqual([!!one.apart, !!me.apart], [false, !cookies]);
+    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200); const h = r.obj.room.game.history.at(-1); a.equal(h.asked, true);
+    a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, cookies ? /今回は、ほかの人が答えます/ : /点の付く質問には答えられません/);
+    await press(guest, h.truth ? "本当" : "ウソ"); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
+  } finally { browser.close(); }
+}));
+
+t("観客席を開いた後に localStorage の空きができても、手元の画面は、Cookie に残した番号を使う", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick }) => {
+  const browser = useBrowser(window, { storage: "full" });
+  try {
+    await enter(await open("vote"), "ゆうき"); browser.storage = "ok"; await open("blue"); await r.post("spectator", "start"); await tick(200);
+    const [me] = seats.obj.people.values(); a.deepEqual(r.obj.room.crowd.seats.blue, [me.key]); a.equal(JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key, me.key);
+  } finally { browser.close(); }
+}));
+
+t("勝者予想: 締め切りが1度も届かず、優勝を出した後に正解の合図で票が戻っても、会場の結果欄に出る", () => play({ tricks: only() }, async ({ s, r, seats, open, press, ring, join, tick }) => {
+  const tv = await open("spectator"), phone = await join("ゆき"), panel = () => tv.querySelector(".panel").textContent, real = s.env.CROWD_ROOM; let closes = 0; await press(phone, "あお");
+  s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...x) => (m === "close" ? Promise.reject(new Error(`x${++closes}`)) : real.getByName(name)[m](...x)) }) };
+  await press(tv, "試合を始める"); while (r.obj.room.game.phase !== "match_over") await ring(); await tick(20000);
+  a.equal(closes, 4); a.equal(r.obj.room.crowd.vote.blue, 0); a.match(panel(), /の優勝！/); a.doesNotMatch(panel(), /会場の予想/);
+  for (let i = 0; i < 5 && r.obj.room.cues?.length; i++) await ring();
+  a.equal(seats.poll("win-1").state, "shown"); a.match(panel(), /の優勝！/); a.match(panel(), r.obj.room.game.winner === "blue" ? /会場の予想1人中1人が的中/ : /会場の予想1人中0人が的中/);
 }));
 
 for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, join, tick }) => {

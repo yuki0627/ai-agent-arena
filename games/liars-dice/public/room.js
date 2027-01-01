@@ -30,7 +30,7 @@ export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
   let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
   // 手元の画面は、この端末の番号を、最初の通信から全部に付ける。部屋は、それを登録してから出目を返す。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる。
-  // 番号は、ページを開いている間は変えない（保存できない端末で、通信のたびに別の番号になるのを防ぐ）
+  // 番号は、ページを開いている間は変えない（保存できない端末で、通信のたびに別の番号になるのを防ぐ）。保存できない端末の観客席は、「ウソ」「本当」を選べない（/crowd.js の apart）
   const device = watching ? undefined : deviceKey({ game: "liars-dice", room: roomId });
   const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, seat: device, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
@@ -72,7 +72,7 @@ export function enterRoom(root, roomId, role, token) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
     if (v && v.hold !== next.hold && next.hold && next.rev === v.rev) return; // 答えが届いた後に、遅れて届いた伏せた状態
-    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && next.votes?.total === v.votes?.total && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
+    if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && JSON.stringify(next.votes) === JSON.stringify(v.votes) && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
     cut = false;
     const prev = v; v = next; watchStall();
     // 選んでいなければ、人が戦う時だけ隠す。会場の画面は、戦っている人からも見えるため
@@ -99,7 +99,7 @@ export function enterRoom(root, roomId, role, token) {
   // 手元の画面では、この端末で観客席を開いた時に名前を聞き直さないよう、対戦の名前を覚えさせるだけ（番号は、通信のたびに live が送る）
   function sit() {
     if (!v.crowd) return;
-    if (!watching) { if (v.game && seat !== v.matchNo) { deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }); seat = v.matchNo; } return; }
+    if (!watching) { if (v.game && seat !== v.matchNo) { deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role), key: device }); seat = v.matchNo; } return; }
     const key = v.crowd.screen; if (key === seat) return;
     seat = key;
     board?.close(); board = crowdBoard({ game: "liars-dice", room: roomId, key, onview: () => lobby?.update() });
@@ -248,9 +248,9 @@ export function enterRoom(root, roomId, role, token) {
   function drawPanel() {
     const g = v.game;
     if (v.phase === "lobby") { if (panelKey !== "lobby") { panelKey = "lobby"; lobby = watching ? hostLobby() : playerLobby(); fill(panel, lobby.kids); } return lobby.update(); }
-    const guessed = watching && v.votes.total > 0; // 観客の予想。試合中は変わらない
+    const guessed = watching && v.votes.total > 0, tally = watching ? `${v.votes.blue}-${v.votes.red}` : ""; // 観客の予想。締め切りが観客席に遅れて届くと、試合中や、優勝を出した後に変わる
     const away = watching && v.phase === "bidding" && v.players[g.turn].kind === "human" && (!v.players[g.turn].connected || slow === v.rev);
-    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}:${!!v.best}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}:${v.votes.total}` : "none";
+    const done = v.phase === "match_over" && stage === END, key = done ? `over:${v.matchNo}:${v.hosted}:${!!v.best}:${tally}` : away ? `away:${v.rev}` : v.options ? `move:${v.rev}` : guessed ? `votes:${v.matchNo}:${tally}` : "none";
     if (key === panelKey) return; panelKey = key; lobby = null;
     const { rev } = v;
     fill(panel, done ? summary() : away ? [h("p", { class: "note" }, `${nameOf(g.turn)}の手を待っています。同じURLを開き直せば、続きから遊べます。`), press("練習プログラムが代わりに1手進める", "small plain", () => post("standin", { rev }))] : v.options ? movePanel(v.options) : guessed ? [h("h2", {}, `会場の予想（${v.votes.total}人）`), split(v.votes, nameOf)] : []);
