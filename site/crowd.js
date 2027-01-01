@@ -2,6 +2,7 @@
 //   crowdPhone … 参加する人のスマホ（/crowd/<ゲーム>/<部屋>。ゲームの手元の画面に埋め込んでもよい）
 //   crowdBoard … 会場の画面に置く部品（QRコード、名札、客席）
 // どちらも「名札」が主役。スマホに出る自分の名札が、会場の画面にも並ぶ。
+import { LOOKS } from "./crowd/looks.js";
 import { qrSvg } from "/qr.js";
 
 const CROWDED = 8; // 答えられる人がこれを超えたら、名札に加えて割合の帯も出す
@@ -15,7 +16,8 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) if (v != null && v !== false) { if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v === true ? "" : v); }
   e.append(...kids.flat(3).filter((x) => x != null && x !== false && x !== "")); return e;
 }
-const style = () => { if (!document.querySelector('link[href="/crowd.css"]')) document.head?.append(h("link", { rel: "stylesheet", href: "/crowd.css" })); };
+const sheet = (href) => { if (!document.querySelector(`link[href="${href}"]`)) document.head?.append(h("link", { rel: "stylesheet", href })); };
+const style = () => sheet("/crowd.css");
 const buzz = (x) => { try { navigator.vibrate?.(x); } catch { /* 鳴らせない端末 */ } };
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -163,6 +165,8 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
     if (v && !body.children.length) body.append(h("div", { class: "ask rest" }, h("h1", {}, "会場の画面を見てください"), h("p", {}, "出番が来ると、ここにボタンが出ます。画面はこのまま開いておいてください。")));
     if (inside) [...body.querySelectorAll("button")].find((b) => b.textContent === focus)?.focus();
   }
+  // ゲームのページを丸ごと観客席にした時（body に crowd-page）も、/crowd/… で開いた時と同じ見た目にする。/crowd/… のページは、はじめから読み込んである
+  if (LOOKS[game] && document.body?.classList.contains("crowd-page") && !location.pathname.startsWith("/crowd/")) sheet(LOOKS[game].css);
   if (!editing) start(); draw(true);
   return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); } };
 }
