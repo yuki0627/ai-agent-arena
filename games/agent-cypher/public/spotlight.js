@@ -3,7 +3,7 @@
 import { brawls } from "./director.js";
 import { TICK } from "./engine.js";
 
-const NEAR = 10, CROWD = 14; // 固まっていると数える近さ／主役の近くにいて、後ろへ下げる機体の範囲
+const NEAR = 10, CROWD = 14, EDGE = 8; // 固まっていると数える近さ／主役の近くにいて、後ろへ下げる機体の範囲／その外側で、本当の位置へ少しずつ戻す幅
 const SPAN = 2.2 * TICK, LEAD = 8, TAIL = 9, FADE = 5; // 1組を見せる長さの目安／最初の一撃の前／最後の一撃の後／次の組へ移る長さ
 const HOLD = 2.5 * TICK; // 次の組までの間がこれより短ければ、混戦が続いていると見る
 const APART = 4.3, BACK = { x: 11, y: 7 }; // 主役どうしの間の半分／下げる機体の、主役からの横と奥
@@ -66,13 +66,15 @@ export function staging(list, at, t, count) {
   for (const { s, w } of on) {
     const m = middle(s, at, t), side = sides(s, at, count);
     out.forEach((o, i) => {
-      const b = at(i, t), k = s.who.indexOf(i); let x, y;
+      const b = at(i, t), k = s.who.indexOf(i); let x, y, part = w;
       if (k >= 0) { o.star += w; x = m.x + (k ? APART : -APART) + clamp(b.x - m.x, -4, 4) * 0.2; y = m.y + clamp(b.y - m.y, -4, 4) * 0.12; }
       else { // 近くにいる機体だけ、主役の後ろの左右へ下げる。どちら側かは、場面ごとに決めてある（sides）
-        const far = Math.hypot(b.x - m.x, b.y - m.y); if (b.dead || far > CROWD) { o.dim += b.dead ? 0 : w * 0.6; return; }
-        o.dim += w; x = m.x + (side[i] ? 1 : -1) * BACK.x + clamp(b.x - m.x, -6, 6) * 0.12; y = m.y - BACK.y + clamp(b.y - m.y, -6, 6) * 0.1;
+        // CROWD を越えたら、離れるほど本当の位置へ戻す。境目で一度に切り替えると、機体が画面を横切って飛ぶ
+        if (b.dead) return;
+        const near = soft(clamp((CROWD + EDGE - Math.hypot(b.x - m.x, b.y - m.y)) / EDGE, 0, 1)); o.dim += w * (0.6 + 0.4 * near); if (!near) return;
+        part = w * near; x = m.x + (side[i] ? 1 : -1) * BACK.x + clamp(b.x - m.x, -6, 6) * 0.12; y = m.y - BACK.y + clamp(b.y - m.y, -6, 6) * 0.1;
       }
-      o.x += x * w; o.y += y * w; o.w += w;
+      o.x += x * part; o.y += y * part; o.w += part;
     });
   }
   for (const o of out) if (o.w > 0) { o.x /= o.w; o.y /= o.w; }

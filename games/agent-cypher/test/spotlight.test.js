@@ -113,6 +113,34 @@ test("core・seed 17 の517刻みで、残った脇役が反対側へ飛ばな�
   assert.ok(checked > 0);
 });
 
+test("脇役が主役から離れる時も、近づく時も、見える位置は飛ばない", () => {
+  // 主役は0と1。脇役の2と3はどちらも左にいて、遠い方の2は右へ下げられる。2だけが、左の方で範囲の境目を横切る（秒速7）
+  const scene = { from: 20, to: 80, who: [0, 1] }, still = [{ x: -2, y: 0 }, { x: 2, y: 0 }, null, { x: -5, y: -2 }];
+  for (const [name, start, step] of [["離れる", -10, -0.35], ["近づく", -24, 0.35]]) {
+    const at = (i, t) => ({ ...(still[i] ?? { x: start + step * Math.max(0, t - 30), y: 0 }), dead: false });
+    const show = (t) => { const o = staging([scene], at, t, 4)[2], b = at(2, t); if (o.w) assert.ok(o.x > 0, "下げる側は、途中で変えない"); return { w: o.w, dim: o.dim, x: b.x + (o.x - b.x) * o.w, y: b.y + (o.y - b.y) * o.w }; };
+    const ends = [show(30).w, show(76).w]; assert.deepEqual(ends, step < 0 ? [1, 0] : [0, 1], `${name}時に、境目を横切っていない`);
+    // 0.25刻みは12.5ミリ秒。会場の画面では、1が約25px
+    for (let t = 30; t < 76; t += 0.25) {
+      const a = show(t), b = show(t + 0.25), jump = Math.hypot(b.x - a.x, b.y - a.y);
+      assert.ok(jump < 1, `${name}時、${t}刻みで ${jump.toFixed(1)} 飛んだ`); assert.ok(Math.abs(b.dim - a.dim) < 0.05, `${name}時、${t}刻みで明るさが急に変わった`);
+    }
+  }
+});
+
+test("実際の試合でも、脇役を下げる割合は急に変わらない", () => {
+  let checked = 0;
+  for (const { rec, at, list } of fights) {
+    // 画面と同じように、記録と記録の間の位置をつなぐ
+    const flow = (i, t) => { const k = Math.floor(t / 2) * 2, a = at(i, k), b = at(i, k + 2), f = (t - k) / 2; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, dead: at(i, t).dead }; };
+    for (const s of list) for (let t = s.from, end = Math.min(s.to, rec.ticks) - 0.25; t <= end; t += 0.25) {
+      const a = staging([s], flow, t, rec.bots.length), b = staging([s], flow, t + 0.25, rec.bots.length);
+      a.forEach((o, i) => { if (s.who.includes(i) || flow(i, t + 0.25).dead) return; if (o.w > 0 && o.w < 1) checked++; assert.ok(Math.abs(b[i].w - o.w) < 0.25, `${t}刻みで、機体${i}の割合が ${o.w.toFixed(2)} から ${b[i].w.toFixed(2)} へ変わった`); });
+    }
+  }
+  assert.ok(checked > 0, "境目にいる脇役を、1つも確かめていない");
+});
+
 test("主役を決めても、戦闘の記録は変わらない", () => {
   const rec = fight(7), before = JSON.stringify(rec); spotlights(rec, reader(rec));
   assert.equal(JSON.stringify(rec), before);
