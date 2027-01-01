@@ -168,3 +168,10 @@ t("スマホ: carry が false の声援は、サーバーが覚えている相�
   give("m2", "b"); a.equal(on(), "b番"); give("m3", null); a.equal(on(), null); tap(0); ws.give({ ...BASE, me: ME }); give("m3", null); a.equal(on(), null, "片付けた後は、同じ id でも残さない");
   give("m4", null, {}); tap(1); give("m5", null, {}); a.equal(on(), "b番");
 }));
+t("スマホ: start で初めから選ばれていた相手へ、選び直さずに声援を送ったら、次の指定なしの声援はその相手から始まる。送らなければ、前に選んだ相手のまま", () => withPage((page) => {
+  const [root, ws] = sit(page), on = () => root.querySelector('.targets [aria-pressed="true"]')?.textContent ?? null, word = () => root.querySelector(".words button").click();
+  const plain = (id) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, id }, me: ME }), start = (id, turn, to) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, id, start: "fan", carry: false, turn }, me: { ...ME, to } });
+  plain("m1"); root.querySelector(".targets button").click(); word(); a.equal(ws.sent.at(-1).option, "a");
+  start("m2", 2, "b"); a.equal(on(), "b番"); plain("m3"); a.equal(on(), "a番", "見ただけでは替わらない");
+  start("m4", 4, "b"); word(); a.deepEqual([ws.sent.at(-1).id, ws.sent.at(-1).option], ["m4", "b"]); a.equal(on(), "b番"); plain("m5"); a.equal(on(), "b番", "古い相手に戻らない"); word(); a.deepEqual([ws.sent.at(-1).id, ws.sent.at(-1).option], ["m5", "b"]);
+}));
