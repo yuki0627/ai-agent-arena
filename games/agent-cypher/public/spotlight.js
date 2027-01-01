@@ -49,18 +49,28 @@ function weights(list, t) {
   return sum > 1 ? on.map((o) => ({ s: o.s, w: o.w / sum })) : on;
 }
 
+// 脇役を、主役の左（0）と右（1）のどちらへ下げるか。場面が見え始める時の位置だけで決め、場面の間は変えない。
+// いまの生き残りで決め直すと、ほかの機体が倒れた瞬間に、残った機体が反対側へ飛ぶ
+function sides(s, at, count) {
+  const t = s.from - FADE, m = middle(s, at, t), used = [0, 0], out = [];
+  // 主役に近い機体から、いる側を選ぶ。そちらが埋まっていて、反対側が空いていれば、反対側へ。もう倒れている機体は数えない
+  const rest = Array.from({ length: count }, (_, i) => ({ i, b: at(i, t) })).filter(({ i, b }) => !b.dead && !s.who.includes(i)).map(({ i, b }) => ({ i, z: b.x >= m.x ? 1 : 0, far: Math.hypot(b.x - m.x, b.y - m.y) }));
+  for (const { i, z } of rest.sort((a, b) => a.far - b.far || a.i - b.i)) { out[i] = used[z] && !used[1 - z] ? 1 - z : z; used[out[i]]++; }
+  return out;
+}
+
 // 機体ごとの見せ方 { x, y, w, star, dim }。x・y は見せる位置、w はそこへ寄せる割合、star は主役、dim は脇役の割合。混戦でない時は null
 export function staging(list, at, t, count) {
   const on = weights(list, t); if (!on.length) return null;
   const out = Array.from({ length: count }, () => ({ x: 0, y: 0, w: 0, star: 0, dim: 0 }));
   for (const { s, w } of on) {
-    const m = middle(s, at, t), side = [0, 0];
+    const m = middle(s, at, t), side = sides(s, at, count);
     out.forEach((o, i) => {
       const b = at(i, t), k = s.who.indexOf(i); let x, y;
       if (k >= 0) { o.star += w; x = m.x + (k ? APART : -APART) + clamp(b.x - m.x, -4, 4) * 0.2; y = m.y + clamp(b.y - m.y, -4, 4) * 0.12; }
-      else { // 近くにいる機体だけ、主役の後ろの左右へ下げる。同じ側に2機いたら、外側へずらす
+      else { // 近くにいる機体だけ、主役の後ろの左右へ下げる。どちら側かは、場面ごとに決めてある（sides）
         const far = Math.hypot(b.x - m.x, b.y - m.y); if (b.dead || far > CROWD) { o.dim += b.dead ? 0 : w * 0.6; return; }
-        const z = at(i, s.from).x >= middle(s, at, s.from).x ? 1 : 0, dir = side[z] && !side[1 - z] ? 1 - z : z; side[dir]++; o.dim += w; x = m.x + (dir ? 1 : -1) * BACK.x + clamp(b.x - m.x, -6, 6) * 0.12; y = m.y - BACK.y + clamp(b.y - m.y, -6, 6) * 0.1;
+        o.dim += w; x = m.x + (side[i] ? 1 : -1) * BACK.x + clamp(b.x - m.x, -6, 6) * 0.12; y = m.y - BACK.y + clamp(b.y - m.y, -6, 6) * 0.1;
       }
       o.x += x * w; o.y += y * w; o.w += w;
     });
