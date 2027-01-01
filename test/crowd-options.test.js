@@ -84,6 +84,11 @@ t("声援: 同じ id で出し直しても、送る前の声援は会場に届�
   await c.crowd.ask({ id: "hidden", title: "?", options: MEN }); await c.cheer(p, "go-2", "a"); await c.crowd.cheer({ ...CHEER, id: "go-2", of: "hidden" }); a.deepEqual(got(), []);
   const fan = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), pad = { ...CHEER, id: "go-3", of: "fan" }; await fan(); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); await c.cheer(p, "go-3", "a"); await fan(); await c.crowd.cheer(pad); a.deepEqual(got(), [], "同じ名前で聞き直したら、前の答えへの分は届かない");
 });
+t("声援: of の質問を同じ名前で聞き直すと、スマホに届く印が変わる。声援を出し直しただけ、サーバーが作り直されただけでは変わらない", async () => {
+  const c = await makeCrowd(), p = await c.phone(1), fan = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), pad = { ...CHEER, of: "fan" }, mark = () => c.view(p).cheer.ask;
+  await fan(); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); const first = mark(); a.ok(first); await c.crowd.cheer({ ...pad, options: MEN.slice(0, 2) }); a.equal(mark(), first); c.restart(); await c.crowd.cheer(pad); a.equal(mark(), first);
+  await fan(); const second = mark(); a.ok(second); a.notEqual(second, first); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); a.equal(mark(), second);
+});
 t("応援先: 同じ id のまま start から of に替えても、伏せた答えのボタンは、めくるまで出ない", async () => {
   const c = await makeCrowd(), p = await c.phone(1), ask = (id, x) => c.crowd.ask({ id, title: "?", options: MEN, ...x }); await ask("fan", { secret: false }); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" });
   await ask("hidden"); await c.pick(p, "hidden", "b"); await c.crowd.cheer({ ...CHEER, of: "hidden" }); a.equal(c.view(p).cheer, null); await c.crowd.close("hidden", { flip: true }); a.equal(c.view(p).me.fan, "b");
@@ -160,6 +165,17 @@ t("スマホ: つなぎ直している間に、片付けて同じ id で出し�
 t("スマホ: まとめて送る時、最後に押した相手を最後に送る", () => withPage((page) => {
   const [root, ws] = sit(page), men = ["2", "1"].map((id) => ({ id, label: id })), go = (n) => { root.querySelectorAll(".targets button")[n].click(); root.querySelector(".words button").click(); }; ws.give({ ...BASE, cheer: { ...CHEER, of: null, options: men }, me: ME });
   go(0); for (const n of [0, 1, 0]) go(n); mock.timers.tick(20000); a.deepEqual(ws.sent.slice(1).map((m) => [m.option, m.hits[0]]), [["1", 1], ["2", 2]]);
+}));
+t("スマホ: of の質問を同じ名前で聞き直されたら、同じ相手を選び直しても、前の質問でためた声援は送らない", () => withPage((page) => {
+  const [root, ws] = sit(page), word = () => root.querySelector(".words button").click(), give = (ask, fan) => ws.give({ ...BASE, cheer: { ...CHEER, of: "fan", ask }, me: { ...ME, fan } });
+  give("q1", "a"); word(); word(); word(); a.equal(ws.sent.length, 1); give("q2", null); give("q2", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 1);
+  word(); a.deepEqual([ws.sent.length, ws.sent[1].hits], [2, { 0: 1 }], "新しい質問への1回目は、すぐ送る"); word(); give("q3", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 2, "選び直す前の状態を見逃しても混ざらない");
+  word(); word(); give("q3", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 4, "同じ質問のままなら、ためた分も届く");
+}));
+t("スマホ: 最後に応援した相手がいなくなったら、ためた声援を全部捨てる。ほかの相手がいなくなった時は、その相手の分だけを捨てる", () => withPage((page) => {
+  const [root, ws] = sit(page), go = (n) => { root.querySelectorAll(".targets button")[n].click(); root.querySelector(".words button").click(); }, give = (options) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, options }, me: ME }), sent = () => ws.sent.map((m) => [m.option, m.hits[0]]);
+  give(MEN); go(1); go(1); go(0); give(MEN.slice(1)); mock.timers.tick(20000); a.deepEqual(sent(), [["b", 1]], "a が倒れたら、前の b の分も送らない");
+  give(MEN); go(1); go(0); go(1); give(MEN.slice(1)); mock.timers.tick(20000); a.deepEqual(sent().slice(1), [["b", 1], ["b", 1]], "最後が b なら、b の分は送る");
 }));
 t("会場: QRコードの行き先を替えられる。省くと、共通のページ", () => withPage(({ crowdBoard }) => {
   const code = (x) => crowdBoard({ game: "liars-dice", room: ROOM, ...x }).join.querySelector(".qr").innerHTML, of = (url) => new JSDOM(qrSvg(url)).window.document.querySelector(".qr").innerHTML;

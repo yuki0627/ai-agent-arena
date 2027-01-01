@@ -97,7 +97,7 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const poll = pollOf(what);
     for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
-    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null });
+    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null, ask: newKey() }); // ask: 聞くたびに変わる印。同じ名前で聞き直したことを、画面が見分ける（viewOf）
     this.polls.set(poll.id, { ...poll, picks: new Map() }); this.savePoll(poll);
     await this.touch(); this.changed(true); const here = this.here();
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
@@ -320,7 +320,8 @@ export class CrowdRoom extends DurableObject {
   }
   // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
   viewOf(me) {
-    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? { ...this.meta.cheer, ...(this.meta.cheer.carry === false && { turn: this.turn }) } : null; // 送れない人には、ボタンを出さない
+    // 送れない人には、ボタンを出さない。ask は、of の質問を聞き直した時に、スマホがためている前の答えへの声援を捨てるための印
+    const cheer = this.meta.cheer && this.canCheer() && !(me && this.meta.mute?.includes(me.who)) ? { ...this.meta.cheer, ...(this.meta.cheer.carry === false && { turn: this.turn }), ...(this.meta.cheer.of && { ask: this.polls.get(this.meta.cheer.of)?.ask }) } : null;
     const here = this.here(), { title, join } = this.meta, view = { title, join, here: here.size, cheer, poll: this.pollView("now", me), stay: this.pollView("stay", me) };
     if (me) return { ...view, me: { id: me.id, name: me.name, fixed: !!me.who, score: me.score, streak: me.streak, fan: cheer?.of ? this.aimOf(me) : null, ...(cheer?.carry === false && { to: this.aimOf(me) }) } };
     // 名札。いま見ている人と、もう答えた人
