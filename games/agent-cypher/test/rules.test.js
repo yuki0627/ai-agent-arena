@@ -214,6 +214,82 @@ t("言葉の読み取り: 敵の大技を警戒する文を、敵が見えただ
     ["大技が使えるなら近い敵を殴る", "super_ready>melee"], ["大技が使えるなら弱った敵を撃つ", "super_ready>shoot@weak"], ["大技が使える時は別の敵を狙う", "super_ready>shoot"], ["敵が見えたら大技を撃つ", "enemy_visible>shoot"], ["敵が近ければ大技で殴る", "enemy_close>melee"], ["敵が見えたら大技で目の前の敵を殴る", "enemy_visible>melee"],
   ]) same(x, [want]);
 });
+t("言葉の読み取り: 武器の話題と打ち消しの間に「一切」「絶対に」が入っても、禁止した武器を使わない", () => {
+  for (const [x, want] of [["ミサイルは一切使わず敵が射程に入ったら撃つ", "in_range>shoot"], ["ミサイルは絶対に使わずに敵が射程に入ったら撃つ", "in_range>shoot"], ["ミサイルは使わず敵が射程に入ったら撃つ", "in_range>shoot"], ["格闘は絶対にせず敵が見えたら撃つ", "enemy_visible>shoot"], ["ミサイルは敵が射程に入ったら一切使わず撃つ", "in_range>shoot"]]) a.deepEqual(firstLine(x), [[want, ...REST_RULES], []], x);
+  for (const x of ["必ず使う", "すぐ使う", "必ず撃つ", "使う"]) a.deepEqual(firstLine(`ミサイルは敵が射程に入ったら${x}`), [["in_range>missile", ...REST_RULES], []], x);
+  for (const x of ["ミサイルは敵が射程に入ったら一切使わない", "ミサイルは強いやつが射程に入ったら撃つ", "ミサイルは敵が近ければ様子を見る", "ミサイルを敵が撃ってきたら撃つ"]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+});
+t("言葉の読み取り: 「格闘を封印」を格闘と読まない。使うとも使わないとも分からない武器は、読めなかったと知らせる", () => {
+  for (const x of ["格闘を封印、射撃のみ", "格闘を封印して射撃のみ", "格闘は封印、射撃のみ", "格闘は封印して撃つ"]) a.deepEqual(firstLine(`大技が使えるなら${x}`), [["super_ready>shoot", ...REST_RULES], []], x);
+  same("敵が近ければ射撃を封印、格闘のみ", ["enemy_close>melee"]); a.deepEqual(readWords("大技が使えるなら格闘を封印"), { rules: [], missed: ["大技が使えるなら格闘を封印"] });
+  for (const x of ["格闘を自粛、射撃のみ", "格闘をあきらめて射撃のみ", "格闘よりも射撃", "格闘以外で攻撃する", "格闘の代わりに撃つ", "格闘中止、射撃のみ", "ミサイルを残して撃つ", "格闘するふりをして逃げる"]) a.deepEqual(firstLine(`大技が使えるなら${x}`), [REST_RULES, [`大技が使えるなら${x}`]], x);
+});
+t("言葉の読み取り: どの敵の話か読み切れない時は、ただの敵として動かず、読めなかったと知らせる", () => {
+  for (const x of [
+    "大技を撃つつもりの敵がいたら逃げる", "大技を撃つために近づく敵がいたら逃げる", "大技を狙っている敵がいたら逃げる", "ミサイルを撃つ敵がいたら逃げる", "敵が見えたら大技を撃つために近づく",
+    "HPが30以下の敵を撃つ", "HPが低い敵が見えたら逃げる", "円の外にいる敵を撃つ", "敵の攻撃から逃げる", "攻撃してきた敵から離れる",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [["逃げる敵が見えたら追う", "enemy_visible>approach"], ["射程内の敵を撃つ", "in_range>shoot"], ["一番近くにいる敵を撃つ", "always>shoot"], ["HPが低い敵を撃つ", "always>shoot@weak"]]) same(x, [want]);
+});
+t("言葉の読み取り: 条件を1つ読めていても、期限や別の条件を読み残した行は使わない", () => {
+  for (const x of [
+    "大技が使えるなら敵が射程に入るまで待つ", "大技が使えるなら敵が近づくまで待つ", "敵が射程に入るまで待つ", "敵が近づく前に撃つ", "敵を倒した後は逃げる", "敵が見えたら撃ってから逃げる",
+    "大技が使えるなら勝てそうな時だけ撃つ", "敵が動けば撃つ", "敵が見えたら3秒待つ", "30秒になったら中央へ向かう", "残り30秒になったら突撃する", "残り3機以上なら隠れる",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [["大技が使えるなら敵が倒れるまで撃つ", "super_ready>shoot"], ["円の外側にいたら戻る", "outside_zone>return_zone"], ["敵が見えると撃つ", "enemy_visible>shoot"], ["残り2機しかいなくなったら撃つ","alive_at_most2>shoot"], ["HPが30以下になった時は逃げる", "hp_below30>retreat"]]) same(x, [want]);
+});
+t("言葉の読み取り: 知らない言葉が混ざった文は使わない。意味を変えない言葉は、あっても読む", () => {
+  for (const x of ["敵が見えたら偶数秒だけ撃つ", "敵が近ければ格闘を断念", "敵が見えたら一度だけ撃つ", "敵が見えたらフェイントで撃つ"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+  for (const [x, want] of [["敵が見えたら素早く撃つ", "enemy_visible>shoot"], ["敵が近ければ迷わず格闘する", "enemy_close>melee"], ["敵が見えたらミサイルを惜しまず撃つ", "enemy_visible>missile"], ["敵が近ければ全力でダッシュして逃げる", "enemy_close>dash_away"]]) same(x, [want]);
+  // すぐ前の文が読めなかった時は、もっと前の文の条件を引き継がない
+  a.deepEqual(readWords("敵が近ければ格闘する。気分が乗ったら逃げる。無理なら撃つ").missed, ["気分が乗ったら逃げる", "無理なら撃つ"]);
+});
+t("言葉の読み取り: 「近寄られたら」は敵が近い時として読む。期限・打ち消し・第三者の話なら、読めなかったと知らせる", () => {
+  for (const [x, want] of [["近寄られたらダッシュで逃げる", "enemy_close>dash_away"], ["敵に近寄られたら逃げる", "enemy_close>retreat"], ["近寄ってきたら殴る", "enemy_close>melee"], ["近寄ってくる敵は撃つ", "enemy_close>shoot"], ["敵が近寄ったら殴る", "enemy_close>melee"]]) same(x, [want]);
+  for (const x of ["敵が近寄るまで待つ", "近寄られる前に逃げる", "近寄られなければ撃つ", "敵が近寄りにくい時は撃つ", "味方が敵に近寄られたら逃げる", "他のプレイヤーが敵に近寄られたら逃げる"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+});
+t("言葉の読み取り: 敵が近づく先が自分でなければ、「敵が近い」として読まない", () => {
+  for (const x of [
+    "敵が回復アイテムに近寄ってきたらミサイルを撃つ", "敵が回復アイテムに近づいてきたらミサイルを撃つ", "敵が回復アイテムに近寄ったらミサイルを撃つ", "敵が回復アイテムにダッシュで近寄ってきたら撃つ", "敵が中央に近寄ってきたらミサイルを撃つ", "中央に敵が近寄ってきたら撃つ",
+    "敵が壁に近寄ってきたらミサイルを撃つ", "敵が壁の近くに来たら撃つ", "敵が近くの壁に寄ってきたら撃つ", "敵が別の機体に近寄ってきたら撃つ",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [
+    ["敵が近寄ってきたらミサイルを撃つ", "enemy_close>missile"], ["敵がこちらに近寄ってきたらミサイルを撃つ", "enemy_close>missile"], ["敵が自分に近寄ってきたら殴る", "enemy_close>melee"], ["敵が自分の近くに来たら殴る", "enemy_close>melee"], ["敵が近くに来たら殴る", "enemy_close>melee"], ["敵に近寄られたら逃げる", "enemy_close>retreat"],
+  ]) a.deepEqual(firstLine(x), [[want, ...REST_RULES], []], x);
+});
+t("言葉の読み取り: 「敵が近づくのを待つ」の「近づく」を、自分の行動や条件として読まない", () => {
+  for (const x of ["大技が使えるなら敵が近づくのを待つ", "大技が使えるなら敵が射程に入るのを待つ", "大技が使えるなら敵が近づくのをじっと待つ", "大技が使えるなら敵が近づくのをまつ", "大技が使えるなら敵の接近を待つ", "敵が近づくのを待って撃つ", "敵が近づいてくるのを待つ", "回復が出るのを待つ"]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [["大技が使えるなら待つ", "super_ready>wait"], ["大技が使えるなら撃つのをやめて待つ", "super_ready>wait"], ["敵が射程に入ったら待つ", "in_range>wait"]]) same(x, [want]);
+});
+t("言葉の読み取り: 「距離を詰める」は近づく、「距離を取る」は離れる。「距離」だけで向きを決めない", () => {
+  for (const [x, want] of [
+    ["ダッシュで距離を詰める", "dash_in"], ["ダッシュで距離を縮める", "dash_in"], ["ダッシュで敵との距離を詰める", "dash_in"], ["距離をダッシュで詰める", "dash_in"], ["ダッシュで近づく", "dash_in"],
+    ["ダッシュで距離を取る", "dash_away"], ["ダッシュで距離をとる", "dash_away"], ["ダッシュで距離を空ける", "dash_away"], ["ダッシュで敵との距離を取る", "dash_away"], ["ダッシュで離れる", "dash_away"],
+    ["距離を詰める", "approach"], ["全力で距離を詰める", "approach"], ["距離を縮める", "approach"], ["距離を取る", "retreat"], ["距離を空ける", "retreat"],
+  ]) a.deepEqual(firstLine(`大技が使えるなら${x}`), [[`super_ready>${want}`, ...REST_RULES], []], x);
+  same("敵が近寄ってきたらダッシュで距離を詰める", ["enemy_close>dash_in"]);
+  a.deepEqual(readWords("敵が見えたらダッシュで距離を見る"), { rules: [], missed: ["敵が見えたらダッシュで距離を見る"] });
+});
+t("言葉の読み取り: 「または」でつないだ条件は、同じ行動の2行に分ける。分けられなければ、「かつ」にせず、読めなかったと知らせる", () => {
+  const line = "大技が使える時または敵が近い時は格闘する", r = readWords(`${line}。\n敵が見えたら撃つ。\nそれ以外は敵を探す。`);
+  a.deepEqual([brief(r.rules), r.missed], [["super_ready>melee", "enemy_close>melee", "enemy_visible>shoot", "always>search"], []]); a.deepEqual(r.rules.slice(0, 2).map((x) => x.source), [line, line]);
+  for (const [x, ...want] of [
+    ["敵が近い時もしくは大技が使える時は格闘する", "enemy_close>melee", "super_ready>melee"], ["一騎打ちの時か敵が近い時は格闘する", "duel>melee", "enemy_close>melee"], ["敵が近ければ、または大技が使えるなら格闘する", "enemy_close>melee", "super_ready>melee"],
+    ["大技が使える時または敵が近い時またはHPが30以下の時は格闘する", "super_ready>melee", "enemy_close>melee", "hp_below30>melee"],
+  ]) { same(x, want); a.deepEqual(readWords(x).missed, [], x); }
+  for (const x of ["大技が使えるまたは敵が近い時は格闘する", "敵が近いか大技が使える時は格闘する", "敵が近い時や大技が使える時は格闘する", "大技が使える時または勝てそうな時は格闘する", "敵が近い時は格闘または離れる", "敵が見えたら撃つか離れる"]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  // 「かつ」の条件と、選ぶ話ではない「か」は、今までどおり
+  for (const [x, want] of [["敵が見える、かつ大技が使えるなら撃つ", "super_ready+enemy_visible>shoot"], ["残り2機しかいなくなったら撃つ", "alive_at_most2>shoot"], ["敵が近い時かならず殴る", "enemy_close>melee"]]) same(x, [want]);
+  a.deepEqual(readWords(`${line}。無理なら撃つ`).missed, ["無理なら撃つ"]); // どちらの条件を引き継ぐのか、決められない
+});
+t("言葉の読み取り: 「その場で撃つ」「その場で待つ」「通常射撃」を読む", () => {
+  for (const [x, want] of [["敵が見えたらその場で撃つ", "enemy_visible>shoot/stop"], ["大技が使えるならその場で撃つ", "super_ready>shoot/stop"], ["その場で待つ", "always>wait"], ["敵が見えたらその場で待つ", "enemy_visible>wait"], ["敵が見えたら通常射撃する", "enemy_visible>shoot"]]) same(x, [want]);
+  a.deepEqual(readWords("大技が使えるなら通常射撃する"), { rules: [], missed: ["大技が使えるなら通常射撃する"] }); // たまっている時の射撃は、必ず大技になる
+});
+t("言葉の読み取り: 「格闘で戦う」「全部撃つ」は、その武器を使う話として読む。「全部は撃たない」は読まない", () => {
+  for (const [x, want] of [["敵が近ければ格闘で戦う", "enemy_close>melee"], ["残り2機になったらミサイルを全部撃つ", "alive_at_most2>missile"], ["一騎打ちならミサイルを全弾発射する", "duel>missile"]]) same(x, [want]);
+  for (const x of ["敵が近ければ格闘で戦わない", "敵が見えたらミサイルを全部は撃たない", "敵が見えたらミサイルを全部は撃たずに撃つ", "一騎打ちならミサイルを全弾発射しない"]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+});
 t("最終対決の追加ルールは、戦場の案内に全部書いてある", () => {
   for (const x of [`HPが${RULE.LAST_HEAL}回復`, `攻撃が${RULE.LAST_ATTACK}倍`, "大技", "電力は満タン", "ミサイルは1発戻る", "「敵を探す」で見えない相手の方へ"]) a.ok(LAST_NOTE.includes(x), x);
 });
