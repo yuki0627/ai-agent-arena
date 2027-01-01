@@ -172,7 +172,10 @@ export class AgentCypherRoom extends DurableObject {
       console.warn("compile_fallback", e instanceof AiError ? e.code : "unexpected");
       const { rules, missed } = readWords(text); draft = { text, rules, by: "words", reason, missed };
     } finally { this.asking.delete(p.id); }
-    if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、いつ・何をするかを日本語で書いてください。「〜しない」だけの文は使えません");
+    if (!draft.rules.length) {
+      const detail = draft.missed.length ? `使えない文は「${draft.missed.join("」「")}」です。` : "";
+      throw no(422, "unreadable", `行動を読み取れませんでした。${detail}「敵が近ければ格闘する。」のように、いつ・何をするかを日本語で書いてください。「〜しない」だけの文は使えません`);
+    }
     if (!this.room.players.includes(p)) throw no(409, "gone", "参加が取り消されました");
     if (!this.canEdit(p) || step !== this.room.step) throw no(409, "late", "読み取りが終わる前に、場面が変わりました。出場するのは、前に保存した作戦です"); // 待つ間に場面が変わった
     p.draft = draft; this.save();
