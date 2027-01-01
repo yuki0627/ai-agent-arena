@@ -53,6 +53,7 @@ p, dd, h1, h2, h3, b { overflow-wrap: anywhere; text-wrap: pretty; }
 .options label + label { border-left: 2px solid var(--ink); }
 .options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .options span { display: grid; place-items: center; min-height: 48px; padding: 4px 8px; text-align: center; font-weight: 700; font-size: .92rem; line-height: 1.3; }
+@media (max-width: 380px) { .options span { padding: 4px 3px; font-size: .8rem; } }
 .options input:checked + span { background: var(--ink); color: var(--paper); }
 .options input:focus-visible + span { outline: 3px solid var(--orange); outline-offset: -5px; }
 .field { display: grid; }
@@ -77,7 +78,7 @@ textarea { resize: vertical; min-height: 130px; field-sizing: content; }
 .plan .unread h3 { color: var(--orange-ink); }
 .plan .unread p { font-weight: 700; } .plan .unread .note { font-weight: 400; }
 .plan .source { font-size: .85rem; color: var(--mute); }
-.launch { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 6px; padding: 10px 0; background: linear-gradient(transparent, var(--paper) 22%); }
+.launch { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 6px; padding: 10px 0; border-top: 2px solid var(--rule); background: var(--paper); }
 
 details summary { min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
@@ -110,6 +111,8 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .link { display: grid; gap: 8px; align-content: start; padding-top: 12px; border-top: 6px solid var(--side, var(--ink)); }
 .link i { display: inline-grid; place-items: center; width: 1.7em; height: 1.7em; margin-right: 8px; border-radius: 50%; background: var(--ink); color: var(--paper); font-style: normal; font-size: .9em; }
 
+.code svg { display: block; width: min(200px, 100%); height: auto; border-radius: 6px; }.ready .hero { min-height: 0; padding-bottom: 16px; background-position: center, 50% 40%; } .ready .hero :is(.ways, .lead) { display: none; } .ready .title h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); }
+
 /* ---------- 部屋 ---------- */
 /* 戦場を画面いっぱいに描き、その上に表示を重ねる */
 .room { position: fixed; inset: 0; overflow: hidden; background: var(--ink); --edge: clamp(10px, 1.6vw, 30px); }
@@ -128,7 +131,7 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .camp.orange { flex-direction: row-reverse; text-align: right; }
 .camp strong { font: 400 clamp(2.4rem, 5.4vw, 5.6rem)/.9 var(--display); text-shadow: 0 3px 12px #000a; }
 .camp strong.bump { animation: bump .5s; }
-@keyframes bump { 0% { transform: scale(1.9); color: #fff; } 100% { transform: none; } }
+@keyframes bump { 0% { transform: scale(1.35); color: #fff; } 100% { transform: none; } }
 .who { display: grid; gap: 3px; min-width: 0; } .camp.orange .who { justify-items: end; }
 .name { max-width: 100%; font-size: clamp(.86rem, 1.7vw, 1.7rem); font-weight: 900; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .sub { display: flex; gap: 8px; color: #d7cfbf; font-size: clamp(.7rem, 1vw, .95rem); line-height: 1.3; } .wins { color: var(--lamp); font-weight: 700; }
@@ -150,14 +153,32 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .kills li { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 5px; background: #0b1014c2; animation: slide .25s; } .kills svg { width: 1.45em; } .kills b { color: var(--side); } .kills s { text-decoration-color: #ff5a3c; text-decoration-thickness: 3px; }
 @keyframes slide { from { transform: translateX(40px); opacity: 0; } }
 
+/* 会場の後ろの席からも読めるよう、観戦の大きな画面では、上の表示を大きくする */
+@media (min-width: 1000px) {
+  .spectator .men li { width: 3vw; } .spectator .men b { font-size: 1.65vw; } .spectator .hp i { height: .55vw; } .spectator .name { font-size: 1.9vw; } .spectator .sub { font-size: 1.15vw; }
+  .spectator .items li { font-size: 1.6vw; } .spectator .items svg { width: 2.4vw; } .spectator .top .lead { font-size: 1.6vw; } .spectator .kills { font-size: 1.55vw; }
+}
+/* 書いた作戦が動いた知らせ。その軍の側から出てくる */
+.acts { position: absolute; left: var(--edge); right: var(--edge); top: calc(100% + 1vh); display: flex; justify-content: space-between; align-items: start; pointer-events: none; }
+.act { max-width: 26%; display: grid; padding: 5px 14px 6px; border-radius: 6px; background: #0b1014e0; border-left: 6px solid var(--side); visibility: hidden; opacity: 0; transform: translateX(-60px); transition: opacity .25s, transform .3s cubic-bezier(.2, 1.3, .4, 1), visibility .3s; }
+.act.orange { border-left: 0; border-right: 6px solid var(--side); text-align: right; transform: translateX(60px); margin-top: 12vh; } .act.show { visibility: visible; opacity: 1; transform: none; }
+.act small { color: var(--side); font-weight: 900; font-size: clamp(.8rem, 1.15vw, 1.4rem); } .act b { font: 900 clamp(1rem, 1.6vw, 2rem)/1.3 var(--text); } .act span { font-size: clamp(.8rem, 1.15vw, 1.4rem); color: #d7cfbf; }
+
 /* 見せ場の大きな文字 */
-.shout { position: absolute; left: 0; right: 0; top: 21%; z-index: 4; display: grid; justify-items: center; gap: 4px; padding: 0 14px; text-align: center; pointer-events: none; visibility: hidden; --tone: #fff3d6; }
+.shout { position: absolute; left: 0; right: 0; top: 24%; z-index: 4; display: grid; justify-items: center; gap: 4px; padding: 0 14px; text-align: center; pointer-events: none; visibility: hidden; --tone: #fff3d6; }
 .shout.blue { --tone: var(--blue); } .shout.orange { --tone: var(--orange); } .shout.gold { --tone: var(--lamp); } .shout.danger { --tone: #ff5a3c; } .shout.miss { --tone: #c9c2b4; }
 .shout.show { visibility: visible; animation: stamp .28s cubic-bezier(.2, 1.4, .4, 1); }
 @keyframes stamp { from { transform: scale(1.7); opacity: 0; } }
 .shout b { font: 400 clamp(2.2rem, 4.8vw, 5.4rem)/1.1 var(--display); color: var(--tone); -webkit-text-stroke: .11em #0b1014; paint-order: stroke fill; filter: drop-shadow(0 6px 16px #000c); }
 .shout span { padding: 2px 16px; border-radius: 5px; background: #0b1014cc; font-weight: 900; font-size: clamp(.9rem, 1.7vw, 1.6rem); line-height: 1.5; } .shout span:empty { display: none; }
+.shout.prize b { font-size: min(13vw, 14dvh, 6.5rem) !important; }
+.close .act { visibility: hidden !important; opacity: 0 !important; } /* 倒れる所へ寄っている間は、兵士を隠さない */
+.count .foe { display: grid; margin-bottom: 4px; padding: 6px 18px; border-radius: 6px; background: #0b1014cc; font-size: clamp(.92rem, 1.7vw, 1.3rem); } .count .foe b { font: 400 clamp(1.3rem, 2.8vw, 2.4rem)/1.3 var(--display); color: var(--orange); } .blue .count .foe b { color: var(--orange); } .orange .count .foe b { color: var(--blue); }
+.ladder { display: grid; gap: 6px; } .ladder ol { display: flex; align-items: center; gap: 0; } .ladder li { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--rule); border-radius: 50%; color: var(--mute); font-weight: 900; }
+.ladder li + li { margin-left: 16px; position: relative; } .ladder li + li::before { content: ""; position: absolute; right: calc(100% + 3px); width: 16px; height: 3px; background: var(--rule); } .ladder .done { border-color: var(--ink); background: var(--ink); color: var(--paper); } .ladder .done + li::before { background: var(--ink); } .ladder .now { border-color: #e0560f; background: #ffe1c7; color: #8a3103; }
+.ladder p { line-height: 1.45; } .ladder p b { margin-right: 10px; font-weight: 900; } .ladder p span { display: inline-block; color: var(--mute); font-size: .92rem; }
 .shout.huge { top: 15%; } [data-scene="winner"] .shout.huge { top: auto; bottom: 9%; } [data-scene="winner"] .caption { visibility: hidden; } .shout.huge b { font-size: clamp(3.4rem, 11vw, 11rem); }
+.shout.long:not(.huge) b { font-size: clamp(1.7rem, 3.8vw, 4.2rem); }
 .room:not(.spectator) .shout:not(.huge) { top: 20%; } .room:not(.spectator) .shout:not(.huge) b { font-size: clamp(2rem, 9vw, 4rem); }
 
 .bottom { position: absolute; inset: auto 0 0; z-index: 3; padding: 26px var(--edge) calc(56px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; gap: 8px; background: linear-gradient(transparent, #0b1014b3 60%); pointer-events: none; transition: opacity .3s; }
@@ -176,43 +197,69 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .aim.ready { color: var(--ink); } .aim.ready i { background: var(--lamp); }
 /* 音のボタン。試合中は右下、準備と決着の後は、紙やボタンに隠れない上の端に置く */
 .sounds { position: absolute; right: var(--edge); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 11; font-size: .82rem; }
-.sounds :is(button, summary) { min-height: 40px; }
+.sounds :is(button, summary) { min-height: 40px; } .room:not([data-phase="playing"]) .sounds summary { background: #0b1014e6; color: #fff; } /* 明るい紙の上に重なっても読めるように */
 .room:is([data-phase="lobby"], [data-phase="over"]) .sounds { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 @media (min-width: 901px) { .room[data-phase="playing"] .sound-panel { top: auto; bottom: calc(100% + 8px); } .room[data-scene="card"] .sounds { right: auto; left: var(--edge); } .room[data-scene="card"] .sound-panel { right: auto; left: 0; } }
 @media (max-width: 900px) { .room .panel { padding-top: 58px; } }
+/* 横長の画面では、音のボタンの横まで下げて、机を広く見せる。横向きのスマホでは、1列にたたむ */
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .bottom { padding-bottom: 14px; } .room:not(.spectator) .tool { min-height: 52px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .room:not(.spectator) .bottom { padding: 8px 128px calc(8px + env(safe-area-inset-bottom, 0px)) var(--edge); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
+  .room:not(.spectator) .bottom > :not(.tools, .aim) { grid-column: 1 / -1; } .tool { min-height: 44px; padding: 2px 8px; } .tool svg { width: 24px; } .tool b { font-size: 1.1rem; }
+  .launch { position: static; } .room .result footer { padding: 6px 8px 8px; } .room .result footer .note { display: none; } .room .result { gap: 8px; padding-top: 14px; } .room .result header { display: flex; align-items: baseline; gap: 14px; } .room .ladder { gap: 2px; } .room .ladder li { width: 26px; height: 26px; border-width: 2px; font-size: .85rem; }
+  .room:has(.count:not([hidden])) .caption { visibility: hidden; }
+  .title { margin-top: -34px; } .title h1 { font-size: 3.7rem; } .title .lead { margin-top: 2px; font-size: 1rem; } .hero { background-position: center, 50% 78%; } /* 題字を、兵士の絵の上の空いた所に収める */
+  .room:not(.spectator) :is(.camp .kind, .camp .wins) { display: none; } .room:not(.spectator) .top { gap: 3px; padding-top: 4px; padding-bottom: 10px; } .room:not(.spectator) .camp strong { font-size: 2rem; }
+  .room:not(.spectator) .caption { top: 78px; padding: 2px 12px; font-size: .82rem; } .room:not(.spectator):has(.shout.show) .caption { visibility: hidden; } /* 高さが足りないので、大きな文字が出ている間は、字幕を引っこめる */
+}
 .orders { width: min(560px, 100%); display: grid; gap: 2px; max-height: 24dvh; overflow-y: auto; padding: 8px 12px; border-radius: 6px; background: #0b1014b3; font-size: .86rem; line-height: 1.5; }
-.orders li { display: flex; gap: 10px; color: #d7cfbf; } .orders li.done { color: var(--lamp); } .orders em { margin-left: auto; font-style: normal; }
+.orders li { display: flex; gap: 10px; color: #d7cfbf; } .orders li.done { color: var(--lamp); } .orders em { margin-left: auto; font-style: normal; white-space: nowrap; }
 @media (min-width: 900px) { .spectator .feed { display: none; } .spectator .bottom { padding-bottom: 18px; } .spectator[data-phase="playing"] .sounds { opacity: .5; } .spectator[data-phase="playing"] .sounds:is(:hover, :focus-within, :has(.shut, [open])) { opacity: 1; } .spectator .caption { margin-bottom: 34px; } }
 
 .count { position: absolute; inset: 0; z-index: 5; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 16px 16px 17dvh; text-align: center; pointer-events: none; text-shadow: 0 3px 16px #000, 0 0 3px #000; }
 .count b { font: 400 clamp(5rem, 13vw, 11rem)/1 var(--display); color: #fff3d6; } .count p { font: 900 clamp(1.2rem, 2.6vw, 2.2rem)/1.4 var(--text); } .count .small { font-size: clamp(1rem, 1.6vw, 1.4rem); }
-.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; white-space: nowrap; border-radius: 6px; }
+.spectator:has(.count:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 秒読みの間は、数字と重ならない所へ */
+.laying { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; background: #0b0f12; color: #fff3d6; font: 900 clamp(1.1rem, 2.4vw, 1.8rem)/1.4 var(--text); } .laying[hidden] { display: none; }
+.room:has(.laying:not([hidden])) .bottom { visibility: hidden; }
+.opening { position: absolute; inset: 0; z-index: 1; background: #0b0f12 url(/games/kijo/hero.jpg) 50% 50% / cover; animation: near 9s ease-out both; transition: opacity .7s; pointer-events: none; } .opening.gone { opacity: 0; }
+@media (max-width: 560px) { .opening { background-image: url(/games/kijo/hero-tall.jpg); } }
+#app:not([class]) { min-height: 100svh; background: url(/games/kijo/hero.jpg) 50% 50% / cover; } @media (max-width: 560px) { #app:not([class]) { background-image: url(/games/kijo/hero-tall.jpg); } } /* 部屋を開いている間も、黒い画面にしない */
+.room:has(.opening:not(.gone)) .panel:not(:has(> :not([hidden]))) { background: none; }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .room[data-phase="playing"] .sounds:has(.shut) { top: 74px; bottom: auto; } } /* 「画面を押すと音が出ます」は長いので、道具のボタンと重ねない */
+@keyframes near { to { transform: scale(1.35); } }
+.room:has(.opening:not(.gone)) .laying { place-content: end center; padding-bottom: 14dvh; background: none; text-shadow: 0 2px 10px #000; }
+.link-lost { position: absolute; left: 50%; top: 45%; z-index: 20; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 18px; background: var(--paper); color: var(--ink); font-weight: 700; text-align: center; border-radius: 6px; pointer-events: none; }
 
 /* 対戦する人の画面では、下に自分の兵士がいるので、実況の字幕は上の空いた所に出す */
 .room:not(.spectator) .caption { position: fixed; left: 50%; top: calc(max(92px, 13.5dvh) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); font-size: clamp(.95rem, 1.5vw, 1.4rem); }
+@media (min-width: 900px) and (min-height: 501px) and (min-aspect-ratio: 1/1) { .room:not(.spectator) .caption { top: 21dvh; } .room:not(.spectator) .shout:not(.huge) { top: 28%; } } /* 優勢の帯と重ねない */
+.room:not(.spectator):is([data-scene="decided"], [data-scene="replay"]) .caption { top: auto; bottom: 12dvh; } /* 「決着！」の文字と重ねない */
+.spectator:is([data-scene="decided"], [data-scene="replay"]) .caption { position: fixed; top: auto; bottom: 9dvh; margin: 0; }
 .room:not(.spectator) .kills { display: none; }
 .room:not(.spectator) .count { padding-bottom: 31dvh; }
 
 /* ---------- 決着 ---------- */
 .again, .skip { position: absolute; z-index: 6; visibility: hidden; font-weight: 900; pointer-events: none; }
 .again { left: var(--edge); top: calc(var(--edge) + 8px); padding: 4px 16px; border-radius: 5px; background: #c8240c; color: #fff; font-size: clamp(1rem, 2vw, 1.8rem); }
-.skip { right: var(--edge); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); opacity: .75; font-size: .9rem; text-shadow: 0 1px 6px #000; }
+.skip { right: var(--edge); bottom: calc(7dvh + env(safe-area-inset-bottom, 0px)); pointer-events: auto; border-color: #fff9; background: #0b1014b3; color: #fff; }
 .room[data-scene="replay"] .again, .room:is([data-scene="replay"], [data-scene="winner"]) .skip { visibility: visible; }
-.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .top, .room:is([data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.tools, .aim, .orders, .feed) { opacity: 0; pointer-events: none; }
+.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) .top, .room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.tools, .aim, .orders, .feed) { opacity: 0; pointer-events: none; }
 .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::before, .room:is([data-scene="replay"], [data-scene="decided"], [data-scene="winner"])::after { content: ""; position: absolute; left: 0; right: 0; height: 6.5dvh; z-index: 2; background: #000; animation: bars .3s; } /* 映画のような上下の帯 */
 .room::before { top: 0; } .room::after { bottom: 0; }
 @keyframes bars { from { height: 0; } }
-.room[data-phase="over"] .panel { background: none; padding: 38dvh 0 24px; }
+.room[data-phase="over"] .panel { background: none; padding: 38dvh 0 0; } .room[data-phase="over"] .paper { margin-bottom: 24px; } /* 余白を外側に付けると、貼り付いたボタンの下に、後ろの文字がのぞく */
 .room[data-phase="over"] .panel:not([hidden]) .paper { animation: rise .5s cubic-bezier(.2, .9, .3, 1); }
 @keyframes rise { from { transform: translateY(70px); opacity: 0; } }
 .result { gap: 16px; }
-.result header { display: grid; gap: 2px; } .result header p { font-weight: 700; color: var(--mute); }
+.result header { display: grid; gap: 2px; } .result header .mark-up { justify-self: start; margin-top: 4px; padding: 2px 12px; border-radius: 5px; background: var(--lamp); color: var(--ink); font-weight: 900; } .result header p { font-weight: 700; color: var(--mute); }
 .why { padding: 14px 18px; border-left: 6px solid var(--ink); background: #fffdf7; } .why h2 { font-size: .9rem; color: var(--mute); }
+.also { position: relative; margin-top: 4px; padding-left: 1em; font-weight: 700; } .also::before { content: ""; position: absolute; left: .2em; top: .65em; width: .36em; height: .36em; border-radius: 50%; background: var(--mute); }
 .told { font-weight: 900; font-size: 1.25rem; line-height: 1.5; } .tip { margin-top: 6px; } .tip b { margin-right: 8px; padding: 1px 9px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .85rem; }
-.line h2 { font-size: .95rem; }
-.track { position: relative; height: calc(var(--lanes, 2) * 25px + 8px); margin: 6px 14px 0; border-bottom: 3px solid var(--ink); }
+.line h2 { font-size: .95rem; } .line h2 small { margin-left: 10px; font: 700 .78rem/1 var(--text); color: var(--mute); } .line h2 b { color: var(--side-ink); }
+.result footer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; } /* 下に続きがあることを、文字が薄れる所で見せる */
+.track { position: relative; height: calc(var(--lanes, 2) * 25px + 8px); margin: 6px 24px 0; border-bottom: 3px solid var(--ink); }
 .mark { position: absolute; bottom: 5px; display: flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 4px; background: var(--side-ink); color: #fff; font-weight: 900; font-size: .85rem; line-height: 1.4; transform: translate(-50%, calc(var(--lane) * -25px)); } .mark svg { width: 17px; }
-.ends { display: flex; justify-content: space-between; margin: 0 14px; color: var(--mute); font-size: .82rem; }
+.ends { display: flex; justify-content: space-between; margin: 0 24px; color: var(--mute); font-size: .82rem; }
 .best b { color: var(--side-ink); }
 .fired { display: grid; } .fired li { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; padding: 5px 0; border-top: 1px solid var(--rule); font-size: .88rem; line-height: 1.45; } .fired em { font-style: normal; color: var(--side-ink); font-weight: 700; }
 .result .summary { font-size: .92rem; }
@@ -221,17 +268,26 @@ details:not(.sound) summary::before { content: "＋"; } details[open]:not(.sound
 .result thead th { color: var(--side-ink); border: 0; } .result thead td { border: 0; }
 .result tbody th { font-size: .88rem; color: var(--mute); } .result tbody td { font-weight: 700; }
 .result { padding-bottom: 0; }
-.result footer { display: grid; gap: 8px; position: sticky; bottom: 0; margin: 0 -8px; padding: 16px 8px 18px; background: linear-gradient(transparent, var(--paper) 16%); }
+.result footer { display: grid; gap: 8px; position: sticky; bottom: 0; margin: 0 -8px; padding: 10px 8px 18px; border-top: 2px solid var(--rule); background: var(--paper); }
 .result footer .row { display: grid; grid-template-columns: 1fr 1.3fr; }
 @media (min-width: 1000px) { /* 左に旗を立てた兵士、右に結果の紙 */
-  .room[data-phase="over"] .panel { left: auto; width: min(640px, 50vw); padding: 28px 28px 28px 0; display: grid; align-items: center; }
-  .room[data-phase="over"] .paper { width: 100%; }
+  .room[data-phase="over"] .panel { left: auto; width: min(640px, 50vw); padding: 28px 28px 0 0; display: grid; align-items: center; }
+  .room[data-phase="over"] .paper { width: 100%; margin-bottom: 28px; }
 }
 @media (min-width: 1600px) { .spectator .panel .paper { zoom: 1.35; } .room.spectator[data-phase="over"] .panel { width: 50vw; } } /* 会場の大きな画面で、離れた席からも読める大きさ */
 @media (max-width: 560px) {
   .ways { grid-template-columns: 1fr 1fr; } .way { min-height: 72px; } .way.go { grid-column: 1 / -1; order: 3; }
-  .hero { background-position: center, 27% 100%; background-size: auto, auto 100%; }
+  .hero { background-image: linear-gradient(#0b101466, transparent 30%, transparent 66%, #0b1014e6 94%, var(--ink)), url(/games/kijo/hero-tall.jpg); background-position: center, 50% 50%; }
   .camp .kind { display: none; } .top { padding-bottom: 14px; } .result footer .row { grid-template-columns: 1fr 1fr; } .btn.big { padding: 8px 10px; font-size: 1.05rem; }
   .fired li { grid-template-columns: 1fr auto; } .fired b { grid-row: 2; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+@media (max-width: 380px) { .score, .camp { gap: 5px; } .camp strong { font-size: 1.9rem; } .clock time { font-size: 1.5rem; } .men { gap: 2px; } .men li { width: 15px; } .items { gap: 3px; } .items li { gap: 1px; } }
+/* 画面の大きさごとの、結果の紙と秒読みの置き方。上の共通の指定より後に置かないと、効かない */
+@media (max-width: 560px) { .room[data-phase="over"] .panel { padding-top: 31dvh; } .result { gap: 12px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .room:not(.spectator) .count { gap: 2px; padding-bottom: 66px; } .room .count b { font-size: 3.6rem; } .room .count p { font-size: 1.05rem; } .room .count .foe { padding: 3px 14px; } .room .count .foe b { font-size: 1.3rem; }
+  .room[data-phase="over"] .paper { margin-bottom: 0; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) and (max-width: 999px) { .room[data-phase="over"] .panel { padding: 14dvh 0 0; } }
+@media (max-width: 380px) { .result footer .btn { padding: 8px 2px; font-size: .95rem; } .ladder li { width: 28px; height: 28px; border-width: 2px; } .ladder li + li { margin-left: 10px; } .ladder li + li::before { right: calc(100% + 2px); width: 10px; } }
+@media (prefers-reduced-motion: reduce) { *,*::before, *::after { transition: none !important; animation: none !important; } }

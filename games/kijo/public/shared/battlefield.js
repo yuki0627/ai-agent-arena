@@ -1,7 +1,7 @@
 // 戦場の地形: どこを歩けるか、どこに隠れられるか、弾が通るか。サーバーと画面の両方で使う。
 import { CELL, NX, NZ, X0, Z0, cellAt, heightAt, hitRay } from "../solo/kijo/field.js";
-import { DESK } from "./desk.js";
-import { SOLDIER, WALL } from "./rules.js";
+import { DESKS } from "./desks.js";
+import { FRAG, SOLDIER, WALL } from "./rules.js";
 import { HEIGHT_STEP } from "./view.js";
 
 const N = NX * NZ, METER = SOLDIER.height / 1.85;
@@ -14,21 +14,22 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const pointOf = (k) => ({ x: X0 + ((k % NX) + 0.5) * CELL, z: Z0 + (Math.floor(k / NX) + 0.5) * CELL });
 
-let desk = null; // 見本の机は一度だけ読み解いて、全部の試合で使い回す
-function readDesk() {
-  if (desk) return desk;
-  const text = atob(DESK), H = new Float32Array(N), lab = new Int16Array(N), play = new Uint8Array(N);
+const read = new Map(); // 机は一度だけ読み解いて、全部の試合で使い回す
+function readDesk(id) {
+  if (read.has(id)) return read.get(id);
+  const text = atob(DESKS[id].grid), H = new Float32Array(N), lab = new Int16Array(N), play = new Uint8Array(N);
   for (let k = 0; k < N; k++) {
     H[k] = text.charCodeAt(k * 2) * HEIGHT_STEP;
     const b = text.charCodeAt(k * 2 + 1);
     lab[k] = b & 127; play[k] = b >> 7;
   }
-  return (desk = { H, lab, play });
+  read.set(id, { H, lab, play }); return read.get(id);
 }
 
 export class Battlefield {
-  constructor() {
-    const base = readDesk();
+  // desk は、戦場の名前（desks.js）
+  constructor(desk = "night") {
+    const base = readDesk(desk); this.desk = desk;
     this.base = base;
     this.play = base.play;
     this.H = base.H.slice(); // 土のうも含めた高さ
@@ -130,27 +131,41 @@ export class Battlefield {
 
   ok(x, z) { const k = cellAt(x, z); return k >= 0 && this.walk[k] === 1; }
 
-  // (x,z) に一番近い、立てる場所
-  near(x, z, reach = 0.5) {
-    if (this.ok(x, z)) return { x, z };
+  // p から、(x,z) に置いてある机の物のふちまでの長さ。物の形は、続いている高い升目から読み取る
+  away(p, x, z) {
+    const start = cellAt(x, z), known = (this.base.things ??= new Map());
+    if (!known.has(start)) {
+      const cells = new Set([start]);
+      for (const k of cells) for (const d of [1, -1, NX, -NX]) if (this.base.H[k + d] > LOW) cells.add(k + d);
+      known.set(start, [...cells].map(pointOf));
+    }
+    return Math.min(...known.get(start).map((q) => dist(p, q)));
+  }
+
+  // (x,z) に一番近い、立てる場所。free を渡すと、それも満たす所を探す
+  near(x, z, reach = 0.5, free = () => true) {
+    if (this.ok(x, z) && free({ x, z })) return { x, z };
     for (let r = CELL; r < reach; r += CELL) for (let a = 0; a < 6.28; a += 0.4) {
       const p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
-      if (this.ok(p.x, p.z)) return p;
+      if (this.ok(p.x, p.z) && free(p)) return p;
     }
     return null;
   }
 
-  clear(a, b) {
+  clear(a, b, shut) {
     const n = Math.ceil((dist(a, b) / CELL) * 1.7);
-    for (let i = 1; i < n; i++) if (!this.ok(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
+    for (let i = 1; i < n; i++) {
+      const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n;
+      if (!this.ok(x, z) || shut?.has(cellAt(x, z))) return false;
+    }
     return true;
   }
 
-  // 物をよけて歩く道（A*）。行けなければ null
-  path(from, to) {
+  // 物をよけて歩く道（A*）。行けなければ null。shut は、通らない升目（ほかの兵士が立っている所）
+  path(from, to, shut) {
     const a = this.near(from.x, from.z), b = this.near(to.x, to.z);
     if (!a || !b) return null;
-    if (this.clear(a, b)) return [b];
+    if (this.clear(a, b, shut)) return [b];
     const start = cellAt(a.x, a.z), goal = cellAt(b.x, b.z), gx = goal % NX, gz = Math.floor(goal / NX);
     const cost = new Float32Array(N).fill(1e9), from_ = new Int32Array(N), heap = new Heap();
     cost[start] = 0; from_[start] = -1; heap.push(start, 0);
@@ -161,7 +176,7 @@ export class Battlefield {
       const c = k % NX, r = Math.floor(k / NX);
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
         const e = k + j * NX + i;
-        if ((!i && !j) || c + i < 0 || c + i >= NX || e < 0 || e >= N || !this.walk[e]) continue;
+        if ((!i && !j) || c + i < 0 || c + i >= NX || e < 0 || e >= N || !this.walk[e] || shut?.has(e)) continue;
         if (i && j && (!this.walk[k + i] || !this.walk[k + j * NX])) continue; // 角は斜めに抜けない
         const v = cost[k] + (i && j ? 1.414 : 1);
         if (v < cost[e] - 1e-4) { cost[e] = v; from_[e] = k; heap.push(e, v + Math.hypot(c + i - gx, r + j - gz)); }
@@ -173,7 +188,7 @@ export class Battlefield {
     const out = []; // まっすぐ行ける所は、間の点を省く
     for (let i = 0; i < cells.length - 1;) {
       let j = Math.min(cells.length - 1, i + 60);
-      while (j > i + 1 && !this.clear(cells[i], cells[j])) j--;
+      while (j > i + 1 && !this.clear(cells[i], cells[j], shut)) j--;
       out.push(cells[j]); i = j;
     }
     return out.length ? out : [b];
@@ -181,6 +196,11 @@ export class Battlefield {
 
   /* ---------- 見える・当たる ---------- */
   // 弾が物に当たるまでの割合（0〜1）。何にも当たらなければ 2
+  // g で爆発した手榴弾が、u の兵士に与える傷。物の陰なら軽くなる
+  blast(g, u) {
+    const d = dist(u, g), damage = d > FRAG.radius ? 0 : d < FRAG.near ? 3 : d < FRAG.middle ? 2 : 1;
+    return Math.max(0, damage && this.ray(g.x, 0.05, g.z, u.x, 0.06, u.z) <= 1 ? damage - 2 : damage);
+  }
   ray(ax, ay, az, bx, by, bz) { return hitRay(this, ax, ay, az, bx, by, bz); }
   floor(x, z) { const h = heightAt(this, x, z); return h > 0.012 && h <= 0.05 ? h : 0; }
   // (x,z) に post の姿勢で立つと、相手の体がどれだけ見えるか（0〜1）

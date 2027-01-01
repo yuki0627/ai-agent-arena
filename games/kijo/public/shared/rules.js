@@ -18,11 +18,14 @@ export const SOLDIER = {
   shotGap: 0.115, // 弾と弾の間（秒）
 };
 
-export const FRAG = { radius: 0.21, near: 0.1, middle: 0.16, fuse: 0.55, reach: 1.15 };
+export const FRAG = { radius: 0.21, near: 0.1, middle: 0.16, fuse: 0.8, reach: 1.15 }; // fuse: 落ちてから爆発するまでの秒数。短いと、赤い輪を見てから兵士を逃がせない
 export const SMOKE = { radius: 0.17, seconds: 7.5, reach: 1.15 };
 export const WALL = { min: 0.09, max: 0.26, reach: 0.75, heights: [0, 0.028, 0.052, 0.073], bulletDamage: 0.45, fragDamage: 75 };
 
 // 狙い撃ち。照準の輪は close 秒で閉じ、閉じてから perfect 秒以内に撃つと「ぴったり」
-export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfectDamage: 2, giveUp: 4 };
+export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfectDamage: 2, giveUp: 4, again: 1 }; // again: 物の陰に隠れられて撃てなかった時に、待つ秒数
+
+// にらみ合い。両軍合わせて men 人以下で、wait 秒のあいだ1発も撃たれなければ、count 秒の秒読みをして、その時の人数で決める。差が無い間は、始めない
+export const CALM = { men: 4, wait: 8, count: 10 };
 
 export const STEP = 0.05; // 計算の刻み（秒）

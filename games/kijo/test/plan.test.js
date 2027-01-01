@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AiError, callLimit, dailyLimit, planFromClaude, requestBody } from "../src/ai.js";
-import { DEFAULT_PLAN, DO, LIMITS, PROGRAM_PLAN, SAMPLES, WHEN, checkPlan, describe, planFromWords } from "../public/shared/plan.js";
+import { DEFAULT_PLAN, DO, LIMITS, PROGRAM_PLAN, SAMPLES, WHEN, checkPlan, describe, outline, planFromWords } from "../public/shared/plan.js";
 
 const rulesOf = (text) => planFromWords(text).rules.map((r) => [r.when, r.value, r.do]);
 
@@ -31,13 +31,13 @@ const READINGS = [
   ["煙幕を使わずに攻める。", "attack", []],
   ["手榴弾も煙幕も使わない。土のうだけで守りきる。", "defend", ["start wall*"]],
   ["とにかく突っ込め！手榴弾は惜しまず全部使え！", "attack", ["enemy_cluster2 frag*"]],
-  ["最初の30秒は動かない。その後、横から攻める。", "defend", ["time_after30 flank", "time_after30 attack"]],
+  ["最初の30秒は動かない。その後、横から攻める。", "camp",["time_after30 flank", "time_after30 attack"]],
   ["勝っていたら無理に攻めない。負けていたら突撃する。", "balanced", ["winning defend", "losing attack"]],
   // 時期と条件
   ["最初は守って、後半は一気に攻める。", "defend", ["time_after60 attack"]],
   ["30秒守ってから攻める。", "defend", ["time_after30 attack"]],
   ["残り三十秒までは攻めない。", "defend", ["time_left30 attack"]],
-  ["残り1分になったら攻撃開始。それまでは隠れてじっとする。", "defend", ["time_left60 attack"]],
+  ["残り1分になったら攻撃開始。それまでは隠れてじっとする。", "camp", ["time_left60 attack"]],
   ["攻めるのは残り20秒になってから。それまで絶対に前に出ない。", "defend", ["time_left20 attack"]],
   ["手榴弾は最後まで温存。煙幕は撃たれたら使う。", "balanced", ["time_left30 frag", "under_fire smoke"]],
   ["敵が近づくまで手榴弾は投げない。", "balanced", ["enemy_close frag"]],
@@ -65,6 +65,29 @@ test("言葉の一致: ふつうの人が書く作戦文を、逆の意味に読
   assert.equal(planFromWords("手榴弾は1個だけ使う。").rules[0].times, 1);
   assert.equal(planFromWords("体力が減ったら下がる。").retreatHp, 2);
   assert.equal(planFromWords("味方と離れずに行動する。").formation, "together");
+});
+
+test("回り込む側・動かない守り・残す道具を読み、ひとことの文にも出す", () => {
+  const of = (text) => { const p = planFromWords(text); return [p.stance, p.formation, p.route]; };
+  assert.deepEqual(of("右から回り込む。煙幕で隠れて近づいて、手榴弾を投げる。"), ["attack", "flank", "right"]);
+  assert.deepEqual(of("左から回り込んで、手榴弾を投げる。"), ["balanced", "flank", "left"]);
+  assert.match(outline(planFromWords("右から回り込む。煙幕で隠れて近づいて、手榴弾を投げる。")), /右から回り込む/);
+  assert.equal(planFromWords("動かずに守る。").stance, "camp"); assert.match(outline(planFromWords("動かずに守る。")), /動かずに守る/);
+  for (const text of ["手榴弾は最後まで残す。", "手榴弾を温存する。", "手榴弾はとっておく。"]) assert.ok(!planFromWords(text).rules.some((r) => r.do === "frag" && r.when !== "time_left"), text);
+  assert.match(outline(planFromWords("手榴弾は最後まで残す。")), /残り30秒まで残す/);
+  const { route, ...old } = DEFAULT_PLAN;
+  assert.equal(checkPlan(old).route, route, "前に保存した作戦も読める"); assert.equal(checkPlan({ ...old, route: "up" }).route, "any");
+  assert.doesNotMatch(outline({ ...old, formation: "flank" }), /undefined/);
+});
+
+test("「1つ残す」は、道具ごとの数から残す分を引いた数まで使う。全部残すなら使わない", () => {
+  const times = (text, act) => planFromWords(text).rules.filter((r) => r.do === act).map((r) => r.times);
+  assert.deepEqual(times("煙幕を1つ残す。", "smoke"), [1]); assert.deepEqual(times("煙幕を2つ残す。", "smoke"), []);
+  assert.deepEqual(times("手榴弾を1つ残す。", "frag"), [2]); assert.deepEqual(times("手榴弾を3つ残す。", "frag"), []);
+  const two = planFromWords("撃たれたら手榴弾を1つ投げる。敵が近づいたら手榴弾を1つ残して投げる。").rules.filter((r) => r.do === "frag");
+  assert.deepEqual(two.map((r) => [r.times, r.keep]), [[1, undefined], [2, 1]], "残す数は、決まりに付けて渡す");
+  assert.deepEqual(planFromWords("手榴弾は敵が近づいたら1つ残して投げる。").rules, planFromWords("敵が近づいたら手榴弾を1つ残して投げる。").rules, "道具を先に書いても、同じに読む");
+  assert.deepEqual(times("煙幕を2つ温存して、撃たれたら2つ使う。", "smoke"), [2], "その時が来たら、使ってよい");
 });
 
 test("伝わらなかった文: 本人が書いた部分だけを、3つ・60字までで残す", () => {
@@ -102,6 +125,7 @@ test("Claude への頼み方: 使える値の一覧と作戦文が入り、作�
   for (const k of [...Object.keys(WHEN), ...Object.keys(DO)]) assert.ok(body.system.includes(`- ${k}:`), k);
   const check = (s) => { if (s.type === "object") { assert.equal(s.additionalProperties, false); assert.deepEqual(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(check); } if (s.items) check(s.items); };
   check(body.output_config.format.schema);
+  assert.ok(body.output_config.format.schema.properties.rules.items.properties.keep, "Claude も、残す数を返せる");
 });
 
 test("Claude の返事: 読めれば作戦になり、失敗は理由つきで伝わる。鍵や応答の本文は理由に入らない", async (t) => {
