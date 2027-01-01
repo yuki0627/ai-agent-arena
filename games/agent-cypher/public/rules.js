@@ -142,6 +142,8 @@ const COND_WORDS = [
   [new RegExp(`${FOE}が(?:見え(?:てい?)?な|いな|見つからな|みえな)[^、。]*?(?:ければ|かったら|くなったら|くなれば|くなった(?:とき|時)|いとき|い時|いなら|いと|い間|ければ)`), () => ({ kind: "no_enemy" }), true],
   [new RegExp(`${FOE}が(?:近く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_far" }), true],
   [new RegExp(`${FOE}が(?:遠く)(?:に?い)?な[^、。]*?(?:ければ|かったら|い(?:とき|時|なら|間))`), () => ({ kind: "enemy_close" }), true],
+  // 「近くに敵がいたら」。「回復アイテムの近くに」「味方の近くに」は、自分の近くではないので、ここでは読まない
+  [/(?<!の)(?:(?:自分|自機|こちら|こっち)の)?(?:すぐ)?(?:近く|そば|目の前)には?(?:敵|相手|やつ|奴)が(?:い|来|き|見え)(?:たら|れば|る(?:なら|とき|時|うち|間)|た(?:なら|とき|時))/, () => ({ kind: "enemy_close" })],
   [new RegExp(`(?:${FOE}[がと]?の?(?:すぐ)?(?:近|接近|そば|目の前|寄って)|(?:^|、| )(?:近け|近い|近く|近づ))[^、。]*?(?:たら|れば|とき|時|なら|と、|ときは|時は|けれ)`), () => ({ kind: "enemy_close" })],
   [new RegExp(`(?:${FOE}が?(?:遠|離れて)|(?:^|、| )(?:遠|離れてい))[^、。]*?(?:たら|れば|とき|時|なら|と、)`), () => ({ kind: "enemy_far" })],
   // くだけた言い方。「敵」と書かずに、相手の居場所を言う形。「一番近くにいる敵を撃つ」は条件ではないので、「は」「なら」「たら」まで見る
@@ -223,7 +225,7 @@ const OTHERS = new RegExp(`(?:敵|相手|やつ|奴|機体?|${RIVAL})(?:たち|�
 // 自分の様子だけを見る条件。「敵が円の外なら」「敵の電力が足りなければ」を、自分のこととして読まない
 const OWN = ["outside_zone", "near_edge", "energy_below", "energy_above", "dash_short", "overheated", "heat_above", "heat_below", "missile_left"];
 const OTHER = `(?:敵|相手|やつ|奴|${RIVAL}|(?:誰|だれ)か|味方|仲間|(?<!その)(?:他|ほか)(?:の[^、。がのもは]+|人|者|機)|(?<!特)別の[^、。がのもは]+|${NOT_US}(?:の[^、。がのもは]+)?|(?<!${SELF}の)(?:プレイヤー|プレーヤー))(?:の機体|たち|達)?`;
-const FOE_OWN = new RegExp(`${OTHER}[がのも](?:先に|もう|すでに|既に)?$`), OTHER_HP = new RegExp(`(?:敵|相手|やつ|奴)の?(?:残り)?$|${OTHER}[がの](?:残り)?$`);
+const FOE_OWN = new RegExp(`${OTHER}[がのも](?:先に|もう|すでに|既に)?$`), FOE_HURT = new RegExp(`${OTHER}[がも]$`),OTHER_HP = new RegExp(`(?:敵|相手|やつ|奴)の?(?:残り)?$|${OTHER}[がの](?:残り)?$`);
 // 「大技が使える時を除いて」「時は別として」。条件の反対を表す言い方は無いので、文のどこにあっても読まない。「時は別の敵を狙う」は、例外の話ではない
 const EXCEPT = /(?<!取り?)除(?:[いきくけ]|外)|[をは]のぞ[いきくけ]|(?<![特区個差])別(?:だ|です|扱い|枠|問題|物|もの|の話|として|とすれ|に(?:して|すれ|考え)|、|$)|(?:は|なら)別で|例外(?!なく|なし|無く|無し)/;
 // 「大技が使える時は違うが、それ以外は逃げる」。条件の行動を書かないまま「それ以外は」と続く時、後ろの行動は、その条件の物ではない
@@ -306,7 +308,9 @@ const WAITS = new RegExp(["[うくぐすつぬぶむるたい](?:の|ところ?|
   "(?:敵|相手|やつ|奴)(?:の機体)?[がのはも](?:(?!たら|れば|なら|とき|時|ので|のに)[^、。])*?[うくぐすつぬぶむるたい](?:の|ところ?|こと)を"].join("|"));
 //    「または」でつないだ条件。1行の条件は「かつ」でしか重ねられない。分けて読めるのは eitherOf だけで、残りは読まない
 //    「か」は、後ろに言葉が続く時だけ（「近いか大技が」）。「誰か」「しか残って」は、選ぶ話ではない。文の始めの「または」は、前の文とのつなぎ
-const EITHER = /(?<!^)(?:または|もしくは|あるいは|それとも)|(?<!誰|だれ|どれ|何|なに|なん|どこ|どちら|いずれ|どっち|静|確|し|僅|わず|ほ|な|いつ|いくつ|明ら|ひそ|まさ|ば)か(?!無)(?=[、\s\dA-Za-z\p{Script=Han}\p{Script=Katakana}]|やば|やられ|だれ|そば)|(?:時(?!間)|とき|場合|うち)(?:とか|と|や|でも|も)(?=[^。]*?(?:時(?!間)|とき|場合|うち))|(?:時|とき|場合|たら|れば|なら|以下|以上|い|る)[・/|]|(?:どちら|いずれ|どっち)か(?:の(?:時|とき|場合)|なら|でも|が)|たり[^。]*?たり/u;
+const EITHER = /(?<!^)(?:または|もしくは|あるいは|それとも)|(?<!誰|だれ|どれ|何|なに|なん|どこ|どちら|いずれ|どっち|静|確|し|僅|わず|ほ|な|いつ|いくつ|明ら|ひそ|まさ|ば)か(?![無つ])(?=[、\s\dA-Za-z\p{Script=Han}\p{Script=Katakana}]|やば|やられ|だれ|そば|いな)|(?:時(?!間)|とき|場合|うち)(?:とか|と|や|でも|も)(?=[^。]*?(?:時(?!間)|とき|場合|うち))|(?:時|とき|場合|たら|れば|なら|以下|以上|い|る)[・/|]|(?:どちら|いずれ|どっち)か(?:の(?:時|とき|場合)|なら|でも|が)|たり[^。]*?たり/u;
+//    「かつ」でつないだ条件。つなぎ目で文を区切り、「近いかつ」「見える、かつ」は「近い時、」「見える時、」として読む。「かつて」「むかつく」は、つなぐ言葉ではない
+const AND = /([いる])?[、\s]*(?:なお)?かつ(?![てぐくげ]|いで)[、\s]*/g, splitAnd = (t) => t.replace(AND, (_, end) => `${end ? `${end}時` : ""}\n`).split("\n");
 const ALL = "(?:全部|ぜんぶ|全弾|すべて|全て)"; // 「全部撃つ」は使う話。「全部は撃たない」は、いくつ使うのか分からない
 // 3. 打ち消しの打ち消しや、「見つからず」のような条件の打ち消し、敵が撃つ話（「ミサイルを敵が撃ってきたら」）
 const MUDDLED = new RegExp(`${ALL}は[^、。]*?(?:な[いく]|ず|ません)|(?:やめ|止め|控え|ひかえ)(?:な[いく]|ず)|(?:封印|禁止|温存)(?:せず|しな)|ないわけ|ない(?:こと|の)[はも]な|なくはな(?!ら)|(?:敵|相手|誰|だれ)[がも](?:見つから|見え|おら)ず|${ARM}(?:攻撃)?を(?:敵|相手|やつ|奴)が(?:撃|打|使|放|出|し)`);
@@ -315,6 +319,7 @@ const CLOSED = /(?:たら|だら|れば|なら|とき|時|うち|間|場合|か�
 const FEW = /しか[ぁ-ん残]*?な(?:い|かった|くな|けれ)/, TAIL_NOT = /な(?:い|けれ|かった|く)|(?<!必|ま)ず|[かがさたなばまらわ]ぬ|そう|にく/; // 「（残り2機）しかいなくなったら」は、打ち消しではない
 const UNREAD = /(?<!始まっ|はじまっ|開始し)(?:たら|だら)(?![なずぬ]|いい|良い|よい)|(?<!でき|なけ)れば(?!いい|良い|よい)|(?<!例|たと)[えけげせてねべめ]ば(?!いい|良い|よい)|なら(?!ば?ない|[ずべぶ])|(?:[いるたな]|(?<![とそ])の)(?:時(?!間)|とき|うち|間|場合|瞬間|途端|たび|度|限り|際)|次第|[たの]直?後(?!ろ|退|方)|(?<=[たの])あと|[てで]から|(?<!や|あい|そい)[うくぐすつぬぶむるい]と(?![いよ良思きもこなのっ])/;
 const STATE = /射程|(?:HP|体力|電力|エネルギー|電池|熱量|熱)[がのはにも]/i, WEAK_HP = /(?:残り)?(?:HP|体力)[がの](?:一番|最も)?(?:低い|少ない|減った|減っている)(?=敵|相手|やつ|奴)|(?:HP|体力)の回復/gi;
+const FOE_STATE = /(?:敵|相手|やつ|奴)(?:の機体)?[がも][^、]{0,12}?(?:近|遠|離れ|寄|見え|見つ|い[てる]|来て|きて|弱)[^、]{0,12}(?<=[くてでいるしりた])、/; // 「敵が近くて（一騎打ちの時は）」。敵の様子を書いてあるのに、条件として読めていない
 const GIVE_UP = /^[、\s]*(?:もし)?(?:弾|無理|だめ|ダメ|でき|撃て)[^、。]*?(?:なら|たら|れば|とき|時)は?/; // 「無理なら」。前の文を受ける言い方なので、読み残しではない
 // 5. どの敵の話か。「大技を撃つつもりの敵」「ミサイルを撃つ敵」「（HPが30以下）の敵」を、ただの敵として読まない
 const KNOWN_FOE = /(?:(?:近く|遠く|目の前|そば)に(?:いる|来た|きた)|弱(?:った|ってい?る)|(?:撃って|攻撃して|殴って|近づいて|寄って|向かって|攻めて)(?:きた|くる|来た|来る)|見え(?:る|た|ている)|見つけた|減った|減っている)(?=敵|相手|やつ|奴)/g;
@@ -341,10 +346,12 @@ function sure(clause, rest, cuts, open, spot, action, goesOn) {
     rest = rest.slice(0, p + 1) + after.slice(tail.length); cuts = cuts.map((q) => (q > p ? q - tail.length : q));
   }
   const left = plainly(rest.replace(IDIOM, "").replace(ELSE, "、"));
-  if (UNREAD.test(left) || STATE.test(left.replace(WEAK_HP, "")) || SOME_FOE.test(left.replace(FLEEING, "").replace(KNOWN_FOE, ""))) return false;
+  if (UNREAD.test(left) || FOE_STATE.test(left) || STATE.test(left.replace(WEAK_HP, "")) || SOME_FOE.test(left.replace(FLEEING, "").replace(KNOWN_FOE, ""))) return false;
   const own = affirm(takeLeads(rest, cuts).own).replace(FLEEING, ""), said = own.replace(KNOWN_FOE, ""), flat = plainly(said), was = findAction(own);
   if (was && was !== findAction(said)) return false; // 「攻撃してきた敵から離れる」の「攻撃」を、自分の行動として読んでいた
   if ([...flat.matchAll(NAMED)].some((m) => !DOES.test(flat.slice(m.index + m[0].length))) || WEAPONS.filter((re) => re.test(flat)).length > 1) return false;
+  // 近づく・離れる・ダッシュは、敵を基準に動く。「回復アイテムに近づく」「中央へダッシュする」を、敵への動きとして読まない。「壁から離れる」は、隠れる話ではない
+  if ((MOVING.includes(action) && OTHER_GOAL.test(flat)) || (action === "hide" && /(?:壁|盾)[^、がはも]*?から/.test(flat))) return false;
   // 距離の話と、動く向きが合っているか。どちら向きか分からない「距離」が残ったダッシュも読まない
   const away = action === "dash_away" || action === "retreat", near = action === "dash_in" || action === "approach";
   if ((away && CLOSE_IN.test(flat)) || (near && WIDEN.test(flat))) return false;
@@ -359,9 +366,19 @@ const HERE = new RegExp(`^(?:.*(?:ず|よう|ため|うち|時|とき|場合|次
 const GOAL = new RegExp(`([^、。\\sがはもをでてにへ]*)(?:にまで|に|へ|まで)(?:も|は|だけ)?(?:${FOE_ONE}[がはも])?(?:(?!隠れ|待っ|止ま|戻|い[てる])[^、。がにへ]*?(?:ながら|つつ|[っいん][てで]|で))?(?=近|寄|詰|接近|来|き[たて]|く[るれ]|い[るたれ])`, "g");
 const NEAR_IT = new RegExp(`(?<!${SELF}(?:の機体?)?|${FOE_ONE})の$`), NEAR_THING = /(?:近く|そば|目の前|近い)の(?!時|とき|場合|うち|間|なら|だ|敵|相手|やつ|奴|機体|プレイヤー|ロボ|距離|方|ほう)/;
 const TO_THING = /(?:回復|アイテム|中央|中心|真ん中)(?!し|中|から|で)[^、。はが]*?(?:近寄|近づ|寄って|接近|来|きた)/; // 「回復アイテムめがけて近寄って」「回復を取ろうと近寄って」
-function elsewhere(text, before) {
-  const lead = plainly(before.replace(SAID, "").replace(/^.*[、\s]/, "")), full = (/^[、\s]/.test(text) ? plainly(text.slice(1)) : lead + plainly(text)).replace(/もし(?!くは)/g, "");
-  if (NEAR_THING.test(text) || TO_THING.test(full) || (/^(?:近く|そば|目の前)/.test(text) && NEAR_IT.test(lead))) return true;
+// 場所や物の名前。敵の居場所の条件の前に残っていたら、そこに限った話なので、読点や空白で区切ってあっても読まない（「回復アイテムに、敵が近寄ってきたら」「回復アイテムの近くに敵がいたら」）
+const THING = /回復|アイテム|中央|(?<![一-龠ァ-ヶーを])中心|真ん中|壁|盾|円|エリア|サークル|安全地帯|(?<!途)端/, SPOTS = ["enemy_close", "enemy_far", "enemy_visible", "in_range", "no_enemy"];
+const MOVING = ["dash_side", "dash_away", "dash_in", "approach", "retreat"], OTHER_GOAL = new RegExp(`(?:${THING.source}|味方|仲間)[^、がはもを]*?(?:に|へ|まで|から)`);
+const glue = (t) => t.replace(/\s+/g, "").replace(/(?<=[にへのがはもをで])、+/g, ""); // 「〜に、敵が」の読点は、文の切れ目ではない
+const NOT_PLACE = /(?:ず|よう|ため|うち|時|とき|場合|次|急|的|次第|最初|最後|以内|以降|直後|まま|どこ|(?<=[一-龠])中)$/; // 「最初に敵が見えたら」の「最初」は、場所ではない
+function elsewhere(kind, text, before) {
+  const lead = plainly(before.replace(SAID, "")), full = glue(lead + plainly(text.replace(/[、\s]+$/, ""))).replace(/^.*、/, "").replace(/もし(?!くは)/g, "");
+  if (THING.test(lead)) return true;
+  if (kind !== "enemy_close") { // 見える・遠い・射程内・見えないの前に「〜に」「〜で」が残っていたら、名前を知らない場所でも読まない（「味方の近くに敵がいたら」）
+    const at = glue(lead).replace(/^.*、/, "").match(/([^がはもを]*)(?:に|へ|で)(?:は|も)?$/)?.[1];
+    return !!at && !NOT_PLACE.test(at) && !(kind === "no_enemy" && /^(?:周囲|まわり|あたり)$/.test(at));
+  }
+  if (NEAR_THING.test(text) || TO_THING.test(full) || (/^[、\s]?(?:近く|そば|目の前)/.test(text) && NEAR_IT.test(glue(lead)))) return true;
   const byFoe = /^(?:近寄ら|近づか|詰め寄ら|詰めら)れ/.test(text); // 「敵に近寄られたら」の「敵に」は、近づく先ではない
   return [...full.matchAll(GOAL)].some(([, to]) => !HERE.test(to) && !(byFoe && /(?:敵|相手|やつ|奴|機体|プレイヤー)$/.test(to)));
 }
@@ -369,7 +386,9 @@ function elsewhere(text, before) {
 function misfit(c, text, before, after) {
   if ([...OWN, "hp_below", "hp_above"].includes(c.kind) && /敵|相手|やつ|奴/.test(text)) return true;
   if (/^(?:近寄ら|近づか|詰め寄ら|詰めら)れ/.test(text) && FOE_OWN.test(before.replace(/(?:敵|相手|やつ|奴)に$/, ""))) return true; // 「味方が敵に近寄られたら」は、自分の話ではない
-  if (c.kind === "enemy_close" && elsewhere(text, before)) return true;
+  if (c.kind === "under_fire" && !text.endsWith("きたら") && FOE_HURT.test(before.replace(/(?:敵|相手|やつ|奴)に$/, ""))) return true; // 「味方が攻撃されたら」
+  if (/^enemy_(?:close|far)$/.test(c.kind) && /(?:くて|いて)(?![もきくこいるた来])/.test(text)) return true; // 「敵が近くて弱っている時」。2つ目の様子まで、1つの条件として飲み込んでいる
+  if (SPOTS.includes(c.kind) && elsewhere(c.kind, text, before)) return true;
   if (/^(?:敵|相手|やつ|奴)/.test(text)) { const b = plainly(before); if (/[うくぐすつぬぶむるたいなの]$/.test(b) && !KNOWN_MOD.test(b)) return true; }
   const after0 = /(?:開始|始まって|はじまって)(?:から|して)?$/.test(before), alone = !/[^、\s]/.test(before) || after0;
   if (c.kind === "time_after") return /秒(?:後|経ったら|たったら)/.test(text) && !text.startsWith("開始") && !alone; // 「敵が見えたら3秒後に」
@@ -377,10 +396,42 @@ function misfit(c, text, before, after) {
   if (/(?:残り|のこり|最後の?|ラスト|あと|終盤の?)$/.test(before) || (!/最初|まで|以内|は$/.test(text) && /^[^、。]{0,8}?(?:たら|だら|れば|なら|時|とき|後)/.test(after))) return true;
   return !/最初|開始|まで|以内/.test(text) && !alone && !/^[^、。]{0,6}?(?:まで|前)/.test(after); // 「敵が見えたら3秒待つ」
 }
+// 「かつ」の両側が、それぞれ条件として読めて、合わせた物が行の条件とぴったり同じか。片方でも落ちていれば、条件がそろう前に動いてしまう
+//   前の側は「待つ」を足して読む。「待つ」は行動の中で一番後に探すので、ほかの行動が混ざっていれば分かる（「離れ、かつ撃つ」）
+const keys = (when) => when.map((c) => `${c.kind}${c.value ?? ""}`);
+function allJoined(parts, when) {
+  const each = parts.map((x, i) => {
+    const last = i === parts.length - 1, r = (last && readClause(x, null)) || readClause(`${x}、待つ`, null);
+    return r && !isAlways(r) && (last || r.do === "wait") ? keys(r.when) : null;
+  });
+  if (!each.every(Boolean)) return false;
+  const all = new Set(each.flat()); return all.size === when.length && keys(when).every((k) => all.has(k));
+}
+// 撃ち方（動き方）。武器の名前や「敵を」が間に入っても見失わないよう、行動の言葉とは別に探す。「逃げないで」「離れずに」は、動き方の指定ではない
+const INFL = "(?:[ぁ-ん回]{0,4}?(?:ながら|つつ|たまま)|[いっしんめけげれり]{0,2}[てで](?![いるたきくこも行来]|から))";
+const WAYS = Object.entries({
+  stop: "その場[でに](?!とど)|止まって(?![いはもる])|止まったまま|停止|じっと(?!せ|しな|してい?な)|動かず|動かない(?=で|まま|、|$)",
+  away: `(?:離れ|下が|逃げ|後退|${GAP_OUT})${INFL}|引き撃ち`,
+  close: `(?:近づ|詰め|寄|追(?:い(?:かけ)?)?|接近|${GAP_IN})${INFL}`,
+  side: `(?:横|左右|サイド)(?:方向)?[にへ]?(?:動|移動)(?:${INFL})?|回り込(?:み|んで)(?:ながら|つつ)?`,
+}).map(([way, re]) => [way, new RegExp(re)]);
+const WAY_ANY = new RegExp([...WAYS.map(([, re]) => re.source), "(?:動き(?:回り)?|移動し|走り)(?:ながら|つつ)"].join("|"), "g"); // 「動きながら撃つ」は、指定なしの撃ち方と同じ
+const PLACED = new RegExp(`隠れ|(?:${THING.source})[^、がはもを]*?(?:に|へ|まで|から|で|敵|相手|やつ|奴)`), FIRING = /撃|射|戦|攻|ミサイル|爆弾|追尾弾|ビーム|発砲|連発/;
+const STAYS = ["wait", "hide", "go_center"]; // 着いた所で止まる行動。「その場で格闘する」は、格闘が敵へ向かって動くので、書いたとおりにできない
+// 行動と動き方を決める。raw は打ち消しを外す前、done は外した後の文。書いてある動き方を表せない時や、どちらか決められない時は null
+function motion(raw, done, action) {
+  const said = raw.replace(/(?:敵|相手|やつ|奴)(?:の機体)?が[^、]*(?=、)/g, ""), ways = WAYS.filter(([, re]) => re.test(said)).map(([way]) => way), during = /ながら|つつ|引き撃ち/.test(said);
+  const turns = during && FIRING.test(done) && ((["retreat", "dash_away"].includes(action) && ways.includes("away")) || (action === "approach" && ways.includes("close"))); // 「ダッシュで離れながら撃つ」は、撃つ行動
+  const act = !turns ? action : /ミサイル|爆弾|追尾弾/.test(done) ? "missile" : "shoot";
+  if (act !== "shoot" && act !== "missile") return (ways.includes("stop") && !STAYS.includes(act)) || (act === "melee" && ways.includes("away")) ? null : { do: act };
+  if (ways.length > 1 || PLACED.test(done) || /待って|待機して/.test(said) || /ながら|つつ/.test(said.replace(WAY_ANY, ""))) return null;
+  return ways.length ? { do: act, move: ways[0] } : { do: act };
+}
 // loose は、行の区切りを決める時だけ使う。読み切れない文でも、そこで文が終わっていれば、次の行とつながない
 function readClause(clause, prev, loose = false) {
   if (EXCEPT.test(clause)) return null;
-  let rest = clause.replace(FOE_HP_GAP, "$1$2$3").replace(MIDDLE, "射程内"), cuts = [], open = [], spot = -1; const when = []; // open は終わりの形が残っている条件、spot は最後の条件の場所
+  const parts = splitAnd(clause);
+  let rest = parts.join("、").replace(FOE_HP_GAP, "$1$2$3").replace(MIDDLE, "射程内"), cuts = [], open = [], spot = -1; const when = []; // open は終わりの形が残っている条件、spot は最後の条件の場所
   for (const [re, make, not] of COND_WORDS) {
     const m = rest.match(re);
     if (!m) continue;
@@ -416,17 +467,15 @@ function readClause(clause, prev, loose = false) {
   rest = affirm(rest); if (denied(rest)) return null;
   if (!when.length && VAGUE_FOE.test(rest)) return null; // どの相手か分からないまま読むと、全部の相手への行になる
   if (!action || (!loose && !sure(clause, whole, cuts, open, spot, action, goesOn))) return null;
+  if (!loose && parts.length > 1 && !allJoined(parts, when)) return null;
   // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
   if (goesOn && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
     for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
   }
   if (!when.length && UNKNOWN_COND.test(rest)) return null; // 条件が分からないまま「いつでも」にすると、書いた人の考えと逆に動く
   const has = (k) => when.some((c) => c.kind === k); if (has("no_enemy") && SEES.some(has) || (has("enemy_close") && has("enemy_far"))) return null; // 両方は同時に起きない
-  const rule = { when: when.length ? when : [{ kind: "always" }], do: action, source: clause };
-  if (/離れ(?:ながら|つつ)|下がりながら|逃げながら|引き撃ち/.test(clause)) { rule.move = "away"; if (["retreat", "dash_away"].includes(action)) rule.do = "shoot"; }
-  else if (/近づきながら|詰めながら/.test(clause)) { rule.move = "close"; if (action === "approach") rule.do = "shoot"; }
-  else if (/横に(?:動|移動)|回り込み/.test(clause)) rule.move = "side";
-  else if (/止まって|その場で(?:撃|射)/.test(clause)) rule.move = "stop";
+  const how = motion(whole, rest, action); if (!how && !loose) return null;
+  const rule = { when: when.length ? when : [{ kind: "always" }], do: action, ...how, source: clause };
   if (/(?:撃って|攻撃して)きた(?:敵|相手)/.test(clause) && !when.length) rule.when = [{ kind: "enemy_visible" }];
   if (/(?:弱|HPが(?:低|少)|体力が(?:低|少)|HPの低|瀕死)[^、。]*(?:敵|相手|やつ|奴)|(?:敵|相手)[^、。]*弱/i.test(rest) || WEAK_ONE.test(clause)) rule.target = "weak";
   else if (/(?:撃って|攻撃して)きた(?:敵|相手)|反撃/.test(clause)) rule.target = "attacker";
@@ -435,7 +484,7 @@ function readClause(clause, prev, loose = false) {
 
 // 「大技が使える時または敵が近い時は格闘する」を、同じ行動の2行に分ける。条件は「かつ」でしか重ねられないので、1行のままでは、両方がそろうまで動かない
 //   どちらも1つの条件として読み切れて、行動が同じになる時だけ。それ以外は null を返し、読めなかったと知らせる
-const OR_SPLIT = /^(.+?(?:たら|れば|なら|とき|時(?!間)|場合))(?:に?は|に)?、?(?:または|もしくは|あるいは|か)、?(.+)$/, AFTER_COND = /^.*(?:たら|れば|なら|とき|時(?!間)|場合)(?:に?は|に|だけ|のみ)*、?(.+)$/;
+const OR_SPLIT = /^(.+?(?:たら|れば|なら|とき|時(?!間)|場合))(?:に?は|に)?、?(?:または|もしくは|あるいは|か(?![つな]))、?(.+)$/, AFTER_COND = /^.*(?:たら|れば|なら|とき|時(?!間)|場合)(?:に?は|に|だけ|のみ)*、?(.+)$/;
 function eitherOf(clause) {
   const [, left, right] = clause.match(OR_SPLIT) ?? [], act = right?.match(AFTER_COND)?.[1];
   if (!act) return null;
@@ -470,7 +519,7 @@ export const wordRules = (text) => readWords(text).rules;
 // missed は、行動に直せなかった文。画面で「使われません」と知らせる
 export const readWords = (text) => readAll(text, false);
 function readAll(text, loose) {
-  const rules = [], missed = []; let prev = null; // すぐ前の文が読めなかった時は、もっと前の文の条件を引き継がない
+  const groups = [], missed = []; let prev = null; // groups は、1つの文から作った行のまとまり。すぐ前の文が読めなかった時は、もっと前の文の条件を引き継がない
   for (const sentence of sentences(zen(String(text ?? "")).slice(0, MAX_TEXT * 2))) {
     const parts = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-]|\d{1,2}(?!\d|\s*(?:秒|対|機|体|人|%|割|発|つ|以)))\s*/, "").split("、").map((x) => x.trim()).filter(Boolean);
     // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
@@ -483,13 +532,17 @@ function readAll(text, loose) {
     }
     if (now) clauses.push(now);
     for (const c of clauses) {
-      const both = loose ? null : eitherOf(c); if (both) { rules.push(...both); prev = null; continue; } // 次の「無理なら」が、どちらの条件を引き継ぐのか決められない
-      prev = readClause(c, prev, loose); if (prev) rules.push(prev); else missed.push(c);
+      const both = loose ? null : eitherOf(c); if (both) { groups.push(both); prev = null; continue; } // 次の「無理なら」が、どちらの条件を引き継ぐのか決められない
+      prev = readClause(c, prev, loose); if (prev) groups.push([prev]); else missed.push(c);
     }
   }
-  // 条件が多すぎて使えない行と、10行からあふれた行も、使われない文として知らせる
-  const good = rules.filter((r) => { const ok = cleanRules([r]).length; if (!ok) missed.push(r.source ?? ""); return ok; });
-  return { rules: cleanRules(good), missed: tidy([...missed, ...good.slice(MAX_RULES).map((r) => r.source ?? "")]) };
+  // 条件が多すぎて使えない文と、10行に収まらない文も、使われない文として知らせる。「または」で2行に分けた文は、全部の行が収まる時だけ使う。1行だけ残すと、「使われません」と知らせた文で動いてしまう
+  const rules = [], has = (r) => rules.some((x) => JSON.stringify(x) === JSON.stringify(r));
+  for (const g of groups) {
+    if (g.every((r) => cleanRules([r]).length) && rules.length + g.length <= MAX_RULES) rules.push(...g);
+    else if (!g.every(has)) missed.push(g[0].source ?? ""); // 同じ文をもう一度書いただけなら、上の行が使われている
+  }
+  return { rules: cleanRules(rules), missed: tidy(missed) };
 }
 const tidy = (list) => [...new Set(list.map((x) => x.trim()).filter((x) => [...x].length > 1))].slice(0, 40).map((x) => [...x].slice(0, 60).join(""));
 export const isAlways = (r) => r.when.every((c) => c.kind === "always");

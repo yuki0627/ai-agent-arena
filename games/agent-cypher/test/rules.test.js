@@ -282,6 +282,46 @@ t("言葉の読み取り: 「または」でつないだ条件は、同じ行動
   for (const [x, want] of [["敵が見える、かつ大技が使えるなら撃つ", "super_ready+enemy_visible>shoot"], ["残り2機しかいなくなったら撃つ", "alive_at_most2>shoot"], ["敵が近い時かならず殴る", "enemy_close>melee"]]) same(x, [want]);
   a.deepEqual(readWords(`${line}。無理なら撃つ`).missed, ["無理なら撃つ"]); // どちらの条件を引き継ぐのか、決められない
 });
+t("言葉の読み取り: 「かつ」でつないだ条件は、全部を1行に残す。1つでも条件として読めなければ、読めなかったと知らせる", () => {
+  for (const [x, want] of [
+    ["敵が近い時かつ一騎打ちの時はミサイルを撃つ", "duel+enemy_close>missile"], ["敵が近い時かつHPが30以下の時はミサイルを撃つ", "hp_below30+enemy_close>missile"], ["敵が近い時、かつ、HPが30以下の時はミサイルを撃つ", "hp_below30+enemy_close>missile"],
+    ["敵が近い時かつ大技が使える時は格闘する", "super_ready+enemy_close>melee"], ["大技が使える時かつ敵が近い時は格闘する", "super_ready+enemy_close>melee"], ["HPが30以下かつ敵が近い時は逃げる", "hp_below30+enemy_close>retreat"], ["敵が近いかつ大技が使えるなら格闘する", "super_ready+enemy_close>melee"],
+    ["ミサイルは敵が近い時かつ一騎打ちの時に撃つ", "duel+enemy_close>missile"],
+  ]) a.deepEqual(firstLine(x), [[want, ...REST_RULES], []], x);
+  // 「または」と混ざった文、片方が読めない文、「かつ」と書かずに条件を重ねて片方が読めない文
+  for (const x of [
+    "敵が近い時かつ一騎打ちの時またはHPが30以下の時は撃つ", "敵が近い時または一騎打ちの時かつHPが30以下の時は撃つ", "敵が近い時かつ勝てそうな時は撃つ", "敵が近い時は離れ、かつ撃つ",
+    "敵が近くて一騎打ちの時は撃つ", "敵が近くて弱っている時は格闘する", "HPが低くて敵が近い時は逃げる",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+});
+t("言葉の読み取り: 場所や相手を限った条件は、読点や空白で区切ってあっても、自分の周りの話として読まない", () => {
+  for (const x of [
+    "回復アイテムに、敵が近寄ってきたらミサイルを撃つ", "敵が回復アイテムに 近寄ってきたらミサイルを撃つ", "敵が、回復アイテムに近寄ってきたら撃つ", "回復アイテム、敵が近寄ってきたら撃つ",
+    "回復アイテムの近くに敵がいたらミサイルを撃つ", "壁のそばに敵がいたら撃つ", "味方の近くに敵がいたら撃つ", "中央に敵が見えたら撃つ", "味方が攻撃されたら逃げる",
+    // 行動の方の行き先。近づく・ダッシュは、敵を基準に動く
+    "敵が見えたら回復アイテムに近づく", "敵が見えたら中央へダッシュする",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [
+    ["近くに敵がいたら格闘する", "enemy_close>melee"], ["自分の近くに敵がいたら格闘する", "enemy_close>melee"], ["目の前に敵がいたら格闘する", "enemy_close>melee"], ["近寄られたらダッシュで逃げる", "enemy_close>dash_away"],
+    ["HPが30以下で敵が見えたら逃げる", "hp_below30+enemy_visible>retreat"], ["最初に敵が見えたら撃つ", "enemy_visible>shoot"],
+  ]) a.deepEqual(firstLine(x), [[want, ...REST_RULES], []], x);
+});
+t("言葉の読み取り: 「または」で分けた行が10行に収まらない時は、文ごと使わない。使うと決めた文を「使われません」と知らせない", () => {
+  const nine = ["円の外なら戻る", "オーバーヒートしたら壁に隠れる", "HPが20以下なら逃げる", "回復アイテムがあれば取りに行く", "一騎打ちなら格闘する", "弾が飛んできたら横にダッシュ", "敵が遠い時は近づく", "熱が70以上なら待つ", "敵が見えなければ敵を探す"], both = "敵が近い時またはHPが30以下の時はミサイルを撃つ";
+  const read = (list) => { const { rules, missed } = readWords(list.join("。\n")); a.ok(rules.length <= MAX_RULES); a.ok(!missed.some((x) => rules.some((r) => r.source === x)), "使う文と使わない文の両方に入っている"); return [rules.map((r) => r.source), missed]; };
+  a.deepEqual(read([...nine, both]), [nine, [both]]);
+  a.deepEqual(read([...nine.slice(1), both]), [[...nine.slice(1), both, both], []]); // ちょうど10行
+  a.deepEqual(read([...nine, both, "それ以外は中央へ向かう"]), [[...nine, "それ以外は中央へ向かう"], [both]]); // 後ろの1行の文は、残りの1行に入る
+  a.deepEqual(read([...nine, "敵が見えたら撃つ", "円の外なら戻る"]), [[...nine, "敵が見えたら撃つ"], []]); // 同じ文の繰り返しは、上の行が使われている
+});
+t("言葉の読み取り: 止まる・離れるなどの撃ち方は、武器の名前や「敵を」が間に入っても残す。表せない動き方なら、読めなかったと知らせる", () => {
+  for (const [x, want] of [
+    ["敵が近い時はその場で通常射撃する", "enemy_close>shoot/stop"], ["敵が見えたらその場でミサイルを撃つ", "enemy_visible>missile/stop"], ["大技が使えるならその場で大技を撃つ", "super_ready>shoot/stop"], ["大技が使えるならその場で敵を撃つ", "super_ready>shoot/stop"], ["敵が見えたら動かずに撃つ", "enemy_visible>shoot/stop"],
+    ["敵が近い時は距離を広げながら撃つ", "enemy_close>shoot/away"], ["敵が近い時は離れながらミサイルを撃つ", "enemy_close>missile/away"], ["敵が見えたら距離を詰めながら撃つ", "enemy_visible>shoot/close"], ["敵が見えたら左右に動きながら撃つ", "enemy_visible>shoot/side"],
+    ["敵が見えたら逃げないで撃つ", "enemy_visible>shoot"], ["敵が見えたら動きながら撃つ", "enemy_visible>shoot"],
+  ]) a.deepEqual(firstLine(x), [[want, ...REST_RULES], []], x);
+  for (const x of ["敵が見えたらその場で離れながら撃つ", "敵が近ければその場で格闘する", "敵が見えたら中央へ向かいながら撃つ", "敵が見えたら壁に隠れながら撃つ"]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+});
 t("言葉の読み取り: 「その場で撃つ」「その場で待つ」「通常射撃」を読む", () => {
   for (const [x, want] of [["敵が見えたらその場で撃つ", "enemy_visible>shoot/stop"], ["大技が使えるならその場で撃つ", "super_ready>shoot/stop"], ["その場で待つ", "always>wait"], ["敵が見えたらその場で待つ", "enemy_visible>wait"], ["敵が見えたら通常射撃する", "enemy_visible>shoot"]]) same(x, [want]);
   a.deepEqual(readWords("大技が使えるなら通常射撃する"), { rules: [], missed: ["大技が使えるなら通常射撃する"] }); // たまっている時の射撃は、必ず大技になる
