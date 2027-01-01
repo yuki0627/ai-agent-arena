@@ -63,8 +63,8 @@ export function addCrowd(server) {
         pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }),
         view(ws) { mock.timers.tick(200); return ws.received.filter((m) => m.type === "state").at(-1).view; },
         poll(id) { return open(room).obj.polls.get(id); },
-        // 観客席も、休止から復帰した状態にする
-        restart() { const d = open(room); d.obj = new CrowdRoom(d.ctx, server.env); },
+        // 観客席も、休止から復帰した状態にする。メモリと一緒に、動いていたタイマーも消える（残すと、作り直す前の観客席が、後から古い状態を配ってしまう）
+        restart() { const d = open(room); for (const timer of [d.obj.sending, d.obj.cheering, d.obj.aiming]) clearTimeout(timer); d.obj = new CrowdRoom(d.ctx, server.env); },
       };
     },
   };
