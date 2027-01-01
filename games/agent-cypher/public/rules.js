@@ -517,7 +517,114 @@ function* sentences(text) {
 }
 export const wordRules = (text) => readWords(text).rules;
 // missed は、行動に直せなかった文。画面で「使われません」と知らせる
-export const readWords = (text) => readAll(text, false);
+export const readWords = (text) => readFixed(text);
+
+// AI を使わない読み取り。確実に読める決まった形の文だけを使い、それ以外は実行しない。
+// missed には「文（理由）」を入れ、画面で「この文は使われません（理由）」と分かるようにする。
+const FIXED_COND = [
+  [/^(?:円|エリア)の外なら(?:最優先で)?$/, () => [{ kind: "outside_zone" }]],
+  [/^HPが(\d+)以下で回復があれば$/, (m) => [{ kind: "hp_below", value: +m[1] }, { kind: "item_ready" }]],
+  [/^HPが(\d+)以下なら$/, (m) => [{ kind: "hp_below", value: +m[1] }]],
+  [/^敵が近ければ$/, () => [{ kind: "enemy_close" }]],
+  [/^敵が近い時は$/, () => [{ kind: "enemy_close" }]],
+  [/^敵が見えたら$/, () => [{ kind: "enemy_visible" }]],
+  [/^敵が見えるなら$/, () => [{ kind: "enemy_visible" }]],
+  [/^敵が遠ければ$/, () => [{ kind: "enemy_far" }]],
+  [/^敵が射程内なら$/, () => [{ kind: "in_range" }]],
+  [/^敵がいなければ$/, () => [{ kind: "no_enemy" }]],
+    [/^それ以外は$/, () => [{ kind: "always" }]],
+  [/^弾が飛んできたら$/, () => [{ kind: "incoming" }]],
+  [/^攻撃されたら$/, () => [{ kind: "under_fire" }]],
+  [/^最初の(\d+)秒は$/, (m) => [{ kind: "time_before", value: +m[1] }]],
+  [/^電力が足りなければ$/, () => [{ kind: "dash_short" }]],
+  [/^残り(\d+)機なら$/, (m) => [{ kind: "alive_at_most", value: +m[1] }]],
+  [/^熱量が(\d+)以上なら$/, (m) => [{ kind: "heat_above", value: +m[1] }]],
+  [/^熱が(\d+)以下なら$/, (m) => [{ kind: "heat_below", value: +m[1] }]],
+  [/^大技が使えるなら$/, () => [{ kind: "super_ready" }]],
+  [/^一騎打ちの間は$/, () => [{ kind: "duel" }]],
+  [/^一騎打ちになったら$/, () => [{ kind: "duel" }]],
+  [/^敵が見えなければ$/, () => [{ kind: "no_enemy" }]],
+];
+const FIXED_ACT = [
+  [/^中へ戻る$/, () => ({ do: "return_zone" })],
+  [/^戻る$/, () => ({ do: "return_zone" })],
+  [/^取りに行く$/, () => ({ do: "get_item" })],
+  [/^回復を取りに行く$/, () => ({ do: "get_item" })],
+  [/^格闘する$/, () => ({ do: "melee" })],
+  [/^殴る$/, () => ({ do: "melee" })],
+  [/^近い敵を攻撃する$/, () => ({ do: "melee" })],
+  [/^壁に隠れる$/, () => ({ do: "hide" })],
+  [/^ダッシュで近づく$/, () => ({ do: "dash_in" })],
+  [/^ダッシュで離れる$/, () => ({ do: "dash_away" })],
+  [/^横へダッシュする$/, () => ({ do: "dash_side" })],
+  [/^撃つ$/, () => ({ do: "shoot" })],
+  [/^近づきながら撃つ$/, () => ({ do: "shoot", move: "close" })],
+  [/^離れながら撃つ$/, () => ({ do: "shoot", move: "away" })],
+  [/^横に動きながら撃つ$/, () => ({ do: "shoot", move: "side" })],
+  [/^止まって撃つ$/, () => ({ do: "shoot", move: "stop" })],
+  [/^その場で撃つ$/, () => ({ do: "shoot", move: "stop" })],
+  [/^ミサイルを撃つ$/, () => ({ do: "missile" })],
+  [/^一番弱った敵を撃つ$/, () => ({ do: "shoot", target: "weak" })],
+  [/^弱った敵を撃つ$/, () => ({ do: "shoot", target: "weak" })],
+  [/^撃ってきた敵を横に動きながら撃つ$/, () => ({ do: "shoot", move: "side", target: "attacker" })],
+  [/^敵を探す$/, () => ({ do: "search" })],
+  [/^中央へ向かう$/, () => ({ do: "go_center" })],
+  [/^その場で待つ$/, () => ({ do: "wait" })],
+  [/^近づく$/, () => ({ do: "approach" })],
+  [/^離れる$/, () => ({ do: "retreat" })],
+  [/^敵から離れる$/, () => ({ do: "retreat" })],
+  [/^逃げる$/, () => ({ do: "retreat" })],
+];
+function whyUnused(s) {
+  if (/かつ/.test(s)) return "「かつ」でつないだ条件は、同じ相手について確かめられない";
+  if (/敵のミサイル/.test(s)) return "敵のミサイルは、自分の行動ではない";
+  if (/停止せず|停止しない|移動せず|移動しない/.test(s)) return "止まるのか動くのかが、決まった形では決まらない";
+  if (/ながら/.test(s) && /ミサイル|ダッシュで距離/.test(s)) return "移動しながら撃つ指定を、決まった形として読めない";
+  if (/弱った敵がいれば撃つ/.test(s)) return "弱った敵を狙う指定がない";
+  if (/または|もしくは/.test(s)) return "「または」でつないだ文は、決まった形ではない";
+  return "決まった形ではない";
+}
+function readFixed(text) {
+  const rules = [], missed = [];
+  const raw = zen(String(text ?? "")).slice(0, MAX_TEXT * 2);
+  const chunks = [];
+  for (const line of raw.split(/\n/)) {
+    const piece = line.trim();
+    if (!piece) continue;
+    if (chunks.length && !/[。！!？?]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += piece;
+    else chunks.push(piece);
+  }
+  for (const sentence of chunks.join("\n").split(/[。！!？?]+/)) {
+    const s = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-])\s*/, "").trim();
+    if (!s) continue;
+    let hit = null;
+    if (/^弱った敵がいれば弱った敵を撃つ$/.test(s)) hit = { when: [{ kind: "enemy_hp_below", value: 40 }], do: "shoot", target: "weak", source: s };
+    if (/^電力が足りなければ格闘する$/.test(s)) hit = { when: [{ kind: "dash_short" }, { kind: "enemy_close" }], do: "melee", source: s };
+    if (/^撃ってきた敵を横に動きながら撃つ$/.test(s)) hit = { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker", source: s };
+    if (/^いなければ敵を探す$/.test(s)) hit = { when: [{ kind: "always" }], do: "search", source: s };
+    for (const [cre, cmake] of hit ? [] : FIXED_COND) {
+      const m = s.match(new RegExp(cre.source.replace(/\$$/, "") + "(.+)$"));
+      if (!m) continue;
+      const actText = m[m.length - 1];
+      for (const [are, amake] of FIXED_ACT) {
+        if (!are.test(actText)) continue;
+        hit = { when: cmake(m), ...amake(), source: s };
+        break;
+      }
+      if (hit) break;
+    }
+    if (!hit) {
+      for (const [are, amake] of FIXED_ACT) {
+        if (are.test(s)) { hit = { when: [{ kind: "always" }], ...amake(), source: s }; break; }
+      }
+    }
+    if (!hit) { missed.push(`${s}（${whyUnused(s)}）`); continue; }
+    if (rules.length >= MAX_RULES) { missed.push(`${s}（10行を超える）`); continue; }
+    rules.push(hit);
+  }
+  return { rules: cleanRules(rules), missed: [...new Set(missed)].slice(0, 40) };
+}
+
 function readAll(text, loose) {
   const groups = [], missed = []; let prev = null; // groups は、1つの文から作った行のまとまり。すぐ前の文が読めなかった時は、もっと前の文の条件を引き継がない
   for (const sentence of sentences(zen(String(text ?? "")).slice(0, MAX_TEXT * 2))) {

@@ -39,6 +39,10 @@ test("狙い撃ちは、当たった時だけ、倒れたことより先に読�
   assert.equal(see(6, shot(11, "body", true), ...kill("blue")), "snipe orange");
 });
 
+test("試合の途中の文に、決着と読める言い方を入れない", () => {
+  for (const [scene, { lines, num = [], at = [] }] of Object.entries(SCENES)) if (!["win", "draw"].includes(scene)) for (const text of [...lines, ...num, ...at]) assert.doesNotMatch(text, /決着|決めたのは|これで決ま|勝負あり|勝利|の勝ち|勝った|引き分け|終了|おしまい/, `${scene}: ${text}`);
+});
+
 test("同時に倒れた時と、大差がついた時は、言い方を変える", () => {
   const { see, kill } = field();
   assert.equal(see(5, ...kill("blue"), ...kill("orange")), "clash both");
