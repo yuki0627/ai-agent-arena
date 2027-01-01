@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { aim, graves, spotlights, staging, starring } from "../public/spotlight.js";
+import core17 from "./fixtures/spotlight-core-17.json" with { type: "json" };
 
 const STAGES = ["cross", "duel", "core"];
 const fight = (seed) => simulate([0, 1, 3, 5].map((i) => practiceBot(i + seed)), seed, null, STAGES[seed % 3]);
 // 戦闘の記録から、その時刻の位置を読む
-const reader = (rec) => (i, t) => {
-  let k = Math.max(0, Math.min(rec.frames.length - 1, t >> 1)); while (k > 0 && !rec.frames[k][i]) k--;
+const reader = (rec, firstTick = 0) => (i, t) => {
+  let k = Math.max(0, Math.min(rec.frames.length - 1, (t - firstTick) >> 1)); while (k > 0 && !rec.frames[k][i]) k--;
   const f = rec.frames[k][i], out = rec.bots[i].outAt;
   return { x: f[0] / 50, y: f[1] / 50, dead: out !== null && t >= out };
 };
@@ -88,29 +89,64 @@ test("脇役の左右は、もう1機の脇役が倒れても、離れても変�
   for (const gone of [2, 3]) assert.ok(show(gone, 0, { dead: true })(50)[5 - gone].x < 0);
 });
 
-test("実際の試合でも、脇役は1つの場面の間、同じ側に居続ける", () => {
-  let falls = 0;
-  for (const { rec, at, list } of fights) for (const s of list) {
+// 631344e の core・seed 17 から、496〜564刻みの座標と、場面に関わる攻撃・脱落を抜粋。
+// 経路探索が変わっても、脇役が倒れた場面を spotlights から再現する。
+const at17 = reader(core17, core17.firstTick);
+const replay = { rec: core17, at: at17, list: spotlights(core17, at17) };
+
+function checkSides(matches) {
+  let checked = 0, falls = 0;
+  for (const { rec, at, list } of matches) for (const s of list) {
     const was = []; let fell = false;
     for (let t = Math.ceil(s.from); t <= Math.min(s.to, rec.ticks); t++) {
       const out = staging([s], at, t, rec.bots.length), mid = (out[s.who[0]].x + out[s.who[1]].x) / 2;
       out.forEach((o, i) => {
-        if (s.who.includes(i)) return; if (!o.w) { if (was[i] && at(i, t).dead) fell = true; return; }
-        const side = Math.sign(o.x - mid); assert.equal(side, was[i] ?? side, `${t}刻みで、機体${i}が反対側へ飛んだ`); was[i] = side;
+        if (s.who.includes(i)) return;
+        if (!o.w) {
+          if (was[i] !== undefined && at(i, t).dead) fell = true;
+          return;
+        }
+        const side = Math.sign(o.x - mid);
+        if (was[i] !== undefined) {
+          checked++;
+          assert.equal(side, was[i], `${t}刻みで、機体${i}が反対側へ飛んだ`);
+        }
+        was[i] = side;
       });
     }
     if (fell) falls++;
   }
-  assert.ok(falls > 0, "脇役が倒れる場面を、1つも確かめていない");
+  assert.ok(checked > 0, "脇役の左右を、1度も比較していない");
+  return falls;
+}
+
+test("実際の試合でも、脇役は1つの場面の間、同じ側に居続ける", () => {
+  assert.ok(checkSides([replay]) > 0, "脇役が倒れる場面を、1つも確かめていない");
+  checkSides(fights);
 });
 
 test("core・seed 17 の517刻みで、残った脇役が反対側へ飛ばない", () => {
-  const { rec, at, list } = pick(17, "core"); let checked = 0;
-  for (const s of list) for (let t = Math.max(510, s.from); t < Math.min(524, s.to, rec.ticks); t++) {
-    const a = staging([s], at, t, rec.bots.length), b = staging([s], at, t + 1, rec.bots.length);
-    a.forEach((o, i) => { if (s.who.includes(i) || !o.w || !b[i].w) return; checked++; assert.ok(Math.abs(b[i].x - o.x) < 3, `${t}刻みで、機体${i}が ${o.x.toFixed(2)} から ${b[i].x.toFixed(2)} へ飛んだ`); });
+  const { rec, at, list } = replay;
+  const scene = list.find((s) => s.from <= 516 && s.to >= 517);
+  assert.ok(scene, "機体1の脱落をまたぐ場面がない");
+  assert.deepEqual(scene.who, [3, 0]);
+  const show = (t) => staging([scene], at, t, rec.bots.length);
+  assert.equal(at(1, 516).dead, false);
+  assert.equal(at(1, 517).dead, true);
+  let checkedFall = false;
+  for (let t = Math.ceil(scene.from); t < scene.to; t++) {
+    const a = show(t), b = show(t + 1);
+    if (t === 516) {
+      assert.equal(a[1].w, 1);
+      assert.equal(b[1].w, 0);
+    }
+    for (const i of [1, 2]) {
+      if (!a[i].w || !b[i].w) continue;
+      assert.ok(Math.abs(b[i].x - a[i].x) < 3, `${t}→${t + 1}刻みで、機体${i}が ${a[i].x.toFixed(2)} から ${b[i].x.toFixed(2)} へ飛んだ`);
+      if (t === 516 && i === 2) checkedFall = true;
+    }
   }
-  assert.ok(checked > 0);
+  assert.ok(checkedFall, "機体1が倒れる前後で、機体2の位置を比較していない");
 });
 
 test("脇役が主役から離れる時も、近づく時も、見える位置は飛ばない", () => {
