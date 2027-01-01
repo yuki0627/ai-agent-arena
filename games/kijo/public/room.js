@@ -240,7 +240,7 @@ export function enterRoom(root, roomId, role, token) {
     const changed = () => Object.keys(own).filter((k) => own[k] !== saved[k]);
     const save = () => {
       clearTimeout(timer);
-      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); try { await call("config", patch); } catch (e) { if (e.status === 429 && patch.kind) { own.kind = saved.kind; picked = false; drawKind(); refresh(); } throw e; } saved = { ...saved, ...patch }; } picked = false; };
+      const work = async () => { for (let keys; (keys = changed()).length;) { const patch = Object.fromEntries(keys.map((k) => [k, own[k]])); try { await call("config", patch); } catch (e) { if (e.status === 429 && patch.kind && own.kind === patch.kind) { /* 返事を待つ間に選び直していたら、後から選んだ方を残す（later の予約が送る） */ own.kind = saved.kind; picked = false; drawKind(); refresh(); } throw e; } saved = { ...saved, ...patch }; } picked = false; };
       return (line = line.then(work, work));
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(() => save().catch((e) => toast(e.message)), 900); refresh(); };

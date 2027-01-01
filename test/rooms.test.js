@@ -30,6 +30,11 @@ t("会場用: 全体の分を使い切られても、合言葉があれば作れ
   a.equal(await s.take("192.0.2.9", 100, "wrong-pass-for-test"), "daily_limit"); a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.9", 100, PASS), "daily_limit");
   const later = server({ ROOM_HALL_LIMIT: "0", ARENA_PASS: PASS }); a.equal(await later.take("192.0.2.9", 100, PASS), "ok");
 });
+t("1試合の分が増えない変更（match: 0）: 会場の人は、どの分もいっぱいでも、数えずに通す。合言葉がなければ、ふつうに数える", async () => {
+  const s = server({ ROOM_PUBLIC_LIMIT: "100", ROOM_HALL_LIMIT: "100", ARENA_PASS: PASS }), used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
+  a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.1", 100), "ok"); a.equal(await s.take("192.0.2.9", 150, PASS, 1), "daily_limit");
+  a.equal(await s.take("192.0.2.9", 150, PASS, 0), "ok"); a.deepEqual([used("hall"), used("public")], [100, 100]); a.equal(await s.take("192.0.2.9", 150, undefined, 0), "daily_limit");
+});
 t("会場の1日: 1つの接続元から、20人の大会15回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
   const s = server({ ARENA_PASS: PASS }), ip = "192.0.2.1", used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
   for (let i = 0; i < 15; i++) a.equal(await s.take(ip, 3300, PASS), "ok"); // AGENT CYPHER の大会
@@ -58,6 +63,7 @@ t("日付: 世界標準時の0時に戻り、前の日の接続元は残さな�
 t("数える所がない・動かない時は止めない。見積もりの書き間違いは、作る人に分かるよう例外にする", async () => {
   a.equal(await takeRoom({}, from("192.0.2.1"), { cost: 1 }), null); a.equal(await takeRoom({ ROOM_DESK: { getByName: () => ({ take: async () => { throw new Error("down"); } }) } }, from("192.0.2.1"), { cost: 1 }), null);
   for (const cost of [undefined, 0, -1, 1.5]) await a.rejects(takeRoom({}, from("192.0.2.1"), { cost }), TypeError);
+  for (const match of [null, -1, 1.5]) await a.rejects(takeRoom({}, from("192.0.2.1"), { cost: 1, match }), TypeError);
 });
 t("画面: 会場用のURLを開くと合言葉を覚え、アドレス欄から消して、部屋を作る時に付ける。空なら忘れる", async () => {
   const { window } = new JSDOM("<body></body>", { url: `https://arena.test/#pass=${PASS}` }), keep = ["location", "history", "localStorage", "document"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);

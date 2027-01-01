@@ -129,10 +129,11 @@ export class KijoRoom extends DurableObject {
 
   needLobby() { if (this.room.phase !== "lobby") throw new HttpError(409, "already_started", "試合が始まっているので、設定は変えられません"); }
 
-  // 部屋を作った時に数えた分（paid）より重い設定か。重ければ、増えた分を返す
+  // 部屋を作った時に数えた分（paid）より重い設定か。重ければ、増えた分を返す。cost は人が増えれば必ず増えるので、cost だけで見分ける。
+  // 1試合の分（match）は、人が0人から1人になっても同じ。その時は 0 を渡し、会場の人の分は数えない
   extraOf(config) {
     const { paid } = this.room, need = priceOf(config), cost = need.cost - paid.cost, match = need.match - paid.match;
-    return cost > 0 || match > 0 ? { need, more: { cost: Math.max(1, cost), match: Math.max(1, match) } } : null;
+    return cost > 0 ? { need, more: { cost, match: Math.max(0, match) } } : null;
   }
   // 増えた分だけを、共通の受付で数える。いっぱいなら、設定を変えない。数えた分は減らさないので、同じ設定を行き来しても、数えるのは1回だけ。
   // 受付が動かない時も、数えた物として進める。takeRoom の返事では失敗を見分けられず、受付のために対戦を止めないのが、全部のゲームに共通の決まりのため。

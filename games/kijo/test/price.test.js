@@ -20,8 +20,17 @@ test("AI の部屋を作った後に「人」へ替えると、増えた分だ�
   desk.full = null; assert.equal((await set("blue", human)).status, 200); assert.deepEqual(desk.costs(), [150]);
   room.restart(); await set("spectator", { blue: ai }); await set("spectator", { blue: human }); assert.deepEqual(desk.costs(), [], "サーバーが入れ替わっても覚えている");
   assert.equal((await set("spectator", { orange: human })).status, 200); assert.deepEqual(desk.costs(), [180], "合わせて480。人どうしの部屋を、最初から作った時と同じ");
-  const hall = await makeRoom(desk.server, light); desk.asked.length = 0; const token = { authorization: `Bearer ${hall.tokens.blue}` };
-  await desk.server.call("POST", `/api/rooms/${hall.roomId}/config`, { body: human, headers: { ...token, "x-arena-pass": "for-the-test-hall" } }); assert.ok(desk.asked[0].hall > 0 && desk.asked[0].hall < 120, "会場の人は、1試合の分の増えた分だけ");
+});
+
+test("会場の人は、1試合の分の増えた分だけを数える。0人から1人は増えないので、いっぱいの日でも数えずに変えられる", async () => {
+  const pass = "for-the-test-hall", desk = makeDesk({ ARENA_PASS: pass }), hall = await makeRoom(desk.server, light); desk.costs();
+  const set = (room, role, given) => desk.server.call("POST", `/api/rooms/${room.roomId}/config`, { body: human, headers: { authorization: `Bearer ${room.tokens[role]}`, ...(given && { "x-arena-pass": given }) } });
+  desk.full = "daily"; assert.equal((await set(hall, "blue", pass)).status, 200, "差額が0なら、いっぱいでも429にしない"); assert.deepEqual(desk.asked, [], "受付にも頼まない"); assert.equal(hall.obj.room.config.blue.kind, "human"); assert.deepEqual(hall.obj.room.paid, { cost: 300, match: 120 });
+  assert.equal((await set(hall, "orange", pass)).status, 429, "1人から2人は増えるので、いっぱいなら断る"); assert.equal(hall.obj.room.config.orange.kind, "program"); assert.deepEqual(desk.asked.splice(0).map((x) => x.hall), [40]);
+  desk.full = null; assert.equal((await set(hall, "orange", pass)).status, 200); assert.deepEqual(desk.asked.splice(0).map((x) => x.hall), [40]);
+
+  const plain = await makeRoom(desk.server, light); desk.costs(); desk.full = "daily";
+  for (const given of [undefined, "wrong-pass-for-test"]) { assert.equal((await set(plain, "blue", given)).status, 429, "合言葉がない人は、0人から1人でも数える"); assert.deepEqual(desk.asked.splice(0).map((x) => [x.cost, x.hall]), [[150, 0]]); }
 });
 
 test("数えた分を覚える前に作られた部屋も、これから重くする分は数える", async () => {

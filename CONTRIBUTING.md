@@ -99,7 +99,7 @@ import { passHeader } from "/pass.js";
 fetch(`${BASE}/api/rooms`, { method: "POST", headers: { ...passHeader(), "content-type": "application/json" }, body });
 ```
 
-`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。`match` は1試合の分で、会場用の合言葉がある人の部屋は、こちらで数えます（書かなければ `cost` と同じ）。
+`cost` は、その部屋が使う Durable Object の呼び出しの見積もりです。1試合を最後まで動かして、「HTTP の要求・WebSocket の接続・画面から届いた文・alarm・ほかの Durable Object への呼び出し」を足し、1つの部屋で遊ぶ試合の数を掛けます（サーバーから画面へ送る分は数えません）。軽いゲームと重いゲームを、同じ物差しで足すための数です。`match` は1試合の分で、会場用の合言葉がある人の部屋は、こちらで数えます（書かなければ `cost` と同じ）。部屋を作った後に設定を重くする時は、増えた分だけを渡します。1試合の分が増えないなら `match: 0` で、会場の人は数えずに通ります。部屋を作る時は、必ず1以上にしてください。
 
 | 上限（`worker/rooms/desk.js` の `LIMITS`） | 1日分 | 使う人 |
 |---|---:|---|
