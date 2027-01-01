@@ -21,7 +21,7 @@ const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 
 // 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
 // CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
 const CAMP_WAIT = 4, CAMP_LOOK = 9;
-export const LINE = { blue: -0.9, orange: -1.4 }; // 守る側が、ふだん越えない線（z）。あいだが机の真ん中
+export { LINE }; // 守る側が、ふだん越えない線（z）。rules.js の値を、作戦タイムの側にも渡す
 // 右から・左から回り込む時に、順に通る所。画面で見た右と左の端で、青の側から並べてある
 const LANES = { left: [{ x: -0.4, z: -0.8 }, { x: -0.53, z: -1.22 }], right: [{ x: 0.4, z: -0.68 }, { x: 0.52, z: -1.15 }] };
 const laneOf = (route, i, n) => { const left = i < (route === "left" ? 2 : 1), right = i >= n - (route === "right" ? 2 : 1); return left && (route === "left" || route === "both") ? "left" : right && (route === "right" || route === "both") ? "right" : null; };
