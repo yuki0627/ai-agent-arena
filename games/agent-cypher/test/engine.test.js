@@ -1,6 +1,6 @@
 import t from "node:test";
 import a from "node:assert/strict";
-import { RULE, SPAWNS, STATS, TICK, TUNE, derive, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
+import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, look, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
 import { INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
@@ -78,6 +78,61 @@ t("壁は弾をさえぎる。壁の向こうの敵は見えない", () => {
   a.notEqual(wallHit(-15, -12.6, -5, -12.6), null); a.equal(wallHit(0, -20, 0, 20), null);
   a.equal(new Set(SPAWNS.map((p) => `${p.x},${p.y}`)).size, 4);
 });
+t("同じ能力・同じ作戦なら、機体の並び順で有利・不利が出ない。大乱戦の始まりでも、狙われる数がそろう", () => {
+  const see = [{ kind: "enemy_visible" }], plans = { 止まって撃つ: { do: "shoot", move: "stop" }, 横に動いて撃つ: { do: "shoot", move: "side" }, 格闘: { do: "melee" }, 撃ってきた敵を狙う: { do: "shoot", move: "stop", target: "attacker" } };
+  const at = [0, 1, 2, 3].flatMap((i) => [0, 1, 2, 3].flatMap((j) => [0, 1, 2, 3].flatMap((k) => (new Set([i, j, k]).size === 3 ? [[i, j, k, 6 - i - j - k]] : [])))); // 出発位置の全24通り
+  for (const arena of Object.keys(ARENAS)) for (const [name, plan] of Object.entries(plans)) {
+    const win = [0, 0, 0, 0], hurt = [0, 0, 0, 0], seeds = random(2027), games = name === "横に動いて撃つ" ? 480 : 192; // 前に一番偏っていた作戦だけ、回数を増やす
+    for (let n = 0; n < games; n++) { const r = simulate(at[n % 24].map((slot) => ({ stats: STANDARD_LOADOUT.stats, rules: [{ when: see, ...plan }], slot })), Math.floor(seeds() * 2 ** 32), null, arena); win[r.ranking[0].who]++; for (const e of r.events) if (e.type === "hit" && e.t <= TICK) hurt[e.to]++; }
+    const gapOf = win.reduce((n, w) => n + (w - games / 4) ** 2 / (games / 4), 0);
+    a.ok(gapOf < 16.3, `${arena} ${name} 勝った数 ${win}`); // 偏りが無ければ、超えるのは1000回に1回。直す前は、大乱戦の「横に動いて撃つ」で3番が4割近く勝っていた
+    if (arena === "core" && name === "止まって撃つ") a.equal(new Set(hurt).size, 1, `最初の1秒の被弾 ${hurt}`);
+  }
+});
+t("機体を並べる順だけを変えても、出発位置と作戦が同じなら、記録は元の番号に正しく戻る", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const crew = [0, 1, 3, 5].map((i, k) => ({ ...practiceBot(i + seed), slot: (k + seed) % 4 })), r = simulate(crew, seed);
+    r.frames[0].forEach((f, i) => { const p = ARENAS.cross.spawns[crew[i].slot]; a.deepEqual([f[0], f[1]], [p.x * 50, p.y * 50].map(Math.round)); });
+    a.deepEqual(r.slots, crew.map((c) => c.slot)); r.dealt.forEach((d, i) => a.equal(d.length, crew[i].rules.length));
+    const outs = r.events.filter((e) => e.type === "out"); for (const e of outs) { a.equal(r.bots[e.who].outAt, e.t); a.notEqual(e.by, e.who); }
+    r.bots.forEach((b, i) => a.equal(b.kills, outs.filter((e) => e.by === i).length)); a.equal(r.bots[r.ranking[0].who].outAt === null || outs.length === 4, true);
+    // 弾は、当たった時刻に、撃った機体から当たった機体への記録がある。受けた合計は、減ったHPと合う
+    const got = r.events.filter((e) => e.type === "hit"); for (const { shot: m } of r.events.filter((e) => e.shot && Number.isInteger(e.shot.hit))) a.ok(got.some((e) => e.t === m.end && e.by === m.by && e.to === m.hit && e.kind === m.kind), `弾 ${m.id}`);
+    r.bots.forEach((b, i) => a.ok(Math.abs(got.filter((e) => e.by === i).reduce((n, e) => n + e.dmg, 0) - b.damage / 100) < 6, `${i}番の与ダメージ`));
+  }
+  // 作戦の行の数を機体ごとに変え、使った行の記録が入れ替わっていないことを見る。最後の行だけが動く
+  const never = { when: [{ kind: "time_after", value: 89 }], do: "wait" }, always = { when: [{ kind: "always" }], do: "wait" };
+  for (let seed = 0; seed < 12; seed++) {
+    const r = simulate([0, 1, 2, 3].map((n) => ({ stats: STANDARD_LOADOUT.stats, rules: [...Array(n).fill(never), always] })), seed);
+    r.used.forEach((u, n) => { a.equal(u.length, n + 2); a.ok(u[n + 1] > 1000); }); r.shade.forEach((s, n) => a.equal(s.length, n + 1));
+  }
+});
+t("機体どうしは、壁にはさまれた所でも重ならない", () => {
+  const see = [{ kind: "enemy_visible" }], plans = [[{ when: [{ kind: "no_enemy" }], do: "search" }], [{ when: see, do: "melee" }], [{ when: see, do: "shoot", move: "side" }]];
+  const games = [[0, 2903836635, [0, 2, 1, 3]], [1, 2847601434, [1, 2, 3, 0]], [2, 842663863, [0, 2, 1, 3]], ...Array.from({ length: 90 }, (_, n) => [n % 3, n * 7919 + 1, [0, 1, 2, 3].map((i) => (i + n) % 4)])]; // 最初の3つは、前に重なった戦い
+  for (const [k, seed, slots] of games) {
+    const r = simulate(slots.map((slot) => ({ stats: STANDARD_LOADOUT.stats, rules: plans[k], slot })), seed, null, "duel"); let least = 9;
+    for (const f of r.frames) { const on = f.filter((b) => b && b[4] > 0); for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) least = Math.min(least, Math.hypot(on[i][0] - on[j][0], on[i][1] - on[j][1]) / 50); }
+    a.ok(least > TUNE.body * 2 - 0.08, `種 ${seed} の一番近い距離 ${least}`);
+  }
+});
+t("3機に同じ距離で囲まれても、狙う相手は並び順で変わらない", () => {
+  const spots = [[5, 0], [-3, 4], [-3, -4]], bot = (i, x, y) => ({ i, x, y, vx: 0, vy: 0, hp: 10000, energy: 50, outAt: null, hurtAt: -99, d: { sight: 40, energy: 100 }, seen: [] }), picks = new Set();
+  for (const p of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) { const me = bot(0, 0, 0), s = { tick: 1, hand: 1, shots: [], item: false, bots: [me, ...p.map((k, n) => bot(n + 1, ...spots[k]))] }, f = look(s, me).foes[0]; picks.add(`${f.x},${f.y}`); }
+  a.equal(picks.size, 1);
+});
+t("決勝の戦場: どの出発位置も同じ形で、壁に重ならない。記録に戦場の名前が残り、ほかの戦いの壁に影響しない", () => {
+  const same = (list, f) => { const key = (o) => Object.values(o).map((n) => Math.round(n * 100) || 0).join(), all = new Set(list.map(key)); return list.every((o) => all.has(key(f(o)))); };
+  for (const [id, { walls, spawns }] of Object.entries(ARENAS)) {
+    // 左右と上下に裏返して重なれば、4つの位置は互いに入れ替えられる
+    if (id !== "cross") for (const [p, q] of [[-1, 1], [1, -1]]) { a.ok(same(walls, (w) => ({ ...w, x: w.x * p, y: w.y * q })), id); a.ok(same(spawns, (s) => ({ x: s.x * p, y: s.y * q })), id); }
+    for (const s of spawns) { a.ok(Math.hypot(s.x, s.y) < RULE.ZONE_START, id); for (const w of walls) a.ok(Math.abs(s.x - w.x) > w.w + TUNE.body || Math.abs(s.y - w.y) > w.h + TUNE.body, `${id} の出発位置が壁に重なる`); }
+  }
+  const crew = [0, 1, 2, 3].map(practiceBot), before = simulate(crew, 7), duel = simulate(crew, 7, null, "duel");
+  a.equal(before.arena, undefined); a.equal(duel.arena, "duel"); a.deepEqual(duel.frames[0].map((b) => [b[0] / 50, b[1] / 50]), ARENAS.duel.spawns.map((p) => [p.x, p.y]));
+  a.deepEqual(simulate(crew, 7), before); a.deepEqual(arenaOf("constructor"), ARENAS.cross);
+  for (const f of duel.frames) for (const b of f) if (b) for (const w of ARENAS.duel.walls) a.ok(Math.abs(b[0] / 50 - w.x) > w.w || Math.abs(b[1] / 50 - w.y) > w.h, "壁の中に入らない");
+});
 t("見えていない敵の情報は、作戦の条件に使われない", () => {
   // 索敵10の機体は、開始位置どうし（35以上離れている）では誰も見えない
   const blind = { ...STANDARD_LOADOUT.stats, sensor: 10, attack: 30 }, r = simulate([{ stats: blind, rules: [{ when: [{ kind: "enemy_hp_below", value: 100 }], do: "go_center" }, { when: [{ kind: "always" }], do: "wait" }] }, still(), still(), still()], 1);
@@ -125,7 +180,7 @@ t("決着の呼び方: 互いに倒した時だけ相打ち、本当に負けて
   const rec = (mine, foe) => ({ ranking: [{ who: 0 }], events: [{ type: "out", who: 1 }], bots: [{ alive: true, hp: 800 }], frames: [[[0, 0, 0, 0, mine], [0, 0, 0, 0, foe], 0, 0]] });
   a.equal(comeback(rec(10, 60)), true); a.equal(comeback(rec(26, 4)), false); a.equal(comeback({ ...rec(10, 60), bots: [{ alive: true, hp: 3000 }] }), false);
 });
-t("壁に隠れていられるのは、1戦で合計15秒まで。その後は、次の行か標準の動きになる", () => {
+t("壁に隠れていられるのは、1戦で合計10秒まで。その後は、次の行か標準の動きになる", () => {
   for (let s = 0; s < 12; s++) { const r = simulate([{ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind: "always" }], do: "hide" }] }, ...[s, s + 1, s + 2].map(practiceBot)], s); a.ok((r.used[0][1] ?? 0) <= RULE.HIDE_SECONDS * TICK); }
 });
 t("敵を倒した機体は、HPが40まで回復する。最後の1機を決めた一撃では回復しない", () => {
@@ -144,7 +199,8 @@ t("敵を倒した機体は、HPが40まで回復する。最後の1機を決め
 });
 t("逃げ続ける・隠れ続けるだけの作戦が、いちばん強くならない", () => {
   const w = (kind, value) => [{ kind, ...(value !== undefined && { value }) }], plans = [[{ when: w("always"), do: "hide" }], [{ when: w("outside_zone"), do: "return_zone" }, { when: w("alive_at_most", 2), do: "shoot" }, { when: w("enemy_visible"), do: "retreat" }, { when: w("no_enemy"), do: "wait" }]];
-  for (const rules of plans) { let win = 0; for (let s = 0; s < 40; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules }, ...[s, s + 1, s + 2].map(practiceBot)], s * 7919 + 1).ranking[0].who === 0; a.ok(win < 20, `${win} / 40`); } // 直す前は8割
+  // 直す前は8割。撃破した時の回復を20に下げただけでも5割を超えるので、出発位置を回しながら、試合数を取って確かめる
+  for (const arena of Object.keys(ARENAS)) for (const rules of plans) { let win = 0; for (let s = 0; s < 60; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules, slot: s % 4 }, ...[s, s + 1, s + 2].map((k, i) => ({ ...practiceBot(k), slot: (s + i + 1) % 4 }))], s * 7919 + 1, null, arena).ranking[0].who === 0; a.ok(win < 27, `${arena} ${win} / 60`); }
 });
 t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
   const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);

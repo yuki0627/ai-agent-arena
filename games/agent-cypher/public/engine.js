@@ -6,7 +6,7 @@ import { STANDARD } from "./rules.js";
 export const TICK = 20; // 1秒の刻み
 export const RULE = {
   SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
-  MISSILES: 3, HIDE_SECONDS: 15, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
+  MISSILES: 3, HIDE_SECONDS: 10, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
@@ -26,6 +26,17 @@ export const WALLS = [
   { x: 9.9, y: 12.6, w: 1.3, h: 3.45 }, { x: -12.6, y: 9.9, w: 3.45, h: 1.3 },
 ];
 export const SPAWNS = [{ x: 0, y: -TUNE.spawn }, { x: TUNE.spawn, y: 0 }, { x: 0, y: TUNE.spawn }, { x: -TUNE.spawn, y: 0 }]; // A B C D（時計回り）
+// 戦場。cross がルールブックの配置で、ほかの2つは決勝の2戦目と3戦目だけで使う（README の「会場の演出」）
+//   壁よりも、始まり方で試合の流れが変わる。cross は四方から近づき、duel は2組の一騎打ちから、core は中央の乱戦から始まる
+//   回すか裏返すと、どの出発位置も同じ形になる。位置で有利・不利が出ないように
+const turn = (list) => list.flatMap(({ x, y, w, h }) => [{ x, y, w, h }, { x: -y, y: x, w: h, h: w }, { x: -x, y: -y, w, h }, { x: y, y: -x, w: h, h: w }]);
+export const ARENAS = {
+  cross: { walls: WALLS, spawns: SPAWNS },
+  duel: { walls: [{ x: 0, y: -8, w: 1.2, h: 6 }, { x: 0, y: 8, w: 1.2, h: 6 }], spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
+  core: { walls: turn([{ x: 6.5, y: -14.5, w: 1.6, h: 1.6 }, { x: -6.5, y: -14.5, w: 1.6, h: 1.6 }]), spawns: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: -5, y: 5 }, { x: 5, y: 5 }] },
+}; // A B C D の順。決勝では1戦ごとに A→B→C→D と1つずつ移る。一番遠い相手が3戦とも変わる順にしてある（近い相手が同じだと、毎回同じ2機から始まる）
+export const arenaOf = (id) => ARENAS[Object.hasOwn(ARENAS, id ?? "") ? id : "cross"];
+let walls = WALLS; // いま計算している戦いの壁。simulate が始めに入れ、終わったら戻す
 export const STATS = ["attack", "speed", "armor", "sensor", "power"];
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -61,7 +72,7 @@ function enter(ax, ay, bx, by, w, pad) {
 }
 export function wallHit(ax, ay, bx, by, pad = 0) {
   let best = null;
-  for (const w of WALLS) { const t = enter(ax, ay, bx, by, w, pad); if (t !== null && (best === null || t < best)) best = t; }
+  for (const w of walls) { const t = enter(ax, ay, bx, by, w, pad); if (t !== null && (best === null || t < best)) best = t; }
   return best;
 }
 const clear = (a, b, pad = 0) => wallHit(a.x, a.y, b.x, b.y, pad) === null;
@@ -70,7 +81,7 @@ const clear = (a, b, pad = 0) => wallHit(a.x, a.y, b.x, b.y, pad) === null;
 function route(from, to) {
   const pad = TUNE.body * 0.9;
   if (clear(from, to, pad)) return to;
-  const corners = WALLS.flatMap((w) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: w.x + sx * (w.w + TUNE.body + 0.35), y: w.y + sy * (w.h + TUNE.body + 0.35) }))));
+  const corners = walls.flatMap((w) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: w.x + sx * (w.w + TUNE.body + 0.35), y: w.y + sy * (w.h + TUNE.body + 0.35) }))));
   const seen = corners.filter((c) => gap(from, c) >= 0.05 && clear(from, c, pad));
   const shortest = (list, far) => { let best = null, cost = Infinity; for (const c of list) { const d = gap(from, c) + far(c); if (d < cost) { cost = d; best = c; } } return best; };
   const one = shortest(seen.filter((c) => gap(from, c) >= 0.5), (c) => gap(c, to) + (clear(c, to, pad) ? 0 : 12));
@@ -93,7 +104,7 @@ function roads(corners, to, pad) {
   return rest;
 }
 function keepOut(b) {
-  for (const w of WALLS) {
+  for (const w of walls) {
     const dx = b.x - w.x, dy = b.y - w.y, ox = w.w + TUNE.body - Math.abs(dx), oy = w.h + TUNE.body - Math.abs(dy);
     if (ox <= 0 || oy <= 0) continue;
     if (ox < oy) b.x += dx < 0 ? -ox : ox; else b.y += dy < 0 ? -oy : oy;
@@ -112,8 +123,8 @@ export function derive(stats) {
     energy: TUNE.energyBase + stats.power * TUNE.energyPer,
   };
 }
-function spawnBot(f, i, slot) {
-  const d = derive(f.stats), p = SPAWNS[slot], face = unit(-p.x, -p.y);
+function spawnBot(f, i, p) {
+  const d = derive(f.stats), face = unit(-p.x, -p.y);
   return {
     i, d, rules: f.rules?.length ? f.rules : [], x: p.x, y: p.y, vx: 0, vy: 0, fx: face.x, fy: face.y,
     hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dodge: false, dx: 0, dy: 0,
@@ -124,14 +135,19 @@ function spawnBot(f, i, slot) {
 
 /* ---------- その機体から見えるもの ---------- */
 // 作戦の判定が読むのは、この「見えているもの」だけ。見失った敵は、最後に見た場所しか分からない
-function look(s, b) {
+export function look(s, b) {
   const foes = [];
   for (const e of s.bots) {
     if (e === b || e.outAt !== null) continue;
     const d = gap(b, e);
     if (d <= b.d.sight && clear(b, e)) { foes.push({ i: e.i, x: e.x, y: e.y, vx: e.vx, vy: e.vy, hp: Math.ceil(e.hp / 100), d }); b.seen[e.i] = { x: e.x, y: e.y, at: s.tick }; }
   }
-  foes.sort((p, q) => p.d - q.d || p.hp - q.hp || p.i - q.i);
+  // 距離もHPも同じ時は、右回りか左回りで先にいる方。番号で選ぶと、並びの早い機体だけが全員から狙われる。回る向きは、戦いの種で決める
+  //   中央の向きから一回りする順に並べる。2機ずつの左右だけで比べると、3機に囲まれた時に順番が決まらない
+  const c = len(b.x, b.y) > 1e-9 ? { x: -b.x, y: -b.y } : { x: 1, y: 0 }, cross = (ax, ay, bx, by) => ax * by - ay * bx;
+  const back = (p) => { const k = cross(c.x, c.y, p.x - b.x, p.y - b.y); return k < 0 || (k === 0 && c.x * (p.x - b.x) + c.y * (p.y - b.y) < 0); };
+  const round = (p, q) => s.hand * (back(p) - back(q) || -Math.sign(cross(p.x - b.x, p.y - b.y, q.x - b.x, q.y - b.y)));
+  foes.sort((p, q) => p.d - q.d || p.hp - q.hp || round(p, q) || p.i - q.i);
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
@@ -196,7 +212,7 @@ function keepRange(b, e, v, move, ideal) {
 }
 function shelter(b, v, foe) {
   let best = null, cost = Infinity;
-  for (const w of WALLS) {
+  for (const w of walls) {
     const u = unit(w.x - foe.x, w.y - foe.y), reach = (Math.abs(u.x) * (w.w + 2) + Math.abs(u.y) * (w.h + 2));
     const p = { x: w.x + u.x * reach, y: w.y + u.y * reach };
     if (len(p.x, p.y) > v.zone - 1) continue;
@@ -269,8 +285,26 @@ function blowTo(b, e, zone) {
 
 /* ---------- 1戦 ---------- */
 // fighters: 4機ぶんの { stats, rules, slot }。slot は出発位置 0〜3（省くと並び順）
-export function simulate(fighters, seed, gift = null) {
-  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, f.slot ?? i)), shots: [], item: false, rule: ruleOf(gift) };
+//   arena は戦場（ARENAS の名前）。途中で待つ所がないので、壁を入れ替えても、ほかの戦いの計算とは混ざらない
+export function simulate(fighters, seed, gift = null, arena = "cross") {
+  walls = arenaOf(arena).walls;
+  // 計算の中の並び順は、戦いごとに種で混ぜ、記録だけ元の番号に戻す。ぶつかった時や同時の時の、先に計算した方の得が、いつも同じ番号に付かないように
+  const lot = random(seed ^ 0x5bd1e995), order = fighters.map((_, i) => ({ i, k: lot() })).sort((p, q) => p.k - q.k || p.i - q.i).map((x) => x.i);
+  try { return renumber(run(order.map((i) => ({ ...fighters[i], slot: fighters[i].slot ?? i })), seed, gift, arena), order); } finally { walls = WALLS; }
+}
+// order[k] は、計算の中で k 番だった機体の、元の番号
+function renumber(rec, order) {
+  const real = (k) => (Number.isInteger(k) ? order[k] : k), sorted = (list) => { const out = []; list.forEach((x, k) => { out[order[k]] = x; }); return out; };
+  for (const e of rec.events) {
+    for (const key of ["by", "to", "who"]) if (key in e) e[key] = real(e[key]);
+    if (e.shot) { e.shot.by = real(e.shot.by); e.shot.hit = real(e.shot.hit); }
+  }
+  for (const key of ["slots", "used", "dealt", "shade", "bots"]) rec[key] = sorted(rec[key]);
+  rec.frames = rec.frames.map(sorted); for (const x of rec.ranking) x.who = real(x.who);
+  return rec;
+}
+function run(fighters, seed, gift, arena) {
+  const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift), hand: seed % 2 ? 1 : -1 };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
   let nextId = 1;
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
@@ -351,10 +385,19 @@ export function simulate(fighters, seed, gift = null) {
     }
     for (const [e, u, blow] of pushes) { const k = blow ? T.melee.blow : T.melee.push; e.pushX += u.x * k; e.pushY += u.y * k; if (blow) { e.stun = sec(T.melee.stun); e.swing = 0; e.vx = e.vy = 0; } }
     // 機体どうしは重ならない
+    // 動かす量を全部の組で先に数え、全機を同時に動かす。1組ずつ動かすと、後の組ほど動いた後の位置で数えることになる
+    //   壁に押し返されて離れきれない時は、1回おきに、壁に沿って横へもずらす。横の向きは2機で反対になる
     const live = alive();
-    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
-      const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d;
-      if (over > 0) { const u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; a.x += u.x * over / 2; a.y += u.y * over / 2; b.x -= u.x * over / 2; b.y -= u.y * over / 2; keepOut(a); keepOut(b); }
+    for (let n = 0; n < 24; n++) {
+      const move = live.map(() => ({ x: 0, y: 0 })); let touch = false;
+      for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+        const a = live[i], b = live[j], d = gap(a, b), over = T.body * 2 - d; if (over <= 0.01) continue;
+        let u = d > 1e-6 ? unit(a.x - b.x, a.y - b.y) : { x: 1, y: 0 }; touch = true;
+        if (n > 2 && n % 2) u =unit(u.x - u.y * s.hand, u.y + u.x * s.hand);
+        move[i].x += u.x * over / 2; move[i].y += u.y * over / 2; move[j].x -= u.x * over / 2; move[j].y -= u.y * over / 2;
+      }
+      if (!touch) break;
+      live.forEach((b, i) => { b.x += move[i].x; b.y += move[i].y; keepOut(b); });
     }
 
     // 4. 弾を進める。壁で消え、よけている機体は素通りする。撃った機体が脱落していても飛び続ける
@@ -402,7 +445,7 @@ export function simulate(fighters, seed, gift = null) {
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ...(gift && { gift }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ...(arena !== "cross" && { arena }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];
