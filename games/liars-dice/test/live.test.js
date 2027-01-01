@@ -35,6 +35,11 @@ t("端末の番号: 開いた後に変わったら、つながっている WebSo
   c.connect(); await settle(); c.resync(); a.deepEqual(sent(), [], "名乗る前には送らない"); seen.sockets[0].onopen(); c.resync(); a.deepEqual(sent(), [{ type: "hello", role: "blue", token: "SECRET", seat: "K1,apart" }]);
   seat = "K1,K2"; c.resync(); c.resync(); a.deepEqual(sent().slice(1), [{ type: "seat", seat: "K1,K2" }]); seat = "K1,K2,K3"; await c.refresh(); a.equal(seen.calls.at(-1).init.headers["x-arena-seat"], "K1,K2,K3"); a.deepEqual(sent().slice(2), [{ type: "seat", seat: "K1,K2,K3" }]);
 });
+t("端末の番号: 部屋から状態が届いた時にも確かめ、変わっていれば1度だけ送る", async () => {
+  let seat = "K1,apart"; const seen = net(() => [200, { rev: 1 }]), got = [], c = live({ root: element("div"), roomId: "ROOM", role: "blue", token: "SECRET", seat: () => seat, apply: (v) => got.push(v.rev), onlost() {} });
+  c.connect(); await settle(); const [ws] = seen.sockets, push = (rev) => ws.onmessage({ data: JSON.stringify({ type: "state", view: { rev } }) }), later = () => ws.sent.slice(1).map((x) => JSON.parse(x));
+  ws.onopen(); push(2); a.deepEqual(later(), [], "変わらなければ送らない"); seat = "K1,K2"; push(3); push(4); a.deepEqual(later(), [{ type: "seat", seat: "K1,K2" }]); a.deepEqual(got, [1, 2, 3, 4]);
+});
 t("終わり方: 鍵が違う・部屋が消えた・満員の時は、つなぎ直さず理由を出す。それ以外は間をあけてつなぎ直す", async () => {
   for (const [code, words] of [[4401, "このURLでは入れません"], [4404, "部屋が見つかりません"], [4429, "満員です"]]) {
     const seen = net(() => [200, { rev: 1 }]), root = element("div"); let ended = 0, lost = 0; live({ root, roomId: "R", role: "blue", token: "t", apply() {}, onlost: () => lost++, onended: () => ended++ }).connect(); await settle();

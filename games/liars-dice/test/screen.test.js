@@ -128,6 +128,29 @@ for (const storage of ["denied", "full"]) for (const cookies of [true, false]) f
   } finally { browser.close(); }
 }));
 
+t("観客席に入った後に、保存したデータを消してから手元を開いても: 出場者は0点、一般の観客は1点", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window);
+  try {
+    const phone = await enter(await open("vote"), "ゆうき"), [one, me] = [...seats.obj.people.values()]; store.clear();
+    await open("blue"); await r.post("spectator", "start"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.includes(me.key), false, "手元は別の番号になる");
+    const right = await doubtNow(r, tick); a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, /今回は、ほかの人が答えます/); a.deepEqual(seats.obj.pollView("now", null).cannot, [me.id]);
+    await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
+  } finally { browser.close(); }
+}));
+
+// 観客席の画面は、Cookie が止まっていたことに気付かない。手元が、部屋から状態が届いた時に確かめ直して、観客席の番号も登録する
+t("Cookie だけに残せるブラウザで、手元を開く間だけ Cookie を止め、試合中に許可し直しても: 出場者は0点、一般の観客は1点", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { storage: "denied" });
+  try {
+    const phone = await enter(await open("vote"), "ゆうき"), [one, me] = [...seats.obj.people.values()]; a.equal(me.apart, undefined, "入った時は、番号を残せている");
+    browser.cookies = false; await open("blue"); await r.post("spectator", "start"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.includes(me.key), false, "手元は別の番号になる"); browser.cookies = true;
+    const right = await doubtNow(r, tick); a.equal(r.obj.room.crowd.seats.blue.includes(me.key), true); a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, /今回は、ほかの人が答えます/); a.deepEqual(seats.obj.pollView("now", null).cannot, [me.id]);
+    await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
+  } finally { browser.close(); }
+}));
+
 for (const hand of [false, true]) for (const again of [true, false]) t(`番号を残せなかった観客席が、残せるようになってから名前を変えると（${again ? "開き直す" : "そのまま"}）、${hand ? "同じブラウザに手元があれば、答えられないまま" : "一般の観客なら、点の付く質問に答えられる"}`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, enter, tick, stranger, vote }) => {
   const guest = await stranger(), browser = useBrowser(window, { storage: "denied", cookies: false });
   try {
@@ -183,11 +206,11 @@ t("勝者予想: 締め切りが1度も届かず、優勝を出した後に正�
   a.equal(seats.poll("win-1").state, "shown"); a.match(panel(), /の優勝！/); a.match(panel(), r.obj.room.game.winner === "blue" ? /会場の予想1人中1人が的中/ : /会場の予想1人中0人が的中/);
 }));
 
-for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, join, tick }) => {
+for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, stranger, tick }) => {
   const heard = [], when = []; globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   globalThis.speechSynthesis = window.speechSynthesis = { getVoices: () => [], speak(u) { heard.push(u.text); when.push(Date.now()); u.onstart?.(); setTimeout(() => u.onend?.(), long); }, cancel() {} };
   try {
-    await join("客"); store.clear(); const mine = await open("blue"); await r.post("spectator", "start"); mine.querySelector(".voice button, button[aria-pressed]")?.click(); await tick(500); r.obj.room.game.score = { blue: 2, red: 2 };
+    await stranger(); const mine = await open("blue"); await r.post("spectator", "start"); mine.querySelector(".voice button, button[aria-pressed]")?.click(); await tick(500); r.obj.room.game.score = { blue: 2, red: 2 };
     const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await tick(3000); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); const v = await r.state("spectator"), lines = v.lines, h = v.game.history.at(-1); a.equal((await r.state("blue")).hold, true); a.ok(lines.at(-1).id.endsWith("-winner"));
     for (let i = 0; i < 300; i++) { if (r.obj.room.cues?.[0]?.at <= Date.now()) await r.ring(); await tick(100); }
     const from = heard.indexOf(lines[0].text); a.deepEqual(heard.slice(from), lines.map((x) => x.text), JSON.stringify(heard));

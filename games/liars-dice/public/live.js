@@ -38,7 +38,7 @@ export function live({ root, roomId, role, token, seat, apply, onlost, onended =
     socket = ws; asked = false; told = null;
     let alive = true; const beat = setInterval(() => { if (!alive) return ws.close(); alive = false; if (ws.readyState === 1) { ws.send("ping"); mine(); } }, 25000);
     ws.onopen = () => { told = mine(); ws.send(JSON.stringify({ type: "hello", role, token, seat: told })); };
-    ws.onmessage = (e) => { alive = true; if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") { asked = false; retry = 0; apply(m.view); } };
+    ws.onmessage = (e) => { alive = true; if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") { asked = false; retry = 0; mine(); apply(m.view); } }; // 状態が届くたびに番号も確かめる。ダウトの後は、正解が出る前に、観客が選び終わった知らせが届くので、その間に変わった番号も、点が入る前に登録される
     ws.onclose = (e) => { clearInterval(beat); if (WHY[e?.code]) ended(WHY[e.code]); else again(); };
   }
 
