@@ -1,7 +1,7 @@
 // 作戦タイムの画面。対戦する人には、戦況の一覧と、命令のボタン・読みの欄。観戦の画面には、両方の読み。
 // 人が書いた読みは、必ず文字として入れる（util.js の h と fill は、HTML として解釈させない）。
 import { SIDE_NAME, fill, h } from "./util.js";
-import { COUNCIL, ORDERS, tidyRead } from "./shared/council.js";
+import { COUNCIL, ORDERS } from "./shared/council.js";
 import { SIDES } from "./shared/rules.js";
 
 const AFTER = 4000; // 観戦の画面で、動き出した後も読みを残しておく長さ（ミリ秒）
@@ -13,11 +13,12 @@ export const council = ({ me, send }) => (me ? forPlayer(me, send) : forHost());
 
 function forPlayer(me, send) {
   let now = null, picked = null, until = 0, timer = 0, waiting = 0, sent = false;
-  // 同じ席を、ほかの画面でも開いていることがある。by: この画面の印 ／ seen: 最後に見た、サーバーの預かり物の番号 ／ dirty: この画面で変えて、預かったという返事がまだ無い ／ lost: 通信が切れて、つなぎ直した
-  const by = Math.random().toString(36).slice(2, 10); let seen = 0, dirty = false, lost = false;
+  // 同じ席を、ほかの画面でも開いていることがある。by: この画面の印 ／ seen: 最後に見た、サーバーの預かり物の番号 ／ seq: この画面で変えるたびに増える番号 ／ dirty: この画面で変えて、預かったという返事がまだ無い ／ lost: 通信が切れて、つなぎ直した
+  const by = Math.random().toString(36).slice(2, 10); let seen = 0, seq = 0, dirty = false, lost = false;
+  const touch = () => { seq++; dirty = true; };
   const title = h("h2", {}), clock = h("strong", { class: "council-clock" }), list = h("dl", {}), note = h("p", { class: "council-note", role: "status" });
-  const buttons = Object.fromEntries(Object.entries(ORDERS).map(([k, o]) => [k, h("button", { type: "button", "aria-pressed": "false", onclick: () => { pick(k); dirty = true; keep(); } }, h("b", {}, o.name), h("small", {}, o.text))]));
-  const read = h("input", { type: "text", name: "read", maxlength: COUNCIL.read, autocomplete: "off", placeholder: "例: 相手は、端から回り込んでくる", oninput: () => { dirty = true; if (!read.value.trim()) keep(); else waiting ||= setTimeout(keep, until - performance.now() < LAST ? HURRY : PAUSE); } }); // 打ち続けている間も預ける。全部消した時は、消した読みが観戦の画面に出ないよう、すぐに預ける
+  const buttons = Object.fromEntries(Object.entries(ORDERS).map(([k, o]) => [k, h("button", { type: "button", "aria-pressed": "false", onclick: () => { pick(k); touch(); keep(); } }, h("b", {}, o.name), h("small", {}, o.text))]));
+  const read = h("input", { type: "text", name: "read", maxlength: COUNCIL.read, autocomplete: "off", placeholder: "例: 相手は、端から回り込んでくる", oninput: () => { touch(); if (!read.value.trim()) keep(); else waiting ||= setTimeout(keep, until - performance.now() < LAST ? HURRY : PAUSE); } }); // 打ち続けている間も預ける。全部消した時は、消した読みが観戦の画面に出ないよう、すぐに預ける
   const go = h("button", { type: "submit", class: "btn go" }, "命令を出す");
   const form = h("form", { class: "council-form", onsubmit: (e) => { e.preventDefault(); submit(); } },
     h("div", { class: "council-orders", role: "group", "aria-label": "命令" }, Object.values(buttons)),
@@ -26,7 +27,7 @@ function forPlayer(me, send) {
 
   function pick(k) { picked = k; for (const [key, b] of Object.entries(buttons)) b.setAttribute("aria-pressed", String(key === k)); go.disabled = sent || !k; }
   // 選んだ命令と書きかけの読みを、サーバーに預ける。時間が切れたら、サーバーが最後に預かった物を出す。それまでは何度でも変えられる
-  function keep() { rest(); if (now && picked && !sent) send({ type: "council", no: now.no, order: picked, read: read.value, draft: true, base: seen, by }); }
+  function keep() { rest(); if (now && picked && !sent) send({ type: "council", no: now.no, order: picked, read: read.value, draft: true, base: seen, by, seq }); }
   const rest = () => { clearTimeout(waiting); waiting = 0; };
   // サーバーが預かっている物に、この画面を合わせる
   function adopt(m) { rest(); dirty = false; seen = m.rev ?? 0; read.value = m.draft?.read ?? ""; pick(m.draft?.order ?? null); }
@@ -43,7 +44,11 @@ function forPlayer(me, send) {
     open(m, at) {
       if (now?.no !== m.no) { sent = false; adopt(m); } // 新しい回か、開き直した画面（預けた物を元に戻す）
       else if (m.rev > seen && m.by !== by) { if (!sent) adopt(m); } // ほかの画面で、後から選び直した
-      else { seen = m.rev ?? seen; if (m.by === by && m.draft?.order === picked && m.draft.read === tidyRead(read.value)) dirty = false; } // 同じ回の続報。書きかけは消さない
+      else { // 同じ回の続報。書きかけは消さない
+        seen = m.rev ?? seen;
+        if (m.by === by && m.seq === seq) dirty = false; // 最後の変更まで預かってもらえた。中身では比べない（「攻める → 守る → 攻める」と戻した時に、1つ目への遅れた返事を、3つ目への返事とまちがえる）
+        if (lost && !dirty) adopt(m); // つなぎ直した時、送り直す物が無ければ、サーバーが預かっている物を表示する
+      }
       now = m; until = at; if (m.mine) sent = true;
       el.hidden = false; el.classList.remove("running"); form.hidden = m.auto || !!m.mine;
       title.textContent = `作戦タイム ${m.no}/${m.of}`;

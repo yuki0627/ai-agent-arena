@@ -39,13 +39,14 @@ const ITEM = { frag: "手榴弾", smoke: "煙幕", wall: "土のう" }, CAUSE = 
 // 画面の向きは端末で変わるので、左右ではなく「自陣・中間・敵陣」と「端・内側」で言う
 const zoneOf = (u, side) => { const home = u.z > LINE.blue ? "blue" : u.z < LINE.orange ? "orange" : null; return `${!home ? "中間" : home === side ? "自陣" : "敵陣"}の${Math.abs(u.x) > 0.34 ? "端" : "内側"}`; };
 
-// side の人に見せる、いまの戦況 [見出し, 文] の一覧。使うのは、両方の画面に出ていることと、自分の前の命令だけ
-export function report(battle, side, { no, order = null }) {
+// side の人に見せる、いまの戦況 [見出し, 文] の一覧。使うのは、両方の画面に出ていることと、自分の前の命令だけ。
+// seen は、前の作戦タイムまでに倒れた人数（battle.falls の長さ）。時刻で分けると、区切りちょうどに倒れた兵士を、時計の誤差で2回伝えてしまう
+export function report(battle, side, { no, order = null, seen = 0 }) {
   const foe = other(side), name = (s) => (s === side ? "自軍" : "敵軍"), alive = { [side]: battle.alive(side), [foe]: battle.alive(foe) };
   const hp = (s) => alive[s].reduce((n, u) => n + u.hp, 0), items = (s) => Object.keys(ITEM).map((k) => `${ITEM[k]}${battle.team[s].items[k]}`).join("・");
   const cover = (u) => { const n = alive[other(u.side)].filter((f) => battle.field.covered(u.x, u.z, f)).length; return n === alive[other(u.side)].length ? "物陰" : n ? "一部の敵から丸見え" : "丸見え"; };
   const men = (s) => battle.units.filter((u) => u.side === s).map((u) => `${u.number}番 ${u.dead ? "倒れた" : `体力${u.hp}・${zoneOf(u, side)}・${cover(u)}`}`).join("、");
-  const fell = battle.falls.filter((f) => f.t > battle.time - COUNCIL.every).map((f) => `${name(f.side)}の${f.number}番が倒れた（${CAUSE[f.cause] ?? "爆発"}）`);
+  const fell = battle.falls.slice(seen).map((f) => `${name(f.side)}の${f.number}番が倒れた（${CAUSE[f.cause] ?? "爆発"}）`);
   const now = clockOf(battle), rest = (closeAt) => Math.max(0, Math.ceil(Math.round(leftOf({ t: now, closeAt }) * 1000) / 1000)); // 画面の上の時計（hud.js）と同じ数になるように切り上げる
   return [
     ["残り時間", battle.closeAt // にらみ合いの秒読みの間。秒読みは COUNCIL.every より短いので、続けば、次の作戦タイムより先に決着する
@@ -79,13 +80,19 @@ function guessOf({ side, mine, foes, foesCome }) {
 const momentOf = ({ when, value }) => (when === "start" ? 0 : when === "time_after" ? value : when === "time_left" ? RULES.timeLimit - value : null);
 
 // この作戦タイムで新しく動く、作戦の決まりの番号（無ければ -1）。動いた決まりは、ここで1回使ったと数える。
-// 時刻の決まりは1回だけ。前の区切りからの間に2つ以上の時刻を過ぎていれば、書いた順番ではなく、時刻の一番遅い物にする（早い方は、もう済んだことなので、後からは動かない）
+// 時刻の決まりは1回だけ。前の区切りからの間に2つ以上の時刻を過ぎていれば、書いた順番ではなく、時刻の一番遅い物にする（早い方は、もう済んだことなので、後からは動かない）。
+// 盤面の決まり（「負けている時」など）と重なったら、書いた順番によらず、時刻の決まりを先に使う。盤面の決まりは使ったと数えず、次の作戦タイムでまだ当てはまれば、そこで動く
 function nextRule(c, no, now) {
   const due = [...c.rules.entries()].filter(([i, r]) => isOrder(r.do) && r.left > 0 && i !== c.kept && (r.when === "start" ? no === 1 : c.holds(r, now))), timed = due.filter(([, r]) => momentOf(r) !== null);
-  const latest = Math.max(...timed.map(([, r]) => momentOf(r))), found = due.findLast(([, r]) => momentOf(r) === null || momentOf(r) === latest);
-  for (const [, r] of timed) r.left = 0;
-  if (found && momentOf(found[1]) === null) found[1].left--;
-  return found ? found[0] : -1;
+  if (timed.length) {
+    const latest = Math.max(...timed.map(([, r]) => momentOf(r)));
+    for (const [, r] of timed) r.left = 0;
+    return timed.findLast(([, r]) => momentOf(r) === latest)[0];
+  }
+  const found = due.at(-1);
+  if (!found) return -1;
+  found[1].left--;
+  return found[0];
 }
 
 // c は、その側の Commander。no は何回目の作戦タイムか。決まりの回数を数えるので、1回の作戦タイムに1度だけ呼ぶ。

@@ -216,6 +216,27 @@ test("自動の側: 盤面の決まりは、書かれた回数だけ動く。条
   assert.deepEqual(run(2), [["attack", 0], ["attack", undefined], ["defend", 1], ["attack", 0]]);
 });
 
+test("自動の側: 時刻の決まりと盤面の決まりが重なったら、書いた順番によらず時刻の決まりを先に使い、盤面の決まりは次の回に残す", () => {
+  const LATE = "40秒たったら攻める。", LOSING = "負けている時は守る。", EARLY = "20秒たったら守る。", losing = (b, time) => { b.alive("blue")[0].hp = time >= 40 ? 1 : 3; };
+  for (const rules of [[LATE, LOSING, EARLY], [EARLY, LOSING, LATE], [LATE, EARLY, LOSING], [EARLY, LATE, LOSING], [LOSING, LATE, EARLY], [LOSING, EARLY, LATE]]) {
+    const found = decide(planFromWords(`攻める。${rules.join("")}`), [0, 20, 40, 60, 80], losing);
+    assert.deepEqual(found, [["attack", undefined], ["defend", rules.indexOf(EARLY)], ["attack", rules.indexOf(LATE)], ["defend", rules.indexOf(LOSING)], ["defend", undefined]], rules.join(""));
+  }
+});
+
+test("自動の側: 部屋の中でも、40秒の決まりと「負けている時」が重なったら、書いた順番によらず40秒の決まりが動く", async (t) => {
+  clock(t);
+  for (const [strategy, early, late] of [["攻める。40秒たったら攻める。負けている時は守る。20秒たったら守る。", 2, 0], ["攻める。20秒たったら守る。負けている時は守る。40秒たったら攻める。", 0, 2]]) {
+    const room = await makeRoom(makeServer(), { blue: { kind: "ai", strategy }, orange: human, strategyTime: true }), orange = await room.join("orange"); await room.join("blue");
+    await room.post("blue", "ready"); await room.post("blue", "ready"); await room.post("orange", "ready"); const b = room.obj.battle, c = room.obj.commanders.find((v) => v.side === "blue"), orders = []; b.hurt = () => {}; play(room, 4);
+    for (const no of [1, 2, 3]) {
+      assert.equal(room.obj.council.no, no); if (no === 3) b.alive("blue")[0].hp = 1; // 40秒の時に、体力の合計で負けている
+      await tell(orange, no, "defend"); play(room, COUNCIL.auto + 1); assert.equal(room.obj.council, null); orders.push(c.told); if (no < 3) play(room, COUNCIL.every);
+    }
+    assert.deepEqual(orders, ["attack", "defend", "attack"], strategy); assert.deepEqual(c.log, [{ rule: early, at: 20 }, { rule: late, at: 40 }], strategy);
+  }
+});
+
 test("自動の側: 命令に従って戦っている間は、構えを変える決まりが勝手に動かない。道具の決まりは動く", () => {
   const b = new Battle({ seed: 3 }), c = new Commander(b, "blue", { ...DEFAULT_PLAN, rules: [{ when: "time_after", value: 20, do: "attack", times: 1 }, { when: "time_after", value: 20, do: "wall", times: 1 }] });
   c.obey("defend"); b.time = 30; c.step(); assert.equal(c.stance, "defend"); assert.deepEqual(c.log, [{ rule: 1, at: 30 }]);
@@ -313,6 +334,15 @@ test("戦況の文: 人数・体力・兵士の位置・道具を、その人の
   assert.match(text("orange"), /自軍の1番が倒れた/); assert.doesNotMatch(text("blue"), /undefined|NaN/);
 });
 
+test("戦況の文: 区切りちょうどに倒れた兵士は、その回にだけ伝え、次の回ではくり返さない", async (t) => {
+  clock(t);
+  const { room, blue, orange } = await opened(true), b = room.obj.battle, step = b.step, edge = Math.round(COUNCIL.every / STEP);
+  b.step = () => { step.call(b); if (b.tick === edge) Battle.prototype.hurt.call(b, b.alive("blue")[0], RULES.hp, b.alive("orange")[0], 0, 1, "shot"); };
+  const fell = () => blue.last("council").lines.find(([name]) => name === `この${COUNCIL.every}秒`)[1], next = async (no) => { await tell(blue, no, "defend"); await tell(orange, no, "defend"); play(room, COUNCIL.every + 1); assert.equal(room.obj.council.no, no + 1); };
+  await next(1); assert.equal(fell(), "自軍の1番が倒れた（銃）");
+  await next(2); assert.equal(fell(), "だれも倒れていない");
+});
+
 /* ---------- 画面 ---------- */
 test("画面: 命令を選ぶまで出せず、選ぶと読みと一緒に送る。観戦の画面は、読みを文字として出す", async (t) => {
   const { window } = new JSDOM("<body></body>"), had = globalThis.document; globalThis.document = window.document; t.after(() => { globalThis.document = had; });
@@ -341,7 +371,7 @@ test("画面: 残り1秒になっても勝手に出さない。選んだ命令�
   const buttons = [...mine.el.querySelectorAll(".council-orders button")], read = $("input[name=read]"); buttons[0].click(); read.value = "端から"; read.dispatchEvent(new window.Event("input"));
   await new Promise((ok) => setTimeout(ok, 500)); // 200ミリ秒ごとの時計と、書きかけを預けるまでの間を待つ
   const { by } = sent[0]; assert.match(by, /^\w+$/);
-  assert.deepEqual(sent, [{ type: "council", no: 1, order: "attack", read: "", draft: true, base: 0, by }, { type: "council", no: 1, order: "attack", read: "端から", draft: true, base: 0, by }]);
+  assert.deepEqual(sent, [{ type: "council", no: 1, order: "attack", read: "", draft: true, base: 0, by, seq: 1 }, { type: "council", no: 1, order: "attack", read: "端から", draft: true, base: 0, by, seq: 2 }]);
   buttons[2].click(); assert.equal(sent.at(-1).order, "defend", "締め切りまで選び直せる"); assert.equal($("button[type=submit]").disabled, false);
 
   const again = council({ me: "blue", send: () => {} }); t.after(() => again.clear()); again.open({ ...base, draft: { order: "defend", read: "端から" } }, until);
@@ -357,7 +387,7 @@ async function screenOf(t, send, window = page(t)) {
     type: (text) => { read.value = text; read.dispatchEvent(new window.Event("input")); }, picked: () => $("[aria-pressed=true] b")?.textContent,
   };
 }
-const OPEN = { type: "council", open: true, no: 1, of: 6, auto: false, told: null, mine: null, foe: false, draft: null, rev: 0, by: null, lines: [] };
+const OPEN = { type: "council", open: true, no: 1, of: 6, auto: false, told: null, mine: null, foe: false, draft: null, rev: 0, by: null, seq: 0, lines: [] };
 
 test("画面: 同じ席を2つの画面で開いても、使っていない画面が、相手の知らせをきっかけに古い命令を送り直さない", async (t) => {
   clock(t);
@@ -374,11 +404,39 @@ test("画面: 同じ席を2つの画面で開いても、使っていない画�
 
 test("画面: つなぎ直した時は、まだ預かってもらっていない変更だけを送り直す。ほかの画面で選び直してあれば、そちらに合わせる", async (t) => {
   const sent = [], { ui, press, picked } = await screenOf(t, (x) => sent.push(x)), until = performance.now() + 30000, open = (x = {}) => ui.open({ ...OPEN, ...x }, until), again = (x) => { ui.refuse(); open(x); };
-  open(); press("attack"); assert.equal(sent.length, 1); const { by } = sent[0], one = { draft: { order: "attack", read: "" }, rev: 1, by };
+  open(); press("attack"); assert.equal(sent.length, 1); const { by, seq } = sent[0], one = { draft: { order: "attack", read: "" }, rev: 1, by, seq };
   open(one); open({ ...one, foe: true }); again(one); assert.equal(sent.length, 1, "預かってもらった物は、つなぎ直しても送らない");
   press("defend"); assert.equal(sent.length, 2); again(one); assert.equal(sent.length, 3, "届かずに切れた変更は、送り直す"); assert.deepEqual([sent[2].order, sent[2].base, sent[2].by], ["defend", 1, by]);
   press("retreat"); assert.equal(sent.length, 4); again({ draft: { order: "flank", read: "別の画面" }, rev: 5, by: "other" }); assert.equal(sent.length, 4); assert.equal(picked(), ORDERS.flank.name);
   press("attack"); assert.equal(sent.at(-1).base, 5, "見た後なら、選び直せる");
+});
+
+test("画面: 「攻める → 守る → 攻める」の最後が届かずに切れたら、1つ目への遅れた返事が来ていても、つなぎ直した後に預け直す", async (t) => {
+  clock(t);
+  const { room, blue, orange, host } = await opened(true); let seat = blue, online = true, at = 0;
+  const { ui, press, picked } = await screenOf(t, (x) => { if (online) seat.say(x); }), kept = () => room.obj.council.drafts.blue;
+  const deliver = (count = Infinity) => { for (; count > 0 && at < seat.received.length; at++) { const m = seat.received[at]; if (m.type === "council" && m.open) { ui.open(m, performance.now() + m.left); count--; } } };
+  deliver(); press("attack"); press("defend"); assert.equal(kept().order, "defend"); // 返事は2つとも、まだ画面に届いていない
+  online = false; press("attack"); deliver(1); assert.equal(picked(), ORDERS.attack.name); // 3つ目は届かず、1つ目への返事だけが届いて切れる
+  await blue.leave(); seat = await room.join("blue"); at = 0; online = true; ui.refuse(); assert.equal(kept().order, "defend");
+  deliver(); assert.equal(picked(), ORDERS.attack.name); assert.equal(kept().order, "attack", "画面に出ている命令を、預け直す");
+  const { rev } = kept(); ui.refuse(); ui.open(seat.last("council"), performance.now() + 9000); assert.equal(kept().rev, rev, "預かってもらった後は、つなぎ直しても送らない");
+  await tell(orange, 1, "defend"); play(room, COUNCIL.think + 1); assert.deepEqual(host.last("council").reveal.blue, { order: "attack", read: "", late: false });
+});
+
+test("画面: つなぎ直した時、送り直す物が無ければ、サーバーが預かっている物を表示する", async (t) => {
+  const sent = [], { ui, read, press, picked } = await screenOf(t, (x) => sent.push(x)), until = performance.now() + 30000;
+  ui.open(OPEN, until); press("attack"); const { by, seq } = sent[0];
+  ui.open({ ...OPEN, draft: { order: "attack", read: "" }, rev: 1, by, seq }, until); ui.refuse(); ui.open({ ...OPEN, draft: { order: "defend", read: "預けた読み" }, rev: 2, by, seq }, until);
+  assert.equal(picked(), ORDERS.defend.name); assert.equal(read.value, "預けた読み"); assert.equal(sent.length, 1);
+});
+
+test("同じ画面から届いた物でも、切れた通信から遅れて届いた古い変更では、新しい命令を上書きしない", async (t) => {
+  clock(t);
+  const { room, blue: old } = await opened(true), live = await room.join("blue"), draft = (seat, seq, order) => seat.say({ type: "council", no: 1, order, read: "", draft: true, base: 0, by: "same", seq });
+  await draft(old, 1, "attack"); await draft(live, 3, "attack"); await draft(old, 2, "defend");
+  const { order, seq, rev } = room.obj.council.drafts.blue; assert.deepEqual([order, seq, rev], ["attack", 3, 2]); assert.equal(live.last("council").seq, 3, "どの変更まで預かったかを、本人に返す");
+  await draft(live, 4, "retreat"); assert.equal(room.obj.council.drafts.blue.order, "retreat");
 });
 
 test("画面: 読みを全部消したら、すぐに預け直す。打ち続けている間も、途中の文を預ける", async (t) => {

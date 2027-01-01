@@ -312,7 +312,7 @@ export class KijoRoom extends DurableObject {
       return [new Commander(this.battle, side, plan, skill)];
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
-    this.council = null; this.councils = 0; // councils: この試合で開いた作戦タイムの数
+    this.council = null; this.councils = 0; this.fallsSeen = 0; // councils: この試合で開いた作戦タイムの数 ／ fallsSeen: 前の作戦タイムまでに倒れた人数
     Object.assign(r, { phase: "playing", desk, matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
     this.commentator = new Commentator(r.matchNo * 1000 + (talk % 1000)); // どの部屋の1試合目も同じ言い方にならないよう、試合ごとに変える
     this.ctx.waitUntil(this.readyVoice());
@@ -347,7 +347,8 @@ export class KijoRoom extends DurableObject {
 
   openCouncil(now) {
     const no = ++this.councils;
-    const lines = Object.fromEntries(SIDES.map((s) => [s, report(this.battle, s, { no, order: this.commanders.find((c) => c.side === s).told })]));
+    const lines = Object.fromEntries(SIDES.map((s) => [s, report(this.battle, s, { no, order: this.commanders.find((c) => c.side === s).told, seen: this.fallsSeen })]));
+    this.fallsSeen = this.battle.falls.length;
     this.council = { no, from: now, until: now + COUNCIL.think * 1000, lines, orders: { blue: null, orange: null }, drafts: { blue: null, orange: null } }; // drafts: 選んだだけで、まだ出していない命令
     this.sendCouncil();
   }
@@ -375,14 +376,15 @@ export class KijoRoom extends DurableObject {
   // 人の命令。もう片方も出していれば、その場で動き出す。締め切りを過ぎて届いた物は、次の tick を待たずに、ここで時間切れにする。
   // draft は、選んだだけの命令。締め切りまで預かるだけで、相手にも観戦の画面にも知らせない。
   // 同じ席を2つの画面で開いていることがある。ほかの画面（by）が預けた物を書き換えられるのは、それ（rev）を見た後の画面だけ。
-  // 預かった物は、その席の全部の画面に配って、表示をそろえる。古い画面から届いた物は捨てて、いま預かっている物をその画面に送り返す
+  // 預かった物は、その席の全部の画面に配って、表示をそろえる。古い画面から届いた物は捨てて、いま預かっている物をその画面に送り返す。
+  // 同じ画面からの物は、変えるたびに増える番号（seq）で新旧を見分ける。つなぎ直した後に、切れた方の通信から遅れて届いた物で、新しい命令を上書きしない
   takeOrder(ws, role, cmd) {
     const c = this.council, over = !!c && Date.now() >= c.until;
     if (cmd.draft) {
       if (!c || over || c.no !== cmd.no || c.orders[role]) return;
-      const had = c.drafts[role], { by, base } = cmd;
-      if (had && had.by !== by && had.rev !== base) { try { ws.send(JSON.stringify(this.councilOf(role))); } catch { /* 切れた */ } return; }
-      c.drafts[role] = { order: cmd.order, read: cmd.read, by, rev: (had?.rev ?? 0) + 1 };
+      const had = c.drafts[role], { by, base, seq } = cmd;
+      if (had && (had.by === by ? seq < had.seq : had.rev !== base)) { try { ws.send(JSON.stringify(this.councilOf(role))); } catch { /* 切れた */ } return; }
+      c.drafts[role] = { order: cmd.order, read: cmd.read, by, seq, rev: (had?.rev ?? 0) + 1 };
       return this.send(role, this.councilOf(role));
     }
     const reason = !c ? "いまは作戦タイムではありません" : c.no !== cmd.no ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
@@ -400,7 +402,7 @@ export class KijoRoom extends DurableObject {
     const c = this.council, head = { type: "council", open: !!c, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
     if (role === "spectator") return { ...head, ...(c && { left: c.until - Date.now(), given: Object.fromEntries(SIDES.map((s) => [s, !!c.orders[s]])) }), ...(closed && { reveal: closed.given }) };
     const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null, kept = c?.drafts[role];
-    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: kept ? { order: kept.order, read: kept.read } : null, rev: kept?.rev ?? 0, by: kept?.by ?? null }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す。rev は預かった回数、by は預けた画面の印
+    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: kept ? { order: kept.order, read: kept.read } : null, rev: kept?.rev ?? 0, by: kept?.by ?? null, seq: kept?.seq ?? 0 }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す。rev は預かった回数、by は預けた画面の印、seq はその画面が付けた番号（どの変更まで預かったかを、画面が確かめる）
   }
   sendCouncil(closed = null) {
     if (this.battle && this.room.config.strategyTime) for (const role of ROLES) this.send(role, this.councilOf(role, closed));
@@ -566,13 +568,13 @@ export class KijoRoom extends DurableObject {
   }
 }
 
-// 作戦タイムの命令 { type: "council", no, order, read, draft, base, by }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物。
-// base と by は draft の時だけ。base は、その画面が最後に見た rev、by は画面ごとの印（takeOrder）
+// 作戦タイムの命令 { type: "council", no, order, read, draft, base, by, seq }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物。
+// base と by と seq は draft の時だけ。base は、その画面が最後に見た rev、by は画面ごとの印、seq はその画面で変えるたびに増える番号（takeOrder）
 export function readOrder(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== "object" || raw.type !== "council" || !Number.isInteger(raw.no) || !isOrder(raw.order)) return null;
-  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true, base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "" }) };
+  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true, base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "", seq: Number.isInteger(raw.seq) ? raw.seq : 0 }) };
 }
 
 const FIELDS = { move: ["id", "x", "z"], frag: ["x", "z"], smoke: ["x", "z"], wall: ["ax", "az", "bx", "bz"], repair: ["id"], aim: ["id"], fire: [], cancel: [] };
