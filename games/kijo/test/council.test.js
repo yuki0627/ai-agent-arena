@@ -439,6 +439,50 @@ test("同じ画面から届いた物でも、切れた通信から遅れて届�
   await draft(live, 4, "retreat"); assert.equal(room.obj.council.drafts.blue.order, "retreat");
 });
 
+test("通信が滞り、約5秒分の入力がまとめて届いても、最後に選んだ命令・読みの削除・提出を捨てない", async (t) => {
+  mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset());
+  const { room, blue, orange, host } = await opened(true), window = page(t), queue = [], words = "相手は右から回り込んでくると";
+  const { ui, press, type } = await screenOf(t, (x) => queue.push(x), window), first = blue.last("council"); ui.open(first, performance.now() + first.left);
+  press("defend"); for (let i = 1; i <= words.length; i++) { type(words.slice(0, i)); mock.timers.tick(350); } // 350ミリ秒ごとに1文字。書きかけは、300ミリ秒後に送られる
+  type(""); press("attack"); ui.el.querySelector("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  assert.equal(queue.length, 18, "1秒に15個の上限を超えている"); assert.equal(queue[14].read, words); assert.equal(room.obj.council.drafts.blue, null, "まだ1つも届いていない");
+  for (const x of queue) { await blue.say(x); mock.timers.tick(20); }
+  assert.equal(blue.last("reply")?.ok, true, "出した命令に返事がある"); assert.deepEqual(blue.last("council").mine, { order: "attack", read: "", late: false });
+  ui.open(blue.last("council"), performance.now() + 9000); assert.match(ui.el.textContent, /「攻める」を出しました/); assert.doesNotMatch(ui.el.textContent, /送っています/);
+  await tell(orange, 1, "defend"); assert.deepEqual(host.last("council").reveal.blue, { order: "attack", read: "", late: false });
+  assert.equal(room.obj.commanders.find((c) => c.side === "blue").told, "attack");
+  for (const seat of [orange, host]) assert.doesNotMatch(JSON.stringify(seat.received), /相手は右/, "消した読みは、だれにも見せない");
+});
+
+// 同じ瞬間に count 個の書きかけを届ける。最後の1つだけが、命令も読みも違う
+const flood = async (seat, count) => { for (let seq = 1; seq <= count; seq++) await seat.say({ type: "council", no: 1, order: seq < count ? "defend" : "attack", read: seq < count ? `書きかけ${seq}` : "", draft: true, base: 0, by: "one", seq }); };
+
+test("書きかけが一度に40個届いても、最後の物を預かり、時間切れの時に出す。多すぎる分の返事は、1回にまとめる", async (t) => {
+  clock(t);
+  const { room, blue, orange, host } = await opened(true), count = () => councils(blue).length, before = count(), others = () => [orange, host].map((s) => councils(s).length), quiet = others();
+  await flood(blue, 40); const { order, read, seq } = room.obj.council.drafts.blue; assert.deepEqual([order, read, seq], ["attack", "", 40]);
+  assert.equal(count() - before, 15, "すぐに返すのは、1秒に15個まで");
+  play(room, 0.1); assert.equal(count() - before, 16); const last = blue.last("council"); assert.deepEqual([last.draft, last.seq], [{ order: "attack", read: "" }, 40], "最後の変更まで預かったことが、本人に分かる");
+  play(room, 1); assert.equal(count() - before, 16, "まとめた返事は1回だけ"); assert.deepEqual(others(), quiet, "相手と観戦の画面には送らない");
+  play(room, COUNCIL.think); assert.equal(room.obj.council, null); assert.deepEqual(host.last("council").reveal.blue, { order: "attack", read: "", late: false });
+});
+
+test("書きかけが集中した直後でも、出した命令には必ず返事をする。受け付けない時は、理由を返し、出し直せる", async (t) => {
+  clock(t);
+  const { room, blue } = await opened(true); await flood(blue, 40);
+  await tell(blue, 2, "flank"); assert.equal(blue.last("reply").ok, false); assert.match(blue.last("reply").reason, /もう終わりました/); assert.equal(room.obj.council.orders.blue, null);
+  await tell(blue, 1, "flank", "出した読み"); assert.equal(blue.last("reply").ok, true); assert.deepEqual(room.obj.council.orders.blue, { order: "flank", read: "出した読み" });
+  await tell(blue, 1, "retreat"); assert.equal(blue.last("reply").ok, false); assert.equal(room.obj.council.orders.blue.order, "flank");
+});
+
+test("書きかけが集中しても、古い画面から届いた物では上書きせず、次の刻みに、いまの命令を知らせる", async (t) => {
+  clock(t);
+  const { room, blue: old } = await opened(true), live = await room.join("blue");
+  await live.say({ type: "council", no: 1, order: "retreat", read: "新しい読み", draft: true, base: 0, by: "live", seq: 1 }); await flood(old, 40);
+  const { order, read, rev } = room.obj.council.drafts.blue; assert.deepEqual([order, read, rev], ["retreat", "新しい読み", 1]);
+  const before = councils(old).length; play(room, 0.1); assert.equal(councils(old).length, before + 1); assert.deepEqual(old.last("council").draft, { order: "retreat", read: "新しい読み" });
+});
+
 test("画面: 読みを全部消したら、すぐに預け直す。打ち続けている間も、途中の文を預ける", async (t) => {
   const sent = [], { ui, press, type } = await screenOf(t, (x) => sent.push(x)); ui.open(OPEN, performance.now() + 30000);
   press("attack"); type("消したい読み"); type(""); assert.equal(sent.at(-1).read, ""); assert.equal(sent.length, 2, "消した時は、待たずに送る");
