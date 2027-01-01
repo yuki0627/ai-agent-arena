@@ -16,7 +16,9 @@ function makeCrowd() {
   const say = (ws, m) => obj.webSocketMessage(ws.peer, typeof m === "string" ? m : JSON.stringify(m));
   const open = async (hello) => { const ws = (await visit(`/ws${PATH}`, { upgrade: "websocket" })).webSocket; await say(ws, { type: "hello", ...hello }); return ws; };
   const tick = (ms = 200) => mock.timers.tick(ms), last = (ws, type = "state") => ws.received.filter((m) => m.type === type).at(-1), view = (ws) => { tick(); return last(ws).view; };
-  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { obj = new CrowdRoom(ctx, env); }, get obj() { return obj; } };
+  // サーバーが入れ替わると、メモリと一緒に、動いていたタイマーも消える。代用品では自分で止めないと、古い方が予約していた配信が後から動き、点を付ける前の古い状態をスマホへ送ってしまう
+  const restart = () => { for (const id of [obj.sending, obj.cheering, obj.aiming]) clearTimeout(id); obj = new CrowdRoom(ctx, env); };
+  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart, get obj() { return obj; } };
 }
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
@@ -69,6 +71,17 @@ t("締め切り: closedAt は、実際に締め切った時刻。後でもう一
   const c = makeCrowd(), at = async (id, x) => (await c.crowd.close(id, x)).closedAt; await c.crowd.setup(); await c.crowd.ask({ id: "q", title: "?", options: YESNO, stay: true }); c.tick(700);
   const first = Date.now(); a.equal(await at("q"), first); c.tick(3000); a.equal(await at("q", { flip: true }), first); c.restart(); a.equal(await at("q"), first, "休止の後");
   await c.crowd.ask({ id: "short", title: "?", options: YESNO, ms: 1000 }); const until = Date.now() + 1000; c.tick(5000); a.equal(await at("short"), until);
+});
+t("正解: by より後に受け付けた答えは、休止をはさんでも、無かったことにする。同じ答えを押し直しただけなら、最初の時刻のまま。締め切りが届いていなくてもよい", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [p1, p2, p3] = [await c.phone(1), await c.phone(2), await c.phone(3)]; await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true });
+  await c.pick(p1, "q", "lie"); await c.pick(p3, "q", "true"); c.tick(1000); const by = Date.now(); c.tick(500); await c.pick(p1, "q", "lie"); await c.pick(p2, "q", "lie"); await c.pick(p3, "q", "lie"); c.restart();
+  a.deepEqual((await c.crowd.show("q", "lie", { by })).counts, { lie: 1, true: 0 }); a.deepEqual([p1, p2, p3].map((p) => c.view(p).me.score), [1, 0, 0]); a.deepEqual([p1, p2, p3].map((p) => c.view(p).poll.pick), ["lie", null, null]);
+  c.restart(); a.equal((await c.crowd.show("q", "lie")).total, 1, "休止の後に、除いた答えが戻っている");
+});
+t("保存: 答えの時刻を残す前に作られた観客席も、そのまま使える。時刻の分からない答えは、締め切った時刻で見る", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)], old = () => { c.ctx.db.exec("ALTER TABLE pick DROP COLUMN at"); c.restart(); };
+  await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p1, "q", "lie"); old(); await c.pick(p2, "q", "lie"); const { closedAt } = await c.crowd.close("q"); a.equal((await c.crowd.show("q", "lie", { by: closedAt })).total, 2); a.deepEqual([p1, p2].map((p) => c.view(p).me.score), [1, 1]);
+  await c.crowd.ask({ id: "q2", title: "?", options: YESNO, points: true }); await c.pick(p1, "q2", "lie"); old(); c.tick(1000); const late = (await c.crowd.close("q2")).closedAt; a.equal((await c.crowd.show("q2", "lie", { by: late - 1 })).total, 0);
 });
 t("残す物: 推しは試合の間ずっと残り、投票が割り込んでも戻る。推した人だけに知らせが届く", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)];

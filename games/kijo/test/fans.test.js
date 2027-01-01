@@ -127,6 +127,16 @@ test("勝つ方の予想を受け付けている間にだれかが倒れたら�
   const { fans, asked, free } = slowSeats("ask win-1"), units = ["blue", "orange"].map((side, i) => ({ id: i + 1, side, number: 1, dead: i === 1 })); fans.run(() => fans.guess(1)); await pass(500); fans.saw(1, [["die", 2, 0, 1]], units); await pass(1000); await free(); assert.ok(!asked.includes("close win-1")); await pass(1000); assert.ok(asked.includes("close win-1"));
 });
 
+test("声援のボタンの返事を待っている間でも、勝つ方の予想は、だれかが倒れたら、会場の画面に出る前に締め切る。決着した時は、すぐ締め切る。片付けは、順番を待つ", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  const units = ["blue", "orange"].map((side, i) => ({ id: i + 1, side, number: 1, dead: i === 1 }));
+  for (const how of ["倒れた", "決着"]) {
+    const { fans, asked, free } = slowSeats("cheer cheer-1"), closes = () => asked.filter((x) => x === "close win-1").length; fans.run(() => fans.close(1, () => true)); await settle(); assert.deepEqual(asked.slice(-2), ["ask win-1", "cheer cheer-1"], "声援のボタンの返事を待っている状態を作れていない");
+    if (how === "倒れた") { fans.saw(1, [["die", 2, 0, 1]], units); await pass(BLIND - 200); assert.equal(closes(), 0, "早すぎる"); await pass(300); } else { fans.shut(); await settle(); } // 通信は2秒であきらめるので、その前に見る
+    assert.equal(closes(), 1, `${how}: 声援のボタンの返事を待っている`); assert.ok(!asked.includes("clear win-1")); await free(); assert.ok(asked.includes("clear win-1"), how); await pass(8000); assert.equal(closes(), 1, `${how}: くり返している`);
+  }
+});
+
 test("兵士の上の名前は、終わった試合の推しと声援を使わない。声援だけの試合でも、選んだ応援先に名前が出る", () => {
   const stay = (no, state = "flipped") => ({ id: `fan-${no}`, state, picks: { a: "blue-1" } }), names = (view, past) => Object.fromEntries(namesOn({ people: [{ id: "a", name: "ゆき", to: view.to }], ...view }, past));
   assert.deepEqual(names({ stay: stay(1) }, 0), { "blue-1": ["ゆき"] }); assert.deepEqual(names({ stay: stay(1) }, 1), {}, "前の試合の推しが、次の試合の兵士に付いている");

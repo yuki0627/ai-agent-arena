@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { AiError, callLimit, dailyLimit, planFromClaude } from "./ai.js";
 import { Commentator, allLines, lineOf } from "./commentary.js";
 import { activeTricks, hasSeats, patchBoth, patchSide, priceOf } from "./config.js";
-import { AGAIN, BLIND, CHOOSE, FIRST, Fans, PEEK, READ, SEEN, TRIES } from "./fans.js";
+import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ, SEEN, TRIES } from "./fans.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
@@ -255,7 +255,7 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 観客席（推しの兵士） ---------- */
   get crew() {
-    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onlock = (no, at) => this.locked(no, at); this.fans.onfree = () => { if (this.room.messy || this.fans.left.size) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
+    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onlock = (no) => this.locked(no); this.fans.onfree = () => { if (this.room.messy || this.fans.left.size) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
     return this.fans;
   }
 
@@ -271,8 +271,8 @@ export class KijoRoom extends DurableObject {
         // 推しがまだ締め切れていない試合（due.lock は、締め切る時刻）。次の試合が始まっていても、ここで必ず締め切る。届かなければ、点を付ける時刻までやり直す
         if (due.lock && Date.now() >= due.lock) await this.crew.lock(due.no);
         const wait = due.at - Date.now(); if (wait > 0) return soon(due.lock ? Math.min(wait, due.lock > Date.now() ? due.lock - Date.now() : AGAIN) : wait);
-        // 会場の画面で最初の1人が倒れるまでに締め切れなかったら（late）、見てから変えた答えと見分けられないので、推しの点は付けない
-        if (due.bet !== undefined && !await this.crew.award(due.lock || due.late ? { ...due, best: null } : due)) {
+        // 締め切りの返事が届いていなくても（due.lock が残っていても）、点は付ける。見てから変えた答えは、受け付けた時刻で観客席が除く（award）
+        if (due.bet !== undefined && !await this.crew.award(due)) {
           // 観客席の返事は、届かなかった時と、聞いた物がもう無い時が、同じ null。つながっているのに TRIES 回付かなければ、もう無いとみなして先へ進む
           if (!await this.reach() || r.due !== due) return retry();
           due.tries = (due.tries ?? 0) + 1; this.save(); if (due.tries < TRIES) return retry();
@@ -302,11 +302,9 @@ export class KijoRoom extends DurableObject {
       r.asked = no; r.askedAt = Date.now(); this.save();
     });
   }
-  // 推しの締め切りが届いた。closedAt は、観客席が実際に締め切った時刻。返事は遅れたり、消えてやり直したりするので、返事が届いた時刻では数えない（分からない時だけ、いまの時刻を使う）
-  locked(no, closedAt) {
-    const { due } = this.room, at = closedAt ?? Date.now(); this.room.locked = no;
-    if (due?.no === no && due.lock) { due.lock = 0; due.late = at > (due.fell ?? due.over) + PEEK; } // over: 前のバージョンで保存した試合には、fell が無い
-    else if (this.battle && this.crew.fell && at > this.crew.fell + PEEK) this.peeked = no; // 試合が終わる前でも、最初の1人が倒れた所を見てから変えた答えが、混ざっているかもしれない
+  // 推しの締め切りが届いた。もう、締め切り直さなくてよい
+  locked(no) {
+    const { due } = this.room; this.room.locked = no; if (due?.no === no) due.lock = 0;
     this.save();
   }
   // 頼みごとが通らなかった時に、観客席につながるかを見る。観客席は、使わないまま1日たつと、点ごと消える。消えていたら作り直し、新しい鍵を会場の画面に渡して、前の試合の続きは捨てる
@@ -499,9 +497,9 @@ export class KijoRoom extends DurableObject {
     const { matchNo: no } = r, { winner } = result, best = b.best(), at = Date.now() + (result.reason !== "wipeout" ? 6500 : this.tricks.again ? 13500 : 9000), fans = this.tricks.fan && r.seat;
     // 付ける前にサーバーが入れ替わっても続けられるよう、due は保存しておく。この試合の推しを聞いていなければ、点は付けず（bet が無い）、次の推しを聞く時刻だけを決める。前の試合の点が残っていれば（観客席が止まっていた時）、それを先に付ける
     // 推しをまだ締め切れていなければ、締め切る時刻（lock）も持たせる。最初の1人が倒れてから BLIND 後。もう過ぎていれば、すぐ
-    // 見てから変えられたか（late）は、決着ではなく、最初の1人が倒れた時刻（fell）から数える
-    const now = Date.now(), fell = this.crew.fell || now, open = fans && (r.locked !== no ? { lock: Math.max(now, fell + BLIND), fell } : { late: this.peeked === no });
-    this.stop({ phase: "over", rounds: 0, ...(fans && { due: { ...(r.due ?? (r.asked === no ? { no, best, winner, bet: this.crew.guessed === no, ...open } : { no })), at } }), last: { ...result, falls: b.falls, best, ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
+    // 最初の1人が倒れた時刻（fell）と決着の時刻（over）は、いつも残す。見てから変えた答えを、点を付ける時に除くため（award）
+    const now = Date.now(), fell = this.crew.fell || now, open = r.locked !== no && { lock: Math.max(now, fell + BLIND) };
+    this.stop({ phase: "over", rounds: 0, ...(fans && { due: { ...(r.due ?? (r.asked === no ? { no, best, winner, bet: this.crew.guessed === no, fell, over: now, ...open } : { no })), at } }), last: { ...result, falls: b.falls, best, ...(b.rescued && { rescue: b.rescued }), sides } }); // rescue: ピンセットで戻った兵士。falls に同じ兵士が2回載ることがある
     if (fans) { this.crew.shut(); this.ctx.waitUntil(this.openSeats()); }
   }
 

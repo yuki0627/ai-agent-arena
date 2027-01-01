@@ -67,8 +67,8 @@ export class Fans {
       return out;
     });
   }
-  // 推しの受付だけを締め切る。届いたら onlock(番号, 観客席が実際に締め切った時刻) を呼ぶ
-  async lock(no) { const out = await this.crowd.close(`fan-${no}`, { flip: true }); if (out) this.onlock(no, out.closedAt); return out; }
+  // 推しの受付だけを締め切る。届いたら onlock(番号) を呼ぶ
+  async lock(no) { const out = await this.crowd.close(`fan-${no}`, { flip: true }); if (out) this.onlock(no); return out; }
   // work() が null を返したら、TRIES 回まで、AGAIN ミリ秒ずつあけてやり直す。待つ間も、ほかの頼みごとは先へ進める
   async retry(live, work, left = TRIES) {
     if (!live() || await work() || !left) return;
@@ -97,12 +97,11 @@ export class Fans {
     this.bet = { id, open: true, poll }; this.later(Math.min(BET + 200, this.fell ? Math.max(0, this.fell + BLIND - Date.now()) : Infinity), () => this.shut()); // 返事を待つ間に、だれかが倒れることもある
   }
   // 予想を締め切る。決着した時も、すぐ締め切る。対戦している人の端末には、もう結果が出ているので、待つと、勝った側へ変えられる。スマホに出るのは、時間切れと同じ「締め切り」だけ
-  shut() {
-    this.run(async () => {
-      const { bet } = this; if (!bet?.open) return;
-      bet.open = false; await this.crowd.close(bet.id);
-      if (bet.poll.live()) await bet.poll.put(); // すぐ声援の画面へ戻す。当たり・はずれは、結果の時に知らせる
-    });
+  // 締め切りだけは、順番（run）に並ばず、すぐに頼む。声援のボタンなどの返事を待つと、兵士が倒れたのを見てから変えられる。それでも遅れた分は、award が受け付けた時刻で見分ける
+  async shut() {
+    const { bet } = this; if (!bet?.open) return;
+    bet.open = false; await this.crowd.close(bet.id);
+    await this.run(() => bet.poll.live() && bet.poll.put()); // すぐ声援の画面へ戻す。当たり・はずれは、結果の時に知らせる
   }
   // 途中で聞く投票と予想は、一度に1つだけ。put() で片付ける。片付けた後と、次へ進んだ後（settle）は live() が false になり、順番や返事を待っていた続きは、何もしない
   hold(id) {
@@ -153,11 +152,14 @@ export class Fans {
   }
   hush() { this.padded = 0; return this.crowd.cheer(null); } // 声援のボタンを片付ける
   // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。両方の返事があった時だけ true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
-  async award({ no, best, winner, bet }) {
+  // fell: 最初の1人が倒れた時刻 ／ over: 決着した時刻。見てから変えた答えに点を付けないよう、間に合ったかは、観客席が答えを受け付けた時刻で決める。締め切りの返事が届いたかどうかは、点に関係しない
+  // 推しは、最初の1人が会場の画面で倒れるまで。予想は、それと決着の早い方まで（対戦している人の端末には、決着がすぐ出る）。前のバージョンで保存した試合には、fell が無く、over だけの物がある
+  async award({ no, best, winner, bet, fell, over }) {
+    const by = (fell ?? over ?? Infinity) + PEEK;
     this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
-    if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number))) return false;
+    if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number), { by })) return false;
     await this.crowd.cheer(null); if (!bet) return true;
-    const id = `win-${no}`; if (!await this.crowd.show(id, winner)) return false;
+    const id = `win-${no}`; if (!await this.crowd.show(id, winner, { by: Math.min(by, over ?? Infinity) })) return false;
     // 予想の当たり・はずれは、結果の画面には残せない（観客席が残して見せるのは、推しの方）。知らせは4秒で消え、その時につながっていないスマホには届かないので、結果を読む間に、もう一度だけ出す
     const now = (this.telling = {}), tell = async () => { for (const s of SIDES) await this.crowd.tell(!winner ? "引き分けでした。勝つ方の予想に、点は付きません" : s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s }); };
     await tell(); this.later(READ / 2, () => this.run(() => this.telling === now && tell()));
