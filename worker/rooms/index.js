@@ -22,11 +22,16 @@ async function isHall(request, env) {
 
 // cost は、その部屋が使う Durable Object の呼び出しの見積もり。作ってよければ null、だめなら { code, message } を返す（429 で返す）。
 // match は、そのうち1試合の分。会場の人は信用できるので、1試合ごとに部屋を作り直しても足りるよう、こちらで数える（書かなければ cost と同じ）。
+// 作った部屋の設定を重くする時は、増えた分だけを渡す。1試合の分が増えないなら match は 0 で、会場の人は、いっぱいの日でも数えずに通す。
 // 数える所が動かない時は、対戦まで止めないよう、数えずに作る
 export async function takeRoom(env, request, { cost, match = cost }) {
-  if (![cost, match].every((n) => Number.isInteger(n) && n > 0)) throw new TypeError("takeRoom: cost と match は1以上の整数です");
+  if (![cost, match].every(Number.isInteger) || cost < 1 || match < 0) throw new TypeError("takeRoom: cost は1以上、match は0以上の整数です");
   if (!env.ROOM_DESK) return null;
   let full = null;
-  try { full = await env.ROOM_DESK.getByName("desk").take({ source: sourceOf(request), cost, hall: (await isHall(request, env)) ? match : 0 }); } catch (e) { console.warn("room_desk_error", e?.name); }
+  try {
+    const hall = await isHall(request, env);
+    if (hall && match === 0) return null; // 受付に hall: 0 で頼むと、合言葉がない人として cost を数えてしまう
+    full = await env.ROOM_DESK.getByName("desk").take({ source: sourceOf(request), cost, hall: hall ? match : 0 });
+  } catch (e) { console.warn("room_desk_error", e?.name); }
   return full && { code: `${full}_limit`, message: `${full === "source" ? "この回線で今日作れる部屋の数が" : "今日作れる部屋の数が"}いっぱいになりました。会場にいる人は、司会の人に「会場用のURL」を聞いて、開いてからもう一度押してください` };
 }
