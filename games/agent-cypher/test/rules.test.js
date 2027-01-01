@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords as readWordsRaw, ruleText, shadowed, wordRules } from "../public/rules.js";
 const readWords = (text) => { const r = readWordsRaw(text); return { ...r, missed: r.missed.map((x) => x.replace(/（[^）]*）$/, "")) }; };
-import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
+import { PHRASES, STANDARD_LOADOUT, TYPES } from "../public/presets.js";
 import { ACT, RULE } from "../public/engine.js";
 import { LAST_NOTE } from "../public/shows.js";
 
@@ -250,6 +250,11 @@ t("AIを使わない読み取り: 判定できない文は使わず、理由を�
     a.equal(got.missed.length, 1, text);
     a.match(got.missed[0], why, text);
     a.match(got.missed[0], /（.+）$/, text);
+    // 句点の手前まで、文中のどこで折り返しても同じ一文として不採用にする。
+    for (let i = 1; i < text.length - 1; i++) {
+      const wrapped = text.slice(0, i) + "\n" + text.slice(i);
+      a.deepEqual(readWordsRaw(wrapped), got, wrapped);
+    }
   }
   const ok = readWordsRaw("敵が近ければ格闘する。弱った敵がいれば弱った敵を撃つ。それ以外は敵を探す。");
   a.deepEqual(ok.rules.map((r) => r.do), ["melee", "shoot", "search"]);
@@ -272,4 +277,52 @@ t("AIを使わない読み取り: 文の途中の改行で条件だけが落ち�
   }
   const wait = readWordsRaw("弱った敵がいれば撃つ。\nいなければその場で待つ。");
   a.ok(!wait.rules.some((r) => r.do === "wait" && r.when.every((c) => c.kind === "always")));
+});
+
+t("句点がなくても改行で完結した固定文を分け、文中の改行はつなぐ", () => {
+  same("敵が近ければ格闘する\n敵が見えたら離れながら撃つ。\nそれ以外は敵を探す。", ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"]);
+  same("敵が近ければ格闘する\n敵が見えたら撃つ。\nそれ以外はその場で待つ。", ["enemy_close>melee", "enemy_visible>shoot", "always>wait"]);
+  same("敵が近ければ\n格闘する\r\n\n敵が見えたら\n離れながら\n撃つ\nそれ以外は敵を探す", ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"]);
+  same("撃つ\n格闘する", ["always>shoot", "always>melee"]);
+  for (const sample of [...Object.values(TYPES), STANDARD_LOADOUT]) {
+    for (const text of [sample.text + "\n", sample.text.replaceAll("。", "\n")]) {
+      const got = readWordsRaw(text);
+      a.deepEqual(brief(got.rules), brief(sample.rules), text);
+      a.deepEqual(got.missed, [], text);
+    }
+  }
+});
+
+t("旧標準機の文を末尾改行付きで読み直しても、格闘は敵が近い時だけ", () => {
+  same("円の外なら中へ戻る。近い敵を攻撃する。敵がいなければ中央へ向かう。\n", ["outside_zone>return_zone", "enemy_close>melee", "no_enemy>go_center"]);
+});
+
+t("行動の後ろに改行で条件が続いたら、前の行も含めて理由付きで不採用にする", () => {
+  for (const action of ["撃つ", "格闘する", "敵が見えたら撃つ"]) {
+    for (const tail of ["ただし敵が近い時だけ", "のは敵が近い時だけ", "かつHPが50以下"]) {
+      const text = action + "\n" + tail;
+      const got = readWordsRaw(text);
+      a.deepEqual(got.rules, [], text);
+      a.equal(got.missed.length, 1, text);
+      a.ok(got.missed[0].startsWith(action + tail + "（"), text);
+      a.match(got.missed[0], /（.+）$/, text);
+      const mixed = readWordsRaw(text + "。\nそれ以外は敵を探す。");
+      a.deepEqual(brief(mixed.rules), ["always>search"]);
+      a.deepEqual(mixed.missed, got.missed);
+    }
+  }
+});
+
+t("追加ボタンは完結した文に句点を補い、既存の条件や不採用の文を分断しない", () => {
+  const melee = "敵が近ければ格闘する", shoot = "敵が見えたら離れながら撃つ。", search = "それ以外は敵を探す。";
+  a.ok(PHRASES.includes(shoot) && PHRASES.includes(search));
+  const plan = insertPlan(insertPlan(melee, shoot), search);
+  a.equal(plan, melee + "。\n" + shoot + "\n" + search);
+  same(plan, ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"]);
+  a.equal(insertPlan(melee + "\n" + search, shoot), plan);
+  a.equal(insertPlan("敵が近ければ\n格闘する\n", shoot), "敵が近ければ\n格闘する。\n" + shoot);
+  a.equal(insertPlan("撃つ。移動せずに撃つ。", shoot), shoot + "\n撃つ。移動せずに撃つ。");
+  for (const phrase of PHRASES) {
+    a.deepEqual(readWordsRaw(insertPlan(melee, phrase)), readWordsRaw(melee + "。" + phrase), phrase);
+  }
 });

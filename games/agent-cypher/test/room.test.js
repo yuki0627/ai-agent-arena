@@ -4,6 +4,7 @@ import { mock } from "node:test";
 import { BASE, makeRoom, makeServer, worker } from "./helpers.js";
 import { requestBody } from "../src/ai.js";
 import { TYPES } from "../public/presets.js";
+import { insertPlan } from "../public/rules.js";
 import { CLIMB } from "../public/shows.js";
 import { CRY_MS, cryPart } from "../public/timeline.js";
 
@@ -85,6 +86,22 @@ t("AIが使えない時: 理由を付けて言葉の一致に切り替わり、�
   for (const [f, why] of [[async () => new Response("sk-secret-value", { status: 500 }), /500/], [async () => { throw new Error("sk-secret-value"); }, /通信/], [async () => Response.json({ content: [{ type: "text", text: "はい" }] }), /読み取れません/], [async () => Response.json({ stop_reason: "refusal", content: [] }), /控えました/]]) {
     globalThis.fetch = f; const got = await q.post("compile", q.tokens.player, { text: `敵が近ければ殴る。${why}` }); a.match(got.body.draft.reason, why); a.ok(!got.text.includes("sk-secret"));
   }
+});
+t("AIが使えない時も、追加ボタンで足した攻撃を保存し、後置条件を読み落とさない", async () => {
+  const r = await makeRoom(makeServer(), { mode: "battle", name: "ア", type: "gorilla" }), me = r.tokens.player;
+  const bad = await r.post("compile", me, { text: "撃つ\nただし敵が近い時だけ" });
+  a.equal(bad.status, 422);
+  a.match(bad.body.error.message, /撃つただし敵が近い時だけ（決まった形ではない）/);
+  const text = insertPlan(insertPlan("敵が近ければ格闘する", "敵が見えたら離れながら撃つ。"), "それ以外は敵を探す。");
+  const { draft } = (await r.post("compile", me, { text })).body;
+  a.equal(draft.by, "words");
+  a.deepEqual(draft.missed, []);
+  a.equal((await r.post("save", me, loadout("gorilla", { text }))).status, 200);
+  a.equal((await r.run("start", me)).status, 200);
+  const saved = (await r.view(me)).me.loadout;
+  a.deepEqual(saved.rules.map((rule) => [rule.when[0].kind, rule.do, rule.move]), [
+    ["enemy_close", "melee", undefined], ["enemy_visible", "shoot", "away"], ["always", "search", undefined],
+  ]);
 });
 t("AIの上限: 1人・部屋・1日のどれに達しても呼ばず、日が変われば1日分は戻る", async () => {
   const rule = [{ source: "", when: [], do: "search", move: "auto", target: "near" }], go = async (vars, n, rooms = 1) => { const s = makeServer({ ANTHROPIC_API_KEY: "k", ...vars }), seen = claude(rule); for (let q = 0; q < rooms; q++) { const r = await makeRoom(s, { mode: "battle", name: "ア" }); for (let i = 0; i < n; i++) await r.post("compile", r.tokens.player, { text: `HPが${20 + i}以下ならその場で待つ` }); } return { s, seen }; };
