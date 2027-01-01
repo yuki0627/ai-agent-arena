@@ -191,6 +191,10 @@ t("効いた一行: 割合は、標準の動きも含めた全部のダメージ
   m.stats[i].damage = 1000; m.dealt[i] = m.dealt[i].map((_, k) => (k ? 0 : 400)); const best = async () => (await r.view(host)).match.rows.find((x) => x.id === "p1").best;
   a.equal((await best()).share, 40); m.dq = [i]; a.equal(await best(), undefined); m.dq = []; await r.post("consent", p, { consent: false }); a.equal(await best(), undefined);
 }));
+t("効いた一行: だれにもダメージを与えなかった機体には出さない", () => cup(async (r, host) => {
+  await enter(r, "ア", true); await r.run("start", host); await r.run("next", host); await r.run("start", host); await r.run("skip", host); const m = r.entry.obj.room.match, i = m.players.indexOf("p1");
+  m.stats[i].damage = 0; m.dealt[i] = m.dealt[i].map(() => 0); a.ok(m.dealt[i].length > 0); const v = await r.view(host), row = v.match.rows.find((x) => x.id === "p1"); a.equal(row.damage, 0); a.equal(row.best, undefined); a.ok(!JSON.stringify(v).includes('"share":null'));
+}));
 t("差し入れ: 投票なしで始めた戦いは、再試合でも投票しない", () => party(async ({ r, host }) => {
   const { obj } = r.entry, was = obj.askGift; obj.askGift = async () => false; await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); obj.askGift = was;
   await r.run("skip", host); await r.run("redo", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle");

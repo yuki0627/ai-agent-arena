@@ -168,8 +168,11 @@ t("最終対決の予想: 決勝で残り2機になってから数秒だけ、�
     if (v.phase === "battle") {
       a.equal(v.match.duel, undefined); if (m.id.split("-")[0] !== "final") a.equal(m.duel, null);
       if (m.duel && m.duel.until > m.duel.from) {
-        tried++; const { bots, from, until } = m.duel, out = Object.keys(ps).filter((id) => !bots.includes(id)), send = (id, pick) => r.post("call", ps[id], { id: pick });
+        tried++; const { bots, from, until } = m.duel, out = Object.keys(ps).filter((id) => !bots.includes(id)), send = (id, pick, step = v.step) => r.post("call", ps[id], { id: pick, step });
         a.equal((await send(out[0], bots[0])).status, 409); mock.timers.tick(from - Date.now()); a.deepEqual((await r.view(host)).match.duel.bots, bots);
+        // 前の戦いの画面から遅れて届いた予想や、場面の番号が無い予想は、受け付けない
+        for (const step of [-1, v.step - 1, v.step + 1, String(v.step), null]) { const late = await send(out[0], bots[0], step); a.equal(late.status, 409, `${step}`); a.equal(late.body.error.code, "stale"); }
+        a.equal((await r.post("call", ps[out[0]], { id: bots[0] })).status, 409); a.deepEqual((await r.view(host)).match.duel.count, [0, 0]); a.equal((await r.view(ps[out[0]])).me.call, null);
         for (const id of bots) if (ps[id]) a.equal((await send(id, bots[0])).status, 400);
         a.equal((await send(out[0], m.players.find((id) => !bots.includes(id)))).status, 404); a.equal((await r.post("call", host, { id: bots[0] })).status, 403);
         await send(out[0], bots[1]); await send(out[0], bots[0]); await send(out[1], bots[1]); const w = await r.view(host);

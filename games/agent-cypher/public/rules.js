@@ -173,25 +173,39 @@ const ACT_WORDS = [
 const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 
 const MIDDLE = /(?:(?:中くらい|中ぐらい|中間|ほどほど|ちょうどいい|ちょうど良い)の?|中)距離/g; // 近いとも遠いとも言えない所は、弾の届く所として読む
-const NOT_NEXT = /^(?:に出|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|(?<=[てでくはゃい])なくな|ませ?ん|の?(?:とき|時|間|場合)?以外)/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|(?<!以上)なくな|ませ?ん|以外|より(?:も)?(?:遠|近)/; // 条件のすぐ後ろ・条件の中の、打ち消し
+const NOT_NEXT = /^(?:に出?|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|(?<=[てでくはゃい])なくな|ませ?ん|の?(?:とき|時|間|場合)?以外)/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|(?<!以上)なくな|ませ?ん|以外|より(?:も)?(?:遠|近)/; // 条件のすぐ後ろ・条件の中の、打ち消し
 const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて|なくて(?:も)?(?:いい|良い|よい|OK|大丈夫)|(?<!なく)(?:ちゃ|じゃ|ては|では)(?:ダメ|だめ|駄目)|不要)(?:よ|ね)?$/;
 const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
 const FLEEING = /逃げ(?:る|てい?る|ていく|た)(?:やつ|奴|敵|相手)(?:は|を|なら)?/g, VAGUE_FOE = /(?:強い|強そうな|硬い|固い|速い|早い|でかい|大きい|怖い|こわい|元気な|しぶとい)(?:やつ|奴|敵|相手)/;
 // 条件を読み終えた後に残った、一騎打ちと大技の話。「なるまで」「使える前」など、当てはまる条件が無い言い方なので、読まずに知らせる。「大技を撃つ」「大技で殴る」だけは、行動として読む
 const LEFT = /一騎打ち|最終対決|大技(?!(?:を|で)(?:撃(?:つ|ち|て(?![るたばな])|と)|打(?:つ|ち|て(?![るたばな])|と)|出す|出し|放つ|放て|当て|決め|狙|攻撃|格闘|殴|叩|倒|敵|相手|目の前))|大技(?:[^、。]*?(?:まで|(?<!目の)前|まえ))/;
-const THEIRS = /(?:敵|相手|やつ|奴)(?:に|が|の|も|は)(?:先に|もう|すでに|既に)?$/; // 「相手の大技がたまったら」。相手の大技を見る条件は無い
+// 大技の前にある言葉から、だれの大技かを見分ける。「敵の機体が大技を」は相手の話で、それを見る条件は無い。「敵が見えて大技が」「敵が近い時に大技が」は、相手の話がそこで終わっているので、自分の大技
+const FOES = /敵|相手|やつ|奴|ライバル|向こう|誰|だれ|みんな|全員|(?<!自|危|(?:自分|自身|俺|私|僕|おれ|わたし|ぼく|こちら|こっち|こ)の)機(?!会)/g;
+const FOE_DONE = /^体?[がを](?:見え|見つけ|発見)(?!な)|たら|れば|なら|(?<=[るいたな])(?:時(?!間)|とき|間|うち|場合)|(?:自分|自身|自機|俺|私|僕|おれ|わたし|ぼく|こちら|こっち)(?:の機体)?[がもは]$/;
+const foesTurn = (before) => { const last = [...before.matchAll(FOES)].at(-1); return !!last && !FOE_DONE.test(before.slice(last.index + last[0].length)); };
+const OTHERS = /(?:敵|相手|やつ|奴|機体?)(?:たち|達)?(?:どうし|同士|だけ)[がでのは]?$|(?:ほか|他)の[^、。]*[がはの]$/; // 「敵同士が一騎打ちの間は」。自分が戦っていない一騎打ちは無い
+// 自分の様子だけを見る条件。「敵が円の外なら」「敵の電力が足りなければ」を、自分のこととして読まない
+const OWN = ["outside_zone", "near_edge", "energy_below", "energy_above", "dash_short", "overheated", "heat_above", "heat_below", "missile_left"], FOE_OWN = /(?:敵|相手|やつ|奴)(?:の機体|たち|達)?[がのも](?:先に|もう|すでに|既に)?$/;
+// 一騎打ちと大技の、すぐ後ろの打ち消し。「一騎打ちで」まで読んだ後の「なくなったら」も見つける
+const UNDONE = /^(?:では?|じゃ|[にはもがの])*(?:(?:な|無)(?:い|く|けれ|かった)|(?:あり)?ません|以外|まで|(?<=の)直?(?:前|まえ))/;
+// 「一騎打ちで」「一騎打ち中」のように、条件が言い終わっていない形。続きの「いられなくなったら」「終わったら」で、意味が逆になる。相手の話（「敵が見えなければ」）は、別の条件として読む
+const OPEN = /(?:(?:打ち|対決)(?:で|に)?は|で|中|時|とき|間|うち|場合)$/, OFF = /^(?:(?!敵|相手|誰|だれ|見え|見つか|近|遠)[^、。])*?(?:(?:な|無)(?:い|く|けれ|かった)|ません|終わ|おわ)[^、。]*?(?:たら|れば|なら|とき|時|後|あと|間|うち|場合)/;
 function readClause(clause, prev) {
   let rest = clause.replace(FOE_HP_GAP, "$1$2$3").replace(MIDDLE, "射程内"); const when = [];
   for (const [re, make, not] of COND_WORDS) {
     const m = rest.match(re);
     if (!m) continue;
     // 「残っていなければ」を「残っている」と読むと、書いた人の考えと逆に動く。言い換えられない打ち消しは、読まずに知らせる
-    if (NOT_NEXT.test(rest.slice(m.index + m[0].length)) || (!not && NOT_IN.test(m[0].replace(/少な|危な|あぶな/g, "")))) return null;
-    const c = make(m); if (c.kind === "super_ready" && THEIRS.test(rest.slice(0, m.index))) return null;
+    const before = rest.slice(0, m.index), after = rest.slice(m.index + m[0].length);
+    if (NOT_NEXT.test(after) || (!not && NOT_IN.test(m[0].replace(/少な|危な|あぶな/g, "")))) return null;
+    const c = make(m);
+    if (["duel", "super_ready"].includes(c.kind) && (UNDONE.test(after) || (OPEN.test(m[0]) && OFF.test(after)))) return null;
+    if (c.kind === "super_ready" && (foesTurn(before) || /^の(?:敵|相手|やつ|奴|機体)/.test(after))) return null;
+    if ((c.kind === "duel" && OTHERS.test(before)) || (OWN.includes(c.kind) && FOE_OWN.test(before))) return null;
     // 相手のHPの話で、上の「〜以下」に当てはまらなかった物。自分のHPとして読まず、条件なしの行にもせず、読めなかったと知らせる
-    if (["hp_below", "hp_above"].includes(c.kind) && (FOE_HP.test(m[0]) || /(?:敵|相手|やつ|奴)の?(?:残り)?$/.test(rest.slice(0, m.index)))) return null;
+    if (["hp_below", "hp_above"].includes(c.kind) && (FOE_HP.test(m[0]) || /(?:敵|相手|やつ|奴)の?(?:残り)?$/.test(before))) return null;
     if (!when.some((x) => x.kind === c.kind)) when.push(c);
-    rest = `${rest.slice(0, m.index)}、${rest.slice(m.index + m[0].length)}`;
+    rest = `${before}、${after}`;
   }
   if (FOE_HP.test(rest) && /(?:間|うち|場合)(?:は|に|だけ|、|$)/.test(rest)) return null; // 「敵のHPが多い間は」
   if (LEFT.test(rest)) return null;
