@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import { FakeContext } from "../games/liars-dice/test/helpers.js"; // cloudflare:workers の代用品も、ここで入る
 import "./site-modules.js";
 
-const { CrowdRoom, CLOSED, KEEP_MS } = await import("../worker/crowd/room.js"), { crowdOf } = await import("../worker/crowd/index.js"), { default: arena } = await import("../worker/index.js");
+const { CrowdRoom, CLOSED, KEEP_MS, PICKS } = await import("../worker/crowd/room.js"), { crowdOf } = await import("../worker/crowd/index.js"), { default: arena } = await import("../worker/index.js");
 const ROOM = "r".repeat(22), PATH = `/crowd/liars-dice/${ROOM}`, key = (n) => String(n).padStart(22, "k"), YESNO = [{ id: "lie", label: "ウソ" }, { id: "true", label: "本当" }];
 
 function makeCrowd() {
@@ -126,12 +126,21 @@ t("show の at と except: 締め切りが届いていなければ、その時�
   await ask("q2"); await c.pick(one, "q2", "lie"); await c.crowd.close("q2"); a.equal((await c.crowd.show("q2", "lie", { at: 0 })).total, 1); a.deepEqual(scores(), [1, 0]);
   await ask("q3"); for (const p of [one, two]) await c.pick(p, "q3", "lie"); a.equal((await c.crowd.show("q3", "lie", { except: [key(1)] })).total, 1); a.deepEqual(scores(), [1, 1]); a.equal(c.view(one).poll.can, false);
 });
-t("締め切りの後に何十回も選び直しても、締め切りの時の答えに戻せる。覚えておく数は増え続けない", async () => {
+t("締め切りの後に何十回も選び直しても、締め切りの時の答えに戻せる。締め切りの直前に、ほんの一瞬だけ選んでいた答えでも同じ", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)]; await c.crowd.ask({ id: "q", title: "?", options: YESNO });
-  await c.pick(two, "q", "true"); c.tick(10_000); for (const p of [one, two]) await c.pick(p, "q", "lie"); c.tick(10_000); const at = Date.now();
-  for (let i = 0; i < 41; i++) { c.tick(1000); for (const p of [one, two]) await c.pick(p, "q", i % 2 ? "lie" : "true"); }
-  const { picks, log } = c.obj.polls.get("q"); a.deepEqual([...picks.values()], ["true", "true"]); for (const x of log.values()) a.equal(x.length, 20);
-  c.restart(); a.deepEqual((await c.crowd.close("q", { at })).counts, { lie: 2, true: 0 });
+  await c.pick(two, "q", "true"); c.tick(10_000); for (const p of [one, two]) await c.pick(p, "q", "lie"); c.tick(1); const at = Date.now(); c.tick(1); for (const p of [one, two]) await c.pick(p, "q", "true"); // 選んでいたのは2ミリ秒だけ
+  for (let i = 0; i < 60; i++) { c.tick(1000); for (const p of [one, two]) await c.pick(p, "q", i % 2 ? "true" : "lie"); }
+  a.deepEqual([...c.obj.polls.get("q").picks.values()], ["true", "true"]); c.restart(); a.deepEqual((await c.crowd.close("q", { at })).counts, { lie: 2, true: 0 });
+});
+t("どの時刻で締め切っても、その時の答えに正確に戻る。選び直しは上限までで、超えた分は受け付けず、覚えた答えは1つも捨てない", async () => {
+  const play = async () => {
+    const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), log = []; await c.crowd.ask({ id: "q", title: "?", options: YESNO });
+    for (let i = 0; i < PICKS; i++) { c.tick(i % 3 ? 501 : 733); const pick = i % 2 ? "true" : "lie"; await c.pick(p, "q", pick); log.push([Date.now(), pick]); }
+    return { c, p, log };
+  };
+  const { c, p, log } = await play(); a.equal(PICKS % 2, 0); a.deepEqual(c.obj.polls.get("q").log.get(1), log); a.deepEqual([c.view(p).poll.pick, c.view(p).poll.full], ["true", true]);
+  for (let i = 0; i < 5; i++) { c.tick(1000); await c.pick(p, "q", "lie"); } c.restart(); a.deepEqual(c.obj.polls.get("q").log.get(1), log, "上限の後は増えない"); a.equal(c.view(p).poll.pick, "true");
+  for (const i of [0, 1, 2, 77, PICKS - 2, PICKS - 1]) { mock.timers.reset(); const x = await play(); x.c.restart(); const { people } = await x.c.crowd.close("q", { at: x.log[i][0] }); a.equal(people[0].pick, x.log[i][1], `${i + 1}回目`); }
 });
 t("exclude: 聞いている途中で足した端末は答えられず、前の答えも消える。質問より先に届けば、その質問にだけ効く。正解を出した後の答えは消さない", async () => {
   const c = makeCrowd(); a.equal(await c.crowd.exclude("q", [key(1)]), null, "setup の前は null"); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)], ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true });
@@ -191,6 +200,11 @@ t("スマホ: 名前を入れてから入る。答えは押した時にすぐ選
   ws.give(mine({ pick: "lie" })); const now = root.querySelector(".options button"); ws.give(mine({ pick: "lie", total: 3, left: 4000 })); a.equal(root.querySelector(".options button"), now);
   mock.timers.tick(5000); a.equal(root.querySelector(".options"), null); a.match(root.textContent, /「ウソ」で締め切り/);
   ws.give({ ...mine({ state: "shown", answer: "lie", pick: "lie", counts: { lie: 3, true: 1 }, total: 4 }), me: { ...ME, score: 2, streak: 2 } }); a.match(root.textContent, /当たり！.*2連続/); a.equal(root.querySelector(".crowd-tag").dataset.state, "right"); a.match(root.querySelector(".score").textContent, /2点/);
+}));
+t("スマホ: 選び直せる回数を使い切ったら、届いていない答えを選んだように見せず、押せなくする", () => withPage(({ window, sockets, crowdPhone }) => {
+  const root = window.document.createElement("main"), view = (x) => ({ ...BASE, poll: { ...POLL, can: true, pick: "lie", ...x }, me: ME }); window.document.body.append(root); crowdPhone({ root, game: "liars-dice", room: ROOM, key: key(1) }); const [ws] = sockets, buttons = () => [...root.querySelectorAll(".options button")], pressed = () => buttons().map((b) => b.getAttribute("aria-pressed"));
+  ws.give(view()); buttons()[1].click(); a.deepEqual(pressed(), ["false", "true"]); ws.give(view({ full: true })); a.deepEqual(pressed(), ["true", "false"], "サーバーが覚えている答えに戻る");
+  a.ok(buttons().every((b) => b.disabled)); a.match(root.textContent, /回数を使い切りました/); const sent = ws.sent.length; buttons()[1].click(); a.equal(ws.sent.length, sent);
 }));
 t("スマホ: サーバーが断った時の番号ごとに理由を出し、つなぎ直さない。ただ切れた時は、つなぎ直す", () => withPage(({ window, sockets, crowdPhone }) => {
   for (const [code, text] of [[CLOSED.key, /この席には入れません/], [CLOSED.gone, /観客席は閉まりました/], [CLOSED.full, /満席です/], [1006, null]]) {

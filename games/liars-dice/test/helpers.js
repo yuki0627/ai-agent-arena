@@ -83,10 +83,13 @@ export function makeServer(vars = {}) {
   return { env, open, call, desk };
 }
 
+// 手元の画面（青・赤）が、通信のたびに言う端末の番号。画面のコードを使わないテストでは、側ごとに決まった1台とする
+export const deviceOf = (role) => (role === "blue" || role === "red" ? `${role}-hand`.padEnd(22, "-") : null);
+
 export async function makeRoom(server, body = {}) {
   const made = (await server.call("POST", "/api/rooms", body)).body, { roomId, tokens } = made;
-  // 鍵はヘッダーで渡す。URL には役割だけを載せる
-  const send = (method, action, role, token = tokens[role], data) => server.call(method, `/api/rooms/${roomId}/${action}?role=${role}`, data, token === undefined ? {} : { authorization: `Bearer ${token}` });
+  // 鍵はヘッダーで渡す。URL には役割だけを載せる。seat は端末の番号で、null なら付けない（前の版の画面と同じ）
+  const send = (method, action, role, token = tokens[role], data, seat = deviceOf(role)) => server.call(method, `/api/rooms/${roomId}/${action}?role=${role}`, data, { ...(token !== undefined && { authorization: `Bearer ${token}` }), ...(seat && { "x-arena-seat": seat }) });
   const entry = server.open(roomId);
   // つないだだけの接続（まだ名乗っていない）。手元の側を返す
   const knock = async () => { const res = await server.call("GET", `/ws/rooms/${roomId}`, undefined, { upgrade: "websocket" }); if (res.status !== 101) throw new Error(`つながらない: ${res.status}`); return res.webSocket; };
@@ -101,7 +104,7 @@ export async function makeRoom(server, body = {}) {
     // いまの場面を見てから指す（rev を付ける）。data に rev を書けば、そちらを送る
     async move(role, data) { return this.post(role, "move", { rev: (await this.state(role)).rev, ...data }); },
     // つないで、最初のメッセージで名乗る
-    async socket(role, token = tokens[role]) { const ws = await knock(); await entry.obj.webSocketMessage(ws.peer, JSON.stringify({ type: "hello", role, token })); return ws; },
+    async socket(role, token = tokens[role], seat = deviceOf(role)) { const ws = await knock(); await entry.obj.webSocketMessage(ws.peer, JSON.stringify({ type: "hello", role, token, ...(seat && { seat }) })); return ws; },
     say: (ws, text) => entry.obj.webSocketMessage(ws.peer, text),
     async ring() { // 予約された時刻まで進めて alarm を1回動かす
       const at = entry.ctx.alarmAt; if (at === null) throw new Error("alarm の予約がない");

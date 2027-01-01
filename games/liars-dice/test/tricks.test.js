@@ -1,7 +1,7 @@
 // 仕掛け（みんなで見破る・崖っぷちの変身・影が笑う・運命のサイコロ）の、サーバーと共通の計算
 import t, { mock, beforeEach, afterEach } from "node:test";
 import a from "node:assert/strict";
-import { addCrowd, ai, human, makeRoom, makeServer, program } from "./helpers.js";
+import { addCrowd, ai, deviceOf, human, makeRoom, makeServer, program } from "./helpers.js";
 import * as L from "../src/engine.js";
 import { buildPrompt } from "../src/players.js";
 import { buildClientView } from "../src/view.js";
@@ -10,7 +10,7 @@ import { openOrder, revealPlan, FATE_MS, VOTE_MS } from "../public/reveal.js";
 import { TRICKS } from "../public/tricks.js";
 import { mergeTricks, startOf } from "../../../site/tricks.js";
 
-const { KEEP_MS, TOUCH_MS, STAND_IN_THINK } = await import("../src/room.js");
+const { KEEP_MS, MAX_SEATS, TOUCH_MS, STAND_IN_THINK } = await import("../src/room.js");
 const realFetch = globalThis.fetch;
 beforeEach(() => { mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 }); for (const k of ["log", "warn", "error"]) mock.method(console, k, () => {}); });
 afterEach(() => { mock.timers.reset(); mock.restoreAll(); globalThis.fetch = realFetch; });
@@ -321,12 +321,77 @@ t("見破る: 観客席がエラー・返事がない・見ている人がいな
 
 t("見破る: 手元から届いた番号の端末は、先に観客席を開いていても答えられない。会場の鍵は観戦の画面だけに入る", async () => {
   const { r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "p".repeat(22), me = await seats.phone(1, key), guest = await seats.phone(2);
-  const hand = await r.socket("blue"); for (const bad of ["{", '{"type":"seat"}', '{"type":"seat","key":"短い"}']) await r.say(hand, bad); a.deepEqual(r.obj.room.crowd.seats, {});
-  await r.post("spectator", "start"); for (let i = 0; i < 12; i++) await r.say(hand, JSON.stringify({ type: "seat", key: i ? String(i).padStart(22, "z") : key })); a.equal(r.obj.room.crowd.seats.blue.length, 10, "増え続けない"); r.restart();
+  await r.socket("blue", undefined, key); a.deepEqual(r.obj.room.crowd.seats, {}, "試合の前は、まだ登録しない");
+  await r.post("spectator", "start"); a.deepEqual(r.obj.room.crowd.seats, { blue: [key] }, "開いたままの手元は、始まった時に登録される"); r.restart();
   a.equal((await r.state("blue")).crowd, true); a.deepEqual((await r.state("spectator")).crowd, { screen: seats.obj.meta.screen }); a.ok(!JSON.stringify([await r.state("spectator"), await r.state("red"), await audience(r)]).includes(key), "端末の番号は、だれにも渡さない");
   const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
   a.equal(seats.view(me).poll.can, false); a.equal(seats.view(guest).poll.can, true);
   await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.view(guest).poll.total, 0);
+});
+
+// 裏で送っている、観客席への知らせが届くのを待つ
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((ok) => setImmediate(ok)); };
+const registered = (r, side, key) => !!r.obj.room.crowd.seats[side]?.includes(key);
+
+t("端末の登録: 番号を言わない手元（前の版の画面もふくむ）には、HTTP のどの操作でも、WebSocket でも、状態を1つも渡さず、手も進めない", async () => {
+  const { r } = await stage({ blue: human("A"), red: human("B") }), old = (method, action, side, data, seat = null) => r.send(method, action, side, undefined, data, seat);
+  const refused = async (why) => {
+    for (const side of L.SIDES) for (const seat of [null, "短い", "x".repeat(23)]) for (const [method, action, data] of [["GET", "state"], ["GET", "voice/1-start"], ["POST", "config", { name: "C" }], ["POST", "start", {}], ["POST", "move", { rev: r.obj.room.rev, action: "bid", count: 1, face: 1 }], ["POST", "rematch", {}]]) {
+      const x = await old(method, action, side, data, seat && encodeURIComponent(seat)); a.deepEqual([x.status, x.body], [401, { error: { code: "old_client", message: "画面が新しくなりました。ページを再読み込みしてください" } }], `${why} ${side} ${action} ${seat}`);
+    }
+    for (const side of L.SIDES) for (const seat of [null, "短い"]) { const ws = await r.socket(side, undefined, seat); a.deepEqual([ws.code, ws.received], [4401, []], `${why} ${side} ${seat}`); }
+  };
+  await refused("試合前"); a.equal(r.obj.room.game, null); await r.post("spectator", "start"); await refused("宣言中"); a.equal(r.obj.room.game.bids.length, 0); a.deepEqual(r.obj.room.crowd.seats, {});
+  const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await refused("2手目");
+  a.equal((await r.state("spectator")).phase, "bidding"); a.equal((await audience(r)).crowd, true, "観戦と観客の画面には、番号はいらない");
+});
+
+t("端末の登録: 番号を言う前から開いていた接続（前の版で名乗った物）には、配信でも sync でも送らずに切る", async () => {
+  for (const how of ["broadcast", "sync"]) {
+    const { r } = await stage({ blue: human("A"), red: human("B") }), ws = await r.socket("blue"); ws.peer.serializeAttachment({ role: "blue" }); const before = ws.received.length;
+    if (how === "broadcast") await r.post("spectator", "start"); else await r.say(ws, "sync"); a.deepEqual([ws.received.length, ws.code], [before, 4401], how);
+  }
+});
+
+t("端末の登録: 出目が届いた時には、HTTP でも WebSocket でも手を指した時でも、必ず登録が済んでいる", async () => {
+  const { r } = await stage({ blue: human("A"), red: human("B") }), key = (n) => String(n).repeat(22), holds = (v, side) => !!v.game?.dice[side];
+  // 状態を返す直前の保存を見る。登録より先に出目を組み立てていれば、ここで分かる
+  const real = r.obj.viewOf; let seen = 0; r.obj.viewOf = function (role) { const v = real.call(this, role); if (L.SIDES.includes(role) && holds(v, role)) { seen++; const saved = JSON.parse(r.ctx.db.prepare("SELECT progress FROM room").get().progress).crowd.seats; a.ok(saved[role]?.length, `${role} の登録が、保存もされている`); } return v; };
+  await r.post("spectator", "start"); const first = r.obj.room.game.turn, foe = L.other(first);
+  const got = await r.send("GET", "state", first, undefined, undefined, key(1)); a.ok(holds(got.body, first)); a.ok(registered(r, first, key(1)), "HTTP だけでも登録される");
+  const moved = await r.send("POST", "move", first, undefined, { rev: r.obj.room.rev, action: "bid", count: 2, face: 3 }, key(2)); a.equal(moved.status, 200); a.ok(registered(r, first, key(2)), "手を指した端末");
+  const ws = await r.socket(foe, undefined, key(3)); a.ok(holds(ws.received[0].view, foe)); a.ok(registered(r, foe, key(3)), "WebSocket の最初の状態"); a.ok(seen >= 3);
+  for (const k of [1, 2]) await r.send("GET", "state", first, undefined, undefined, key(k)); a.deepEqual(r.obj.room.crowd.seats[first], [key(1), key(2)], "同じ番号は1つと数える");
+});
+
+t("端末の登録: HTTP で状態を見ただけで、WebSocket につながなくても、その端末の観客席からは答えられない。質問の後に見た時は、もう選んだ答えも消える", async () => {
+  for (const when of ["前", "後"]) {
+    const { r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "h".repeat(22), id = "doubt-1-1", me = await seats.phone(1, key), guest = await seats.phone(2); await r.post("spectator", "start");
+    const first = r.obj.room.game.turn, peek = async () => { a.ok((await r.send("GET", "state", first, undefined, undefined, key)).body.game.dice[first]); await settle(); };
+    if (when === "前") await peek(); await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
+    for (const ws of [me, guest]) await seats.pick(ws, id, "lie"); if (when === "後") { a.equal(seats.poll(id).picks.size, 2); await peek(); await seats.pick(me, id, "true"); }
+    a.deepEqual([...seats.poll(id).picks.keys()], [2], when); a.equal(seats.view(me).poll.can, false);
+  }
+});
+
+t("端末の登録: 次の試合が始まると登録し直す。開いたままの手元にも、HTTP で始めた手元にも、新しい出目を渡す前に登録する", async () => {
+  const { r } = await stage({ blue: human("A"), red: human("B") }), tab = "t".repeat(22), late = "l".repeat(22), ws = await r.socket("blue", undefined, tab); await r.post("spectator", "start"); r.obj.room.game.score = { blue: 2, red: 2 };
+  const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" }); await finish(r); a.ok(registered(r, first, deviceOf(first)));
+  const again = await r.send("POST", "rematch", "red", undefined, {}, late); a.deepEqual([again.status, again.body.matchNo, again.body.game.dice.red.length], [200, 2, 3]);
+  const last = ws.received.at(-1).view; a.deepEqual([last.matchNo, last.game.dice.blue.length], [2, 3]); a.deepEqual(r.obj.room.crowd.seats, { blue: [tab], red: [late] }, "前の試合だけの端末は残らない");
+});
+
+t("端末の登録: 上限を超えた端末には、登録しないまま状態を渡さない。もう登録した端末は続けられる", async () => {
+  const { r } = await stage({ blue: human("A"), red: human("B") }), key = (n) => String(n).padStart(22, "z"); await r.post("spectator", "start");
+  for (let i = 0; i < MAX_SEATS; i++) a.equal((await r.send("GET", "state", "blue", undefined, undefined, key(i))).status, 200);
+  const over = await r.send("GET", "state", "blue", undefined, undefined, key(999)); a.deepEqual([over.status, over.body.error.code, "game" in over.body], [429, "seat_full", false]); const ws = await r.socket("blue", undefined, key(999)); a.deepEqual([ws.code, ws.received], [4429, []]);
+  a.equal(r.obj.room.crowd.seats.blue.length, MAX_SEATS); a.equal((await r.send("GET", "state", "blue", undefined, undefined, key(0))).status, 200); a.equal((await r.socket("blue", undefined, key(1))).code, null);
+});
+
+t("端末の登録: 鍵の違う人は、番号を言っても登録されない。AI の側の手元にも出目が届くので、その端末も答えられない", async () => {
+  const { r, seats } = await stage(), key = "b".repeat(22), fake = "f".repeat(22), me = await seats.phone(1, key), guest = await seats.phone(2, fake); await r.post("spectator", "start");
+  a.equal((await r.send("GET", "state", "blue", r.tokens.red, undefined, fake)).status, 401); a.equal((await r.socket("blue", "x", fake)).code, 4401); a.deepEqual(r.obj.room.crowd.seats, {}, "ほかの人の端末を、勝手に外せない");
+  a.ok((await r.send("GET", "state", "blue", undefined, undefined, key)).body.game.dice.blue); await toDoubt(r); a.deepEqual([seats.view(me).poll.can, seats.view(guest).poll.can], [false, true]);
 });
 
 t("見破る: 質問が始まった後に手元を開いた端末も、答えられなくなり、もう選んでいた答えは消える。1回届かなくても送り直す。休止しても続く", async () => {
@@ -334,7 +399,7 @@ t("見破る: 質問が始まった後に手元を開いた端末も、答えら
     const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), id = "doubt-1-1", me = await seats.phone(1, key), guest = await seats.phone(2); await r.post("spectator", "start");
     const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
     for (const ws of [me, guest]) await seats.pick(ws, id, "lie"); a.equal(seats.poll(id).picks.size, 2); r.restart();
-    let left = lost; breakDesk(s, (m) => m === "exclude" && left-- > 0); const hand = await r.socket(first); await r.say(hand, JSON.stringify({ type: "seat", key }));
+    let left = lost; breakDesk(s, (m) => m === "exclude" && left-- > 0); await r.socket(first, undefined, key);
     a.deepEqual([...seats.poll(id).picks.keys()], [2]); a.deepEqual([seats.view(me).poll.can, seats.view(guest).poll.can], [false, true]);
     seats.restart(); await seats.pick(me, id, "true"); a.deepEqual([...seats.poll(id).picks.keys()], [2]);
   }
@@ -344,12 +409,12 @@ t("見破る: 除外が、送り直しも含めて1度も届かなくても、�
   for (const back of [true, false]) {
     const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), id = "doubt-1-1", me = await seats.phone(1, key), guest = await seats.phone(2); await r.post("spectator", "start");
     const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
-    let broken = true, calls = 0; breakDesk(s, (m) => m === "exclude" && !!++calls && broken); const sit = async () => r.say(await r.socket(first), JSON.stringify({ type: "seat", key }));
-    await sit(); a.equal(calls, 4, "最初の1回と、送り直し3回"); a.deepEqual(r.obj.room.crowd.seats[first], [key], "端末の登録は済んでいる");
+    let broken = true, calls = 0; breakDesk(s, (m) => m === "exclude" && !!++calls && broken); const sit = () => r.socket(first, undefined, key), hands = [deviceOf(first), key];
+    await sit(); a.equal(calls, 4, "最初の1回と、送り直し3回"); a.deepEqual(r.obj.room.crowd.seats[first], hands, "端末の登録は済んでいる");
     const answer = r.obj.room.game.history[0].truth ? "true" : "lie"; for (const ws of [me, guest]) await seats.pick(ws, id, answer); a.equal(seats.poll(id).picks.size, 2); r.restart(); broken = false;
     if (back) {
       await sit(); a.equal(calls, 5); a.deepEqual([...seats.poll(id).picks.keys()], [2]); await seats.pick(me, id, answer); a.equal(seats.poll(id).picks.size, 1); a.equal(seats.view(me).poll.can, false);
-      r.restart(); await sit(); a.equal(calls, 5, "届いた後は、つなぎ直しても送らない"); a.deepEqual(r.obj.room.crowd.seats[first], [key]);
+      r.restart(); await sit(); a.equal(calls, 5, "届いた後は、つなぎ直しても送らない"); a.deepEqual(r.obj.room.crowd.seats[first], hands);
     }
     while (seats.poll(id).state !== "shown") await r.ring(); a.deepEqual([1, 2].map((n) => seats.obj.people.get(n).score), [0, 1], `つなぎ直し: ${back}`);
   }
@@ -357,10 +422,10 @@ t("見破る: 除外が、送り直しも含めて1度も届かなくても、�
 
 t("見破る: 質問が観客席に届く前に、手元の番号が届いた時も、その端末は答えられない", async () => {
   const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), me = await seats.phone(1, key); await seats.phone(2); await r.post("spectator", "start");
-  const first = r.obj.room.game.turn, real = s.env.CROWD_ROOM; await r.move(first, { action: "bid", count: 2, face: 3 }); const hand = await r.socket(first);
+  const first = r.obj.room.game.turn, real = s.env.CROWD_ROOM; await r.move(first, { action: "bid", count: 2, face: 3 });
   let open; const gate = new Promise((ok) => { open = ok; }); s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "ask") await gate; return real.getByName(name)[m](...x); } }) };
   const moved = r.move(L.other(first), { action: "doubt" }); while (!r.obj.asking) await new Promise((ok) => setImmediate(ok));
-  await r.say(hand, JSON.stringify({ type: "seat", key })); open(); await moved; a.equal(r.obj.asking, null); a.equal(seats.view(me).poll.can, false); await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.poll("doubt-1-1").picks.size, 0);
+  await r.socket(first, undefined, key); open(); await moved; a.equal(r.obj.asking, null); a.equal(seats.view(me).poll.can, false); await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.poll("doubt-1-1").picks.size, 0);
 });
 
 t("見破る: 見ている人がいなくても、質問を片付けられなければ、締め切るまで答えを伏せる。答えが出た後に来た人は答えられない", async () => {

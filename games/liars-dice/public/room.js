@@ -28,9 +28,13 @@ const TITLE = { spectator: "📺 観戦席", blue: "🔵 青の手元", red: "�
 
 export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
-  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;  const { connect, post, refresh, nudge, sound, tell } = live({
-    root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
-    onlost() { cut = true; if (!watching) seat = ""; status.textContent = "接続が切れました。つなぎ直しています…"; },
+  let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;
+  // 手元の画面は、この端末の番号を、最初の通信から全部に付ける。部屋は、それを登録してから出目を返す。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる。
+  // 番号は、ページを開いている間は変えない（保存できない端末で、通信のたびに別の番号になるのを防ぐ）
+  const device = watching ? undefined : deviceKey({ game: "liars-dice", room: roomId });
+  const { connect, post, refresh, nudge, sound, tell } = live({
+    root, roomId, role, token, seat: device, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
+    onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
 
   /* ---------- 骨組み ---------- */
@@ -66,7 +70,6 @@ export function enterRoom(root, roomId, role, token) {
   const planOf = () => { if (v.hold) return { cups: [], key: -1, at: [], min: [], next: 6600 }; const r = v.game.history.at(-1); return revealPlan({ dice: r.dice, bid: r.bids.at(-1), say: r.challenge.say, tricks: v.tricks }); };
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
-    if (v && !watching) sit(); // 最初の状態は、WebSocket がつながる前に届く。同じ状態がもう一度届いた時（下で飛ばす）にも、端末の番号を送る
     // 自分の操作の結果は HTTP と WebSocket の両方で届く。同じものを描き直すと演出が途切れるので飛ばす
     if (v && v.hold !== next.hold && next.hold && next.rev === v.rev) return; // 答えが届いた後に、遅れて届いた伏せた状態
     if (v && !cut && next.rev === v.rev && next.hosted === v.hosted && next.hold === v.hold && next.votes?.total === v.votes?.total && JSON.stringify(next.players) === JSON.stringify(v.players)) return;
@@ -93,11 +96,10 @@ export function enterRoom(root, roomId, role, token) {
   }
 
   // 観客席。会場の画面には名札を並べる。鍵は、観客席を開き直すと変わる。
-  // 手元の画面は、試合ごとに、この端末の番号を部屋に知らせる。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる
-  // 送っても、届く前に切れることがあるので、つなぎ直すたびに送り直す（切れた時に、onlost が seat を空にする）。同じ番号が2度届いても、部屋は1つと数える
+  // 手元の画面では、この端末で観客席を開いた時に名前を聞き直さないよう、対戦の名前を覚えさせるだけ（番号は、通信のたびに live が送る）
   function sit() {
     if (!v.crowd) return;
-    if (!watching) { if (v.game && seat !== v.matchNo && tell({ type: "seat", key: deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }) })) seat = v.matchNo; return; }
+    if (!watching) { if (v.game && seat !== v.matchNo) { deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }); seat = v.matchNo; } return; }
     const key = v.crowd.screen; if (key === seat) return;
     seat = key;
     board?.close(); board = crowdBoard({ game: "liars-dice", room: roomId, key, onview: () => lobby?.update() });

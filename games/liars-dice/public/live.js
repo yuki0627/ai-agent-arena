@@ -1,6 +1,6 @@
 // 部屋との通信。対戦・観戦の画面（room.js）と、観客の予想の画面（vote.js）の両方で使う。
 // 鍵（トークン）は URL に載せない。API は Authorization ヘッダー、WebSocket はつながった後の最初のメッセージで渡す。
-import { api, h } from "./util.js";
+import { api, h, keys } from "./util.js";
 import { BASE } from "./base.js";
 
 const LOST = {
@@ -8,13 +8,14 @@ const LOST = {
   room: ["部屋が見つかりません", "しばらく使われなかった部屋は、自動で消えます。URLを確かめるか、新しい部屋を作ってください。"],
   full: ["満員です", "この部屋を見られる人数がいっぱいです。会場の画面でお楽しみください。"],
 };
-const WHY = { 401: "key", 404: "room", 4401: "key", 4404: "room", 4429: "full" }; // 前の2つは HTTP の番号、後ろは src/room.js の CLOSED
+const WHY = { 401: "key", 404: "room", 429: "full", 4401: "key", 4404: "room", 4429: "full" }; // 前の3つは HTTP の番号、後ろは src/room.js の CLOSED
 
 // apply(view) は新しい状態が届くたび、onlost() は切れてつなぎ直す時、onended() はもう入れない時に呼ばれる
-export function live({ root, roomId, role, token, apply, onlost, onended = () => {} }) {
+// seat は、対戦する人の手元の画面だけが渡す、この端末の番号（/crowd.js の deviceKey）。部屋は、これを登録してから出目を返す。だから、最初の通信から、全部に付ける
+export function live({ root, roomId, role, token, seat, apply, onlost, onended = () => {} }) {
   const url = (action) => `${BASE}/api/rooms/${roomId}/${action}?role=${role}`;
-  const post = (action, body = {}) => api(url(action), body, token).then(apply);
-  const refresh = () => api(url("state"), undefined, token).then(apply);
+  const post = (action, body = {}) => api(url(action), body, token, seat).then(apply);
+  const refresh = () => api(url("state"), undefined, token, seat).then(apply);
   let retry = 0, socket = null, asked = false, down = false;
 
   const ended = (why) => {
@@ -30,7 +31,7 @@ export function live({ root, roomId, role, token, apply, onlost, onended = () =>
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`);
     socket = ws; asked = false;
     let alive = true; const beat = setInterval(() => { if (!alive) return ws.close(); alive = false; if (ws.readyState === 1) ws.send("ping"); }, 25000);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", role, token }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", role, token, seat }));
     ws.onmessage = (e) => { alive = true; if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") { asked = false; retry = 0; apply(m.view); } };
     ws.onclose = (e) => { clearInterval(beat); if (WHY[e?.code]) ended(WHY[e.code]); else again(); };
   }
@@ -40,7 +41,7 @@ export function live({ root, roomId, role, token, apply, onlost, onended = () =>
     // 観戦画面が、読み上げの始まりと終わりを部屋に知らせる。届かなくても、部屋は待たずに進む
     tell(message) { if (socket?.readyState !== 1) return false; socket.send(JSON.stringify(message)); return true; },
     // 読み上げの音声を取りに行く（/voice.js から使う）
-    sound: (id, signal) => fetch(url(`voice/${id}`), { signal, cache: "no-store", headers: { authorization: `Bearer ${token}` } }),
+    sound: (id, signal) => fetch(url(`voice/${id}`), { signal, cache: "no-store", headers: keys(token, seat) }),
     // 進んでいるはずの場面で更新が途絶えた時に聞き直す。まず WebSocket で聞き、前回の返事がまだなら HTTP で取り直す。
     // つなぎ直している間は connect に任せる
     nudge() {

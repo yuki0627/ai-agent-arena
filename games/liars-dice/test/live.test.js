@@ -25,6 +25,11 @@ t("鍵は URL のどこにも載せない。API はヘッダー、WebSocket は�
   for (const { path, init } of seen.calls) { a.ok(!path.includes("SECRET"), path); a.equal(init.headers.authorization, "Bearer SECRET"); }
   a.equal(ws.url, "wss://dice.test/games/liars-dice/ws/rooms/ROOM"); a.equal(ws.protocols, undefined); a.deepEqual(ws.sent.map((x) => JSON.parse(x)), [{ type: "hello", role: "blue", token: "SECRET" }]); a.equal(got.length, 2);
 });
+t("端末の番号: 手元の画面が渡せば、状態・操作・読み上げ・名乗りの全部に付く。URL には載せない", async () => {
+  const seen = net(() => [200, { rev: 1 }]), c = live({ root: element("div"), roomId: "ROOM", role: "blue", token: "SECRET", seat: "DEVICE", apply() {}, onlost() {} });
+  c.connect(); await settle(); const [ws] = seen.sockets; ws.onopen(); await c.post("move"); await c.refresh(); await c.sound("1-start");
+  a.equal(seen.calls.length, 4); for (const { path, init } of seen.calls) { a.ok(!path.includes("DEVICE"), path); a.equal(init.headers["x-arena-seat"], "DEVICE", path); a.equal(init.headers.authorization, "Bearer SECRET"); } a.equal(JSON.parse(ws.sent[0]).seat, "DEVICE");
+});
 t("終わり方: 鍵が違う・部屋が消えた・満員の時は、つなぎ直さず理由を出す。それ以外は間をあけてつなぎ直す", async () => {
   for (const [code, words] of [[4401, "このURLでは入れません"], [4404, "部屋が見つかりません"], [4429, "満員です"]]) {
     const seen = net(() => [200, { rev: 1 }]), root = element("div"); let ended = 0, lost = 0; live({ root, roomId: "R", role: "blue", token: "t", apply() {}, onlost: () => lost++, onended: () => ended++ }).connect(); await settle();

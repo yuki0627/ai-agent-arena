@@ -88,7 +88,7 @@ function clock() {
 /* ---------- 参加する人のスマホ ---------- */
 // この端末の、観客席での番号と名前。なければ作って、すぐに覚える（別のタブで後から開いても、同じ番号になるように）
 function device(save, name = "") { const saved = recall(save), mine = { key: saved?.key ?? newKey(), name: saved?.name || name }; keep(save, mine); return mine; }
-// 出場者の手元の画面で呼び、ゲームの部屋へ送る。ask の except に渡すと、この端末で開いた観客席からは答えられない。
+// 出場者の手元の画面を開いた時に呼び、ゲームの部屋への全部の通信に付ける（部屋は、これを登録してから、手や出目を返す）。ask の except に渡すと、この端末で開いた観客席からは答えられない。
 // 先に観客席を開いていても、後から会場の QR コードを開いても同じ番号になる。別の端末までは分からない
 export const deviceKey = ({ game, room, name }) => device(`arena-crowd-${game}-${room}`, name).key;
 // key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
@@ -113,14 +113,15 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
     h("label", {}, "会場に出す名前", h("input", { name: "name", maxlength: 10, autocomplete: "off", enterkeyhint: "go", placeholder: "10文字まで", value: mine.name })), h("button", { class: "go" }, v ? "この名前にする" : "参加する"), !v && h("p", { class: "hint" }, "空のままでも参加できます（「ゲスト」になります）"));
 
   /* 答える */
-  function choose(poll, x) { if (late === poll.id) return; wanted = { id: poll.id, pick: x.id }; buzz(30); if (!net.send({ type: "pick", poll: poll.id, option: x.id })) wanted = null; draw(true); }
-  const pickOf = (poll) => (poll.state === "open" && wanted?.id === poll.id ? wanted.pick : poll.pick);
+  // poll.full は、選び直せる回数を使い切った印（worker/crowd/room.js の PICKS）。サーバーが覚えている答えだけを見せる
+  function choose(poll, x) { if (late === poll.id || poll.full) return; wanted = { id: poll.id, pick: x.id }; buzz(30); if (!net.send({ type: "pick", poll: poll.id, option: x.id })) wanted = null; draw(true); }
+  const pickOf = (poll) => (poll.state === "open" && !poll.full && wanted?.id === poll.id ? wanted.pick : poll.pick);
   function asking(poll) {
     const pick = pickOf(poll), chosen = optionOf(poll.options, pick), open = poll.state === "open" && late !== poll.id;
     if (!poll.can && !decided(poll)) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
     if (open) return h("div", { class: "ask" }, h("h1", {}, poll.title), poll.note && h("p", {}, poll.note),
-      h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
-      h("p", { class: "hint" }, pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
+      h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), disabled: !!poll.full, "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
+      h("p", { class: "hint" }, poll.full ? "選び直せる回数を使い切りました。この答えで決まりです" : pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
     const counts = poll.counts && h("ul", { class: "counts" }, poll.options.map((x) => h("li", { class: decided(poll) && x.id === poll.answer ? "top" : null, style: `${tint(x)}; --w: ${poll.total ? (poll.counts[x.id] / poll.total) * 100 : 0}%` }, h("span", {}, x.label), h("b", {}, `${poll.counts[x.id]}人`))));
     if (decided(poll)) {
       const top = optionOf(poll.options, poll.answer);

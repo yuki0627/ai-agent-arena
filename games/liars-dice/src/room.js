@@ -41,7 +41,9 @@ const COLORS = { blue: "#2f6fd0", red: "#c8304f" };
 export const STAND_IN_THINK = "代打ちの一手。"; // 代打ちの手の本音。手元の出目や確率が分かる文にしない
 const BEST = 3; // 「今日いちばん見破った人」として渡す人数
 const RETRY_MS = 1000, RETRIES = 3; // 観客席に届かなかった合図を、送り直すまでの間と回数
-const MAX_SEATS = 10; // 1つの側で覚える端末の数
+export const MAX_SEATS = 30; // 1つの側で、1試合に手元の画面を開ける端末の数。超えた端末には、何も渡さない
+const SEAT_HEADER = "x-arena-seat"; // 手元の画面が、HTTP のたびに付ける端末の番号（site/crowd.js の deviceKey）。WebSocket では、名乗りの seat に入れる
+const isDevice = (key) => typeof key === "string" && VOTER.test(key);
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 const newStats = (now, model) => ({ startedAt: now, endedAt: null, moves: 0, rounds: 0, ai: { calls: 0, fallbacks: 0, turns: 0, totalMs: 0, minMs: null, maxMs: null, model } });
@@ -59,6 +61,7 @@ export class LiarsDiceRoom extends DurableObject {
     this.left = false; // busy の間に、だれかが画面を閉じた
     this.asking = null; // ダウトの質問を送ってから、場面に反映するまでの間だけ入る、質問の id
     this.sendingCues = null; // 観客席へ合図を送っている間だけ入る
+    this.excluding = null; // 観客席へ、除外する端末を送っている間だけ入る
     this.earliest = null; // AI が早く答えても、宣言の間を縮めないための時刻 { rev, at }
     this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until, done }。休止で消えても、待たずに進むか、上限の時刻に進むだけなので保存しない
     this.load();
@@ -123,12 +126,15 @@ export class LiarsDiceRoom extends DurableObject {
       if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
       if (area === "ws") return this.connect(); // だれなのかは、つながった後の最初のメッセージで確かめる（greet）
       if (!this.admits(role, bearer(request))) throw new HttpError(401, "bad_token", "このURLでは入れません");
+      const device = request.headers.get(SEAT_HEADER);
+      this.takeSeat(role, device);
       if (action === "voice") return await this.voice(role, item);
       const body = action === "state" ? null : await readBody(request);
       if (!(await this.gone())) await this.ensureAlarm();
       if (await this.gone()) throw new HttpError(404, "no_room", "この部屋は見つかりません"); // 本文や予約を待つ間に、期限が過ぎたか、消えた
       if (action !== "state") await this.act(action, role, body);
       this.touch(); // 断った操作では、ここまで来ないので期限は延びない
+      this.takeSeat(role, device); // 待つ間や、いまの操作で、次の試合が始まったかもしれない（登録は試合ごと）。ここから下は待たないので、登録していない端末に状態を返すことはない
       return json(this.viewOf(role));
     } catch (e) {
       if (e instanceof HttpError) return failure(e.status, e.code, e.message);
@@ -246,32 +252,57 @@ export class LiarsDiceRoom extends DurableObject {
     if (!out) r.cues = [{ at: Date.now() + RETRY_MS, do: "close", id: vote.id, tries: 1, until: at }]; // 届かなかった。試合が始まってからも予想を受け付けないよう、送り直す
   }
 
-  humans() { return SIDES.filter((s) => this.room.config.sides[s].kind === "human"); }
+  // 手元の画面（青・赤の URL）には、その側の出目や本音が届く。その端末で開いた観客席から「ウソ」「本当」を選べないよう、
+  // 秘密を渡す前に、必ず端末の番号を登録する。番号を言わない端末（前の版の画面もふくむ）には、秘密のない試合前でも、何も渡さない
+  needsSeat(role) { return !!this.room.crowd && SIDES.includes(role); }
 
-  // この試合で、手元の画面を開いた端末の番号（site/crowd.js の deviceKey）。試合ごとに、手元の画面が送ってくる。
-  // その端末で開いた観客席からは「ウソ」「本当」を選べない。試合の間は、増えるだけで外れない
-  async seatAt(role, key) {
-    const r = this.room, list = r.crowd?.seats[role] ?? [];
-    if (!r.crowd || !r.game || typeof key !== "string" || !VOTER.test(key)) return;
-    const id = this.humans().includes(role) ? this.doubtId() : null;
-    if (!list.includes(key)) {
-      if (list.length >= MAX_SEATS) return;
-      r.crowd.seats[role] = [...list, key];
-      if (id) r.crowd.owed = { id, keys: [...this.owedOf(id), key] }; // 観客に聞いた後で開いた端末。いまの質問からも外す
-      this.save();
-    }
-    // 届かなければ、続けて送り直す。全部届かなくても owed に残るので、つなぎ直した時と、正解を出す時（runCue）に、また送る
-    for (let i = 0; id && i <= RETRIES; i++) {
-      const keys = this.owedOf(id); if (!keys.length) return;
-      if (await this.seatsDesk().exclude(id, keys)) return this.excluded(id, keys);
-    }
+  // 手元へ状態を渡す直前に、必ず通す。試合中なら、その端末を登録してから true。false なら、渡してはいけない。
+  // 登録は試合ごと（begin で空になる）。試合の間は、増えるだけで外れない。人の側か AI の側かは問わない（どちらの画面にも、出目が届くため）
+  seat(role, key) {
+    if (!this.needsSeat(role)) return true;
+    if (!isDevice(key)) return false;
+    const r = this.room, list = r.crowd.seats[role] ?? [];
+    if (!r.game || list.includes(key)) return true;
+    if (list.length >= MAX_SEATS) return false;
+    const id = this.doubtId();
+    r.crowd.seats[role] = [...list, key];
+    if (id) r.crowd.owed = { id, keys: [...this.owedOf(id), key] }; // 観客に聞いた後で開いた端末。いまの質問からも外す（excludeOwed）
+    this.save();
+    return true;
   }
+  // HTTP の入口。登録できなければ断る。観客席への知らせは待たない（届く前に選んだ答えも、届いた時と、正解を出す時に取り消される）
+  takeSeat(role, key) {
+    if (!this.seat(role, key)) throw isDevice(key) ? new HttpError(429, "seat_full", "この側の画面を開ける端末の数がいっぱいです") : new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
+    if (SIDES.includes(role)) this.ctx.waitUntil(this.excludeOwed());
+  }
+  // WebSocket で送る直前に通す。登録できない接続は、何も渡さずに切る
+  letIn(ws, role) {
+    const key = ws.deserializeAttachment()?.seat;
+    if (this.seat(role, key)) return true;
+    hangUp(ws, isDevice(key) ? CLOSED.full : CLOSED.auth);
+    return false;
+  }
+
+  // いまの質問から外すことを、観客席に知らせる。送っている間に呼ばれたら、その1回に任せる（待つ間に足された端末も、続けて送る）。
+  // 届かなければ、続けて送り直す。全部届かなくても owed に残るので、次の通信の時と、正解を出す時（runCue）に、また送る
+  async excludeOwed() {
+    if (this.owedNow().length) await (this.excluding ??= this.sendOwed());
+  }
+  async sendOwed() {
+    try {
+      for (let left = RETRIES, keys; left >= 0 && (keys = this.owedNow()).length; ) {
+        const id = this.doubtId();
+        if (await this.seatsDesk().exclude(id, keys)) this.excluded(id, keys); else left -= 1;
+      }
+    } finally { this.excluding = null; }
+  }
+  owedNow() { const id = this.room?.crowd ? this.doubtId() : null; return id ? this.owedOf(id) : []; }
   // crowd.owed = { id, keys }。その質問から外すことが、まだ観客席に届いたと分かっていない端末。次の質問では seated() が最初から外すので、いまの質問の分だけを持つ
   owedOf(id) { const owed = this.room?.crowd?.owed; return owed?.id === id ? owed.keys : []; }
   // keys を外し終えた。待つ間に足された端末は残す
   excluded(id, keys) { if (!keys.length || !this.owedOf(id).length) return; this.room.crowd.owed = { id, keys: this.owedOf(id).filter((k) => !keys.includes(k)) }; this.save(); }
-  // いま出番の人の端末。前の試合に出た人も、いま出番でなければ答えられる
-  seated() { return this.humans().flatMap((s) => this.room.crowd.seats[s] ?? []); }
+  // この試合で、手元の画面を開いた端末。前の試合に出た人も、この試合で手元を開いていなければ答えられる
+  seated() { return SIDES.flatMap((s) => this.room.crowd.seats[s] ?? []); }
   // 観客に聞いている、ダウトの質問の id。返事を待っている間（まだ場面に反映していない）も含む
   doubtId() {
     const { game, matchNo } = this.room, h = game && game.phase !== "bidding" ? game.history.at(-1) : null;
@@ -371,7 +402,8 @@ export class LiarsDiceRoom extends DurableObject {
 
   async begin() {
     const r = this.room;
-    if (r.crowd) await this.locked(async () => { await this.runCues(true); await this.reviveSeats(); await this.closePrediction(); r.crowd.seats = {}; });
+    if (r.crowd) await this.locked(async () => { await this.runCues(true); await this.reviveSeats(); await this.closePrediction(); });
+    if (r.crowd) r.crowd.seats = {}; // 開いたままの手元は、新しい出目を送る時に登録し直す（letIn）
     r.best = null;
     r.game = newMatch({ mode: r.config.mode, target: TARGET }, secureRandom).state;
     r.matchNo += 1;
@@ -604,14 +636,14 @@ export class LiarsDiceRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  // 最初のメッセージ {"type":"hello","role":…,"token":…}。URL にもヘッダーにも鍵を載せないためにこうしている
+  // 最初のメッセージ {"type":"hello","role":…,"token":…,"seat":…}。URL にもヘッダーにも鍵を載せないためにこうしている。seat は手元の画面だけで、端末の番号
   async greet(ws, message) {
     if (Date.now() - since(ws) > WAITING_MS) return hangUp(ws, CLOSED.late);
     let m = null;
     try { if (typeof message === "string" && message.length <= 200) m = JSON.parse(message); } catch { /* 読めないものは、鍵が違う時と同じ扱い */ }
-    if (m?.type !== "hello" || !this.admits(m.role, m.token)) return hangUp(ws, CLOSED.auth);
+    if (m?.type !== "hello" || !this.admits(m.role, m.token) || (this.needsSeat(m.role) && !isDevice(m.seat))) return hangUp(ws, CLOSED.auth);
     if (m.role === "audience" && this.sockets("audience").length >= MAX_AUDIENCE) return hangUp(ws, CLOSED.full);
-    ws.serializeAttachment({ role: m.role });
+    ws.serializeAttachment({ role: m.role, ...(SIDES.includes(m.role) && isDevice(m.seat) && { seat: m.seat }) });
     await this.ensureAlarm();
     if (await this.gone()) return hangUp(ws, CLOSED.gone);
     // 試合前に会場の画面を開いた時は、観客席が消えていないかを確かめる
@@ -619,6 +651,7 @@ export class LiarsDiceRoom extends DurableObject {
     this.touch();
     // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く。観客の出入りは、ほかの人の画面に関係ない
     if (m.role === "audience") this.sendTo(ws, m.role); else this.broadcast();
+    if (SIDES.includes(m.role)) await this.excludeOwed();
   }
 
   sockets(role) { return this.ctx.getWebSockets().filter((ws) => ws.readyState < 2 && roleOf(ws) === role); } // 2以上は閉じかけか、閉じた後
@@ -630,14 +663,14 @@ export class LiarsDiceRoom extends DurableObject {
 
   broadcast() {
     for (const role of ROLES) {
-      const list = this.sockets(role);
+      const list = this.sockets(role).filter((ws) => this.letIn(ws, role));
       if (!list.length) continue;
       const text = JSON.stringify({ type: "state", view: this.viewOf(role) });
       for (const ws of list) try { ws.send(text); } catch { /* 切れた相手には送れない。close の通知で片付く */ }
     }
   }
 
-  sendTo(ws, role) { try { ws.send(JSON.stringify({ type: "state", view: this.viewOf(role) })); } catch { /* 待つ間に切れた */ } }
+  sendTo(ws, role) { if (!this.letIn(ws, role)) return; try { ws.send(JSON.stringify({ type: "state", view: this.viewOf(role) })); } catch { /* 待つ間に切れた */ } }
 
   // 画面からの操作は HTTP で受ける。名乗った後は、止まっていれば進行を直し、最新の状態を送り直すだけ
   async webSocketMessage(ws, message) {
@@ -645,7 +678,6 @@ export class LiarsDiceRoom extends DurableObject {
     const role = roleOf(ws);
     if (!role) return this.greet(ws, message);
     if (role === "spectator" && typeof message === "string" && message.startsWith("{") && message.length <= 200) { try { await this.heard(ws, JSON.parse(message) ?? {}); } catch { /* 読めない知らせ */ } return; }
-    if (SIDES.includes(role) && typeof message === "string" && message.startsWith("{") && message.length <= 200) { let m = null; try { m = JSON.parse(message); } catch { /* 読めない知らせ */ } if (m?.type === "seat") await this.seatAt(role, m.key); return; }
     if (message !== "sync") return;
     await this.ensureAlarm();
     if (await this.gone()) return hangUp(ws, CLOSED.gone);

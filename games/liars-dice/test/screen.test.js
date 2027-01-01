@@ -59,17 +59,30 @@ t("みんなで見破る: 出番の人の端末で開いた観客席からは、
   for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.match(mine.textContent, /あなたの勝ち|あなたの負け/, "選び終わると、手元にも答えが届いて、続きが動く");
 }));
 
-t("試合の途中で開いた2台目の手元も、画面が変わるのを待たずに、番号を部屋へ送る", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
+t("試合の途中で開いた2台目の手元も、開いた時に登録される",() => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
   await open("blue"); await r.post("spectator", "start"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 1); store.clear(); await open("blue"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 2);
 }));
 
-t("手元の番号が、部屋に届く前に通信が切れても、つなぎ直すたびに送り直す。同じ番号は1つと数える", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
-  const Socket = globalThis.WebSocket, sockets = []; let sent = 0, lose = true;
-  globalThis.WebSocket = class extends Socket { constructor(url) { super(url); sockets.push(this); } send(text) { if (text.includes('"seat"')) { sent++; if (lose) return; } super.send(text); } };
+t("手元の画面は、最初の通信から全部に、端末の番号を付ける。WebSocket の名乗りが届かなくても、出目を受け取った時には登録が済んでいる。同じ番号は1つと数える", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, press, tick }) => {
+  const Socket = globalThis.WebSocket, sockets = [], hellos = [], real = globalThis.fetch, calls = []; let lose = true;
+  globalThis.fetch = (path, init) => { if (/role=blue/.test(path)) calls.push([path, init.headers["x-arena-seat"]]); return real(path, init); };
+  globalThis.WebSocket = class extends Socket { constructor(url) { super(url); sockets.push(this); } send(text) { if (text.includes('"hello"')) { hellos.push(JSON.parse(text).seat); if (lose) return; } super.send(text); } };
   const cut = async () => { const ws = sockets.at(-1); ws.close(); ws.onclose({ code: 1006 }); await tick(1000); await tick(200); }, seats = () => r.obj.room.crowd.seats.blue ?? [];
-  await open("blue"); await r.post("spectator", "start"); await tick(200); a.deepEqual([sent, seats().length], [1, 0], "送ったが、届いていない");
-  lose = false; await cut(); a.deepEqual([sockets.length, sent, seats().length], [2, 2, 1]); a.deepEqual(seats(), [JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key]);
-  await cut(); a.deepEqual([sockets.length, sent, seats().length], [3, 3, 1], "届いていた時も送り直すが、増えない");
+  await r.post("spectator", "start"); const mine = await open("blue"), { key } = JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)); a.equal(mine.querySelectorAll(".corner.blue .die:not(.secret)").length, 3, "出目は、最初の HTTP で届く"); a.deepEqual(seats(), [key]);
+  lose = false; await cut(); await cut(); a.deepEqual([sockets.length, seats()], [3, [key]], "つなぎ直しても、増えない"); a.deepEqual(hellos, [key, key, key]);
+  r.obj.room.game.turn = "blue"; r.obj.room.rev += 1; r.obj.save(); r.obj.broadcast(); await settle(); await press(mine, "宣言する！"); a.equal(r.obj.room.game.bids.length, 1);
+  a.ok(calls.some(([path]) => path.includes("/move"))); for (const [path, seat] of calls) { a.equal(seat, key, path); a.ok(!path.includes(key), "番号は URL に載せない"); }
+}));
+
+t("保存できない端末でも、ページを開いている間は同じ番号を使う", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
+  // 観客席の番号だけが保存できない
+  const kept = globalThis.localStorage, guard = (k) => { if (k.startsWith("arena-crowd")) throw new Error("x"); }, Socket = globalThis.WebSocket, sockets = [];
+  globalThis.localStorage = { getItem(k) { guard(k); return store.getItem(k); }, setItem(k, x) { guard(k); store.setItem(k, x); }, removeItem: (k) => store.removeItem(k) }; globalThis.WebSocket = class extends Socket { constructor(url) { super(url); sockets.push(this); } };
+  try {
+    await r.post("spectator", "start"); await open("blue");
+    for (let i = 0; i < 3; i++) { const ws = sockets.at(-1); ws.close(); ws.onclose({ code: 1006 }); await tick(1000); await tick(200); }
+    a.equal(sockets.length, 4); a.equal(r.obj.room.crowd.seats.blue.length, 1);
+  } finally { globalThis.localStorage = kept; }
 }));
 
 for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, join, tick }) => {
@@ -92,13 +105,13 @@ t("準備完了: 名前を保存している間にルールが変わったら、
   a.equal(changed, true); a.deepEqual(sent, [{ seen: "rounds" }]); a.equal(r.obj.room.ready.blue, false);
 }));
 
-t("前の試合に出た人も、次に出番でなければ答えられる。人が替わると、前の人はまた答えられる", () => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
+t("前の試合に出た人も、次の試合で手元を開いていなければ答えられる。人が替わると、前の人はまた答えられる",() => play({ blue: human("ゆき"), tricks: only("crowd") }, async ({ r, seats, ring }) => {
   const g = async () => { for (let i = 0; i < 200 && (r.obj.room.game.phase !== "match_over" || r.obj.room.cues?.length); i++) { const { game, rev } = r.obj.room; if (game.phase === "bidding" && game.turn === "blue") await r.post("spectator", "standin", { rev }); else await ring(); } };
-  const hand = await r.socket("blue"), sit = (n) => r.say(hand, JSON.stringify({ type: "seat", key: String(n).repeat(22) })), again = async (blue) => { await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue }); await r.post("spectator", "start"); };
+  let hand; const stand = async () => { hand.close(1000); await r.obj.webSocketClose(hand.peer); }, sit = async (n) => { hand = await r.socket("blue", undefined, String(n).repeat(22)); }, again = async (blue) => { await r.post("spectator", "rematch", { edit: true }); await r.post("spectator", "config", { blue }); await r.post("spectator", "start"); };
   const doubt = async () => { while (r.obj.room.game.phase === "bidding") { const { game, rev } = r.obj.room; if (game.turn === "blue" && r.obj.room.config.sides.blue.kind === "human") await r.post("spectator", "standin", { rev }); else await ring(); } }, can = (ws) => seats.view(ws).poll.can;
   const [me, other] = [await seats.phone(1, "1".repeat(22)), await seats.phone(2, "2".repeat(22))]; await r.post("spectator", "start"); await sit(1); await doubt(); a.deepEqual([can(me), can(other)], [false, true]); await g();
-  await again({ name: "けん" }); await sit(2); await doubt(); a.deepEqual([can(me), can(other), seats.view(me).me.name], [true, false, "客1"], "青を別の人に替えた"); await g();
-  await again({ kind: "program" }); await doubt(); a.equal(r.obj.room.game.history.at(-1).asked, true); a.deepEqual([can(me), can(other)], [true, true]);
+  await stand(); await again({ name: "けん" }); await sit(2); await doubt(); a.deepEqual([can(me), can(other), seats.view(me).me.name], [true, false, "客1"], "青を別の人に替えた"); await g();
+  await stand(); await again({ kind: "program" }); await doubt(); a.equal(r.obj.room.game.history.at(-1).asked, true); a.deepEqual([can(me), can(other)], [true, true]);
 }));
 
 t("運命のサイコロ: 試合の前に全員へ知らせ、オンにすると準備完了を押し直してもらう。目は、最後に開けるまで会場にも出ない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("cups") }, async ({ r, open, press, join, tick, ring }) => {

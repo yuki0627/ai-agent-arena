@@ -152,7 +152,7 @@ export function buildClientView(room, role, info = {}) {
     // 運命のサイコロがあるラウンドは、本当かどうかが分からないので null
     if (phase === "bidding" && shadowOn(room.config, view.tricks)) view.shadow = { lie: g.bids.length && !g.fate ? !g.bids.at(-1).truth : null };
   } else {
-    if (room.crowd) view.crowd = true; // 手元の画面は、これを見て、端末の番号を知らせる（public/room.js の sit）
+    if (room.crowd) view.crowd = true; // 観客席がある。手元の画面は、これを見て、この端末の観客席での名前を決めておく（public/room.js の sit）
     if (phase === "bidding" && g.turn === role && players[role].kind === "human") view.options = optionsFor(g, role);
   }
   return view;

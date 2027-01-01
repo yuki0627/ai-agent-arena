@@ -13,23 +13,13 @@ const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る�
 const AIM_MS = 10_000; // 応援先を替え続けた時に、保存する間隔
 const RESERVED = 40; // 出場者のために空けておく席
 const HELLO_MS = 15_000;
-const PICKS = 20; // 1人の答えを、選び直しもふくめて覚えておく数。締め切りの時刻の答えに戻すため（rewind）
+export const PICKS = 200; // 1つの質問で、1人が選べる回数（選び直しもふくむ）。どの時刻の答えにも正確に戻せるよう（rewind）、受け付けた答えは1つも捨てず、代わりに、ここで受け付けを止める
 const SEALS = 8; // 届く前に締め切った質問を、覚えておく数
 export const CLOSED = { key: 4401, gone: 4404, late: 4408, busy: 4413, full: 4429 };
 const KEY = /^[\w-]{22}$/;
 
 const hangUp = (ws, code) => { try { ws.close(code); } catch { /* すでに閉じている */ } };
 const noteOf = (ws) => ws.deserializeAttachment() ?? {};
-// 答えの履歴を PICKS 個までに減らす。最初と最後は必ず残し、間の物は、選ばれていた時間が短い順に捨てる。
-// 古い順に捨てると、締め切りの後に何度も選び直した人の、締め切りの時の答えが消えてしまう
-function trim(log) {
-  while (log.length > PICKS) {
-    const held = (i) => log[i + 1][0] - log[i][0]; let drop = 1;
-    for (let i = 2; i < log.length - 1; i++) if (held(i) < held(drop)) drop = i;
-    log = log.filter((_, i) => i !== drop);
-  }
-  return log;
-}
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
 export class CrowdRoom extends DurableObject {
@@ -319,11 +309,12 @@ export class CrowdRoom extends DurableObject {
 
   pick(ws, p, { poll: id, option }) {
     const poll = this.polls.get(id);
-    if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
+    if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || this.usedUp(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
     if (poll.picks.get(p.id) === option) return;
-    this.setPick(poll, p.id, trim([...(poll.log.get(p.id) ?? []), [Date.now(), option]]));
+    this.setPick(poll, p.id, [...(poll.log.get(p.id) ?? []), [Date.now(), option]]);
     this.sendTo(ws); this.changed();
   }
+  usedUp(poll, p) { return (poll.log.get(p.id)?.length ?? 0) >= PICKS; } // 選び直せる回数を使い切った。いまの答えのまま続く
 
   // hits は { 言葉の番号: 押した数 }。画面が、人数に合わせて2〜10秒ぶんをまとめて送ってくる
   // turn は、carry: false の声援だけに付く。片付けた後に同じ id で出し直した時、前の声援の分を混ぜない
@@ -370,7 +361,7 @@ export class CrowdRoom extends DurableObject {
     return {
       id: poll.id, title: poll.title, note: poll.note, options: poll.options, state: this.stateOf(poll), points: poll.points, ms: poll.ms, left: poll.until && Math.max(0, poll.until - Date.now()),
       total: poll.picks.size, counts: this.isOpen(poll) ? this.tally(poll).counts : null, answer: poll.state === "shown" ? poll.answer : null, ...(poll.vote && { vote: true }),
-      ...(me ? { can: this.canPick(poll, me), pick: poll.picks.get(me.id) ?? null } : { done: [...poll.picks.keys()], cannot: [...this.people.values()].filter((p) => !this.canPick(poll, p)).map((p) => p.id), picks: this.isOpen(poll) ? Object.fromEntries(poll.picks) : null }),
+      ...(me ? { can: this.canPick(poll, me), pick: poll.picks.get(me.id) ?? null, ...(this.usedUp(poll, me) && { full: true }) } : { done: [...poll.picks.keys()], cannot: [...this.people.values()].filter((p) => !this.canPick(poll, p)).map((p) => p.id), picks: this.isOpen(poll) ? Object.fromEntries(poll.picks) : null }),
     };
   }
   // 見せてよい物だけを書き写す。me = その人（会場の画面なら null）
