@@ -44,7 +44,7 @@ export async function enterJoin(root, room, token) {
   root.replaceChildren(h("main", { class: "phone join" }, h("h1", { class: "logo" }, "AGENT CYPHER"), h("p", { class: "waiting" }, "部屋を確かめています…")));
   call("GET", `/api/rooms/${room}/state`, token).then(({ view: v }) => {
     const main = root.querySelector("main"); main.lastChild.remove();
-    if (!v.open || v.full) return main.append(h("p", { class: "waiting" }, v.full ? "定員に達しました。" : v.mode === "cup" ? "受付は終わりました。観戦は会場の画面でどうぞ。" : "いまは対戦中です。作戦を直す時間になると、また参加できます。"));
+    if (!v.open || v.full) return main.append(h("p", { class: "waiting" }, v.full ? "定員に達しました。" : v.mode === "cup" ? "受付は終わりました。観戦は会場の画面でどうぞ。会場の画面に応援用のQRコードが出ている時は、そこから応援できます。" : "いまは対戦中です。作戦を直す時間になると、また参加できます。"));
     main.append(h("p", { class: "lead" }, v.mode === "cup" ? `大会に参加（${v.count} / ${v.capacity}人）` : `対戦に参加（${v.count} / ${v.capacity}人）`), h("label", { class: "field", for: "name" }, "あなたの名前"), name, h("p", { class: "note" }, SPOKEN), go, howto());
   }, (e) => root.replaceChildren(lost(e.message)));
 }

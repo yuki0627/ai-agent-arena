@@ -61,7 +61,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (v.canRun) v.watchToken = r.tokens.watch;
   const m = r.match;
   if (m) {
-    v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots };
+    v.match = { id: m.id, no: m.no, label: r.cup ? matchLabel(m) : `第${m.no}戦`, stage: r.cup ? STAGE[m.stage] : null, players: m.players, slots: m.slots, arena: m.arena ?? null };
     if (r.phase === "battle") Object.assign(v.match, { startsAt: r.startsAt, endsAt: r.nextAt });
     if (r.phase === "result") {
       v.match.rows = rows(m); for (const x of v.match.rows) { const best = x.dq ? null : bestLine(r, m, x.id); if (best) x.best = best; }
@@ -72,7 +72,7 @@ export function buildView(r, who, { now, here, aiReady, canEdit }) {
   if (m && r.phase !== "ready") v.match.gift = m.gift ?? null;
   // 観客席の鍵。会場の画面の鍵は観戦と司会者へ、手元の鍵は、出番でない人と、もう脱落した人にだけ渡す
   if (r.seats && r.phase !== "lobby") { if (who.role !== "player") v.crowd = { room: r.id, key: r.seats.screen }; else if (m && ((r.phase === "gift" && !m.players.includes(who.player.id)) || (r.phase === "battle" && m.outs && (!m.players.includes(who.player.id) || now >= (m.outs[who.player.id] ?? Infinity))))) v.crowd = { room: r.id, key: r.seats.keys[who.player.id] ?? null }; }
-  if (r.phase === "edit") v.edit = { until: r.nextAt, who: r.editing };
+  if (r.phase === "edit") v.edit = { until: r.nextAt, who: r.editing, arena: r.cup?.matches[r.cup.at + 1]?.arena ?? null }; // 次の戦場。壁に隠れる作戦などを、直せるうちに知らせる
   if (r.cup) v.cup = cupView(r, now);
   if (who.player) {
     const p = who.player;

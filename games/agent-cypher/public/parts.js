@@ -1,8 +1,9 @@
 // 参加者の画面と、みんなで見る画面の両方で使う部品。
 import { robot } from "./arena.js";
-import { RULE } from "./engine.js";
+import { RULE, arenaOf } from "./engine.js";
 import { candidates, typeName } from "./presets.js";
 import { isAlways, ruleText } from "./rules.js";
+import { FIELDS } from "./shows.js";
 import { play } from "./sound.js";
 import { COLORS, button, calm, h } from "./util.js";
 
@@ -46,7 +47,16 @@ export function standings(v, rows, pass = 0) {
 }
 export const groupsView =(v) => h("div", { class: "groups" }, v.cup.groups.map((g, i) => h("section", {}, h("h3", {}, `${LETTER[i]}組`), h("ul", {}, g.map((id, j) => { const e = who(v, id); return h("li", { class: mine(v, id), vars: { c: COLORS[j] } }, robot(e.type, COLORS[j]), h("span", {}, e.name)); })))));
 // note(id) は、名前の下に足す1行
-export const lineup = (v, ids = v.match.players, note = (id) => typeName(who(v, id).type)) => h("div", { class: "lineup still" }, ids.map((id, i) => { const e = who(v, id); return h("div", { class: `entry${mine(v, id)}`, vars: { c: COLORS[i % 4], n: i } }, robot(e.type, COLORS[i % 4]), h("b", {}, e.name), h("small", {}, note(id))); }));
+// 決勝の戦場の案内。上から見た小さな図に、壁と出発位置を描く。slots を渡すと、出発位置を機体の色で塗る
+export function fieldCard(id, slots, head = "この戦いは") {
+  if (!FIELDS[id]) return "";
+  const { walls, spawns } = arenaOf(id), c = h("canvas", { width: 220, height: 220, role: "img", "aria-label": `${FIELDS[id].name}の図` }), x = c.getContext("2d"), P = (n) => 110 + n * 3.6;
+  x.fillStyle = "#33333b"; x.beginPath(); x.arc(110, 110, 106, 0, 7); x.fill(); x.strokeStyle = "#ff5a2c"; x.lineWidth = 6; x.stroke();
+  x.fillStyle = "#c9c3b8"; for (const w of walls) x.fillRect(P(w.x - w.w), P(w.y - w.h), w.w * 7.2, w.h * 7.2);
+  spawns.forEach((p, s) => { x.fillStyle = slots ? COLORS[slots.indexOf(s)] : "#fff"; x.strokeStyle = "#0c0c10"; x.lineWidth = 4; x.beginPath(); x.arc(P(p.x), P(p.y), 13, 0, 7); x.stroke(); x.fill(); });
+  return h("div", { class: "fieldcard" }, c, h("div", {}, h("small", {}, head), h("b", {}, FIELDS[id].name), h("span", {}, FIELDS[id].note)));
+}
+export const lineup = (v,ids = v.match.players, note = (id) => typeName(who(v, id).type)) => h("div", { class: "lineup still" }, ids.map((id, i) => { const e = who(v, id); return h("div", { class: `entry${mine(v, id)}`, vars: { c: COLORS[i % 4], n: i } }, robot(e.type, COLORS[i % 4]), h("b", {}, e.name), h("small", {}, note(id))); }));
 
 export function tableView(v) {
   const c = v.cup, t = c.table;

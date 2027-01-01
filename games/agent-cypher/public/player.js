@@ -2,7 +2,7 @@
 import { crowdPhone } from "/crowd.js";
 import { createArena, createReplay, robot } from "./arena.js";
 import { closePractice, createEditor, usedView } from "./editor.js";
-import { advice, championView, countdown, feat, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
+import { advice, championView, countdown, feat, fieldCard, groupsView, guessBox, lineup, nominees, resultTable, tableView, tint, who } from "./parts.js";
 import { ruleText } from "./rules.js";
 import { giftOf } from "./shows.js";
 import { msAt } from "./timeline.js";
@@ -48,7 +48,7 @@ export function enterPlayer(root, room, token) {
       };
     },
     draw(main, v) { const g = v.cup.groups.findIndex((x) => x.includes(v.me.id)); const only = v.cup.groups.length === 1; main.append(h("h2", {}, only ? "4機で決勝を戦います" : `あなたは予選${"ABCDE"[g]}組`), lineup(v, v.cup.groups[g]), v.me.loadout ? "" : h("p", { class: "missed" }, "作戦が保存される前に受付が終わったので、標準機（能力はすべて20）で出場します。作戦の文は、修正の時間に書けます。"), wait("能力と型は、ここで決まりました。作戦の文だけは、決められた時間に直せます。"), only ? "" : h("details", {}, h("summary", {}, "全部の組を見る"), groupsView(v))); },
-    ready(main, v) { const guess = h("div", {}), drawGuess = (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? ""); const mine = v.match.players.includes(v.me.id); main.append(h("h2", {}, v.match.label), h("p", { class: `callout${mine ? " me" : ""}` }, mine ? "あなたの出番です！" : "この戦いは観戦です"), mine ? lineup(v) : guess, wait("司会者の合図で始まります。")); return drawGuess; },
+    ready(main, v) { const guess = h("div", {}), drawGuess = (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? ""); const mine = v.match.players.includes(v.me.id); main.append(h("h2", {}, v.match.label), h("p", { class: `callout${mine ? " me" : ""}` }, mine ? "あなたの出番です！" : "この戦いは観戦です"), mine ? lineup(v) : guess, fieldCard(v.match.arena, v.match.slots), wait("司会者の合図で始まります。")); return drawGuess; },
     gift(main, v) {
       const mine = v.match.players.includes(v.me.id), box = h("div", { class: "seat" }), head = h("h2"); main.append(head, h("p", { class: `callout${mine ? " me" : ""}` }, mine ? "あなたの出番です！ 観客が、この戦いの条件を選んでいます。" : "選ばれた物で、次の戦いの条件が変わります。"), mine ? lineup(v) : box);
       return (n) => { const g = giftOf(n.gift.picked); head.textContent = g ? `${g.icon} ${g.name}` : v.match.label; if (!mine) { sit(box, n); main.classList.add("giving"); } if (g && !main.querySelector(".given")) head.after(h("p", { class: "given" }, g.note)); };
@@ -76,7 +76,7 @@ export function enterPlayer(root, room, token) {
     },
     edit(main, v) {
       const mine = v.edit.who.includes(v.me.id); main.append(h("div", { class: "editbar" }, h("span", {}, mine ? "作戦を直せます。残り" : "作戦の修正中。残り"), countdown(v.edit.until, api.now), h("span", {}, "秒"), mine && h("small", {}, "保存しなければ、前の作戦のまま出場します")), mine && coach ? h("p", { class: "tip" }, h("b", {}, "前の戦いから。次に試すなら"), coach) : "");
-      main.append(mine ? createEditor({ api, me: v.me, locked: true, room }) : h("p", { class: "note" }, "いまは、次の戦いに出る人が作戦を直しています。")); if (mine) return;
+      main.append(fieldCard(v.edit.arena, null, "次の戦いは"), mine ? createEditor({ api, me: v.me, locked: true, room, field: v.edit.arena }) : h("p", { class: "note" }, "いまは、次の戦いに出る人が作戦を直しています。")); if (mine) return;
       const guess = h("div", {}); main.append(guess, v.cup.guess ? "" : lineup(v, v.edit.who)); return (n) => guess.replaceChildren(guessBox(n, sendGuess) ?? "");
     },
     table(main, v) {

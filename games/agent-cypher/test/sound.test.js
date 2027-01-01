@@ -37,5 +37,6 @@ t("対戦の音:時刻の順に並び、再生の長さに収まり、一覧に�
     a.equal(count("entry"), 4); a.equal(count("count"), 3); a.equal(count("go"), 1); a.equal(count("win"), 1); a.equal(count("out"), rec.events.filter((e) => e.type === "out").length); a.ok(count("low") <= 4 && count("duel") <= 1);
   }
   const calm = { ...practiceBot(1), rules: [{ when: [{ kind: "near_edge" }], do: "return_zone" }, { when: [{ kind: "always" }], do: "wait" }] }, long = simulate([calm, calm, calm, calm], 3); a.equal(long.ticks, 90 * 20); for (const x of soundTrack(long, [calm, calm, calm, calm])) used.add(x.name); // 90秒まで続く試合の音
+  const stay = { ...practiceBot(0), rules: [{ when: [{ kind: "always" }], do: "wait" }] }, outside = simulate([stay, stay, stay, stay], 1); for (const x of soundTrack(outside, [stay, stay, stay, stay])) used.add(x.name); // その場で待つ機体は、縮む円の外に残る。経路が変わって、上の試合では円の外に出なくなっても、円の外の音が鳴ることを確かめる
   const quiet = names.filter((x) => !used.has(x) && !/^(melee|hurt|down)-/.test(x)); a.deepEqual(quiet, []); // 書いただけで鳴らない音がない
 });
