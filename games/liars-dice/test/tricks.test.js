@@ -297,6 +297,53 @@ t("見破る: 手元から届いた番号の端末は、先に観客席を開い
   await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.view(guest).poll.total, 0);
 });
 
+t("見破る: 質問が始まった後に手元を開いた端末も、答えられなくなり、もう選んでいた答えは消える。1回届かなくても送り直す。休止しても続く", async () => {
+  for (const lost of [0, 1]) {
+    const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), id = "doubt-1-1", me = await seats.phone(1, key), guest = await seats.phone(2); await r.post("spectator", "start");
+    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
+    for (const ws of [me, guest]) await seats.pick(ws, id, "lie"); a.equal(seats.poll(id).picks.size, 2); r.restart();
+    let left = lost; breakDesk(s, (m) => m === "exclude" && left-- > 0); const hand = await r.socket(first); await r.say(hand, JSON.stringify({ type: "seat", key }));
+    a.deepEqual([...seats.poll(id).picks.keys()], [2]); a.deepEqual([seats.view(me).poll.can, seats.view(guest).poll.can], [false, true]);
+    seats.restart(); await seats.pick(me, id, "true"); a.deepEqual([...seats.poll(id).picks.keys()], [2]);
+  }
+});
+
+t("見破る: 質問が観客席に届く前に、手元の番号が届いた時も、その端末は答えられない", async () => {
+  const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), me = await seats.phone(1, key); await seats.phone(2); await r.post("spectator", "start");
+  const first = r.obj.room.game.turn, real = s.env.CROWD_ROOM; await r.move(first, { action: "bid", count: 2, face: 3 }); const hand = await r.socket(first);
+  let open; const gate = new Promise((ok) => { open = ok; }); s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "ask") await gate; return real.getByName(name)[m](...x); } }) };
+  const moved = r.move(L.other(first), { action: "doubt" }); while (!r.obj.asking) await new Promise((ok) => setImmediate(ok));
+  await r.say(hand, JSON.stringify({ type: "seat", key })); open(); await moved; a.equal(r.obj.asking, null); a.equal(seats.view(me).poll.can, false); await seats.pick(me, "doubt-1-1", "lie"); a.equal(seats.poll("doubt-1-1").picks.size, 0);
+});
+
+t("見破る: 見ている人がいなくても、質問を片付けられなければ、締め切るまで答えを伏せる。答えが出た後に来た人は答えられない", async () => {
+  const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }); await r.post("spectator", "start"); let left = 1; breakDesk(s, (m) => m === "clear" && left-- > 0);
+  const first = r.obj.room.game.turn, foe = L.other(first); await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(foe, { action: "doubt" });
+  a.equal(left, 0); a.equal(seats.poll("doubt-1-1").on, true); a.equal(r.obj.room.game.history[0].asked, true); for (const side of [first, foe]) { const v = await r.state(side); a.deepEqual([v.hold, v.game.history[0].truth], [true, null]); }
+  await r.ring(); a.equal((await r.state(foe)).hold, undefined); a.equal(seats.poll("doubt-1-1").state, "flipped"); const late = await seats.phone(1); await seats.pick(late, "doubt-1-1", "lie"); a.equal(seats.poll("doubt-1-1").picks.size, 0);
+  while (phaseOf(r) !== "bidding") await r.ring(); a.equal(seats.poll("doubt-1-1").on, false);
+  // 片付けられた時は、待たずに開ける。その時には、もう答えられない
+  const ok = await stage({ blue: human("A"), red: human("B") }); await ok.r.post("spectator", "start"); const turn = ok.r.obj.room.game.turn; await ok.r.move(turn, { action: "bid", count: 2, face: 3 }); await ok.r.move(L.other(turn), { action: "doubt" });
+  a.equal(ok.r.obj.room.game.history[0].asked, undefined); a.equal(ok.seats.poll("doubt-1-1").on, false); await ok.seats.pick(await ok.seats.phone(1), "doubt-1-1", "lie"); a.equal(ok.seats.poll("doubt-1-1").picks.size, 0);
+});
+
+t("勝者予想: 質問は届いたのに返事だけが失われても、始まる時に締め切り、それまでの予想を数える。締め切りも届かなければ送り直す", async () => {
+  for (const lost of [0, 1]) {
+    const s = makeServer(), desk = addCrowd(s), real = s.env.CROWD_ROOM; let left = lost;
+    s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => async (...x) => { if (m === "close" && left-- > 0) throw new Error("x"); const out = await real.getByName(name)[m](...x); if (m === "ask" && x[0].stay) throw new Error("返事だけが失われた"); return out; } }) };
+    const r = await makeRoom(s, { ...BOTS, tricks: only() }), seats = desk.of(r.roomId), phone = await seats.phone(1); a.equal(seats.poll("win-1").state, "open"); await seats.pick(phone, "win-1", "blue"); r.restart();
+    await r.post("spectator", "start"); if (lost) { a.equal(seats.poll("win-1").state, "open"); await r.ring(); }
+    a.equal(seats.poll("win-1").state, "closed"); await seats.pick(phone, "win-1", "red"); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red], [1, 0]);
+    await finish(r); a.deepEqual([seats.poll("win-1").state, seats.poll("win-1").answer], ["shown", r.obj.room.game.winner]); idle(r);
+  }
+});
+
+t("勝者予想: 質問が本当に届いていなかった時も、試合は最後まで進み、正解は送らない。設定を変えると聞き直す", async () => {
+  const s = makeServer(), desk = addCrowd(s); let broken = true; breakDesk(s, (m) => m === "ask" && broken); const r = await makeRoom(s, { ...BOTS, tricks: only() }), seats = desk.of(r.roomId); a.equal(seats.poll("win-1"), undefined);
+  await r.post("spectator", "start"); await finish(r); idle(r); a.ok(!desk.calls.includes("show")); a.equal((await r.state("spectator")).votes.total, 0);
+  await r.post("spectator", "rematch", { edit: true }); a.equal(seats.poll("win-2"), undefined); broken = false; await r.post("spectator", "config", { blue: { name: "C" } }); a.equal(seats.poll("win-2").state, "open"); a.equal(r.obj.room.crowd.vote.unsure, undefined);
+});
+
 t("勝者予想: 観客席で聞き、始まる時に締め切る。終わると当たりが分かり、次の試合も聞き直せる", async () => {
   const { r, seats } = await stage({ tricks: only("crowd") }), phones = [await seats.phone(1), await seats.phone(2), await seats.phone(3)];
   a.deepEqual([seats.poll("win-1").slot, seats.poll("win-1").secret, seats.poll("win-1").options.map((x) => x.label)], ["stay", false, ["A", "B"]]);

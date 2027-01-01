@@ -268,6 +268,7 @@ await crowd.best(1);                                       // [{ name, score, be
 |---|---|
 | `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる（途中で替えると、前からいた観客は出る）。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
 | `ask({ id, title, note, options, ms, points, secret, stay, except, only })` | 聞く。返り値は `{ here, total }`（`here` は、いま見ていて、答えられる人の数）。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人、`only` はその人たちだけが答えられる人（どちらも `admit` の `who` の配列。両方に書いた人は答えられない） |
+| `exclude(id, who)` | 聞いている途中で、答えられない人を足す（`who` は `except` と同じ形の配列）。もう答えていたら取り消す。出場者の手元の画面が、質問の後に開かれた時に使う |
 | `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer)` | 正解を見せ、`points` なら点を入れる。投票で決まった物を見せる時にも使える |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
@@ -297,7 +298,7 @@ import { crowdPhone } from "/crowd.js";
 crowdPhone({ root: box, game: "my-game", room: roomId, key, title: false }); // key は、admit で受け取って、その人にだけ渡した物
 ```
 
-`admit` を使わない時は、試合が始まるたびに、出場者の手元の画面で `deviceKey({ game, room, name })`（同じ `/crowd.js`）を呼び、返ってきた番号を**ゲームの部屋へ送って**ください。その番号を `ask` の `except` に並べると、その端末で開いた観客席からは（先に開いていても、後から開いても）答えられません。出番が終われば、点も名前もそのままで、また答えられます。別の端末で開いた観客席までは分かりません。
+`admit` を使わない時は、試合が始まるたびに、出場者の手元の画面で `deviceKey({ game, room, name })`（同じ `/crowd.js`）を呼び、返ってきた番号を**ゲームの部屋へ送って**ください。その番号を `ask` の `except` に並べると、その端末で開いた観客席からは（先に開いていても、後から開いても）答えられません。聞いている途中で番号が届いた時は、`exclude` で足してください。出番が終われば、点も名前もそのままで、また答えられます。別の端末で開いた観客席までは分かりません。
 
 守ってほしいこと:
 

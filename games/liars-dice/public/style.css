@@ -330,6 +330,38 @@ button.pick:active:not(:disabled) { transform: translateY(3px); }
 @keyframes fall { from { transform: translateY(0) rotate(0); } to { transform: translateY(112px) rotate(300deg); } }
 @keyframes pop { from { transform: scale(.7); } }
 
+/* ---------- 仕掛け: ウソの塔。--sway は揺れ、--i は下からの段、--x はずれ（public/room.js の drawTower） ---------- */
+.tower { min-width: 0; padding: 14px 14px 8px; overflow: hidden; border-radius: 18px; background: #0a1020cc; text-align: center; }
+.tower-blocks { --h: clamp(16px, 2.4svh, 28px); display: flex; flex-direction: column-reverse; align-items: center; height: calc(var(--h) * 6); transform-origin: 50% 100%; }
+.tower-block { flex: none; width: min(46%, 190px); height: var(--h); overflow: hidden; border-radius: 4px; background: var(--side); box-shadow: inset 0 -3px 0 #0005; color: #0a0a12; font: 900 calc(var(--h) * .62)/var(--h) var(--text); white-space: nowrap; transform: translateX(var(--x)); }
+.tower .lab { padding-top: 6px; border-top: 4px solid var(--line); font-weight: 700; }
+.tower[data-fall="blue"] { --dir: -1; } .tower[data-fall="red"] { --dir: 1; }
+.tower:is([data-fall="blue"], [data-fall="red"]) .tower-block { transform: translate(calc(var(--dir) * (10% + var(--i) * 13%)), calc(var(--i) * var(--h) * .7)) rotate(calc(var(--dir) * (4deg + var(--i) * 3deg))); }
+.tower:is([data-fall="blue"], [data-fall="red"]) .lab { color: var(--lie); } .tower[data-fall="none"] .lab { color: var(--true); }
+
+/* ---------- 仕掛け: 崖っぷちの変身と、最終決戦 ---------- */
+.corner.cornered { outline: 3px solid var(--side); outline-offset: 3px; background: linear-gradient(color-mix(in srgb, var(--side) 48%, #0a1020e6), #0a1020e6 68%); box-shadow: 0 0 40px color-mix(in srgb, var(--side) 55%, transparent); }
+.beast.awake { overflow: visible; } .aura { fill: var(--side); opacity: .6; }
+.beast.awake .eye { fill: #fff36b; filter: drop-shadow(0 0 12px #ff9d00); }
+.brink { color: var(--gold); font-weight: 900; }
+.showdown { order: -1; font: 400 clamp(1.1rem, 2vw, 2.2rem)/1.3 var(--display); color: var(--gold); text-shadow: 0 0 22px #ff9d00; }
+
+/* ---------- 仕掛け: ウソをつくと影が笑う（会場の画面だけ） ---------- */
+.shade { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 76px; font: 400 clamp(1rem, 1.5vw, 1.7rem)/1.3 var(--display); }
+.shade .beast { flex: none; width: 62px; height: auto; opacity: .3; filter: brightness(0); }
+.shade.laugh .beast { opacity: 1; filter: brightness(0) drop-shadow(0 0 7px var(--side)) drop-shadow(0 0 2px var(--side)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tower-block { transition: transform .6s cubic-bezier(.5, 0, .8, .5); animation: tower-drop .35s cubic-bezier(.3, .9, .5, 1) backwards; }
+  .tower[data-fall=""] .tower-blocks { animation: tower-sway 1.5s ease-in-out infinite alternate; }
+  .corner.cornered { animation: awaken .9s cubic-bezier(.2, 1.4, .4, 1); }
+  .shade.laugh .beast { animation: shade-laugh .3s ease-in-out infinite alternate; }
+}
+@keyframes tower-drop { from { translate: 0 -50px; opacity: 0; } }
+@keyframes tower-sway { from { transform: rotate(calc(var(--sway) * -1)); } to { transform: rotate(var(--sway)); } }
+@keyframes awaken { from { transform: scale(.94); filter: brightness(2); } 50% { transform: scale(1.04); } }
+@keyframes shade-laugh { from { transform: translateY(3px) rotate(-5deg); } to { transform: translateY(-4px) rotate(5deg); } }
+
 /* 自分の番のスマホ: 相手と自分のサイコロ・選ぶ欄・ボタンが1画面に入るようにし、ボタンは下に固定する */
 @media (max-width: 640px) {
   .shout { grid-template-columns: 100%; }
@@ -342,6 +374,7 @@ button.pick:active:not(:disabled) { transform: translateY(3px); }
   [data-turn="mine"] .corner:not(.active) .dice { --d: 26px; gap: 4px; } [data-turn="mine"] .corner.active .dice { --d: 58px; }
   [data-turn="mine"] .corner .turn, [data-turn="mine"] .corner.active .say, [data-turn="mine"] .corner.active .think, [data-turn="mine"] .panel h2 { display: none; }
   [data-turn="mine"] .corner header { flex-wrap: nowrap; } [data-turn="mine"] .corner header > div { flex-basis: 0; } [data-turn="mine"] .corner header .beast { width: 26px; } [data-turn="mine"] .corner h2 { font-size: .95rem; }
+  [data-turn="mine"] .showdown { display: none; } /* 両端の変身だけで分かる。操作の欄を1画面に収める */
   [data-turn="mine"] .center { min-height: 0; padding: 2px 8px; } [data-turn="mine"] .bid { --d: 46px; }
   [data-turn="mine"] .panel { gap: 8px; padding: 10px; } [data-turn="mine"] .counts button { min-height: 44px; } [data-turn="mine"] .hint { font-size: .88rem; line-height: 1.4; }
   [data-turn="mine"] .panel .acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-wrap: nowrap; gap: 10px; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: #070b18f2; border-top: 1px solid var(--line); }

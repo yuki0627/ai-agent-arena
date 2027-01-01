@@ -12,6 +12,7 @@ import { HELLO, LIMITS, TARGET } from "./presets.js";
 import { revealPlan } from "./reveal.js";
 import { askSound, buzz, clearShow, finale, howto, shout } from "./effects.js";
 import { TRICKS, rulesOf } from "./tricks.js";
+import { FLOORS, fallOf, shakeOf, sizeOf, swayOf, towerOf } from "./tower.js";
 import { createSound } from "/sound.js";
 import { createTricks, ruleNotice } from "/tricks.js";
 import { crowdBoard, deviceKey } from "/crowd.js";
@@ -45,7 +46,8 @@ export function enterRoom(root, roomId, role, token) {
   function label() { if (peek && !sure) { peek.textContent = hidden ? "🙈 答えは開けるまで秘密" : "👀 答えを先に表示中"; peek.setAttribute("aria-pressed", String(hidden)); } }
   label();
   const hall = h("div", { class: "hall" }); // 会場の画面に置く、観客の名札
-  const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, h("div", { class: "desk" }, hall, panel), log);
+  const blocks = h("div", { class: "tower-blocks", "aria-hidden": "true" }), towerNote = h("p", { class: "lab" }), tower = h("section", { class: "tower", hidden: true }, blocks, towerNote); // ウソの塔。会場の画面だけに置く
+  const ring = h("main", { class: "ring" }, corner.blue, center, corner.red, h("div", { class: "desk" }, watching ? tower : [], hall, panel), log);
   root.className = `room ${watching ? "watch" : `mine-${role}`}`;
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, TITLE[role]), status, h("div", { class: "row" }, audio.el, peek || [], copyButton("URLをコピー", location.href, "btn small plain"))), ring);
   // フォーカスのある欄に届いた変更だけは、その欄から離れた時に反映する（移った先が決まってから調べる）
@@ -153,13 +155,35 @@ export function enterRoom(root, roomId, role, token) {
 
   /* ---------- 描く ---------- */
   const nameOf = (s) => v.players[s].name;
+  const isOver = () => v.phase === "match_over" && stage === END; // 優勝まで見せ終わった
+  // 崖っぷちの側。サーバーは、見せているラウンドの前の勝ち数で決めて渡すので、開けている間に結果は漏れない
+  const onEdge = () => (isOver() ? [] : v.edge ?? []);
   function render(prev, opened = false) {
-    const g = v.game, dealt = g && (!prev?.game || prev.matchNo !== v.matchNo || prev.game.round !== g.round), slam = stage === 3 && prev === v, ended = v.phase === "match_over" && stage === END;
+    const g = v.game, dealt = g && (!prev?.game || prev.matchNo !== v.matchNo || prev.game.round !== g.round), slam = stage === 3 && prev === v, ended = isOver();
     root.dataset.phase = v.phase === "match_over" && !ended ? "reveal" : v.phase; // 並びが変わるだけで、決着だと分かってしまうため
     root.dataset.turn = v.options ? "mine" : ""; // 自分の番のスマホでは、操作のボタンを画面の下に固定する
     status.textContent = v.phase === "lobby" ? "試合前" : ended ? "試合終了" : `第${v.matchNo}試合 第${g.round}ラウンド${v.phase !== "bidding" ? " 公開中" : ` ${nameOf(g.turn)}の番`}`;
     for (const s of SIDES) drawCorner(s, dealt, opened);
-    drawCenter(slam); drawPanel(); if (stage >= 3) drawLog(); // 判定を言うまでは、記録にも出さない
+    drawCenter(slam); if (watching) drawTower(); drawPanel(); if (stage >= 3) drawLog(); // 判定を言うまでは、記録にも出さない
+  }
+
+  // ウソの塔。宣言が増えた時だけ積み足す（全部を作り直すと、揺れと崩れる動きが途切れる）。
+  // 判定を言うまでは、宣言とサイコロの数だけで描く
+  let stack = [], stacked = 0, stackOf = "";
+  function drawTower() {
+    const g = v.game, r = g && v.phase !== "bidding" ? g.history.at(-1) : null, scene = g ? `${v.matchNo}-${g.round}` : "";
+    tower.hidden = !g || !v.tricks?.tower || isOver();
+    if (tower.hidden || scene !== stackOf) { stack = []; stacked = 0; stackOf = tower.hidden ? "" : scene; blocks.replaceChildren(); }
+    if (tower.hidden) return;
+    const list = towerOf({ bids: g.bids, total: sizeOf(g, r) }), top = list.at(-1), told = !!r && stage >= 3, fall = told ? fallOf(r) : null;
+    for (const x of list.slice(stacked)) { const el = h("div", { class: `tower-block ${x.by}` }, bidText(x)); stack.push({ el, x }); blocks.append(el); }
+    stacked = list.length;
+    while (stack.length > FLOORS) stack.shift().el.remove();
+    stack.forEach(({ el, x }, i) => el.setAttribute("style", `--i: ${i}; --x: ${Math.round((x.by === "blue" ? -1 : 1) * x.strain * 9)}px`)); // 無理な宣言ほど、言った人の方へずれて積まれる
+    blocks.setAttribute("style", `--sway: ${top ? swayOf(top.strain) : 0}deg`);
+    tower.dataset.fall = told ? fall ?? "none" : "";
+    // 判定の前に「ウソ」の字を出さないよう、画面では「塔」とだけ書く
+    towerNote.textContent = !top ? "塔 まだ0段" : `塔 ${list.length}段${told ? (fall ? `${nameOf(fall)}の方へ崩れた！` : "崩れなかった！") : `揺れ ${shakeOf(top.strain)}`}`;
   }
 
   function drawCorner(side, dealt, opened) {
@@ -169,7 +193,9 @@ export function enterRoom(root, roomId, role, token) {
     const score = g && g.score[side] - (told || last.winner !== side ? 0 : 1), left = g && g.count[side] + (told || v.hold || v.mode !== "dice" || last.winner === side ? 0 : 1); // 判定を言うまでは、数える前の点
     const fell = over && told && v.mode === "dice" && last.winner !== side; // このラウンドで、サイコロを1個失った
     const pts = g && (v.mode === "dice" ? h("span", { class: `score ${fell ? "fell" : ""}` }, fell && h("b", { class: "minus" }, "−1個"), `残り${left}個`) : h("span", { class: "score", role: "img", "aria-label": `${score}本` }, Array.from({ length: TARGET }, (_, i) => h("i", { class: i < score ? "on" : "" }))));
-    kids.push(h("header", {}, beast(side), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
+    const brink = !!g && onEdge().includes(side), laugh = v.shadow?.lie === true && g.bids.at(-1).by === side; // 影が笑うかは、会場の画面だけに届く（src/view.js）
+    kids.push(h("header", {}, beast(side, brink), h("div", {}, h("h2", {}, p.name), h("p", { class: "kind" }, KIND[p.kind], mine && "（あなた）")), pts));
+    if (brink) kids.push(h("p", { class: "note brink" }, "🔥 崖っぷち！ あと1敗で終わり"));
     if (!g) kids.push(h("p", { class: "catch" }, `「${p.catch}」`), h("p", { class: "note" }, p.ready ? "準備完了" : p.connected ? "入室しています" : p.kind === "human" ? "まだ入室していません" : "いつでも戦えます"));
     else {
       const lifted = over && plan?.cups.length ? new Set(plan.cups.slice(0, up).filter((x) => x.side === side).map((x) => x.i)) : null; // 1つずつ開ける時の、開いたカップ
@@ -180,13 +206,15 @@ export function enterRoom(root, roomId, role, token) {
       if (act?.think && (!hidden || (over && told))) kids.push(h("p", { class: "think" }, h("span", {}, "💭 本音 "), act.think));
       if (act?.auto) kids.push(h("p", { class: "note" }, act.auto.fallback ? `この手は練習プログラムの代打ち（${act.auto.reason}）` : `自動で最低の宣言に変更（${act.auto.reason}）`));
       if (turn) kids.push(h("p", { class: "turn" }, p.kind === "human" ? (mine ? "あなたの番です" : "手を選んでいます") : "考え中"));
+      if (v.shadow) kids.push(h("div", { class: `shade ${laugh ? "laugh" : ""}` }, laugh && h("span", {}, "影「クククッ…」"), beast(side)));
     }
-    box.classList.toggle("active", !!turn); box.classList.toggle("won", !!over && told && last.winner === side); fill(box, kids);
+    box.classList.toggle("cornered", brink); box.classList.toggle("active", !!turn); box.classList.toggle("won", !!over && told && last.winner === side); fill(box, kids);
   }
 
   function drawCenter(slam) {
     const g = v.game, last = g?.bids.at(-1); center.classList.toggle("slam", !!slam);
     if (!g) return fill(center,cupScene());
+    const showdown = onEdge().length === 2 && h("p", { class: "showdown" }, "⚔️ 最終決戦"); // 両方があと1敗。画面では、いちばん上に出す
     // 運命のサイコロ。最後に開けるので、それまでは伏せておく
     const shown = g.fate && v.phase !== "bidding" && (plan.cups.length ? up === plan.cups.length : stage > 1 || (stage === 1 && fated));
     const fate = g.fate && h("div", { class: "fate" }, h("span", {}, "運命のサイコロ"), shown ? die(g.fate.value, g.fate.value === last.face ? "hit" : "dim") : mystery());
@@ -196,12 +224,12 @@ export function enterRoom(root, roomId, role, token) {
       return fill(center,h("p", { class: "lab" }, `${nameOf(r.challenge.by)}がダウト！`), h("p", { class: "lab" }, `${nameOf(last.by)}の宣言「${bidText(last)}」${counted ? ` 実際は${r.actual}個` : ""}`), h("div", { class: "slots" }, slots), fate,
         r.asked && stage === 0 && h("p", { class: "lab" }, "観客の「ウソ」「本当」がそろってから開けます"),
         hold && stage === 1 && plan.cups.length && left > 0 && up <= plan.key && h("p", { class: "lab" }, up === plan.cups.length - 1 ? "最後の1個！" : `あと${left}個で「本当」`),
-        hold ? h("p", { class: "verdict hold" }, "？") : h("p", { class: `verdict ${r.truth ? "true" : "lie"}` }, r.truth ? "本当！" : "ウソ！"), hold ? h("p", { class: "winner hold" }, "？") : h("p", { class: "winner" }, v.phase === "match_over" && stage === END ? `${nameOf(g.winner)}の優勝！` : `${nameOf(r.winner)}がこのラウンドを取った`), mine);
+        hold ? h("p", { class: "verdict hold" }, "？") : h("p", { class: `verdict ${r.truth ? "true" : "lie"}` }, r.truth ? "本当！" : "ウソ！"), hold ? h("p", { class: "winner hold" }, "？") : h("p", { class: "winner" }, v.phase === "match_over" && stage === END ? `${nameOf(g.winner)}の優勝！` : `${nameOf(r.winner)}がこのラウンドを取った`), mine, showdown);
     }
-    if (!last) return fill(center,h("p", { class: "lab" }, g.fate ? `サイコロは、運命のサイコロを入れて${g.total}個` : `サイコロは2人で${g.total}個`), fate, h("p", { class: "first" }, `${nameOf(g.turn)}から宣言`));
+    if (!last) return fill(center,h("p", { class: "lab" }, g.fate ? `サイコロは、運命のサイコロを入れて${g.total}個` : `サイコロは2人で${g.total}個`), fate, h("p", { class: "first" }, `${nameOf(g.turn)}から宣言`), showdown);
     fill(center,h("p", { class: "lab" }, `${nameOf(last.by)}の宣言`), h("div", { class: "bid" }, die(last.face), h("span", {}, "が"), h("b", {}, last.count), h("span", {}, "個以上")), fate,
       watching && !hidden && "truth" in last && h("p", { class: `badge ${last.truth ? "true" : "lie"}` }, last.truth ? `本当（場に${last.actual}個ある）` : `ウソ（場には${last.actual}個だけ）`),
-      g.odds != null && !hidden && h("p", { class: "lab" }, watching ? `${nameOf(other(last.by))}から見た、本当の確率 ${percent(g.odds)}` : `相手の宣言が本当の見込みは ${percent(g.odds)}`));
+      g.odds != null && !hidden && h("p", { class: "lab" }, watching ? `${nameOf(other(last.by))}から見た、本当の確率 ${percent(g.odds)}` : `相手の宣言が本当の見込みは ${percent(g.odds)}`), showdown);
   }
 
   function drawLog() {

@@ -90,6 +90,8 @@ export class CrowdRoom extends DurableObject {
   async ask(what) {
     if (!this.meta) return null;
     const poll = pollOf(what);
+    if (poll.by !== null && Date.now() >= poll.by) return null; // 遅れて届いた、期限の過ぎた質問。いま出している物と、その答えには触らない
+    const { barred } = this.meta; if (barred?.id === poll.id) { poll.except = [...new Set([...poll.except, ...barred.who])]; delete this.meta.barred; this.saveMeta(); } // この質問より先に届いていた exclude
     for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
     Object.assign(poll, { state: "open", on: true, until: poll.ms ? Math.min(Date.now() + poll.ms, poll.by ?? Infinity) : null, answer: null }); // by は、遅くとも締め切る時刻（index.js が付ける）
     this.polls.set(poll.id, { ...poll, picks: new Map() }); this.savePoll(poll);
@@ -97,6 +99,17 @@ export class CrowdRoom extends DurableObject {
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
   }
   canPick(poll, p) { return !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
+
+  // 聞いている途中で、答えられない人を足す（who は ask の except と同じ）。もう答えていたら、正解を出す前なら取り消す。
+  // 質問がまだ届いていなければ覚えておき、届いた時に使う。何度呼んでも同じ
+  async exclude(id, who) {
+    if (!this.meta) return null;
+    const poll = this.polls.get(id), add = who.map(String);
+    if (!poll) { const { barred } = this.meta; this.meta.barred = { id, who: [...new Set([...(barred?.id === id ? barred.who : []), ...add])] }; this.saveMeta(); return this.status(); }
+    poll.except = [...new Set([...poll.except, ...add])]; this.savePoll(poll);
+    if (poll.state !== "shown") for (const n of [...poll.picks.keys()]) { const p = this.people.get(n); if (p && !this.canPick(poll, p)) { poll.picks.delete(n); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ? AND person = ?", id, n); } }
+    this.changed(true); return this.status();
+  }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
   // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]

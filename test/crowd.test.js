@@ -96,6 +96,19 @@ t("except に端末の番号を渡すと、先に入っていた観客も、後�
   for (const p of [one, two, three]) a.ok(!JSON.stringify(p.received).includes(key(1)), "端末の番号は、だれにも送らない");
   await ask("q3"); a.deepEqual([c.view(one).poll.can, c.view(three).poll.can, c.view(one).me.name, c.view(one).me.score], [true, true, "客1", 1]);
 });
+t("期限の過ぎた質問が遅れて届いても、いまの質問と、その答えは消えない。期限の前なら、残りの時間だけ受け付ける", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), old = { id: "old", title: "前", options: YESNO, ms: 5000, by: Date.now() + 7000 }; c.tick(7000);
+  await c.crowd.ask({ id: "new", title: "いま", options: YESNO, ms: 5000 }); await c.pick(p, "new", "lie"); a.equal(await c.obj.ask(old), null); a.equal(await c.obj.ask({ ...old, id: "new" }), null, "同じ id でも");
+  c.restart(); a.deepEqual([c.obj.polls.has("old"), c.obj.polls.get("new").picks.get(1), c.view(p).poll.id, c.view(p).poll.pick], [false, "lie", "new", "lie"]);
+  const until = Date.now() + 1000; a.ok(await c.obj.ask({ ...old, id: "late", by: until })); a.equal(c.obj.polls.get("late").until, until);
+});
+t("exclude: 聞いている途中で足した端末は答えられず、前の答えも消える。質問より先に届けば、その質問にだけ効く。正解を出した後の答えは消さない", async () => {
+  const c = makeCrowd(); a.equal(await c.crowd.exclude("q", [key(1)]), null, "setup の前は null"); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)], ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true });
+  await ask("q1"); for (const p of [one, two]) await c.pick(p, "q1", "lie"); await c.crowd.exclude("q1", [key(1)]); await c.crowd.exclude("q1", [key(1)]); c.restart(); await c.pick(one, "q1", "lie"); a.deepEqual([(await c.crowd.close("q1")).total, c.view(one).poll.can, c.view(two).poll.can], [1, false, true]);
+  await c.crowd.show("q1", "lie"); await c.crowd.exclude("q1", [key(2)]); a.equal((await c.crowd.close("q1")).total, 1); a.deepEqual([c.view(one).me.score, c.view(two).me.score], [0, 1]);
+  await c.crowd.exclude("q2", [key(1)]); await c.crowd.exclude("q2", [key(2)]); c.restart(); await ask("q2"); a.deepEqual([c.view(one).poll.can, c.view(two).poll.can], [false, false]); await ask("q3"); a.deepEqual([c.view(one).poll.can, c.view(two).poll.can], [true, true]);
+  a.ok(!JSON.stringify([one.received, two.received]).includes(key(1)), "端末の番号は、だれにも送らない");
+});
 t("only: 書いた人だけが答えられる。here は答えられる人の数。except にもいる人は答えられない", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [m1, m2] = [await c.crowd.admit({ who: "p1", name: "一" }), await c.crowd.admit({ who: "p2", name: "二" })], p1 = await c.open({ role: "phone", key: m1.key }), p2 = await c.open({ role: "phone", key: m2.key }), guest = await c.phone(1), tv = await c.screen(), ask = (x) => c.crowd.ask({ id: "q", title: "?", options: YESNO, ...x });
   a.deepEqual(await ask({ only: ["p1"] }), { here: 1, total: 3 }); for (const p of [p1, p2, guest]) await c.pick(p, "q", "lie"); a.deepEqual([p1, p2, guest].map((p) => c.view(p).poll.can), [true, false, false]); a.deepEqual([c.view(tv).poll.total, c.view(tv).poll.cannot], [1, [2, 3]]);

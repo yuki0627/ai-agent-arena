@@ -61,7 +61,9 @@ const ONI = `<svg class="beast red" viewBox="0 0 300 340" aria-hidden="true">
   <polygon points="88,248 212,248 190,300 110,300" fill="#1a0210"/>
   ${mirror('<polygon points="100,300 122,300 104,232" fill="#fff3dc"/><polygon points="126,248 146,248 136,266" fill="#fff3dc"/>')}
 </svg>`;
-export const beast = (side) => svg(side === "blue" ? FOX : ONI);
+// 崖っぷちの姿。後ろに炎を背負い、目の色が変わる（style.css の .awake）
+const AURA = '<polygon class="aura" points="150,-58 176,6 214,-44 226,24 280,-22 272,52 334,40 296,112 350,134 300,182 342,236 282,250 300,318 226,300 150,352 74,300 0,318 18,250 -42,236 0,182 -50,134 4,112 -34,40 28,52 20,-22 74,24 86,-44 124,6"/>';
+export const beast = (side, awake = false) => { const art = side === "blue" ? FOX : ONI; return svg(awake ? art.replace('class="beast ', 'class="beast awake ').replace(">", `>${AURA}`) : art); };
 
 /* ---------- タイトルロゴ ---------- */
 // textLength で幅を固定するので、書体の読み込みに失敗しても枠からはみ出さない

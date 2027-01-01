@@ -116,6 +116,49 @@ t("見破るだけがオンで、観客席がない時も、会場には開け�
   await tick(fate.at - since() - 100); a.ok(die().classList.contains("secret")); await tick(200); a.equal(die().getAttribute("aria-label"), "4の目"); a.ok(since() < at[1]); a.doesNotMatch(tv.querySelector(".center").textContent, /実際は/); await tick(at[1] - since() + 50); a.match(tv.querySelector(".center").textContent, /実際は/);
 }));
 
+// 出目と先攻を決めてから、画面に出す
+const setUp = (r, game) => { Object.assign(r.obj.room.game, game); r.obj.save(); };
+const DICE = { blue: [1, 2, 3], red: [1, 2, 5] };
+
+t("ウソの塔: 会場の画面で、宣言のたびに1個積まれ、無理な宣言ほど大きく揺れる。判定を見せるまで崩れず、ウソなら、ついた人の方へ崩れる", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("tower") }, async ({ r, open, tick }) => {
+  const tv = await open("spectator"), mine = await open("blue"), tower = tv.querySelector(".tower"), blocks = () => [...tower.querySelectorAll(".tower-block")], sway = () => parseFloat(tower.querySelector(".tower-blocks").getAttribute("style").match(/--sway: ([\d.]+)deg/)[1]);
+  a.equal(tower.hidden, true, "試合の前は出さない"); await r.post("spectator", "start"); setUp(r, { dice: DICE, turn: "blue" }); await tick(200); a.equal(tower.hidden, false); a.match(tower.textContent, /まだ0段/); a.equal(mine.querySelector(".tower"), null, "手元には出さない");
+  await r.move("blue", { action: "bid", count: 1, face: 4 }); await tick(200); const [first] = blocks(), low = sway(); a.deepEqual(blocks().map((x) => x.className), ["tower-block blue"]); a.match(tower.textContent, /1段 揺れ 小/);
+  await r.move("red", { action: "bid", count: 3, face: 4 }); await tick(200); a.deepEqual(blocks().map((x) => x.className), ["tower-block blue", "tower-block red"]); a.equal(blocks()[0], first, "前の段は作り直さない"); a.ok(sway() > low); a.match(tower.textContent, /2段 揺れ 大/);
+  const high = sway(); await r.move("blue", { action: "doubt" }); await tick(3000); a.equal(tower.dataset.fall, ""); a.equal(sway(), high, "ダウトの後も、揺れは変わらない"); a.doesNotMatch(tower.textContent, /崩れ/);
+  await tick(3000); a.equal(tower.dataset.fall, "red"); a.match(tower.textContent, /けんの方へ崩れた！/); a.equal(blocks()[0], first);
+  await r.ring(); await tick(200); a.equal(r.obj.room.game.round, 2); a.equal(blocks().length, 0); a.equal(tower.dataset.fall, "");
+}));
+
+t("ウソの塔: 本当なら崩れない。段が多い時は上の6段だけを描き、段数は全部を数える。オフなら出さない", async () => {
+  await play({ blue: human("ゆき"), red: human("けん"), tricks: only("tower") }, async ({ r, open, tick }) => {
+    const tv = await open("spectator"), tower = tv.querySelector(".tower"); await r.post("spectator", "start"); setUp(r, { dice: { blue: [1, 2, 3], red: [2, 2, 5] }, turn: "blue" });
+    for (const [i, [count, face]] of [[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 1], [3, 2]].entries()) await r.move(i % 2 ? "red" : "blue", { action: "bid", count, face });
+    await tick(200); const blocks = [...tower.querySelectorAll(".tower-block")]; a.deepEqual([blocks.length, blocks[0].textContent, blocks.at(-1).textContent], [6, "3が1個以上", "2が3個以上"]); a.match(blocks[0].getAttribute("style"), /--i: 0;/); a.match(tower.textContent, /8段/);
+    await r.move("blue", { action: "doubt" }); await tick(6000); a.equal(tower.dataset.fall, "none"); a.match(tower.textContent, /崩れなかった/);
+  });
+  await play({ tricks: only() }, async ({ r, open, ring }) => { const tv = await open("spectator"); await r.post("spectator", "start"); await ring(); a.equal(tv.querySelector(".tower").hidden, true); a.equal(tv.querySelector(".tower-block"), null); });
+});
+
+t("崖っぷちの変身: あと1敗の側だけが、会場でも手元でも姿を変える。開けている間は変わらず、次のラウンドで並ぶと最終決戦になる", async () => {
+  await play({ blue: human("ゆき"), red: human("けん"), tricks: only("edge") }, async ({ r, open, tick, ring }) => {
+    const screens = [await open("spectator"), await open("blue")], look = (el) => ["blue", "red"].filter((s) => el.querySelector(`.corner.${s}`).classList.contains("cornered")), final = (el) => /最終決戦/.test(el.querySelector(".center").textContent);
+    await r.post("spectator", "start"); await tick(200); for (const el of screens) a.deepEqual(look(el), []);
+    setUp(r, { dice: DICE, turn: "blue", score: { blue: 2, red: 1 } }); await r.move("blue", { action: "bid", count: 1, face: 4 }); await tick(200);
+    for (const el of screens) { a.deepEqual(look(el), ["red"]); a.equal(el.querySelectorAll(".beast.awake").length, 1); a.ok(el.querySelector(".corner.red .beast.awake .aura")); a.match(el.querySelector(".corner.red").textContent, /崖っぷち/); a.equal(final(el), false); }
+    await r.move("red", { action: "doubt" }); await tick(6000); a.equal(r.obj.room.game.score.red, 2); for (const el of screens) { a.deepEqual(look(el), ["red"], "開けている間は変えない"); a.equal(final(el), false); }
+    await ring(); a.equal(r.obj.room.game.round, 2); for (const el of screens) { a.deepEqual(look(el), ["blue", "red"]); a.equal(final(el), true); }
+  });
+  await play({ tricks: only() }, async ({ r, open, tick }) => { const tv = await open("spectator"); await r.post("spectator", "start"); setUp(r, { dice: DICE, turn: "blue", score: { blue: 2, red: 2 } }); await r.obj.playMove("blue", { action: "bid", count: 1, face: 1 }); await tick(200); a.equal(tv.querySelector(".cornered, .awake, .showdown"), null, "オフなら変身しない"); });
+});
+
+t("影が笑う: 会場の画面で、ウソの宣言をした側の影だけが笑う。本当なら笑わず、手元には影も出ない", () => play({ tricks: only("shadow") }, async ({ r, open, tick }) => {
+  const tv = await open("spectator"), mine = await open("blue"), laughing = () => ["blue", "red"].filter((s) => tv.querySelector(`.corner.${s} .shade.laugh`)); await r.post("spectator", "start"); setUp(r, { dice: DICE, turn: "blue" }); await tick(200); a.equal(tv.querySelectorAll(".shade").length, 2); a.deepEqual(laughing(), []);
+  await r.obj.playMove("blue", { action: "bid", count: 1, face: 4 }); await tick(200); a.deepEqual(laughing(), ["blue"]); a.match(tv.querySelector(".corner.blue").textContent, /クククッ/);
+  await r.obj.playMove("red", { action: "bid", count: 1, face: 5 }); await tick(200); a.deepEqual(laughing(), []); await r.obj.playMove("blue", { action: "bid", count: 1, face: 6 }); await tick(200); a.deepEqual(laughing(), ["blue"]);
+  a.equal(mine.querySelector(".shade"), null); await r.obj.playMove("red", { action: "doubt" }); await tick(200); a.equal(tv.querySelector(".shade"), null, "ダウトの後は出さない");
+}));
+
 t("全部オン・全部オフ: 会場とスマホの画面を開いたまま、最後まで進む。終わると、見破った人が会場に出る", async () => {
   for (const tricks of [{ ...OFF, cups: true, crowd: true, tower: true, edge: true, fate: true }, only("shadow"), OFF]) await play({ tricks }, async ({ r, seats, open, press, ring, join, tick }) => {
     const tv = await open("spectator"), phone = await join("ゆき"); await press(tv, "試合を始める");
