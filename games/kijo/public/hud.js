@@ -76,7 +76,7 @@ export function hud({ me, sounds, onarm }) {
         camp[s].kind.textContent = away ? "接続が切れています" : { ai: "AIが指揮", human: s === me ? "あなたが指揮" : "人が指揮", program: KIND.program }[p.kind];
         camp[s].wins.textContent = view.wins[s] ? `${view.wins[s]}勝` : "";
       }
-      human = !!me && view.sides[me].kind === "human";
+      human = !!me && view.sides[me].kind === "human" && !view.strategyTime; // 作戦タイムのある試合では、手で使う道具と狙い撃ちを出さない
       plan = me && view.sides[me].kind === "ai" ? view.mine.plan : null;
       bar.hidden = aim.hidden = !human; orders.hidden = !plan;
     },

@@ -1,5 +1,6 @@
 // 設定の入力（種別・名前・作戦文）。部屋を作る画面と、部屋の準備画面で使う。
 import { h } from "./util.js";
+import { COUNCIL } from "./shared/council.js";
 import { DESKS, DESK_CHOICES } from "./shared/desks.js";
 import { LIMITS, SAMPLES } from "./shared/plan.js";
 
@@ -15,6 +16,14 @@ export function deskField(value, onchange) {
   const box = h("div", {}), note = h("p", { class: "note" }), el = h("div", { class: "desks" }, box, note); let shown;
   const update = (v) => { if (v === shown) return; shown = v; box.replaceChildren(choices("戦場", DESK_CHOICES, v, (k) => { say(k); shown = k; onchange(k); })); say(v); };
   const say = (v) => { note.textContent = DESKS[v]?.note ?? "1試合ごとに、次の戦場へ替わります。"; };
+  update(value); return { el, update };
+}
+
+// 作戦タイムを使うか（はじめは「なし」）。update(使うか) で、ほかの画面での変更を映す
+export function timeField(value, onchange) {
+  const box = h("div", {}), note = h("p", { class: "note" }), el = h("div", { class: "times" }, box, note); let shown;
+  const say = (on) => { note.textContent = on ? `${COUNCIL.every}秒戦うごとに試合を止め、両軍が${COUNCIL.think}秒以内に命令と「読み」を出します。兵士は命令に従って自分で動き、手での操作はしません。` : "止めずに、ふつうに戦います。"; };
+  const update = (on) => { if (on === shown) return; shown = on; box.replaceChildren(choices("作戦タイム", [["off", "なし"], ["on", "あり（お試し）"]], on ? "on" : "off", (k) => { shown = k === "on"; say(shown); onchange(shown); })); say(on); };
   update(value); return { el, update };
 }
 

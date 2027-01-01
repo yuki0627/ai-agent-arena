@@ -33,7 +33,7 @@ export class Stage {
     this.units = new Map(); this.nades = new Map(); this.frames = []; this.now = null; this.last = null;
     this.guide = null; // 操作の下見（control.js が置く）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
-    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false;
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.quiet = false; this.held = false; // held: 作戦タイムで、試合が止まっている（room.js が入れる）
     this.at = this.skipped = -1; this.prize = null; // skipped: 最後に飛ばした場面の時刻、prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
@@ -326,6 +326,7 @@ export class Stage {
     const real = dt; dt *= this.rate;
     if (this.slowly > 0 && !this.finale) { this.slowly -= real; dt *= 0.35; } // 観戦では、狙い撃ちが当たった瞬間をゆっくり見せる。遅れた分は、その後に少しずつ取り戻す
     if (this.freeze > 0) { this.freeze -= real; dt = 0; }
+    if (this.held && !this.finale && this.last && this.now >= this.last.t) dt = 0; // 作戦タイム。届いている場面を描き終えた所で、兵士も煙も止める（カメラだけは動く）
     this.finale?.update(real);
     this.advance(dt); this.ontick();
     this.fx.quiet = this.quiet; this.dark = this.director.mode === "intro" && !this.units.size ? 1 : Math.max(0, (this.dark ?? 0) - real * 2.6); // 兵士が届くまでは、幕を開けない

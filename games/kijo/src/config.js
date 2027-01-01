@@ -55,5 +55,6 @@ export function patchBoth(config, body) {
   const next = { ...config };
   for (const side of SIDES) if (body[side] !== undefined) next[side] = patchSide(config[side], body[side], side);
   if (body.desk !== undefined) { if (!isDeskChoice(body.desk)) throw bad("戦場は、一覧から選んでください"); next.desk = body.desk; }
+  if (body.strategyTime !== undefined) { if (typeof body.strategyTime !== "boolean") throw bad("作戦タイムは、あり・なし から選んでください"); next.strategyTime = body.strategyTime; } // 書かれていない部屋は「なし」
   return next;
 }
