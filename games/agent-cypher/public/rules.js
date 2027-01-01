@@ -173,8 +173,13 @@ const ACT_WORDS = [
 const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 
 const MIDDLE = /(?:(?:中くらい|中ぐらい|中間|ほどほど|ちょうどいい|ちょうど良い)の?|中)距離/g; // 近いとも遠いとも言えない所は、弾の届く所として読む
-const NOT_NEXT = /^(?:に出?|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|(?<=[てでくはゃい])なくな|ませ?ん|の?(?:とき|時|間|場合)?以外)/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|(?<!以上)なくな|ませ?ん|以外|より(?:も)?(?:遠|近)/; // 条件のすぐ後ろ・条件の中の、打ち消し
-const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように)(?=.)/g, NEVER = /(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて|なくて(?:も)?(?:いい|良い|よい|OK|大丈夫)|(?<!なく)(?:ちゃ|じゃ|ては|では)(?:ダメ|だめ|駄目)|不要)(?:よ|ね)?$/;
+const NOT_NEXT = /^(?:に出?|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|(?<=[てでくはゃい])なくな|ませ?ん|の?(?:とき|時|間|場合)?以外|ず(?=に|、|$|[^ぁ-んー]))/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|(?<!以上)なくな|ませ?ん|以外|より(?:も)?(?:遠|近)|[かがさたなばらわえけげせてべめれ]ず(?=に|[^ぁ-んー])/; // 条件のすぐ後ろ・条件の中の、打ち消し
+// 打ち消した後に続きがある形。「逃げず」「隠れず」は、打ち消したのが行動の時だけ消す（「ミサイルを諦めずに撃つ」のミサイルは残す）
+const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように|(?:では|じゃ|こと[はも]?)なく(?!な|て[はも])て?)(?=.)/g, NOT_THEN_E = /[^、。]*?[えけげべめれ]ず(?:に|(?![からりるれっん]))(?=.)/g;
+// 打ち消したまま終わる形。「逃げず」「逃げることなく」「逃げないし」のように、読点の前で切れた文も、行動として読まない
+const TAIL = "(?:よ|ね|し|が|けど|けれど|ので|から|まま|、)*$", NEVER = new RegExp(`(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて|なくて(?:も)?(?:いい|良い|よい|OK|大丈夫)|(?<!なく)(?:ちゃ|じゃ|ては|では)(?:ダメ|だめ|駄目)|不要|(?<!必)ずに?|(?<!死)ぬ|(?:では|じゃ|こと[はも]?|[かがさたなばまらわけげせめれ])なくて?)${TAIL}`), STAY = new RegExp(`(?:動か|うごか)ない${TAIL}`);
+const denied = (t) => NEVER.test(t) && !STAY.test(t); // 「動かない」は、その場で待つ行動
+const affirm = (t) => t.replace(NOT_THEN, "、").replace(NOT_THEN_E, (m) => (findAction(m.replace(/ずに?$/, "").replace(/^.*[をにでへはも]/, "")) ? "、" : m));
 const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
 const FLEEING = /逃げ(?:る|てい?る|ていく|た)(?:やつ|奴|敵|相手)(?:は|を|なら)?/g, VAGUE_FOE = /(?:強い|強そうな|硬い|固い|速い|早い|でかい|大きい|怖い|こわい|元気な|しぶとい)(?:やつ|奴|敵|相手)/;
 // 条件を読み終えた後に残った、一騎打ちと大技の話。「なるまで」「使える前」など、当てはまる条件が無い言い方なので、読まずに知らせる。「大技を撃つ」「大技で殴る」だけは、行動として読む
@@ -191,7 +196,7 @@ const foesTurn = (before) => { const last = [...before.matchAll(FOES)].at(-1); r
 // 呼び方は数えきれないので、上の言葉に無くても、「〜が」「〜の」が自分の話だと分からなければ、大技と一騎打ちは読まない（「隣の大技が」「ボスが大技を」）
 // SAID は、言い終わった前の条件。「次の大技」「次の攻撃が大技」の「次の」は、持ち主ではない。「逃げるが、」の「が」は、主語ではない
 const SAID = /^.*(?:たら|れば|なら|(?<=[るいたな])(?:時(?!間)|とき|間|うち|場合)|(?:見え|見つけ)(?:ており|てい?[てる]|て|る|た))(?:に|は|も|が|、)*/;
-const WHICH = /(?:次|今|現在|最初|最後|必殺|得意|自慢|最強|本当|真|回目|発目|(?:^|、|もし)[そこ])の(?:(?:一撃|攻撃|一発|ビーム|格闘|弾)が)?$/;
+const WHICH = /(?:次|今|現在|最初|最後|ラスト|決勝|とどめ|渾身|必殺|得意|自慢|最強|本当|真|回目|発目|(?:^|、|もし)[そこ])の(?:(?:一撃|攻撃|一発|ビーム|格闘|弾)[がは])?$/;
 const MINE = new RegExp(`(?:${SELF}(?:の(?:機体?|ロボ(?:ット)?|プレイヤー|プレーヤー|エージェント|キャラ|方|ほう))?(?:だけ|たち|達)?|この機体|ゲージ|チャージ|準備|と|対\\d|試合|戦い|勝負|戦闘|状況|展開)$`);
 const OWNER = /([^、]*?)(?:(?<!る|い|だ|す|(?<!あな)た)が(?![っらりるれん])|の$)/g;
 // atEnd なら、すぐ前の「〜が」「〜の」だけを見る。「敵が減って一騎打ちになったら」は、自分の一騎打ち
@@ -212,7 +217,7 @@ const FOE_OWN = new RegExp(`${OTHER}[がのも](?:先に|もう|すでに|既に
 const EXCEPT = /(?<!取り?)除(?:[いきくけ]|外)|[をは]のぞ[いきくけ]|(?<![特区個差])別(?:だ|です|扱い|枠|問題|物|もの|の話|として|とすれ|に(?:して|すれ|考え)|、|$)|(?:は|なら)別で|例外(?!なく|なし|無く|無し)/;
 // 「大技が使える時は違うが、それ以外は逃げる」。条件の行動を書かないまま「それ以外は」と続く時、後ろの行動は、その条件の物ではない
 const ELSE = /(?:(?:それ|これ|そ|こ)の?(?:以外|他|ほか)|(?:^|[、がどで])(?:他|ほか))(?:は|で|なら|の?(?:時|とき|場合))/;
-const elseOnly = (after) => { const at = after.search(ELSE); return at >= 0 && !findAction(after.slice(0, at)); };
+const elseOnly = (after) => { const at = after.search(ELSE); return at >= 0 && (denied(after.slice(0, at)) || !findAction(affirm(after.slice(0, at)))); };
 // 「残り2機になるまで」。なる前の話なので、なった時の条件として読まない。「HPが30以下になるまで減ったら」は、なった時の話
 const DUE = /^(?:(?:[にと]?(?:なる(?!べく|ほど|はや)|出る)|が(?:来る|くる|訪れる|近づく))[^、。はにをま]{0,8}?(?:まで|(?<!目の)前|まえ|間際|のを待)|までは)(?!(?:減|削|けず|下が|上が|追い|やられ|ダメージ)[^、。]*?(?:たら|れば|なら|とき|時))/;
 const BRINK = /^(?:直前|寸前|間際|手前|(?:少し|ちょっと)(?:前|まえ)|ぎりぎり|ギリギリ)/; // 「大技が使える時ギリギリまで」。「時は直前まで引きつけて」は、期限ではない
@@ -220,9 +225,26 @@ const BRINK = /^(?:直前|寸前|間際|手前|(?:少し|ちょっと)(?:前|ま
 const UNDONE = /^(?:では?|じゃ|[にはもがの])*(?:(?:な|無)(?:い|く|けれ|かった)|(?:あり)?ません|以外|まで|(?<=の)直?(?:前|まえ)|(?:なる|(?<=が)(?:来る|くる|訪れる))(?:まで|前|まえ))/;
 // 「一騎打ちで」「一騎打ち中」のように、条件が言い終わっていない形。続きの「いられなくなったら」「終わったら」で、意味が逆になる。相手の話（「敵が見えなければ」）は、別の条件として読む
 const OPEN = /(?:(?:打ち|対決)(?:で|に)?は|で|中|時|とき|間|うち|場合)$/, OFF = /^(?:(?!敵|相手|誰|だれ|見え|見つか|近|遠)[^、。])*?(?:(?:な|無)(?:い|く|けれ|かった)|ません|終わ|おわ)[^、。]*?(?:たら|れば|なら|とき|時|後|あと|間|うち|場合)/;
+// 条件の言葉のすぐ前に付いている部分。「次の攻撃が（大技なら）」「格闘で（攻撃されたら）」「殴られて（HPが減ったら）」は、条件の主語や成り行きで、自分の行動ではない
+//   条件を消した場所（cuts）ごとに、前の読点までを行動から外す。「次の攻撃が、大技なら」のように、主語の後に読点があれば、その前まで
+//   「30秒まで」「終盤は」は、行動の途中にも入る言葉なので、前を外さない（「壁に隠れて30秒まで待つ」）
+const HANGS = /(?:(?<![うくぐすつぬぶむるたいだ])が|[のはを])$/, ANYTIME = ["time_before", "time_after"], ARMS = ["melee", "missile"];
+const leadAt = (s) => { const at = s.lastIndexOf("、") + 1; return at > 1 && HANGS.test(s.slice(0, at - 1)) ? s.lastIndexOf("、", at - 2) + 1 : at; };
+function takeLeads(rest, cuts) {
+  const leads = []; let own = rest, last = rest.length;
+  for (const cut of [...cuts].sort((p, q) => q - p)) { const p = Math.min(cut, last); last = leadAt(own.slice(0, p)); leads.push(own.slice(last, p)); own = own.slice(0, last) + own.slice(p); }
+  return { own, leads };
+}
+// 行動を決める。「ミサイルは（敵が遠い時に）撃つ」「格闘は（敵が近い時）だけ」のように、先に話題として書いた武器は、行動の一部として読む
+function actionOf(rest, cuts) {
+  const { own, leads } = takeLeads(rest, cuts), act = (t) => findAction(affirm(t).replace(FLEEING, "")), plain = act(own); // 「逃げるやつは追う」の「逃げる」は、相手の様子で、自分の行動ではない
+  if (plain === "shoot" && leads.some((x) => /で、?$/.test(x) && ARMS.includes(act(x)))) return undefined; // 「格闘で（攻撃されたら）撃つ」と「ミサイルで（敵が遠い時に）攻撃する」は、見分けられない
+  const held = act([...leads.filter((x) => /(?<!敵|相手|やつ|奴)[はを]、?$/.test(x)), own].join("、"));
+  return !plain || (plain === "shoot" && ARMS.includes(held)) ? held : plain;
+}
 function readClause(clause, prev) {
   if (EXCEPT.test(clause)) return null;
-  let rest = clause.replace(FOE_HP_GAP, "$1$2$3").replace(MIDDLE, "射程内"); const when = [];
+  let rest = clause.replace(FOE_HP_GAP, "$1$2$3").replace(MIDDLE, "射程内"), cuts = []; const when = [];
   for (const [re, make, not] of COND_WORDS) {
     const m = rest.match(re);
     if (!m) continue;
@@ -238,7 +260,11 @@ function readClause(clause, prev) {
     // 相手のHPの話で、上の「〜以下」に当てはまらなかった物。自分のHPとして読まず、条件なしの行にもせず、読めなかったと知らせる
     if (["hp_below", "hp_above"].includes(c.kind) && (FOE_HP.test(m[0]) || OTHER_HP.test(before))) return null;
     if (!when.some((x) => x.kind === c.kind)) when.push(c);
-    rest = `${before}、${after}`;
+    // 「次の攻撃が大技なら」の「次の攻撃が」は、条件の一部として一緒に消す
+    const bare = before.replace(/、$/, ""), head = c.kind === "super_ready" && WHICH.test(bare) ? bare.replace(WHICH, "") : before, end = m.index + m[0].length;
+    cuts = cuts.map((p) => (p >= end ? p - end + head.length + 1 : Math.min(p, head.length)));
+    if (!ANYTIME.includes(c.kind)) cuts.push(head.length);
+    rest = `${head}、${after}`;
   }
   if (FOE_HP.test(rest) && /(?:間|うち|場合)(?:は|に|だけ|、|$)/.test(rest)) return null; // 「敵のHPが多い間は」
   if (LEFT.test(rest)) return null;
@@ -246,9 +272,9 @@ function readClause(clause, prev) {
   const goesOn = prev && /^(?:もし)?(?:電力|エネルギー|電池|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause);
   if (!goesOn && !/^[、\s]*(?:(?:敵|相手|誰|だれ)[もがは]?)?(?:見え|見つから|い)な/.test(rest) && /な(?:ければ|かったら)(?!なら|いけ|だめ|ダメ)|ない(?:とき|時|なら|間)/.test(rest)) return null;
   // 「格闘しない」を格闘と読むと、書いた人の考えと逆に動く。「攻撃せずに離れる」は、離れる方だけを読む
-  rest = rest.replace(NOT_THEN, "、"); if (NEVER.test(rest) && !/(?:動か|うごか)ない$/.test(rest)) return null;
+  const action = actionOf(rest, cuts);
+  rest = affirm(rest); if (denied(rest)) return null;
   if (!when.length && VAGUE_FOE.test(rest)) return null; // どの相手か分からないまま読むと、全部の相手への行になる
-  const action = findAction(rest.replace(FLEEING, "")); // 「逃げるやつは追う」の「逃げる」は、相手の様子で、自分の行動ではない
   if (!action) return null;  // 「電力が足りなければ格闘する」「無理なら撃つ」は、前の文の条件を引き継ぐ
   if (goesOn && when.every((c) => ["energy_below", "dash_short", "overheated"].includes(c.kind))) {
     for (const c of prev.when) if (c.kind !== "always" && !(POWER.includes(c.kind) && when.some((x) => POWER.includes(x.kind))) && !when.some((x) => x.kind === c.kind)) when.push(c);
@@ -273,13 +299,15 @@ const HAS_COND =/(?:たら|れば|なら|とき|時|以外|まで|以降|(?:や�
 const GOES_ON = /(?:て|で|ながら|つつ|たら|れば|なら|とき|時|[はがをにへと、])$/;
 // 条件が読めなくても、行動まで書き終えている行。次の行とつなぐと、書いた人の考えと違う1行になる
 const wrote = (s) => { const after = s.match(/^.*(?:たら|れば|なら|とき|時|間|うち|場合)(?:は|に)?、?(.+)$/); return after ? !!findAction(after[1]) : /[るつくぐぬすうぶむ]$/.test(s) && !!findAction(s); };
+const PAUSE = /(?:(?<!必)ず|なく)$/; // 「攻撃せず（改行）離れる」は続き。次の行に条件があれば（「逃げず（改行）敵が近ければ格闘する」）、別の文
 function* sentences(text) {
   for (const s of text.split(/[。;！!]+/)) {
     let now = "", joined = 0;
     for (const line of s.split("\n").map((x) => x.trim()).filter(Boolean)) {
-      if (now && !/(?:て|で|、|ながら|まま|つつ)$/.test(now) && readClause(line, null)?.when.length && readClause(now, null)) { yield now; now = ""; joined = 0; } // 次の行だけで「条件 → 行動」になっている
+      const next = now && !/(?:て|で|、|ながら|まま|つつ)$/.test(now) && readClause(line, null);
+      if (next && (PAUSE.test(now) ? !isAlways(next) : readClause(now, null))) { yield now; now = ""; joined = 0; } // 次の行だけで「条件 → 行動」になっている
       now += line; // つなぐのは4行まで。長い文を何度も読み直して、時間がかかりすぎないようにする
-      if (++joined >= 4 || (!GOES_ON.test(now) && (NEVER.test(now) || wrote(now) || readClause(now, null)))) { yield now; now = ""; joined = 0; } // 「格闘しない」は、次の行とつながない
+      if (++joined >= 4 || (!GOES_ON.test(now) && !PAUSE.test(now) && (NEVER.test(now) || wrote(now) || readClause(now, null)))) { yield now; now = ""; joined = 0; } // 「格闘しない」は、次の行とつながない
     }
     if (now) yield now;
   }
@@ -293,7 +321,9 @@ export function readWords(text) {
     // 「近ければ殴る、遠ければ撃つ」のように、行動の後に次の条件が続く所で分ける
     const clauses = []; let now = "";
     for (const p of parts) {
-      const done = now && findAction(now.replace(/[^、]*(?:たら|れば|なら|とき|時)は?、?/g, ""));
+      // 「次の攻撃が、」「ミサイルは、」は、まだ行動を書き終えていない。「撃たず、」は、しない事を書き終えている。ただし「それ以外は」が続く時は、分けると「いつでも」になってしまう
+      const left = now.replace(/[^、]*(?:たら|れば|なら|とき|時)は?、?/g, ""), hangs = HANGS.test(left) && (left === now || !left.endsWith("を"));
+      const done = !hangs && (left !== now && denied(left) ? !ELSE.test(p) : findAction(left));
       if (done && HAS_COND.test(p)) { clauses.push(now); now = p; } else now = now ? `${now}、${p}` : p;
     }
     if (now) clauses.push(now);

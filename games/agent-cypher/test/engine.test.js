@@ -82,6 +82,22 @@ t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だ
   a.ok(picked > 10 && early === 0, `${picked} ${early}`);
   for (let i = 0; i < 400; i++) { const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 3600 + i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; a.ok(r.events.every((e) => e.type !== "overheat" || e.t < duo), `種${3600 + i}`); }
 });
+t("大技: 用意ができる前に振りかぶった格闘は、当たるまでに用意ができても大技にならず、「大技が使えるなら撃つ」のために残る", () => {
+  const rules = readWords("大技が使えるなら撃つ。敵が近ければ格闘する。敵が見えたら撃つ。それ以外は敵を探す。").rules, crew = [0, 1, 2, 3].map(() => ({ stats: TYPES.gorilla.stats, rules })); let crossed = 0, fired = 0;
+  const readyAt = (t) => { const at = t + Math.round(TUNE.super.ready * TICK); return at % 2 ? at : at + 1; };
+  for (let seed = 0; seed < 60; seed++) { // 種30は、直す前に、2行目の格闘が大技を使っていた戦い
+    const r = simulate(crew, seed, null, "core"), start = lastDuel(r); if (!start) continue;
+    for (const e of r.events) {
+      if (e.type === "shot" && e.shot.kind === "super") { fired++; a.equal(e.shot.row, 0, `種${seed} ${e.t}`); }
+      if (e.type !== "swing" || !e.hit) continue;
+      a.ok(!e.big, `種${seed} ${e.t}: ${e.row + 1}行目の格闘が大技を使った`);
+      // 振りかぶりは3刻み以上かかる。用意ができてから3刻みたたずに当たった格闘は、用意の前に始まっている
+      const marks = r.events.filter((c) => c.type === "charge" && c.by === e.by && c.t < e.t).map((c) => c.t); if (e.t > start.t && r.events.some((o) => o.type === "out" && o.by === e.by && o.t <= start.t)) marks.push(start.t);
+      const wait = e.t - readyAt(Math.max(...marks)); if (marks.length && wait >= 0 && wait < 3) crossed++;
+    }
+  }
+  a.ok(crossed > 0 && fired > 0, `${crossed} ${fired}`);
+});
 t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
   for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }
 });
