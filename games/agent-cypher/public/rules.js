@@ -536,8 +536,10 @@ const FIXED_COND = [
   [/^弾が飛んできたら$/, () => [{ kind: "incoming" }]],
   [/^攻撃されたら$/, () => [{ kind: "under_fire" }]],
   [/^最初の(\d+)秒は$/, (m) => [{ kind: "time_before", value: +m[1] }]],
-  [/^電力が足りなければ$/, () => [{ kind: "dash_short" }]],
-  [/^残り(\d+)機なら$/, (m) => [{ kind: "alive_at_most", value: +m[1] }]],
+  [/^敵が近くてダッシュする電力が足りなければ$/, () => [{ kind: "dash_short" }, { kind: "enemy_close" }]],
+  // 残り1機以下になった刻みで戦闘が終わり、次の行動判定はない。2機だけは「以下」と一致する。
+  [/^残り2機なら$/, () => [{ kind: "alive_at_most", value: 2 }]],
+  [/^残り([2-4])機以下なら$/, (m) => [{ kind: "alive_at_most", value: +m[1] }]],
   [/^熱量が(\d+)以上なら$/, (m) => [{ kind: "heat_above", value: +m[1] }]],
   [/^熱が(\d+)以下なら$/, (m) => [{ kind: "heat_below", value: +m[1] }]],
   [/^大技が使えるなら$/, () => [{ kind: "super_ready" }]],
@@ -546,13 +548,9 @@ const FIXED_COND = [
   [/^敵が見えなければ$/, () => [{ kind: "no_enemy" }]],
 ].map(([re, make]) => [new RegExp(re.source.replace(/\$$/, "(.+)$")), make]); // 最後の括弧に行動の全文を残す
 const FIXED_ACT = [
-  [/^中へ戻る$/, () => ({ do: "return_zone" })],
-  [/^戻る$/, () => ({ do: "return_zone" })],
-  [/^取りに行く$/, () => ({ do: "get_item" })],
   [/^回復を取りに行く$/, () => ({ do: "get_item" })],
   [/^格闘する$/, () => ({ do: "melee" })],
   [/^殴る$/, () => ({ do: "melee" })],
-  [/^近い敵を攻撃する$/, () => ({ do: "melee" })],
   [/^壁に隠れる$/, () => ({ do: "hide" })],
   [/^ダッシュで近づく$/, () => ({ do: "dash_in" })],
   [/^ダッシュで離れる$/, () => ({ do: "dash_away" })],
@@ -565,8 +563,6 @@ const FIXED_ACT = [
   [/^その場で撃つ$/, () => ({ do: "shoot", move: "stop" })],
   [/^ミサイルを撃つ$/, () => ({ do: "missile" })],
   [/^一番弱った敵を撃つ$/, () => ({ do: "shoot", target: "weak" })],
-  [/^弱った敵を撃つ$/, () => ({ do: "shoot", target: "weak" })],
-  [/^撃ってきた敵を横に動きながら撃つ$/, () => ({ do: "shoot", move: "side", target: "attacker" })],
   [/^敵を探す$/, () => ({ do: "search" })],
   [/^中央へ向かう$/, () => ({ do: "go_center" })],
   [/^その場で待つ$/, () => ({ do: "wait" })],
@@ -576,6 +572,13 @@ const FIXED_ACT = [
   [/^逃げる$/, () => ({ do: "retreat" })],
 ];
 function whyUnused(s) {
+  if (/近い敵を攻撃する/.test(s)) return "「近い敵」への攻撃方法を決められない。格闘なら「敵が近ければ格闘する」と書いてください";
+  if (/^(?:残り(?:ちょうど)?|ちょうど)(?!2機)\d+機なら/.test(s)) return "機数をちょうど指定できるのは残り2機だけです";
+  if (/^残り(?![2-4]機)\d+機以下なら/.test(s)) return "残り機数は2〜4機で指定してください";
+  if (/撃ってきた敵/.test(s)) return "撃ってきた敵だけを狙うことはできない";
+  if (/^電力が足りなければ/.test(s)) return "何をする電力か、前の文の条件を引き継ぐかを決められない";
+  if (/^いなければ/.test(s)) return "何がいない時かを決められない";
+  if (/^敵が(?:近|遠|射程内).*一番弱った敵を撃つ$/.test(s)) return "距離を判定した敵と一番弱った敵が同じかを確かめられない";
   if (/かつ/.test(s)) return "「かつ」でつないだ条件は、同じ相手について確かめられない";
   if (/敵のミサイル/.test(s)) return "敵のミサイルは、自分の行動ではない";
   if (/停止せず|停止しない|移動せず|移動しない/.test(s)) return "止まるのか動くのかが、決まった形では決まらない";
@@ -584,22 +587,25 @@ function whyUnused(s) {
   if (/または|もしくは/.test(s)) return "「または」でつないだ文は、決まった形ではない";
   return "決まった形ではない";
 }
-function fixedAction(s) {
+function fixedAction(s, when = []) {
+  // 省略された行き先や対象を、関係のない条件から補わない。
+  if (/^(?:中へ)?戻る$/.test(s) && when.some((c) => c.kind === "outside_zone")) return { do: "return_zone" };
+  if (s === "取りに行く" && when.some((c) => c.kind === "item_ready")) return { do: "get_item" };
   for (const [re, make] of FIXED_ACT) if (re.test(s)) return make();
   return null;
 }
 function fixedRule(s) {
-  // 旧標準機の文を読み直した時も、近くに敵がいない時は格闘しない。
-  if (s === "近い敵を攻撃する") return { when: [{ kind: "enemy_close" }], do: "melee" };
   if (s === "弱った敵がいれば弱った敵を撃つ") return { when: [{ kind: "enemy_hp_below", value: 40 }], do: "shoot", target: "weak" };
-  if (s === "電力が足りなければ格闘する") return { when: [{ kind: "dash_short" }, { kind: "enemy_close" }], do: "melee" };
-  if (s === "撃ってきた敵を横に動きながら撃つ") return { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker" };
-  if (s === "いなければ敵を探す") return { when: [{ kind: "always" }], do: "search" };
+  // 射程判定は一番近い敵、狙う相手は見える敵全体から選ぶ。攻撃してきた敵が見えない時は一番近い敵を狙う。
+  if (s === "射程内に敵がいれば見える敵の中で一番弱った敵を撃つ") return { when: [{ kind: "in_range" }], do: "shoot", target: "weak" };
+  if (s === "敵が見えたら最後に攻撃してきた敵を優先して横に動きながら撃つ") return { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker" };
   for (const [re, make] of FIXED_COND) {
     const m = s.match(re);
     if (!m) continue;
-    const action = fixedAction(m.at(-1));
-    if (action) return { when: make(m), ...action };
+    const when = make(m), action = fixedAction(m.at(-1), when);
+    if (!action) return null;
+    if (action.target === "weak" && when.some((c) => ["enemy_close", "enemy_far", "in_range"].includes(c.kind))) return null;
+    return { when, ...action };
   }
   const action = fixedAction(s);
   return action ? { when: [{ kind: "always" }], ...action } : null;
@@ -632,6 +638,7 @@ function readFixed(text) {
   const rules = [], missed = [];
   for (const { source, rule } of fixedSentences(String(text ?? "").slice(0, MAX_TEXT * 2))) {
     if (!rule) { missed.push(`${source}（${whyUnused(source)}）`); continue; }
+    if (rules.length && source.includes("最優先で")) { missed.push(`${source}（最優先の指示は先頭に書いてください）`); continue; }
     if (rules.length >= MAX_RULES) { missed.push(`${source}（10行を超える）`); continue; }
     rules.push({ ...rule, source });
   }
@@ -679,13 +686,13 @@ const runs = (up, r) => up.do === "approach" ? r.when.some((c) => c.kind === "en
 export const shadowed = (rules) => rules.map((r, j) => rules.slice(0, j).findIndex((up) => (ACTS.includes(up.do) || ["wait", "go_center"].includes(up.do)) && runs(up, r) && facts(up).every((d) => facts(r).some((c) => implies(c, d)))));
 // 足す文は、「それ以外は〜」の前に入れる。後ろに足しても、順番が回ってこない
 export function insertPlan(text, phrase) {
-  let at = text.length, complete = false;
+  let at = text.length;
   for (const { start, rule } of fixedSentences(text)) {
     if (rule && isAlways(rule)) { at = start; break; }
-    complete = !!rule;
   }
   let before = text.slice(0, at).trimEnd();
-  if (complete && !/[。｡！!？?]$/.test(before)) before += "。";
+  // ボタンで足す文は独立した指示。直前の文が読めなくても、改行だけでつながない。
+  if (before && !/[。｡！!？?]$/.test(before)) before += "。";
   return `${before}${before ? "\n" : ""}${phrase}${at < text.length ? "\n" + text.slice(at) : ""}`;
 }
 // AI が読み取った時に、どの行の元にもなっていない文

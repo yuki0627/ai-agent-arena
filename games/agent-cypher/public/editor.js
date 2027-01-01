@@ -18,7 +18,9 @@ export function rulesView(d, last = null) {
   const same = last && JSON.stringify(last.rules) === JSON.stringify(d.rules), total = same && (last.ticks.reduce((a, b) => a + b, 0) || 1);
   return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "AIを使わず、決まった言葉から作った行動" : BY[d.by] ?? BY.preset),
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
-    d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, d.by === "words" ? `${x.replace(/（[^）]*）$/, "")}この文は使われません${(x.match(/（[^）]*）$/) || [""])[0]}` : x))), h("small", {}, "「敵が近ければ」「HPが30以下なら」のように、いつ・何をするかを書くと使えます。「〜しない」だけの文は使えません。代わりにすることを書いてください。使えるのは10行までです。「または」でつないだ文は、条件の数だけ行を使います。")),
+    d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, d.by === "words" ? `${x.replace(/（[^）]*）$/, "")}この文は使われません${(x.match(/（[^）]*）$/) || [""])[0]}` : x))),
+      h("small", {}, "「敵が近ければ格闘する」「HPが30以下なら離れる」のように、いつ・何をするかを書いてください。使えるのは10行までです。",
+        d.by === "ai" ? "「または」でつないだ条件は、条件ごとに別の行を使います。" : "AIを使わない時は「または」でつないだ文は使えません。条件ごとに行動を書き、句点で区切ってください。")),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
     h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${part(last.ticks[i + 1] ?? 0, total)}`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
 }
@@ -53,7 +55,7 @@ export function createEditor({ api, me, locked, room = "", start = null, field =
   const solo = !!start;
   const old = me.loadout ?? (locked ? null : store.get("loadout")), base = old && Object.hasOwn(TYPES, old.type) && validStats(old.stats) ? old : presetLoadout("gorilla");
   const s = { type: locked ? me.loadout?.type ?? "standard" : base.type, stats: { ...(locked && me.loadout ? me.loadout.stats : base.stats) }, read: me.loadout ? { text: me.loadout.text, rules: me.loadout.rules, by: me.loadout.by, missed: me.loadout.missed } : null };
-  const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
+  const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。敵が遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
   text.value = locked ? me.draft?.text ?? me.loadout?.text ?? "" : base.text;
   // 書きかけは、この端末に残す。読み込み直しても消えない。保存した作戦が変わっていたら、古い書きかけは使わない
   let base0 = me.loadout?.text ?? ""; const slot = `writing:${room}:${me.id}`, kept = store.get(slot), back = kept?.base === base0 && kept.text !== text.value;

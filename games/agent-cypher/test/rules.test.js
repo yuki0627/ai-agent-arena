@@ -293,8 +293,52 @@ t("句点がなくても改行で完結した固定文を分け、文中の改�
   }
 });
 
-t("旧標準機の文を末尾改行付きで読み直しても、格闘は敵が近い時だけ", () => {
-  same("円の外なら中へ戻る。近い敵を攻撃する。敵がいなければ中央へ向かう。\n", ["outside_zone>return_zone", "enemy_close>melee", "no_enemy>go_center"]);
+t("近い敵を攻撃する指示は、条件付きでも単独でも旧標準機でも格闘に変えない", () => {
+  const action = "近い敵を攻撃する";
+  for (const prefix of ["敵が見えたら\n", "敵が見えたら", "HPが30以下なら", ""]) {
+    const instruction = prefix + action;
+    const got = readWordsRaw(instruction + "。敵が見えたら撃つ。それ以外は敵を探す。");
+    a.deepEqual(brief(got.rules), ["enemy_visible>shoot", "always>search"], instruction);
+    a.equal(got.missed.length, 1);
+    a.ok(got.missed[0].startsWith(instruction.replace("\n", "") + "（"));
+    a.match(got.missed[0], /（.+）$/);
+  }
+  const old = readWordsRaw("円の外なら中へ戻る。近い敵を攻撃する。敵がいなければ中央へ向かう。\n");
+  a.deepEqual(brief(old.rules), ["outside_zone>return_zone", "no_enemy>go_center"]);
+  a.deepEqual(old.missed, readWordsRaw(action).missed);
+  a.deepEqual(brief(wordRules(STANDARD_LOADOUT.text)), brief(STANDARD_LOADOUT.rules));
+});
+
+t("残り4機なら・残り3機ならの待機を、指定機数以下まで続けない", () => {
+  for (const n of [4, 3]) {
+    const wait = `残り${n}機ならその場で待つ`;
+    const got = readWordsRaw(wait + "。敵が見えたら撃つ。それ以外は敵を探す。");
+    a.deepEqual(brief(got.rules), ["enemy_visible>shoot", "always>search"], wait);
+    a.equal(got.missed.length, 1);
+    a.ok(got.missed[0].startsWith(wait + "（"));
+    a.match(got.missed[0], /（.+）$/);
+  }
+  same("残り2機ならその場で待つ", ["alive_at_most2>wait"]);
+  for (const n of [2, 3, 4]) same(`残り${n}機以下ならその場で待つ`, [`alive_at_most${n}>wait`]);
+});
+
+t("判定できない機数や、条件・対象が曖昧な固定文は推測で補わない", () => {
+  for (const text of [
+    "残り1機ならその場で待つ", "残り5機以下ならその場で待つ", "残り1機以下ならその場で待つ",
+    "残りちょうど4機なら撃つ", "残り３機なら\n撃つ", "残り2機になったら近づきながら撃つ",
+    "電力が足りなければ格闘する", "電力が足りなければ撃つ", "いなければ敵を探す",
+    "撃ってきた敵を横に動きながら撃つ", "敵が見えたら撃ってきた敵を横に動きながら撃つ",
+    "弱った敵を撃つ", "敵が近ければ一番弱った敵を撃つ", "敵が射程内なら一番弱った敵を撃つ",
+    "戻る", "敵が見えたら取りに行く", "HPが40以下なら戻る", "熱が70以上なら離れる",
+  ]) {
+    const got = readWordsRaw(text);
+    a.deepEqual(got.rules, [], text);
+    a.equal(got.missed.length, 1, text);
+    a.match(got.missed[0], /（.+）$/, text);
+  }
+  const later = readWordsRaw("敵が見えたら撃つ。円の外なら最優先で中へ戻る。");
+  a.deepEqual(brief(later.rules), ["enemy_visible>shoot"]);
+  a.match(later.missed[0], /最優先.*先頭/);
 });
 
 t("行動の後ろに改行で条件が続いたら、前の行も含めて理由付きで不採用にする", () => {
@@ -324,5 +368,22 @@ t("追加ボタンは完結した文に句点を補い、既存の条件や不�
   a.equal(insertPlan("撃つ。移動せずに撃つ。", shoot), shoot + "\n撃つ。移動せずに撃つ。");
   for (const phrase of PHRASES) {
     a.deepEqual(readWordsRaw(insertPlan(melee, phrase)), readWordsRaw(melee + "。" + phrase), phrase);
+  }
+});
+
+t("句点なしの不採用文の後に追加ボタンで足した射撃と探索は独立して使える", () => {
+  const shoot = "敵が見えたら離れながら撃つ。", search = "それ以外は敵を探す。";
+  a.ok(PHRASES.includes(shoot) && PHRASES.includes(search));
+  for (const unused of [
+    "弱った敵がいれば撃つ", "停止せずに撃つ", "移動せずに撃つ",
+    "敵が近い時かつその敵のHPが50以下ならその敵にミサイルを撃つ",
+    "敵が近い時はダッシュで距離を取りながら敵のミサイルから逃げる",
+    "ダッシュで距離を詰めながらミサイルを撃つ",
+  ]) {
+    const plan = insertPlan(insertPlan("敵が近ければ格闘する。\n" + unused, shoot), search);
+    const got = readWordsRaw(plan);
+    a.deepEqual(brief(got.rules), ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"], plan);
+    a.deepEqual(got.missed, readWordsRaw(unused).missed);
+    a.match(got.missed[0], /（.+）$/);
   }
 });
