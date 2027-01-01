@@ -312,7 +312,7 @@ body[data-phase="battle"] .desk .audience .fly { display: none; } /* 言葉は�
 .versus .call { position: absolute; inset: auto 0 6%; display: grid; justify-items: center; animation: pop .35s .8s cubic-bezier(.2, 1.4, .4, 1) backwards; } .versus .call strong { font: 400 2.6rem/1.1 var(--shout); color: var(--go); -webkit-text-stroke: .1em #000; paint-order: stroke fill; } .versus .call span { background: var(--deep); padding: .15em .9em .25em; font-weight: 900; }
 .arena:has(.versus.on) :is(.cut, .phrase, .lesson, .feed) { visibility: hidden; } .replay .versus { display: none; }
 @media (min-width: 900px) { .stage .versus .half b { font-size: 3.4em; } .stage .versus small { font-size: 2.2em; bottom: 34%; } .stage .versus .call strong { font-size: 8em; } .stage .versus .call span { font-size: 2.3em; } }
-.fieldcard em { font-style: normal; font-weight: 700; color: var(--go); }
+.fieldcard em { font-style: normal; font-weight: 700; color: var(--go); max-width: 52em; }
 /* 決勝は、始まる前の紹介の後ろにも、その戦いの競技場を出す */
 .arena[data-look] .intro.show { background: linear-gradient(rgba(12, 12, 16, .45), rgba(12, 12, 16, .8)), var(--look) center / cover; }
 /* 最終対決の「どっちが勝つ？」。会場では上の中央に割れ方を、手元では大きなボタンを出す */
