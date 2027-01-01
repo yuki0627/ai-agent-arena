@@ -63,6 +63,15 @@ t("試合の途中で開いた2台目の手元も、画面が変わるのを待�
   await open("blue"); await r.post("spectator", "start"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 1); store.clear(); await open("blue"); await tick(200); a.equal(r.obj.room.crowd.seats.blue.length, 2);
 }));
 
+t("手元の番号が、部屋に届く前に通信が切れても、つなぎ直すたびに送り直す。同じ番号は1つと数える", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, open, tick }) => {
+  const Socket = globalThis.WebSocket, sockets = []; let sent = 0, lose = true;
+  globalThis.WebSocket = class extends Socket { constructor(url) { super(url); sockets.push(this); } send(text) { if (text.includes('"seat"')) { sent++; if (lose) return; } super.send(text); } };
+  const cut = async () => { const ws = sockets.at(-1); ws.close(); ws.onclose({ code: 1006 }); await tick(1000); await tick(200); }, seats = () => r.obj.room.crowd.seats.blue ?? [];
+  await open("blue"); await r.post("spectator", "start"); await tick(200); a.deepEqual([sent, seats().length], [1, 0], "送ったが、届いていない");
+  lose = false; await cut(); a.deepEqual([sockets.length, sent, seats().length], [2, 2, 1]); a.deepEqual(seats(), [JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key]);
+  await cut(); a.deepEqual([sockets.length, sent, seats().length], [3, 3, 1], "届いていた時も送り直すが、増えない");
+}));
+
 for (const tricks of [only("cups", "crowd"), only("crowd")]) for (const long of [400, 1300]) t(`手元の読み上げは、観客が選び終わった後も、判定と優勝まで続く。同じ文は2度読まず、画面より先に言わない（カップ ${tricks.cups}、1文 ${long}ミリ秒）`, () => play({ blue: human("ゆき"), red: human("けん"), tricks }, async ({ r, open, join, tick }) => {
   const heard = [], when = []; globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   globalThis.speechSynthesis = window.speechSynthesis = { getVoices: () => [], speak(u) { heard.push(u.text); when.push(Date.now()); u.onstart?.(); setTimeout(() => u.onend?.(), long); }, cancel() {} };

@@ -102,6 +102,23 @@ t("期限の過ぎた質問が遅れて届いても、いまの質問と、そ�
   c.restart(); a.deepEqual([c.obj.polls.has("old"), c.obj.polls.get("new").picks.get(1), c.view(p).poll.id, c.view(p).poll.pick], [false, "lie", "new", "lie"]);
   const until = Date.now() + 1000; a.ok(await c.obj.ask({ ...old, id: "late", by: until })); a.equal(c.obj.polls.get("late").until, until);
 });
+t("締め切りより前に送られた質問が遅れて届いても、締め切った答えは消えず、受付も始まらない。聞き直した物は受け付ける", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), ask = (id, sent, x) => c.obj.ask({ id, title: "?", options: YESNO, stay: true, sent, ...x }), old = Date.now(); c.tick(3000);
+  await c.crowd.ask({ id: "win-1", title: "?", options: YESNO, stay: true }); await c.pick(p, "win-1", "lie"); a.equal(await ask("win-1", old), null, "受付中でも、前の質問には戻さない"); a.equal(c.obj.polls.get("win-1").picks.size, 1);
+  const before = Date.now(); c.tick(1000); await c.crowd.close("win-1"); c.restart(); a.equal(await ask("win-1", before), null);
+  a.deepEqual([c.obj.polls.get("win-1").state, c.obj.polls.get("win-1").picks.get(1), c.view(p).stay.pick], ["closed", "lie", "lie"]);
+  c.tick(1000); const mid = Date.now(); c.tick(1000); await c.crowd.ask({ id: "win-2", title: "次", options: YESNO, stay: true }); for (const id of ["win-1", "other"]) a.equal(await ask(id, mid), null); a.equal(c.view(p).stay.id, "win-2", "次の質問も、前の質問で消えない");
+  // 質問がまだ届いていないうちに締め切った時も、後から始まらない
+  const lost = Date.now(); c.tick(1000); a.equal(await c.crowd.close("win-3"), null); c.restart(); a.equal(await ask("win-3", lost, { stay: false }), null); a.equal(c.obj.polls.has("win-3"), false);
+  c.tick(1000); a.ok(await c.crowd.ask({ id: "win-3", title: "?", options: YESNO })); await c.crowd.close("win-3"); a.ok(await c.crowd.ask({ id: "win-3", title: "?", options: YESNO }), "締め切った後に聞き直した物"); a.equal(c.obj.polls.get("win-3").state, "open");
+});
+t("close の at: その時刻より後に選んだ答えは、前の答えに戻す。前の答えがなければ数えない。休止しても、前の作りで保存した答えでも同じ", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [one, two, three] = [await c.phone(1), await c.phone(2), await c.phone(3)], picks = () => Object.fromEntries(c.obj.polls.get("q").picks);
+  await c.crowd.ask({ id: "q", title: "?", options: YESNO }); for (const p of [one, three]) await c.pick(p, "q", "lie");
+  c.ctx.db.exec("ALTER TABLE pick DROP COLUMN log"); c.restart(); a.deepEqual(picks(), { 1: "lie", 3: "lie" }, "前の作りで保存した答えも読める");
+  const at = Date.now(); c.tick(500); await c.pick(one, "q", "true"); await c.pick(two, "q", "true"); c.tick(); c.restart(); a.deepEqual(picks(), { 1: "true", 2: "true", 3: "lie" });
+  a.deepEqual((await c.crowd.close("q", { at })).counts, { lie: 2, true: 0 }); a.deepEqual([c.view(one).poll.pick, c.view(two).poll.pick], ["lie", null]); c.restart(); a.deepEqual(picks(), { 1: "lie", 3: "lie" }, "戻した答えは、保存もされている");
+});
 t("exclude: 聞いている途中で足した端末は答えられず、前の答えも消える。質問より先に届けば、その質問にだけ効く。正解を出した後の答えは消さない", async () => {
   const c = makeCrowd(); a.equal(await c.crowd.exclude("q", [key(1)]), null, "setup の前は null"); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)], ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true });
   await ask("q1"); for (const p of [one, two]) await c.pick(p, "q1", "lie"); await c.crowd.exclude("q1", [key(1)]); await c.crowd.exclude("q1", [key(1)]); c.restart(); await c.pick(one, "q1", "lie"); a.deepEqual([(await c.crowd.close("q1")).total, c.view(one).poll.can, c.view(two).poll.can], [1, false, true]);

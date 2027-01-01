@@ -203,6 +203,28 @@ t("勝者予想: 締め切りの送り直しは3回まで。その前にダウ�
   }
 });
 
+t("勝者予想: 締め切りが届かないまま試合が始まっても、始まった後に変えた票と、新しく入れた票は数えない", async () => {
+  const { s, r, seats } = await stage({ tricks: only() }), [one, two, three] = [await seats.phone(1), await seats.phone(2), await seats.phone(3)];
+  await seats.pick(one, "win-1", "blue"); await seats.pick(three, "win-1", "red"); let left = 2; breakDesk(s, (m) => m === "close" && left-- > 0); await r.post("spectator", "start");
+  mock.timers.tick(300); await seats.pick(one, "win-1", "red"); await seats.pick(two, "win-1", "red"); a.equal(seats.poll("win-1").picks.size, 3, "締め切りが届くまでは、観客席は受け付けている");
+  r.restart(); seats.restart(); await r.ring(); a.equal(seats.poll("win-1").state, "open", "1回目の送り直しも届かない"); await seats.pick(three, "win-1", "blue"); await r.ring(); a.equal(seats.poll("win-1").state, "closed");
+  a.deepEqual(Object.fromEntries(seats.poll("win-1").picks), { 1: "blue", 3: "red" }); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red, votes.total], [1, 1, 2]);
+  a.deepEqual([one, two, three].map((ws) => seats.view(ws).stay.pick), ["blue", null, "red"], "スマホにも、数えた答えが出る");
+});
+
+t("勝者予想: 遅れた質問が、締め切りの後に届いても、確定した票は消えず、受付も始まらない", async () => {
+  // 最初に送った質問だけを、late を呼ぶまで観客席に届けない
+  const hold = (s) => { const real = s.env.CROWD_ROOM, x = { late: null }; s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...args) => { if (m !== "ask" || x.late) return real.getByName(name)[m](...args); x.late = () => real.getByName(name).ask(...args); return new Promise(() => {}); } }) }; return x; };
+  const wait = async (work) => { let done = false; const out = work.finally(() => { done = true; }); while (!done) { await new Promise((ok) => setImmediate(ok)); mock.timers.tick(100); } return out; };
+  // 1度聞いた後の、聞き直しが遅れた時
+  const { s, r, seats } = await stage({ tricks: only() }), phone = await seats.phone(1), again = hold(s); await wait(r.post("spectator", "config", { blue: { name: "C" } })); a.ok(again.late);
+  await seats.pick(phone, "win-1", "blue"); await r.post("spectator", "start"); a.equal(seats.poll("win-1").state, "closed"); a.equal(await again.late(), null);
+  a.deepEqual([seats.poll("win-1").state, seats.poll("win-1").picks.get(1)], ["closed", "blue"]); await seats.pick(phone, "win-1", "red"); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red], [1, 0]);
+  // 最初の質問が、試合が始まるまで届かなかった時
+  const two = makeServer(), desk = addCrowd(two), first = hold(two), room = await wait(makeRoom(two, { ...BOTS, tricks: only() })), other = desk.of(room.roomId); await room.post("spectator", "start");
+  other.restart(); a.equal(await first.late(), null); a.equal(other.poll("win-1"), undefined); await finish(room); idle(room);
+});
+
 t("再戦: カップを開け終わるまでは受け付けない。予約と重なっても、合図は1回ずつ送る", async () => {
   const { s, r, desk, seats } = await stage(), phone = await seats.phone(1); await r.post("spectator", "start"); r.obj.room.game.score = { blue: 2, red: 2 };
   const h = await toDoubt(r); a.equal(phaseOf(r), "match_over"); a.equal((await r.post("spectator", "rematch", {})).body.error.code, "not_over"); a.equal(seats.poll("doubt-1-1").state, "open");

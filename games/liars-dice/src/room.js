@@ -241,9 +241,9 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room, vote = r.crowd.vote;
     if (!vote) return;
     if (!vote.open) { await this.seatsDesk().clear(vote.id); r.crowd.vote = null; return; }
-    const out = await this.seatsDesk().close(vote.id);
+    const at = Date.now(), out = await this.seatsDesk().close(vote.id, { at }); // at: 締め切りの時刻。送り直しが後で届いても、これより後に選んだ分は数えない
     r.crowd.vote = { id: vote.id, open: false, blue: out?.counts.blue ?? 0, red: out?.counts.red ?? 0, ...(vote.unsure && !out && { unsure: true }) }; // unsure: 観客席に予想があるかどうか、まだ分からない
-    if (!out) r.cues = [{ at: Date.now() + RETRY_MS, do: "close", id: vote.id, tries: 1 }]; // 届かなかった。試合が始まってからも予想を受け付けないよう、送り直す
+    if (!out) r.cues = [{ at: Date.now() + RETRY_MS, do: "close", id: vote.id, tries: 1, until: at }]; // 届かなかった。試合が始まってからも予想を受け付けないよう、送り直す
   }
 
   humans() { return SIDES.filter((s) => this.room.config.sides[s].kind === "human"); }
@@ -316,7 +316,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (cue.do === "flip") { this.broadcast(); return !!(await desk.close(cue.id, { flip: true })); } // 観客が選び終わったので、手元の画面にも答えを渡す
     if (cue.do === "show") return !!(await desk.show(cue.id, cue.answer));
     if (cue.do === "close") {
-      const out = await desk.close(cue.id), vote = this.room?.crowd?.vote;
+      const out = await desk.close(cue.id, { at: cue.until }), vote = this.room?.crowd?.vote;
       if (out && vote?.id === cue.id) { Object.assign(vote, { blue: out.counts.blue, red: out.counts.red }); delete vote.unsure; this.broadcast(); }
       return !!out;
     }

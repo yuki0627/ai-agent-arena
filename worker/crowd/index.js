@@ -12,7 +12,9 @@ export function crowdOf(env, game, room) {
   const call = async (method, args) => {
     CHECK[method]?.(...args);
     if (!env.CROWD_ROOM) return null;
-    if (method === "ask" && args[0].ms) args = [{ ...args[0], by: Date.now() + WAIT_MS + args[0].ms }]; // 質問が遅れて届いても、ゲームが答えを見せた後まで受け付けないように
+    const sent = Date.now(); // 送った時刻。締め切った質問を、前に送った ask が遅れて届いて開き直さないように、観客席が順番を見分ける
+    if (method === "ask") args = [{ ...args[0], sent, ...(args[0].ms && { by: sent + WAIT_MS + args[0].ms }) }]; // by: 質問が遅れて届いても、ゲームが答えを見せた後まで受け付けないように
+    if (method === "close") args = [args[0], { ...args[1], sent }];
     let timer = 0;
     try { return await Promise.race([env.CROWD_ROOM.getByName(`${game}:${room}`)[method](...args), new Promise((done) => { timer = setTimeout(() => done(null), WAIT_MS); })]); } catch (e) { console.warn("crowd_error", method, e?.name); return null; } finally { clearTimeout(timer); }
   };

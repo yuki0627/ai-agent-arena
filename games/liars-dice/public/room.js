@@ -30,7 +30,7 @@ export function enterRoom(root, roomId, role, token) {
   const watching = role === "spectator";
   let v = null, panelKey = "", lobby = null, cut = false, stall = 0, stage = END, stageTimers = [], plan = null, up = 0, slow = -1, sure = 0, chosen = watching ? readPeek() : false, hidden = !!chosen, reading = 0, board = null, seat = "", fated = false;  const { connect, post, refresh, nudge, sound, tell } = live({
     root, roomId, role, token, apply, onended: () => { clearTimeout(stall); stageTimers.forEach(clearTimeout); audio.end(); board?.close(); },
-    onlost() { cut = true; status.textContent = "接続が切れました。つなぎ直しています…"; },
+    onlost() { cut = true; if (!watching) seat = ""; status.textContent = "接続が切れました。つなぎ直しています…"; },
   });
 
   /* ---------- 骨組み ---------- */
@@ -94,6 +94,7 @@ export function enterRoom(root, roomId, role, token) {
 
   // 観客席。会場の画面には名札を並べる。鍵は、観客席を開き直すと変わる。
   // 手元の画面は、試合ごとに、この端末の番号を部屋に知らせる。この端末で開いた観客席では、その試合の間、「ウソ」「本当」を選べなくなる
+  // 送っても、届く前に切れることがあるので、つなぎ直すたびに送り直す（切れた時に、onlost が seat を空にする）。同じ番号が2度届いても、部屋は1つと数える
   function sit() {
     if (!v.crowd) return;
     if (!watching) { if (v.game && seat !== v.matchNo && tell({ type: "seat", key: deviceKey({ game: "liars-dice", room: roomId, name: nameOf(role) }) })) seat = v.matchNo; return; }

@@ -13,6 +13,8 @@ const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る�
 const AIM_MS = 10_000; // 応援先を替え続けた時に、保存する間隔
 const RESERVED = 40; // 出場者のために空けておく席
 const HELLO_MS = 15_000;
+const PICKS = 20; // 1人の答えを、選び直しもふくめて覚えておく数。締め切りの時刻の答えに戻すため（rewind）
+const SEALS = 8; // 届く前に締め切った質問を、覚えておく数
 export const CLOSED = { key: 4401, gone: 4404, late: 4408, busy: 4413, full: 4429 };
 const KEY = /^[\w-]{22}$/;
 
@@ -23,7 +25,7 @@ const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint
 export class CrowdRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.meta = null; this.people = new Map(); this.polls = new Map(); // people: 番号 → 人。polls: 名前 → { …, picks: Map(番号 → 答え) }
+    this.meta = null; this.people = new Map(); this.polls = new Map(); // people: 番号 → 人。polls: 名前 → { …, picks: Map(番号 → 答え), log: Map(番号 → [[選んだ時刻, 答え], …]) }
     this.taps = new Map(); this.cheers = new Map(); this.sending = 0; this.cheering = 0; this.aiming = 0; this.moved = new Set(); // moved: 応援先を替えて、まだ保存していない人
     this.load();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -35,12 +37,21 @@ export class CrowdRoom extends DurableObject {
     if (!sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length) return; // でたらめな URL で開かれても、何も書かない
     this.meta = JSON.parse(sql.exec("SELECT data FROM meta WHERE id = 1").toArray()[0].data);
     this.people = new Map(sql.exec("SELECT id, key, data FROM person ORDER BY id").toArray().map((x) => [x.id, { id: x.id, key: x.key, ...JSON.parse(x.data) }]));
-    this.polls = new Map(sql.exec("SELECT id, data FROM poll").toArray().map((x) => [x.id, { ...JSON.parse(x.data), picks: new Map() }]));
-    for (const x of sql.exec("SELECT poll, person, answer FROM pick").toArray()) this.polls.get(x.poll)?.picks.set(x.person, x.answer);
+    this.polls = new Map(sql.exec("SELECT id, data FROM poll").toArray().map((x) => [x.id, { ...JSON.parse(x.data), picks: new Map(), log: new Map() }]));
+    // log は後から足したので、前からある観客席には、ここで足す。時刻の分からない答えは、いちばん前からあったものとみなす
+    if (!sql.exec("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pick'").toArray()[0].sql.includes("log")) sql.exec("ALTER TABLE pick ADD COLUMN log TEXT");
+    for (const x of sql.exec("SELECT poll, person, answer, log FROM pick").toArray()) { const poll = this.polls.get(x.poll); poll?.picks.set(x.person, x.answer); poll?.log.set(x.person, x.log ? JSON.parse(x.log) : [[0, x.answer]]); }
   }
   saveMeta() { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (id, data) VALUES (1, ?)", JSON.stringify(this.meta)); }
   savePerson({ id, key, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO person (id, key, data) VALUES (?, ?, ?)", id, key, JSON.stringify(data)); }
-  savePoll({ picks, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO poll (id, data) VALUES (?, ?)", data.id, JSON.stringify(data)); }
+  savePoll({ picks, log, ...data }) { this.ctx.storage.sql.exec("INSERT OR REPLACE INTO poll (id, data) VALUES (?, ?)", data.id, JSON.stringify(data)); }
+  // その人の答えを、log の最後の物にする。log が空なら、答えを消す
+  setPick(poll, person, log) {
+    const { sql } = this.ctx.storage;
+    if (!log.length) { poll.picks.delete(person); poll.log.delete(person); sql.exec("DELETE FROM pick WHERE poll = ? AND person = ?", poll.id, person); return; }
+    const [, answer] = log.at(-1); poll.picks.set(person, answer); poll.log.set(person, log);
+    sql.exec("INSERT OR REPLACE INTO pick (poll, person, answer, log) VALUES (?, ?, ?, ?)", poll.id, person, answer, JSON.stringify(log));
+  }
   dropPoll(id) {
     // 声援が、この質問で選んだ相手から始まっているなら、質問が消えても相手は残す。伏せたままの答えは残さない
     const poll = this.polls.get(id); if (poll && this.meta.cheer?.start === id && !this.meta.began && this.isOpen(poll)) { this.meta.began = Object.fromEntries(poll.picks); this.saveMeta(); }
@@ -69,7 +80,7 @@ export class CrowdRoom extends DurableObject {
       const { sql } = this.ctx.storage;
       sql.exec("CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, data TEXT NOT NULL)");
       sql.exec("CREATE TABLE IF NOT EXISTS poll (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
-      sql.exec("CREATE TABLE IF NOT EXISTS pick (poll TEXT NOT NULL, person INTEGER NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (poll, person))");
+      sql.exec("CREATE TABLE IF NOT EXISTS pick (poll TEXT NOT NULL, person INTEGER NOT NULL, answer TEXT NOT NULL, log TEXT, PRIMARY KEY (poll, person))");
       sql.exec("CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
       this.meta = { title: "", join: true, cheer: null, usedAt: 0, screen: newKey() };
     }
@@ -95,15 +106,21 @@ export class CrowdRoom extends DurableObject {
   //   except: 答えられない人（admit に渡した who か、端末の番号〔site/crowd.js の deviceKey〕）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
   async ask(what) {
     if (!this.meta) return null;
-    const poll = pollOf(what);
+    const poll = pollOf(what), sent = what.sent ?? Date.now(); // sent: ゲームの部屋が送った時刻（index.js が付ける）
     if (poll.by !== null && Date.now() >= poll.by) return null; // 遅れて届いた、期限の過ぎた質問。いま出している物と、その答えには触らない
+    if (this.outdated(poll, sent)) return null; // 遅れて届いた、締め切りや次の質問より前に送られた質問。これも触らない
     const { barred } = this.meta; if (barred?.id === poll.id) { poll.except = [...new Set([...poll.except, ...barred.who])]; delete this.meta.barred; this.saveMeta(); } // この質問より先に届いていた exclude
     for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
     // by は、遅くとも締め切る時刻（index.js が付ける）。ask は、聞くたびに変わる印。同じ名前で聞き直したことを、画面が見分ける（viewOf）
-    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Math.min(Date.now() + poll.ms, poll.by ?? Infinity) : null, answer: null, ask: newKey() });
-    this.polls.set(poll.id, { ...poll, picks: new Map() }); this.savePoll(poll);
+    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Math.min(Date.now() + poll.ms, poll.by ?? Infinity) : null, answer: null, ask: newKey(), sent });
+    this.polls.set(poll.id, { ...poll, picks: new Map(), log: new Map() }); this.savePoll(poll);
     await this.touch(); this.changed(true); const here = this.here();
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
+  }
+  // この質問より後に送られた、締め切り（同じ id）か、別の質問（同じ id か、同じ場所に出す物）が、もう届いているか。締め切った後に聞き直した物は、締め切りより後に送られているので通る
+  outdated({ id, slot }, sent) {
+    for (const x of this.polls.values()) if (((x.id === id || x.slot === slot) && x.sent > sent) || (x.id === id && x.sealed > sent)) return true;
+    return !!this.meta.sealed?.some(([x, at]) => x === id && at > sent);
   }
   canPick(poll, p) { return !poll.except.includes(p.who) && !poll.except.includes(p.key) && (!poll.only || poll.only.includes(p.who)); }
 
@@ -114,17 +131,25 @@ export class CrowdRoom extends DurableObject {
     const poll = this.polls.get(id), add = who.map(String);
     if (!poll) { const { barred } = this.meta; this.meta.barred = { id, who: [...new Set([...(barred?.id === id ? barred.who : []), ...add])] }; this.saveMeta(); return this.status(); }
     poll.except = [...new Set([...poll.except, ...add])]; this.savePoll(poll);
-    if (poll.state !== "shown") for (const n of [...poll.picks.keys()]) { const p = this.people.get(n); if (p && !this.canPick(poll, p)) { poll.picks.delete(n); this.ctx.storage.sql.exec("DELETE FROM pick WHERE poll = ? AND person = ?", id, n); } }
+    if (poll.state !== "shown") for (const n of [...poll.picks.keys()]) { const p = this.people.get(n); if (p && !this.canPick(poll, p)) this.setPick(poll, n, []); }
     this.changed(true); return this.status();
   }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
+  // at: 締め切りの時刻。合図が遅れて届いても、この時刻より後に選んだ答えは数えず、その前の答えに戻す。省くと、届いた時
+  // sent: この合図を送った時刻（index.js が付ける）。これより前に送られた ask は、後から届いても受け付けない。質問がまだ届いていなくても覚えておく
   // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]
-  async close(id, { flip = false } = {}) {
-    const poll = this.polls.get(id); if (!poll) return null;
-    if (poll.state === "open") poll.state = "closed";
+  async close(id, { flip = false, at = null, sent = null } = {}) {
+    const poll = this.polls.get(id);
+    if (!poll) { if (this.meta && sent !== null) { this.meta.sealed = [...(this.meta.sealed ?? []).filter(([x]) => x !== id), [id, sent]].slice(-SEALS); this.saveMeta(); } return null; }
+    if (sent !== null) poll.sealed = Math.max(poll.sealed ?? 0, sent);
+    if (poll.state === "open") { if (at !== null) this.rewind(poll, at); poll.state = "closed"; }
     if (flip && poll.state === "closed") poll.state = "flipped";
     this.savePoll(poll); this.changed(true); return this.tally(poll);
+  }
+  // みんなの答えを、at の時点に戻す
+  rewind(poll, at) {
+    for (const [person, log] of [...poll.log]) { const kept = log.filter(([when]) => when <= at); if (kept.length < log.length) this.setPick(poll, person, kept); }
   }
 
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
@@ -280,7 +305,7 @@ export class CrowdRoom extends DurableObject {
     const poll = this.polls.get(id);
     if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
     if (poll.picks.get(p.id) === option) return;
-    poll.picks.set(p.id, option); this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pick (poll, person, answer) VALUES (?, ?, ?)", id, p.id, option);
+    this.setPick(poll, p.id, [...(poll.log.get(p.id) ?? []), [Date.now(), option]].slice(-PICKS));
     this.sendTo(ws); this.changed();
   }
 
