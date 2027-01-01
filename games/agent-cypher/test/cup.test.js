@@ -2,7 +2,7 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { cupShape } from "../public/presets.js";
 import { advance, cupMatches, cupSize, drawGroups, favorites, newCup, qualifiers, scored, sortRows, stageMatches, totals } from "../src/cup.js";
-import { random } from "../public/engine.js";
+import { ARENAS, random } from "../public/engine.js";
 
 const ids = (n, p = "p") => Array.from({ length: n }, (_, i) => `${p}${i}`);
 const finish = (m, order, kills = [0, 0, 0, 0], damage = [0, 0, 0, 0]) => { m.ranking = order.map((who, i) => ({ who, rank: i + 1, points: [5, 3, 2, 1][i], drawn: false })); m.stats = kills.map((k, i) => ({ kills: k, damage: damage[i], hp: 0, outAt: 1 })); };
@@ -29,6 +29,11 @@ t("大会の順番: 予選10戦 → 準決勝2戦 → 決勝3戦。修正は、�
 });
 // 決勝は、時計回りに1つずつ。最初の位置は抽選で、画面に出る並びからは分からない
 function turns(list) { const [one, two, three] = list.map((m) => m.slots); a.deepEqual([...one].sort(), [0, 1, 2, 3]); a.deepEqual(two, one.map((s) => (s + 1) % 4)); a.deepEqual(three, one.map((s) => (s + 2) % 4)); }
+t("決勝の3戦は、戦場が変わり、一番遠い所から始まる相手も毎回変わる", () => {
+  const list = newCup(ids(4), [], random(5)).matches; a.deepEqual(list.map((m) => m.arena), ["cross", "duel", "core"]);
+  const far = list.map((m) => [0, 1, 2, 3].map((i) => { const at = (k) => ARENAS[m.arena].spawns[m.slots[k]], d = (k) => Math.hypot(at(i).x - at(k).x, at(i).y - at(k).y); return [0, 1, 2, 3].sort((p, q) => d(q) - d(p))[0]; }));
+  for (let i = 0; i < 4; i++) a.equal(new Set(far.map((f) => f[i])).size, 3, `${i}番の一番遠い相手 ${far.map((f) => f[i])}`);
+});
 t("決勝の開始位置は、進出の画面の並びとは別の抽選", () => {
   const seen = new Set(); for (let s = 0; s < 60; s++) seen.add(newCup(ids(4), [], random(s)).matches[0].slots.join("")); a.ok(seen.size > 12, `${seen.size}通り`);
 });

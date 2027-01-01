@@ -4,6 +4,7 @@
 //  ・道具のボタン（1・2・3 のキー）→ 場所を押す。土のうは、横に引いて向きを決められる
 import { dist } from "./shared/battlefield.js";
 import { FRAG, SMOKE, WALL, other } from "./shared/rules.js";
+import { targets } from "./shared/sight.js";
 
 const FINGER = 7; // 指先は見た目より少し下に当たるので、その分を上へ直す
 const REACH = { frag: FRAG.reach, smoke: SMOKE.reach };
@@ -112,7 +113,8 @@ export class Control {
       const unit = this.drag.unit, p = s.ground(x, y);
       let to = p && s.field.spots.filter((q) => !mine.some((u) => u !== unit && dist(s.goals.get(u.id) ?? u, q) < 0.045)).map((q) => [q, dist(q, p)]).filter((q) => q[1] < 0.085).sort((a, b) => a[1] - b[1])[0]?.[0];
       to ??= p && s.field.near(p.x, p.z, 0.16);
-      return (s.guide = { kind: "move", unit, to, path: to && s.field.path(unit, to), x, y });
+      const smokes = (s.last?.smokes ?? []).map(([x, z]) => ({ x, z })); // サーバーで、いま出ている煙。画面の煙の粒（fx）は、晴れた後も少し残るので使わない
+      return (s.guide = { kind: "move", unit, to, path: to && s.field.path(unit, to), hits: to && targets(s.field, smokes, to, s.list(other(s.me))), x, y });
     }
     const tool = this.drag?.tool ?? this.tool, at = s.ground(x, y);
     if (!at) return null;

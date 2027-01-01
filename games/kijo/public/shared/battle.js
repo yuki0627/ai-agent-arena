@@ -1,7 +1,8 @@
 // 戦闘の計算。位置と判断だけを持ち、絵や音は画面側（public/stage.js）に任せる。
 // 部屋（サーバー）が step() で少しずつ進め、起きたことを events に積む。青と橙に同じ計算を使う。
 import { Battlefield, EYE, TOP, cellIndex, clamp, dist, pointOf, rowsOf } from "./battlefield.js";
-import { CALM, FRAG, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
+import { CALM, DROP, FRAG, LINE, RESCUE, RULES, SIDES, SMOKE, SNIPE, SOLDIER, STEP, WALL, other } from "./rules.js";
+import { peek, smoked } from "./sight.js";
 import { onScreen } from "./view.js";
 import { CELL } from "../solo/kijo/field.js";
 
@@ -28,8 +29,10 @@ export function seeded(seed) {
 }
 
 export class Battle {
-  constructor({ seed = 1, start = START, desk = "night" } = {}) {
-    this.random = seeded(seed);
+  // rescue: 仕掛け「ピンセットの救助」を使うか。使わない時は、乱数の順番も届く場面も、仕掛けが無い時と同じ
+  constructor({ seed = 1, start = START, rescue = false, desk = "night" } = {}) {
+    this.canRescue = rescue; this.rescue = null; this.rescued = null; // rescue: いま助けている兵士 ／ rescued: 助けた記録
+    this.random = seeded(seed); this.falling = null; // falling: 落ちてくる途中の物
     this.field = new Battlefield(desk);
     this.time = 0; this.tick = 0; this.nextId = 0;
     this.units = []; this.nades = []; this.smokes = []; this.events = [];
@@ -47,12 +50,7 @@ export class Battle {
   emit(...event) { this.events.push(event); if (event[0] === "shot" || event[0] === "boom" || (event[0] === "throw" && event[3] === "frag")) this.shotAt = this.time; }
   takeEvents() { const e = this.events; this.events = []; return e; }
   alive(side) { return this.units.filter((u) => !u.dead && u.side === side); }
-  smoked(a, b) {
-    return this.smokes.some((s) => {
-      const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-      return Math.hypot(a.x + dx * t - s.x, a.z + dz * t - s.z) < SMOKE.radius * 0.8;
-    });
-  }
+  smoked(a, b) { return smoked(this.smokes, a, b); }
 
   addUnit(side, p) {
     this.units.push({
@@ -189,7 +187,7 @@ export class Battle {
     const team = this.team[side], aim = team.aim;
     if (!aim) return no("だれも狙っていません");
     const { shooter: u, foe } = aim, held = this.time - aim.from, seen = this.field.visible(u.x, u.z, u.post, foe);
-    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no("物の陰に隠れられた。すぐに狙い直せる"); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
+    if (seen <= 0) { this.endAim(side); team.aimReadyAt = this.time + SNIPE.again; return no(`物の陰に隠れられた。${SNIPE.again}秒で狙い直せる`); } // 押す瞬間に見えなくなったのは、撃つ人のせいではない
     const perfect = held >= SNIPE.close - 0.1 && held <= SNIPE.close + SNIPE.perfect;
     const chance = this.smoked(u, foe) ? 0.1 : held >= SNIPE.close - 0.1 ? (perfect ? 1 : 0.7) : 0.2 + 0.5 * (held / SNIPE.close);
     const hit = this.random() < chance;
@@ -211,23 +209,8 @@ export class Battle {
   }
 
   /* ---------- 撃つ・傷つく ---------- */
-  // 立つ・しゃがむ・半歩横へ出る のうち、相手が見える構え方を探す
-  peekAt(u, foe) {
-    const h = u.home;
-    for (const post of ["kneel", "stand"]) {
-      const seen = this.field.visible(h.x, h.z, post, foe);
-      if (seen > 0.3) return { x: h.x, z: h.z, post, seen };
-    }
-    const dx = foe.x - h.x, dz = foe.z - h.z, l = Math.hypot(dx, dz) || 1;
-    let best = null;
-    for (const r of [0.045, -0.045, 0.08, -0.08]) {
-      const x = h.x - (dz / l) * r, z = h.z + (dx / l) * r;
-      if (!this.field.ok(x, z)) continue;
-      const seen = this.field.visible(x, z, "kneel", foe);
-      if (seen > (best ? best.seen + 0.2 : 0.3)) best = { x, z, post: "kneel", seen };
-    }
-    return best;
-  }
+  // 相手が見える構え方を探す
+  peekAt(u, foe) { return peek(this.field, u.home, foe); }
 
   // だれを撃つか。作戦の「狙う相手」で、点の付け方が変わる
   pickFoe(u) {
@@ -367,7 +350,89 @@ export class Battle {
     const list = this.tick % 2 ? this.units : [...this.units].reverse();
     for (const u of list) if (!u.dead) { u.fear = Math.max(0, u.fear - dt * 0.75); this.stepUnit(u, dt); }
     for (const side of SIDES) { const aim = this.team[side].aim; if (aim && this.time - aim.from > SNIPE.giveUp) this.endAim(side); }
+    if (this.canRescue || this.rescue) this.stepRescue();
+    if (this.falling && this.time >= this.falling.at) this.land();
     this.judge();
+  }
+
+  /* ---------- 仕掛け「観客が机に物を落とす」 ---------- */
+  // 両軍の間の、空いた所を選んで影を出す。落とせる所がなければ false。落ちる所は、観客にも対戦する人にも、影が出るまで分からない。
+  // 真ん中そのものだと、人数が減って離れた時に、だれもいない所へ落ちる。どちらかの軍を抽選で選び（片方だけの得にしない）、真ん中にいちばん近い兵士の、いちばん近い敵の側（front）に落とす
+  drop(kind) {
+    if (this.result || this.falling || !Object.hasOwn(DROP.things, kind)) return false;
+    const sides = SIDES.map((s) => this.alive(s)); if (sides.some((l) => !l.length)) return false;
+    const mean = (l, k) => l.reduce((n, u) => n + u[k], 0) / l.length, middle = { x: (mean(sides[0], "x") + mean(sides[1], "x")) / 2, z: (mean(sides[0], "z") + mean(sides[1], "z")) / 2 };
+    const closest = (list, p) => list.reduce((a, b) => (dist(b, p) < dist(a, p) ? b : a)), who = this.random() < 0.5 ? 0 : 1, u = closest(sides[who], middle), foe = closest(sides[1 - who], u), part = Math.min(0.5, DROP.front / Math.max(dist(u, foe), 0.01));
+    const aim = { x: u.x + (foe.x - u.x) * part, z: u.z + (foe.z - u.z) * part };
+    const place = this.field.dropPlace(DROP.things[kind].size, aim, this.random, (p) => this.units.some((u) => u.dead && dist(u, p) < 0.12) || (this.rescue && dist(this.rescue.to, p) < 0.2));
+    if (!place) return false;
+    this.falling = { ...place, id: ++this.nextId, kind, at: this.time + DROP.warn }; this.field.kept = place.cells;
+    this.emit("shadow", this.falling.id, kind);
+    return true;
+  }
+  // 物が落ちた。下にいた兵士は倒れず、近くの空いた所へ押し出される
+  land() {
+    const d = this.falling, f = this.field, pushed = []; this.falling = null; f.kept = null; f.drops.push(d); f.remap();
+    for (const u of this.units) {
+      if (u.dead) continue;
+      if (!f.ok(u.x, u.z)) {
+        const p = f.near(u.x, u.z, 0.4, (q) => this.units.every((o) => o === u || o.dead || dist(o, q) >= BODY)) ?? f.near(u.x, u.z, 0.6); if (!p) continue;
+        if (d.cells.includes(cellIndex(u.x, u.z))) pushed.push(u.id);
+        if (this.team[u.side].aim?.shooter === u) this.endAim(u.side);
+        Object.assign(u, { x: p.x, z: p.z, y: f.floor(p.x, p.z), peek: null, phase: 0, wait: 0.5 });
+        if (u.state !== "move") u.home = { ...p };
+      } else if (this.team[u.side].aim?.shooter === u && !f.ok(this.team[u.side].aim.place.x, this.team[u.side].aim.place.z)) this.endAim(u.side);
+      const { job } = u; // 道を選び直しても、土のうを積む仕事は続ける
+      if (u.state === "move" && !this.moveUnit(u, u.home)) { u.state = "hold"; u.path = null; u.home = { ...(f.near(u.x, u.z) ?? u) }; }
+      u.job = job;
+      if (u.peek && !f.ok(u.peek.x, u.peek.z)) { u.peek = null; u.phase = 0; }
+    }
+    this.settle(); this.emit("landed", d.id, d.kind, pushed);
+  }
+
+  /* ---------- 仕掛け「ピンセットの救助」 ---------- */
+  // 差がついたら始め、delay 秒後に戻す。途中で差が縮んでも、降りてきたピンセットは最後まで助ける。
+  // その前に決着したら、戻さない。乱数は使わない
+  stepRescue() {
+    const r = this.rescue, u = r?.unit;
+    if (!r) {
+      const side = SIDES.find((s) => this.alive(s).length && this.alive(other(s)).length - this.alive(s).length >= RESCUE.gap);
+      if (!side || this.time + RESCUE.delay >= RULES.timeLimit) return;
+      const { number } = this.falls.find((f) => f.side === side), unit = this.units.find((v) => v.side === side && v.number === number); // 一番長く倒れている兵士
+      this.canRescue = false; this.rescue = { unit, from: this.time, to: this.landing(unit), done: false };
+      this.emit("rescue", unit.id);
+      return;
+    }
+    const held = this.time - r.from + 1e-6;
+    if (r.done) { if (held >= RESCUE.delay + RESCUE.leave) this.rescue = null; return; }
+    // 運ぶ間に敵や味方が動いたら、置く所を選び直す。下ろし始めた後は、重なる時だけ、すぐ横へずらす
+    if (held < RESCUE.delay - RESCUE.lower) { if (!this.roomy(r.to) || this.exposed(r.to, u.side)) r.to = this.landing(u, r.to); }
+    else if (!this.roomy(r.to)) r.to = this.field.near(r.to.x, r.to.z, 0.2, (p) => this.roomy(p)) ?? this.landing(u, r.to);
+    if (held < RESCUE.delay || !this.alive(u.side).length) return;
+    const foe = this.alive(other(u.side)).sort((a, b) => dist(a, r.to) - dist(b, r.to))[0];
+    Object.assign(u, {
+      x: r.to.x, z: r.to.z, y: this.field.floor(r.to.x, r.to.z), yaw: foe ? Math.atan2(foe.x - r.to.x, foe.z - r.to.z) : u.yaw, hp: RESCUE.hp, dead: false,
+      state: "hold", post: "kneel", home: { ...r.to }, path: null, foe: null, peek: null, retarget: 0, phase: 0, wait: 0.8, burst: 0, fear: 0, still: 0, blind: 0, covered: false, job: null, throwing: 0, jam: 0,
+    });
+    r.done = true; this.rescued = { t: Math.round(this.time * 10) / 10, side: u.side, number: u.number };
+    this.emit("back", u.id);
+  }
+
+  // 戻す所。自軍側の物陰のうち、守られていない敵が少なく、敵から遠い所
+  landing(u, now = null) {
+    const foes = this.alive(other(u.side)), own = this.field.spots.filter((p) => (u.side === "blue" ? p.z > LINE.blue : p.z < LINE.orange) && this.roomy(p));
+    const score = (p) => Math.min(0.8, ...foes.map((f) => dist(f, p))) * 2 - this.exposed(p, u.side) * 1.5 - (this.units.some((o) => o !== u && o.dead && dist(o, p) < 0.1) ? 1 : 0) + (now && dist(now, p) < 0.02 ? 0.3 : 0);
+    let best = null, top = -Infinity;
+    for (const p of own) { const s = score(p); if (s > top) { top = s; best = p; } }
+    best ??= this.field.near(0, u.side === "blue" ? -0.45 : -1.85, 1, (p) => this.roomy(p)) ?? u; // 物陰が全部ふさがっていたら、始まりの列の近く
+    return { x: best.x, z: best.z };
+  }
+  // p にいると、すぐに撃たれる敵の数。物陰でも、近すぎる敵からは守られない
+  exposed(p, side) { return this.alive(other(side)).filter((f) => dist(f, p) < NEAR * 2 || !this.field.covered(p.x, p.z, f)).length; }
+  // ほかの兵士・物・土のう・落ちてくる手榴弾のどれにも重ならないか
+  roomy(p) {
+    return this.field.ok(p.x, p.z) && this.units.every((o) => o.dead || (dist(o, p) >= BODY && dist(o.home, p) >= BODY))
+      && !this.field.walls.some((w) => w.cells.some((k) => dist(pointOf(k), p) < 0.035)) && !this.nades.some((g) => g.kind === "frag" && dist(g, p) < FRAG.radius + 0.03);
   }
 
   judge() {
@@ -506,6 +571,10 @@ export class Battle {
       walls: this.field.walls.map((w) => [w.id, w.side === "blue" ? 0 : 1, r(w.a.x), r(w.a.z), r(w.b.x), r(w.b.z), Math.round(w.hp), this.units.some((u) => u.job === w) ? 1 : 0]),
       smokes: this.smokes.map((s) => [r(s.x), r(s.z), r(s.t)]),
       items: Object.fromEntries(SIDES.map((s) => [s, { ...this.team[s].items }])),
+      // 観客が落とした物 [番号, 種類, x, z, 向き, 落ちるまでの秒数（机にあれば0）]
+      ...((this.falling || this.field.drops.length) && { drops: [...this.field.drops, ...(this.falling ? [this.falling] : [])].map((d) => [d.id, d.kind, r(d.x), r(d.z), r(d.yaw), d === this.falling ? r(Math.max(0.001, d.at - this.time)) : 0]) }),
+      // 助けている間だけ付ける。[兵士, 始まった時刻, 置く所の x, z]。途中から開いた画面も、これだけでピンセットを描ける
+      ...(this.rescue && !this.result && { rescue: [this.rescue.unit.id, r(this.rescue.from), r(this.rescue.to.x), r(this.rescue.to.z)] }),
     };
   }
   // 走っている兵士の行き先 [番号, x, z]。相手に読まれないよう、その側の本人にだけ送る
@@ -513,10 +582,11 @@ export class Battle {
     const r = (v) => Math.round(v * 1000) / 1000;
     return this.alive(side).filter((u) => u.state === "move").map((u) => [u.id, r(u.home.x), r(u.home.z)]);
   }
-  // 狙い撃ちの様子。狙っている本人にだけ送る
-  aimOf(side) {
+  // 狙い撃ちの様子。狙っている本人にだけ送る。can は、いま押せば狙える敵。射手と敵の組を全部調べて重いので、押す人がいない側（hands が false）では調べない
+  aimOf(side, hands = true) {
     const { aim, aimReadyAt } = this.team[side], r = (v) => Math.round(v * 100) / 100;
-    return { readyAt: r(aimReadyAt), foe: aim?.foe.id ?? 0, by: aim?.shooter.id ?? 0, from: r(aim?.from ?? 0) };
+    const can = !hands || this.result || this.time < aimReadyAt ? [] : this.alive(other(side)).filter((f) => this.pickShooter(side, f)).map((f) => f.id);
+    return { readyAt: r(aimReadyAt), foe: aim?.foe.id ?? 0, by: aim?.shooter.id ?? 0, from: r(aim?.from ?? 0), can };
   }
 }
 

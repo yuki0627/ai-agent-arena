@@ -5,7 +5,7 @@ import { defaultConfig, patchBoth, priceOf } from "./config.js";
 import { HttpError, failure, json, newToken, readBody } from "./http.js";
 import { takeRoom } from "../../../worker/rooms/index.js";
 
-const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|ready|start|rematch|voice\/[\w-]{1,40})$/;
+const API = /^\/api\/rooms\/([\w-]{22})\/(state|config|ready|start|rematch|reveal|voice\/[\w-]{1,40})$/;
 const WS = /^\/ws\/rooms\/([\w-]{22})$/;
 
 async function createRoom(request, env, base) {

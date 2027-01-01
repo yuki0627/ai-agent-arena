@@ -16,7 +16,9 @@ function makeCrowd() {
   const say = (ws, m) => obj.webSocketMessage(ws.peer, typeof m === "string" ? m : JSON.stringify(m));
   const open = async (hello) => { const ws = (await visit(`/ws${PATH}`, { upgrade: "websocket" })).webSocket; await say(ws, { type: "hello", ...hello }); return ws; };
   const tick = (ms = 200) => mock.timers.tick(ms), last = (ws, type = "state") => ws.received.filter((m) => m.type === type).at(-1), view = (ws) => { tick(); return last(ws).view; };
-  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { obj = new CrowdRoom(ctx, env); }, get obj() { return obj; } };
+  // サーバーが入れ替わると、メモリと一緒に、動いていたタイマーも消える。代用品では自分で止めないと、古い方が予約していた配信が後から動き、点を付ける前の古い状態をスマホへ送ってしまう
+  const restart = () => { for (const id of [obj.sending, obj.cheering, obj.aiming]) clearTimeout(id); obj = new CrowdRoom(ctx, env); };
+  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart, get obj() { return obj; } };
 }
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
@@ -64,6 +66,47 @@ t("見破る: 伏せている間は、だれが何を選んだかも割れ方も
 t("締め切り: 合図が届かなくても、時間が来れば入らない。だれも答えなければ top は空", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1); await c.crowd.ask({ id: "q", title: "?", options: YESNO, ms: 1000 }); c.tick(1000);
   await c.pick(p, "q", "lie"); a.deepEqual([c.view(p).poll.state, c.view(p).poll.pick], ["closed", null]); a.deepEqual((await c.crowd.close("q")).top, []);
+});
+t("締め切り: closedAt は、実際に締め切った時刻。後でもう一度呼んでも、休止の後でも変わらない。時間切れの後に呼んだ時は、時間切れの時刻", async () => {
+  const c = makeCrowd(), at = async (id, x) => (await c.crowd.close(id, x)).closedAt; await c.crowd.setup(); await c.crowd.ask({ id: "q", title: "?", options: YESNO, stay: true }); c.tick(700);
+  const first = Date.now(); a.equal(await at("q"), first); c.tick(3000); a.equal(await at("q", { flip: true }), first); c.restart(); a.equal(await at("q"), first, "休止の後");
+  await c.crowd.ask({ id: "short", title: "?", options: YESNO, ms: 1000 }); const until = Date.now() + 1000; c.tick(5000); a.equal(await at("short"), until);
+});
+t("正解: by より後に受け付けた答えは、休止をはさんでも、無かったことにし、間に合った最後の答えに戻す。同じ答えを押し直しただけなら、最初の時刻のまま。締め切りが届いていなくてもよい", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [p1, p2, p3] = [await c.phone(1), await c.phone(2), await c.phone(3)]; await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true });
+  await c.pick(p1, "q", "lie"); await c.pick(p3, "q", "true"); c.tick(1000); const by = Date.now(); c.tick(500); await c.pick(p1, "q", "lie"); await c.pick(p2, "q", "lie"); await c.pick(p3, "q", "lie"); c.restart();
+  a.deepEqual((await c.crowd.show("q", "lie", { by })).counts, { lie: 1, true: 1 }); a.deepEqual([p1, p2, p3].map((p) => c.view(p).me.score), [1, 0, 0]); a.deepEqual([p1, p2, p3].map((p) => c.view(p).poll.pick), ["lie", null, "true"]);
+  c.restart(); a.deepEqual((await c.crowd.show("q", "lie")).counts, { lie: 1, true: 1 }, "休止の後に、除いた答えが戻っている");
+});
+t("正解: 間に合った答えが当たりなら、by の後に何度選び直しても点は残る。by までに選び直した時は、その最後の答えで決まる", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [p1, p2, p3] = [await c.phone(1), await c.phone(2), await c.phone(3)]; await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true });
+  await c.pick(p1, "q", "lie"); await c.pick(p2, "q", "lie"); await c.pick(p3, "q", "true"); c.tick(500); await c.pick(p2, "q", "true"); await c.pick(p3, "q", "lie"); c.tick(500); const by = Date.now(); c.tick(500);
+  for (const x of ["true", "lie", "true"]) await c.pick(p1, "q", x); await c.pick(p2, "q", "lie"); await c.pick(p3, "q", "true"); c.restart();
+  await c.crowd.show("q", "lie", { by }); a.deepEqual([p1, p2, p3].map((p) => c.view(p).poll.pick), ["lie", "true", "lie"]); a.deepEqual([p1, p2, p3].map((p) => c.view(p).me.score), [1, 0, 1]);
+});
+t("正解: mark で時刻を先に知らせておけば、その後に何度選び直しても、休止をはさんでも、間に合った最後の答えに戻す。受付は続き、スマホには出ない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); a.equal(await c.crowd.mark("none", 1), null); const p = await c.phone(1); await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p, "q", "true"); c.tick(500); await c.pick(p, "q", "lie"); c.tick(500);
+  const by = Date.now(); a.equal(await c.crowd.mark("q", by), true); await c.crowd.mark("q", by + 60000); a.equal("by" in c.view(p).poll, false); // 2度目の時刻は使わない
+  for (let i = 0; i < 40; i++) { c.tick(500); if (i === 20) c.restart(); await c.pick(p, "q", i % 2 ? "lie" : "true"); } await c.pick(p, "q", "true"); a.deepEqual([c.view(p).poll.state, c.view(p).poll.pick], ["open", "true"]);
+  await c.crowd.show("q", "lie", { by }); a.deepEqual([c.view(p).poll.pick, c.view(p).me.score], ["lie", 1]);
+});
+t("聞き直し: keep を書けば、同じ id の答えと締め切りが、休止や片付けをはさんでも続く。書かなければ、今までどおり前の答えを消して新しく聞く", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), ask = (x) => c.crowd.ask({ id: "fan", title: "?", options: YESNO, stay: true, ...x }), now = () => { const { stay } = c.view(p); return stay && [stay.id, stay.state, stay.pick]; };
+  a.deepEqual(await ask({ keep: true }), { here: 1, total: 1 }); a.deepEqual(now(), ["fan", "open", null], "まだ無ければ、ふつうに聞く"); await c.pick(p, "fan", "lie");
+  a.deepEqual(await ask({ keep: true }), { here: 1, total: 1 }); a.deepEqual(now(), ["fan", "open", "lie"]); c.restart(); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", "lie"], "休止の後");
+  await c.crowd.clear("fan"); a.equal(now(), null); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", "lie"], "片付けた後"); await c.crowd.close("fan"); await ask({ keep: true }); a.deepEqual(now(), ["fan", "closed", "lie"], "締め切った物を、開き直している");
+  await ask(); a.deepEqual(now(), ["fan", "open", null], "keep が無ければ、新しく聞く"); await c.pick(p, "fan", "lie"); await ask({ keep: false }); a.deepEqual(now(), ["fan", "open", null]);
+  await c.pick(p, "fan", "lie"); await ask({ id: "fan-2", keep: true }); a.deepEqual(now(), ["fan-2", "open", null], "別の id なら、入れ替える"); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", null]);
+});
+t("聞いたか確かめる: has は、質問があれば true、なければ false。届かなければ null。受付も答えも変えない", async () => {
+  mock.method(console, "warn", () => {}); const c = makeCrowd(); a.equal(await c.crowd.has("fan"), false, "setup の前"); await c.crowd.setup(); a.equal(await c.crowd.has("fan"), false); const p = await c.phone(1);
+  await c.crowd.ask({ id: "fan", title: "?", options: YESNO, stay: true }); await c.pick(p, "fan", "lie"); a.equal(await c.crowd.has("fan"), true); a.equal(await c.crowd.has("fan-2"), false); c.restart(); a.equal(await c.crowd.has("fan"), true, "休止の後");
+  const { stay } = c.view(p); a.deepEqual([stay.state, stay.pick], ["open", "lie"]); a.equal(await crowdOf({ CROWD_ROOM: { getByName: () => ({ has: async () => { throw new Error("x"); } }) } }, "g", ROOM).has("fan"), null);
+});
+t("保存: 答えの時刻を残す前に作られた観客席も、そのまま使える。時刻の分からない答えは、締め切った時刻で見る", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)], old = () => { c.ctx.db.exec("ALTER TABLE pick DROP COLUMN at"); c.restart(); };
+  await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p1, "q", "lie"); old(); await c.pick(p2, "q", "lie"); const { closedAt } = await c.crowd.close("q"); a.equal((await c.crowd.show("q", "lie", { by: closedAt })).total, 2); a.deepEqual([p1, p2].map((p) => c.view(p).me.score), [1, 1]);
+  await c.crowd.ask({ id: "q2", title: "?", options: YESNO, points: true }); await c.pick(p1, "q2", "lie"); old(); c.tick(1000); const late = (await c.crowd.close("q2")).closedAt; a.equal((await c.crowd.show("q2", "lie", { by: late - 1 })).total, 0);
 });
 t("残す物: 推しは試合の間ずっと残り、投票が割り込んでも戻る。推した人だけに知らせが届く", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)];
