@@ -532,8 +532,7 @@ const FIXED_COND = [
   [/^敵が遠ければ$/, () => [{ kind: "enemy_far" }]],
   [/^敵が射程内なら$/, () => [{ kind: "in_range" }]],
   [/^敵がいなければ$/, () => [{ kind: "no_enemy" }]],
-  [/^いなければ$/, () => [{ kind: "always" }]],
-  [/^それ以外は$/, () => [{ kind: "always" }]],
+    [/^それ以外は$/, () => [{ kind: "always" }]],
   [/^弾が飛んできたら$/, () => [{ kind: "incoming" }]],
   [/^攻撃されたら$/, () => [{ kind: "under_fire" }]],
   [/^最初の(\d+)秒は$/, (m) => [{ kind: "time_before", value: +m[1] }]],
@@ -588,13 +587,21 @@ function whyUnused(s) {
 function readFixed(text) {
   const rules = [], missed = [];
   const raw = zen(String(text ?? "")).slice(0, MAX_TEXT * 2);
-  for (const sentence of raw.split(/[。！!？?\n]+/)) {
+  const chunks = [];
+  for (const line of raw.split(/\n/)) {
+    const piece = line.trim();
+    if (!piece) continue;
+    if (chunks.length && !/[。！!？?]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += piece;
+    else chunks.push(piece);
+  }
+  for (const sentence of chunks.join("\n").split(/[。！!？?]+/)) {
     const s = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-])\s*/, "").trim();
     if (!s) continue;
     let hit = null;
     if (/^弱った敵がいれば弱った敵を撃つ$/.test(s)) hit = { when: [{ kind: "enemy_hp_below", value: 40 }], do: "shoot", target: "weak", source: s };
     if (/^電力が足りなければ格闘する$/.test(s)) hit = { when: [{ kind: "dash_short" }, { kind: "enemy_close" }], do: "melee", source: s };
     if (/^撃ってきた敵を横に動きながら撃つ$/.test(s)) hit = { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker", source: s };
+    if (/^いなければ敵を探す$/.test(s)) hit = { when: [{ kind: "always" }], do: "search", source: s };
     for (const [cre, cmake] of hit ? [] : FIXED_COND) {
       const m = s.match(new RegExp(cre.source.replace(/\$$/, "") + "(.+)$"));
       if (!m) continue;

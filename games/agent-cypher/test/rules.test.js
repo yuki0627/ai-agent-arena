@@ -256,3 +256,20 @@ t("AIを使わない読み取り: 判定できない文は使わず、理由を�
   a.equal(ok.rules[1].target, "weak");
   a.deepEqual(ok.missed, []);
 });
+
+t("AIを使わない読み取り: 文の途中の改行で条件だけが落ちない", () => {
+  const joined = readWordsRaw("敵が近ければ\n格闘する。\n敵が見えたら撃つ。\nそれ以外は敵を探す。");
+  a.deepEqual(joined.rules.map((r) => `${r.when[0].kind}>${r.do}`), ["enemy_close>melee", "enemy_visible>shoot", "always>search"]);
+  for (const text of [
+    "ダッシュで距離を詰めながら\nミサイルを撃つ。\nそれ以外は敵を探す。",
+    "弱った敵がいれば\n撃つ。",
+    "停止せずに\n撃つ。",
+    "移動せずに\n撃つ。",
+  ]) {
+    const got = readWordsRaw(text);
+    a.ok(!got.rules.some((r) => ["missile", "shoot", "melee"].includes(r.do) && r.when.every((c) => c.kind === "always")), text);
+    a.ok(got.missed.some((m) => /ミサイル|撃つ/.test(m)), text);
+  }
+  const wait = readWordsRaw("弱った敵がいれば撃つ。\nいなければその場で待つ。");
+  a.ok(!wait.rules.some((r) => r.do === "wait" && r.when.every((c) => c.kind === "always")));
+});
