@@ -60,7 +60,7 @@ export function addCrowd(server) {
       return {
         get obj() { return open(room).obj; },
         async phone(n, key = keyOf(n)) { const ws = (await open(room).obj.fetch()).webSocket; await say(ws, { type: "hello", role: "phone", key, name: `客${n}` }); return ws; },
-        pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }),
+        pick: (ws, poll, option, ask) => say(ws, { type: "pick", poll, option, ask }), // ask: 見ていた質問の印（view の poll.ask）。省くと、前の版の画面と同じで、付けない
         view(ws) { mock.timers.tick(200); return ws.received.filter((m) => m.type === "state").at(-1).view; },
         poll(id) { return open(room).obj.polls.get(id); },
         // 観客席も、休止から復帰した状態にする。メモリと一緒に、動いていたタイマーも消える（残すと、作り直す前の観客席が、後から古い状態を配ってしまう）

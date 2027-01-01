@@ -34,7 +34,9 @@ async function play(body, run) {
   const tick = async (ms) => { mock.timers.tick(ms); await settle(); }, ring = async () => { await r.ring(); await settle(); await tick(200); };
   const press = async (el, text) => { const b = [...el.querySelectorAll("button")].find((x) => x.textContent.startsWith(text)); a.ok(b, `「${text}」のボタン: ${el.textContent.slice(0, 200)}`); b.click(); await settle(); await tick(200); };
   const enter = async (el, name) => { const form = el.querySelector("form"); form.querySelector("input").value = name; form.dispatchEvent(new window.Event("submit", { cancelable: true })); await settle(); await tick(200); return el; }, join = async (name) => enter(await open("vote"), name);
-  try { await run({ s, r, seats, open, tick, ring, press, join, enter }); } finally { mock.timers.reset(); mock.restoreAll(); globalThis.fetch = nodeFetch; }
+  // 別のブラウザの観客。通信だけをする（画面を開くと、このテストの localStorage と Cookie を読むので、手元と同じブラウザの人になってしまう）
+  const stranger = async () => { const ws = await seats.phone(1); await tick(200); return ws; }, vote = async (ws, text) => { await seats.pick(ws, "doubt-1-1", text === "本当" ? "true" : "lie"); await settle(); await tick(200); };
+  try { await run({ s, r, seats, open, tick, ring, press, join, enter, stranger, vote }); } finally { mock.timers.reset(); mock.restoreAll(); globalThis.fetch = nodeFetch; }
 }
 const QR = ".crowd-join svg";
 
@@ -49,13 +51,13 @@ t("みんなで見破る: 会場の QR コードは1つ。スマホで予想し�
   await ring(); await ring(); a.match(phone.textContent, /当たり！/); a.match(phone.textContent, /1点/);
 }));
 
-t("みんなで見破る: 出番の人の端末で開いた観客席からは、先に開いていても、名前を入れる途中でも、答えられない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
-  const guest = await join("客"); store.clear(); const early = await open("vote"), mine = await open("blue"); await enter(early, "ゆうき"); await r.post("spectator", "start"); await tick(200);
+t("みんなで見破る: 出番の人の端末で開いた観客席からは、先に開いていても、名前を入れる途中でも、答えられない", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), early = await open("vote"), mine = await open("blue"); await enter(early, "ゆうき"); await r.post("spectator", "start"); await tick(200);
   a.deepEqual([JSON.parse(store.getItem(`arena-crowd-liars-dice-${r.roomId}`)).key], r.obj.room.crowd.seats.blue);
   const phone = await open("vote"); a.equal(phone.querySelector("form"), null, "名前を聞かない"); a.equal(seats.obj.people.size, 2, "先に開いていた観客席と、同じ人");
   const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200);
   for (const el of [phone, early]) a.match(el.textContent, /今回は、ほかの人が答えます/); a.match(mine.querySelector(".center").textContent, /そろってから開けます/); a.doesNotMatch(mine.textContent, /ウソ！|本当！|あなたの勝ち|あなたの負け/);
-  await press(guest, "ウソ"); a.equal(seats.poll("doubt-1-1").picks.size, 1); a.equal(mine.querySelectorAll(".corner.red .die.secret").length, 3);
+  await vote(guest, "ウソ"); a.equal(seats.poll("doubt-1-1").picks.size, 1); a.equal(mine.querySelectorAll(".corner.red .die.secret").length, 3);
   for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.match(mine.textContent, /あなたの勝ち|あなたの負け/, "選び終わると、手元にも答えが届いて、続きが動く");
 }));
 
@@ -85,8 +87,8 @@ t("保存できない端末でも、ページを開いている間は同じ番�
   } finally { globalThis.localStorage = kept; }
 }));
 
-for (const storage of ["full", "denied"]) for (const cookies of [true, false]) for (const early of [true, false]) t(`localStorage に残せないブラウザ（${storage}、Cookie ${cookies ? "あり" : "なし"}、${early ? "観客席" : "手元"}が先）: 手元と観客席を同時に開いても、出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
-  const guest = await join("客"), browser = useBrowser(window, { storage, cookies }); let phone;
+for (const storage of ["full", "denied"]) for (const cookies of [true, false]) for (const early of [true, false]) t(`localStorage に残せないブラウザ（${storage}、Cookie ${cookies ? "あり" : "なし"}、${early ? "観客席" : "手元"}が先）: 手元と観客席を同時に開いても、出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { storage, cookies }); let phone;
   const sit = async () => { phone = await open("vote"); if (phone.querySelector("form")) await enter(phone, "ゆうき"); };
   try {
     if (early) { await sit(); await press(phone, "けん"); a.equal(seats.poll("win-1").picks.size, 1, "点の付かない予想は、どのブラウザからでもできる"); }
@@ -94,23 +96,53 @@ for (const storage of ["full", "denied"]) for (const cookies of [true, false]) f
     const [one, me] = [...seats.obj.people.values()]; a.equal(seats.obj.people.size, 2); a.equal(r.obj.room.crowd.seats.blue.length, 1); a.equal(r.obj.room.crowd.seats.blue[0] === me.key, cookies, "Cookie に残せれば、同じ番号になる"); a.deepEqual([!!one.apart, !!me.apart], [false, !cookies]);
     const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200); const h = r.obj.room.game.history.at(-1); a.equal(h.asked, true);
     a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, cookies ? /今回は、ほかの人が答えます/ : /点の付く質問には答えられません/);
-    await press(guest, h.truth ? "本当" : "ウソ"); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    await vote(guest, h.truth ? "本当" : "ウソ"); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
     a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
   } finally { browser.close(); }
 }));
 
 // 手元を開いた時は、どこにも残せなかった。その後で残せるようになり、同じブラウザの観客席が、別の番号を作る
 const doubtNow = async (r, tick) => { const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 6, face: 6 }); await r.move(first === "blue" ? "red" : "blue", { action: "doubt" }); await tick(200); const h = r.obj.room.game.history.at(-1); a.equal(h.asked, true); return h.truth ? "本当" : "ウソ"; };
-for (const storage of ["denied", "full"]) for (const heal of ["cookies", "storage"]) for (const order of ["手元→観客席→開始", "手元→開始→観客席", "開始→手元→観客席"]) t(`手元を開いた後に、${heal === "cookies" ? "Cookie" : "localStorage"} に残せるようになったブラウザ（${storage}、${order}）: 出場者は0点、先にいた一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
-  const guest = await join("客"), browser = useBrowser(window, { storage, cookies: false }); let phone;
+for (const storage of ["denied", "full"]) for (const heal of ["cookies", "storage"]) for (const order of ["手元→観客席→開始", "手元→開始→観客席", "開始→手元→観客席"]) t(`手元を開いた後に、${heal === "cookies" ? "Cookie" : "localStorage"} に残せるようになったブラウザ（${storage}、${order}）: 出場者は0点、先にいた一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { storage, cookies: false }); let phone;
   const steps = { 手元: () => open("blue"), 開始: async () => { await r.post("spectator", "start"); await tick(200); }, 観客席: async () => { if (heal === "cookies") browser.cookies = true; else browser.storage = "ok"; phone = await open("vote"); if (phone.querySelector("form")) await enter(phone, "ゆうき"); } };
   try {
     for (const step of order.split("→")) await steps[step]();
     const [one, me] = [...seats.obj.people.values()]; a.equal(seats.obj.people.size, 2); a.equal(me.apart, undefined, "観客席は、番号を残せている"); if (order.endsWith("観客席")) a.ok(!r.obj.room.crowd.seats.blue.includes(me.key), "手元とは、違う番号になっている");
     const right = await doubtNow(r, tick); a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, /今回は、ほかの人が答えます/);
-    await press(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
     a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
   } finally { browser.close(); }
+}));
+
+// 逆の順番。観客席に入った時は残せたのに、その後で残せなくなり、手元が別の番号を作る
+for (const storage of ["denied", "full"]) for (const cookies of [true, false]) for (const back of [true, false]) t(`観客席に入った後に、localStorage に残せなくなったブラウザ（${storage}、Cookie ${cookies ? "あり" : "なし"}、画面の切り替え${back ? "あり" : "なし"}）: 出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { cookies });
+  try {
+    const phone = await enter(await open("vote"), "ゆうき"), [one, me] = [...seats.obj.people.values()]; a.equal(me.apart, undefined, "入った時は、番号を残せている");
+    browser.storage = storage; await open("blue"); await r.post("spectator", "start"); await tick(200); const [hand] = r.obj.room.crowd.seats.blue; a.equal(hand === me.key, storage === "full", "拒否されると、手元は別の番号になる");
+    if (back) { window.document.dispatchEvent(new window.Event("visibilitychange")); await settle(); await tick(200); }
+    const right = await doubtNow(r, tick); a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, storage === "denied" && !cookies ? /点の付く質問には答えられません/ : /今回は、ほかの人が答えます/); a.deepEqual(seats.obj.pollView("now", null).cannot, [me.id]);
+    await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
+  } finally { browser.close(); }
+}));
+
+for (const hand of [false, true]) for (const again of [true, false]) t(`番号を残せなかった観客席が、残せるようになってから名前を変えると（${again ? "開き直す" : "そのまま"}）、${hand ? "同じブラウザに手元があれば、答えられないまま" : "一般の観客なら、点の付く質問に答えられる"}`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { storage: "denied", cookies: false });
+  try {
+    let phone = await enter(await open("vote"), "ゆうき"); const [one, me] = [...seats.obj.people.values()]; a.equal(me.apart, true); if (hand) await open("blue"); await tick(10);
+    browser.cookies = true; await press(phone, "名前を変える"); await enter(phone, "ゆうた"); if (again) phone = await open("vote"); a.equal(seats.obj.people.size, 2, "同じ人のまま"); a.deepEqual([me.name, me.apart], ["ゆうた", undefined]);
+    await r.post("spectator", "start"); await tick(200); const right = await doubtNow(r, tick); if (hand) { a.equal(phone.querySelector(".options"), null); a.match(phone.textContent, /今回は、ほかの人が答えます/); } else await press(phone, right);
+    await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); } a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, hand ? 0 : 1]);
+  } finally { browser.close(); }
+}));
+
+t("勝者予想: 名前とルールを変える前に押した答えが、聞き直した後に遅れて届いても、スマホにも集計にも、新しい相手への予想として残らない", () => play({ tricks: only() }, async ({ r, seats, open, press, enter, tick }) => {
+  const Socket = globalThis.WebSocket; let held = null; globalThis.WebSocket = class extends Socket { send(text) { if (held && text.includes('"pick"')) held.push(() => super.send(text)); else super.send(text); } };
+  const phone = await enter(await open("vote"), "ゆき"), on = () => phone.querySelectorAll('.options [aria-pressed="true"]').length; held = []; await press(phone, "あお"); a.deepEqual([held.length, on(), seats.poll("win-1").picks.size], [1, 1, 0]);
+  await r.post("spectator", "config", { blue: { name: "そら" }, red: { name: "ほのお" }, tricks: { fate: true } }); await tick(200); a.match(phone.textContent, /そら/); a.equal(on(), 0, "聞き直されたら、選んでいない形に戻る");
+  const [late] = held; held = null; late(); await settle(); await tick(200); a.deepEqual([on(), seats.poll("win-1").picks.size], [0, 0]); await r.post("spectator", "start"); await tick(200); a.deepEqual([r.obj.room.crowd.vote.blue, r.obj.room.crowd.vote.red], [0, 0]);
 }));
 
 t("手元を開いた後に残せるようになったら、画面を切り替えた時に、手元と観客席の両方の番号を登録する。そろった後は、後から来た一般の観客も答えられる", () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick }) => {
@@ -123,13 +155,13 @@ t("手元を開いた後に残せるようになったら、画面を切り替�
   } finally { browser.close(); }
 }));
 
-for (const [storage, cookies] of [["ok", true], ["denied", false]]) t(`観客席のURLの # に番号を書いても、その番号では入らない（localStorage ${storage}、Cookie ${cookies ? "あり" : "なし"}）: 出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, press, join, enter, tick }) => {
-  const guest = await join("客"), browser = useBrowser(window, { storage, cookies }), place = globalThis.location, fake = "f".repeat(22);
+for (const [storage, cookies] of [["ok", true], ["denied", false]]) t(`観客席のURLの # に番号を書いても、その番号では入らない（localStorage ${storage}、Cookie ${cookies ? "あり" : "なし"}）: 出場者は0点、一般の観客は1点`, () => play({ blue: human("ゆき"), red: human("けん"), tricks: only("crowd") }, async ({ r, seats, open, enter, tick, stranger, vote }) => {
+  const guest = await stranger(), browser = useBrowser(window, { storage, cookies }), place = globalThis.location, fake = "f".repeat(22);
   try {
     await open("blue"); await r.post("spectator", "start"); await tick(200);
     const phone = window.document.body.appendChild(Object.assign(window.document.createElement("main"), { id: "crowd" })); globalThis.location = new URL(`https://dice.test/crowd/liars-dice/${r.roomId}#${fake}`); await import(`../../../site/crowd-page.js?${storage}`); await settle(); if (phone.querySelector("form")) await enter(phone, "ゆうき"); await tick(200);
     const [one, me] = [...seats.obj.people.values()]; a.equal(seats.obj.people.size, 2); a.notEqual(me.key, fake); a.equal(r.obj.room.crowd.seats.blue.includes(me.key), cookies); a.equal(!!me.apart, !cookies);
-    const right = await doubtNow(r, tick); a.equal(phone.querySelector(".options"), null); await press(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
+    const right = await doubtNow(r, tick); a.equal(phone.querySelector(".options"), null); await vote(guest, right); for (let i = 0; i < 2; i++) { await r.ring(); await tick(200); }
     a.equal(seats.poll("doubt-1-1").state, "shown"); a.deepEqual([one.score, me.score], [1, 0]);
   } finally { globalThis.location = place; browser.close(); }
 }));

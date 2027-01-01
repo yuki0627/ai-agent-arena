@@ -230,6 +230,14 @@ t("勝者予想: 名前と特別ルールを変えた時の聞き直しが届か
   }
 });
 
+t("勝者予想: 名前を変える前に見ていた質問への答えが、遅れて届いても、変えた後の予想には数えない。聞き直しが届いていない時も同じ。変えた後に選び直せば数える", async () => {
+  for (const [asks, again] of [[0, false], [0, true], [1, false]]) {
+    const { s, r, seats } = await stage({ tricks: only() }), phone = await seats.phone(1), old = seats.view(phone).stay.ask, label = `${asks} ${again}`; a.ok(old); let left = asks; breakDesk(s, (m) => m === "ask" && left-- > 0);
+    await r.post("spectator", "config", { blue: { name: "C" }, tricks: { fate: true } }); const now = seats.view(phone).stay.ask; a.equal(now === old, !!asks, label); await seats.pick(phone, "win-1", "blue", old); a.equal(seats.poll("win-1").picks.size, asks, label);
+    if (again) { await seats.pick(phone, "win-1", "red", now); await seats.pick(phone, "win-1", "blue", old); } r.restart(); seats.restart(); await r.post("spectator", "start"); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red], [0, again ? 1 : 0], label);
+  }
+});
+
 t("勝者予想: 遅れた質問が、締め切りの後に届いても、受付は始まらない。届く前の、変える前の質問への票は数えない", async () => {
   // 最初に送った質問だけを、late を呼ぶまで観客席に届けない
   const hold = (s) => { const real = s.env.CROWD_ROOM, x = { late: null }; s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...args) => { if (m !== "ask" || x.late) return real.getByName(name)[m](...args); x.late = () => real.getByName(name).ask(...args); return new Promise(() => {}); } }) }; return x; };
