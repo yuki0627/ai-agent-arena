@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 
 const code = (text) => `data:text/javascript,${encodeURIComponent(text)}`, STUBS = {
   "./arena.js": code(`export const prepare = async () => {}, robot = () => document.createElement("i");
-    export const createArena = ({ roster }) => { const n = roster.map(() => 0); return { root: document.createElement("div"), duel: null, cheer(i, k = 1) { if (i >= 0) n[i] += k; }, voices: () => n, votes() {}, speak() {}, stop() {} }; };`),
+    export const createArena = ({ roster }) => { const n = roster.map(() => 0); return { root: document.createElement("div"), duel: null, cheer(i, k = 1) { if (i >= 0) n[i] += k; }, voices: () => n, roars(list) { globalThis.crowdSeat.roars = list; }, votes() {}, speak() {}, stop() {} }; };`),
   "./sound.js": code(`export const play = () => {}, silent = () => false, soundPanel = () => ({ el: document.createElement("div"), voice: { hush() {}, play() {} }, scene() {}, end() {} });`),
   "/crowd.js": code(`export const crowdBoard = ({ oncheer }) => { const box = () => document.createElement("div"), seat = globalThis.crowdSeat; seat.oncheer = oncheer; return { el: box(), seats: box(), join: box(), view: () => seat.view, close() {} }; };`),
 };
@@ -31,14 +31,20 @@ async function hall(first, run) {
   mock.timers.enable({ apis: ["setInterval"] }); // 画面が続ける問い合わせで、テストが終わらなくならないように
   try {
     const { enterStage } = await import("../public/stage.js"), root = window.document.getElementById("app"); enterStage(root, "room", "token"); await settle();
+    // 戦闘の画面は、途中で失敗しても、その文を出すだけで止まらない。見逃さないよう、場面が変わるたびに確かめる
+    const sound = () => a.equal(root.querySelector(".battle .waiting")?.textContent, undefined, "戦闘の画面に、読み込みの失敗が出ている"); sound();
     await run({
-      root, loud: () => [...root.querySelectorAll(".crowdnews .loud")].map((x) => x.textContent), news: () => root.querySelector(".crowdnews")?.textContent ?? "",
-      async show(v) { sockets.at(-1).onmessage({ data: JSON.stringify({ type: "view", view: v }) }); await settle(); },
+      root, roars: () => seat.roars, loud: () => [...root.querySelectorAll(".crowdnews .loud")].map((x) => x.textContent), news: () => root.querySelector(".crowdnews")?.textContent ?? "",
+      async show(v) { sockets.at(-1).onmessage({ data: JSON.stringify({ type: "view", view: v }) }); await settle(); sound(); },
       cheer(no, option, n) { seat.view = { cheer: { id: `cheer-${no}` } }; seat.oncheer({ id: 1, option, n, word: "いけー！" }); },
     });
   } finally { mock.timers.reset(); for (const [k, d] of Object.entries(saved)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
 }
 
+t("戦闘の画面: 開いた時にもう出ていた掛け声も、後から届いた掛け声も、描く側へ渡す", () => {
+  const first = { who: 1, word: 0, at: 6000 }, second = { who: 2, word: 1, at: 7000 }, battle = (list) => { const v = view("battle", 4, 1, ONE); v.match.roars = { on: true, list }; return v; };
+  return hall(battle([first]), async ({ show, roars }) => { a.deepEqual(roars(), [first]); await show(battle([first, second])); a.deepEqual(roars(), [first, second]); });
+});
 t("声援の最多: その戦いの結果にだけ、その戦いの出場者の名前で出る", () => hall(view("battle", 4, 1, ONE), async ({ show, cheer, loud, news }) => {
   cheer(1, "p2", 5); cheer(1, "p1", 2); await show(view("result", 5, 1, ONE)); a.deepEqual(loud(), ["機体2"]); a.match(news(), /5回/);
 }));

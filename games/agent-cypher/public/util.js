@@ -52,16 +52,17 @@ export function button(label, cls, run) {
 // サーバーに合わせた時計。サーバーとの時刻の差を、ありえる範囲（low〜high）で持ち、知らせが届くたびに狭める
 //   サーバーが now を書いたのは、必ず、こちらが受け取るより前で、問い合わせた時（sent）より後。だから差は「now - 受け取った時刻」以上、「now - sent」以下になる
 //   WebSocket の知らせは、いつ送られたか分からないので、下の端だけを決める
-//   前の範囲と合わない時は、端末の時計が変えられている。新しい範囲の、近い方の端へ移す
+//   こちらの時刻は、ページを開いてからの経過（local）で数える。端末の時計（Date）だと、途中で変えられた時に再生が飛び、終わった掛け声がまた出たり、勝者の画面のまま止まったりする
+//   前の範囲と合わない時は、端末が休んでいて経過が遅れたか、サーバーの時計が変わっている。新しい範囲の、近い方の端へ移す
 //   範囲が狭まると、真ん中が前より小さくなることがある（最初の問い合わせの行きが遅かった時など）。戻すと、終わった掛け声がまた出るので、一度見せた時刻（shown）より前は返さず、追いつくまで止めて待つ
-//   端末の時計が JUMP より大きく進められていた時だけは、戻して合わせ直す。待つと、進められた分だけ画面が止まってしまう
-const JUMP = 1000;
+//   サーバーの時計が JUMP より大きく戻った時だけは、戻して合わせ直す。待つと、その分だけ画面が止まってしまう
+const JUMP = 1000, local = () => performance.now();
 function serverClock() {
   let low = -Infinity, high = Infinity, skew = 0, shown = -Infinity;
   return {
-    now: () => (shown = Math.max(shown, Date.now() + skew)),
-    sync(now, sent) {
-      const from = now - Date.now(), to = sent === undefined ? Infinity : now - sent, fit = (x) => Math.min(to, Math.max(from, x));
+    now: () => (shown = Math.max(shown, local() + skew)),
+    sync(now, sent) { // sent は、問い合わせを送った時の local()
+      const from = now - local(), to = sent === undefined ? Infinity : now - sent, fit = (x) => Math.min(to, Math.max(from, x));
       if (to < low - JUMP) shown = -Infinity;
       low = fit(low); high = fit(high); skew = high === Infinity ? low : (low + high) / 2;
     },
@@ -86,8 +87,8 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords =
   const api = {
     now: clock.now,
     get view() { return view; },
-    async refresh() { if (ended) return; const at = Date.now(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, at); } catch (e) { fail(e); } },
-    async post(action, body = {}) { const at = Date.now(); try { const d = await call("POST", `/api/rooms/${room}/${action}`, token, body); got(d.view, at); return d; } catch (e) { if (e.code === "stale") api.refresh().catch(() => {}); return fail(e); } },
+    async refresh() { if (ended) return; const at = local(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, at); } catch (e) { fail(e); } },
+    async post(action, body = {}) { const at = local(); try { const d = await call("POST", `/api/rooms/${room}/${action}`, token, body); got(d.view, at); return d; } catch (e) { if (e.code === "stale") api.refresh().catch(() => {}); return fail(e); } },
     run: (action, body = {}) => api.post(action, { step: view.step, ...body }), // 進行の操作には、いま見ている場面の番号を付ける
     record: (no) => call("GET", `/api/rooms/${room}/record/${no}`, token),
   };

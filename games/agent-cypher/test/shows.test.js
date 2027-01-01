@@ -50,18 +50,20 @@ t("掛け声: 最終対決の紹介の間は隠し、終わってから続きを
 });
 // 画面の通信（joinRoom）を、作り物の fetch と WebSocket で動かす。端末の時計は、サーバーより5秒遅れている
 //   trip は、問い合わせの行きと帰りにかかる時間（引数で渡すのは、最初の問い合わせの分）。push(lag) は、lag ミリ秒前に送られた状態の知らせが、いま届いたことにする
+//   pass(ms) で時間が進む。経過（performance.now）と端末の時計（Date）は別々で、Date だけを変えると、端末の時計を変えたことになる
 async function online(body, trip = [50, 50]) {
-  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
-  let ws, rev = 0; const net = { ahead: 5000, trip }, server = () => Date.now() + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
+  const start = Date.UTC(2027, 0, 9); mock.timers.enable({ apis: ["Date"], now: start });
+  let ws, rev = 0, up = 0; const net = { ahead: 5000, trip }, pass = (ms) => { up += ms; mock.timers.tick(ms); }, server = () => start + up + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
   const fake = {
+    performance: { now: () => up },
     document: { hidden: false, body: { classList: { add() {}, remove() {} } } }, location: { protocol: "https:", host: "arena.test" }, addEventListener() {}, removeEventListener() {},
     WebSocket: class { constructor() { ws = this; } send() {} close() {} },
-    fetch: async () => { mock.timers.tick(net.trip[0]); const view = state(server()); mock.timers.tick(net.trip[1]); return { ok: true, json: async () => ({ view }) }; },
+    fetch: async () => { pass(net.trip[0]); const view = state(server()); pass(net.trip[1]); return { ok: true, json: async () => ({ view }) }; },
   }, real = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   for (const [k, value] of Object.entries(fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   try {
     const api = joinRoom("room", "token", () => {}, () => {}); await new Promise((done) => setImmediate(done)); a.ok(ws, "つながった");
-    await body({ api, net, server, push: (lag) => ws.onmessage({ data: JSON.stringify({ type: "view", view: state(server() - lag) }) }), off: () => api.now() - server() });
+    await body({ api, net, server, pass, push: (lag) => ws.onmessage({ data: JSON.stringify({ type: "view", view: state(server() - lag) }) }), off: () => api.now() - server() });
   } finally {
     ws?.onclose({ code: 4001 }); // 繰り返しの確認を止める
     for (const [k, was] of real) if (was) Object.defineProperty(globalThis, k, was); else delete globalThis[k];
@@ -78,20 +80,28 @@ t("画面の時計: 操作や問い合わせの返事が6秒遅れても、巻�
   await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`);
 }));
 t("画面の時計: 最初の問い合わせの行きが遅くて進みすぎても、合わせ直す時に巻き戻らず、3秒前の掛け声をもう一度見せない", async () => {
-  // drift は、合わせ直すまでに端末の時計が進んだ分。少しのずれなら、巻き戻さずに待つ
-  for (const drift of [0, 200]) await online(async ({ api, net, server, off }) => {
+  // drift は、合わせ直すまでに、端末の経過がサーバーより進んだ分。少しのずれなら、巻き戻さずに待つ
+  for (const drift of [0, 200]) await online(async ({ api, net, server, pass, off }) => {
     const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000; a.equal(off(), 1475);
     let was = api.now(); const at = was - 3000 - startsAt; a.equal(cryPart(r, at, was - startsAt), null);
     const check = (when) => { const now = api.now(); a.ok(now >= was, `${drift} ${when} ${now - was}`); a.equal(cryPart(r, at, now - startsAt), null, `${drift} ${when}`); was = now; };
     net.ahead -= drift; net.trip = [50, 50]; await api.refresh(); check("合わせ直した直後");
-    for (let ms = 100; ms <= 3000; ms += 100) { mock.timers.tick(100); check(ms); }
+    for (let ms = 100; ms <= 3000; ms += 100) { pass(100); check(ms); }
     a.ok(Math.abs(off()) <= 50, `${drift} ${off()}`); // 待っている間に追いつき、その後は正しく進む
   }, [3000, 50]);
 });
-t("画面の時計: 端末の時計が途中で変えられても、合わせ直す",() => online(async ({ api, net, push, off }) => {
-  net.ahead += 10000; push(80); a.equal(off(), -80); // 端末の時計が戻された。知らせだけで追いつく
-  net.ahead -= 20000; await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`); // 端末の時計が進められた。問い合わせの往復で分かる
+t("画面の時計: 端末が休んでいて経過が遅れた時も、サーバーの時計が大きく戻った時も、合わせ直す", () => online(async ({ api, net, push, off }) => {
+  net.ahead += 10000; push(80); a.equal(off(), -80); // 端末が10秒休んでいた。知らせだけで追いつく
+  net.ahead -= 20000; await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`); // サーバーの時計が戻った。問い合わせの往復で分かる
 }));
+t("画面の時計: 掛け声の途中で端末の時計を進めても戻しても、再生は飛ばず、終わった掛け声が合わせ直した後に出直さない", async () => {
+  for (const turn of [200, 10000, 120000, -10000]) await online(async ({ api, server, pass, push, off }) => {
+    const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000, at = server() - 500 - startsAt, part = () => cryPart(r, at, api.now() - startsAt); near(part(), 500 / CRY_MS);
+    mock.timers.setTime(Date.now() + turn); a.equal(off(), 0, `${turn}`); near(part(), 500 / CRY_MS); // 変えた直後も、同じ所のまま
+    await api.refresh(); a.equal(off(), 0, `${turn}`); near(part(), 600 / CRY_MS); // 往復の100ミリ秒だけ進む
+    pass(CRY_MS); a.equal(part(), null, `${turn}`); push(80); a.equal(part(), null, `${turn}`); await api.refresh(); a.equal(part(), null, `${turn}`);
+  });
+});
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
   let n = 0; const names = new Set();
   for (let i = 0; i < 80; i++) { const r = fight(i), e = finisher(r); if (!e) { a.equal(replayMs(r), 0); continue; } n++; names.add(finishName(r)); a.equal(replayMs(r), REPLAY_MS); let was = -1; for (let ms = 0; ms <= REPLAY_MS; ms += 50) { const k = replayTick(r, ms); a.ok(k >= was); was = k; } a.ok(replayTick(r, 0) < e.t && was > e.t); }

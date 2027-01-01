@@ -280,7 +280,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     x.fillStyle = look.out; if (!ground || now >= rule.ZONE_START) x.fillRect(0, 0, W, H); // 競技場の絵がある決勝では、縮み始めるまで、外の客席や海をそのまま見せる
     // 赤い斜線は、円のすぐ外の帯だけに引く。前は外の全部に引いていて、円が縮むと画面の大半が赤くなり、床の絵を隠していた
     const band = zr + 2.6; x.beginPath(); x.ellipse(X(0), Y(0), band * K, band * K * TILT, 0, 0, 7); x.clip(); x.fillStyle = "rgba(150,16,10,.34)"; x.fillRect(0, 0, W, H); x.strokeStyle = "rgba(255,74,38,.42)"; x.lineWidth = Math.max(2, K * 0.3);
-    x.beginPath(); const gap = K * 1.7, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
+    x.beginPath(); const gap = Math.max(2, K * 1.7) /* 0だと、下の繰り返しが終わらず、画面が固まる */, shift = quiet ? 0 : (t * 0.35 * K * 0.12) % gap; for (let a = -H + shift; a < W; a += gap) { x.moveTo(a, H); x.lineTo(a + H, 0); } x.stroke(); x.restore();
     const beat = moving && !quiet ? 0.5 + 0.5 * Math.sin(t * 0.21) : 0; ring(zr, K * (0.5 + beat * 0.22), INK); ring(zr, K * (0.26 + beat * 0.22), look.zone); /* 縮んでいる間は、線の太さをゆっくり変える。色を入れ替えると、縁の全体が点滅する */ ring(TUNE.zoneTo, Math.max(1, K * 0.05), "rgba(242,240,234,.3)");
     // 回復
     const itemOn = ev.reduce((s, e) => (e.t > t ? s : e.type === "item" ? true : e.type === "heal" ? false : s), false);
@@ -385,7 +385,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     });
     // 掛け声。言葉が機体の上に吹き出しで出る
     root.classList.toggle("yelling", !replaying && state.some((b, i) => !b.dead && crying(i) !== null)); // 1戦に1回だけの掛け声なので、出ている間は、作戦の言葉と説明の札をしまう
-    if (!replaying) state.forEach((b, i) => { const f = crying(i); if (b.dead || f === null) return; const c = cries[i], size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)); c.box ??= seat(c.word, X(b.x), Y(b.y) - S * 0.9, size, cries.filter((o, k) => k !== i && o?.box && crying(k) !== null).map((o) => o.box)); balloon(c.word, c.box, quiet ? 1 : Math.min(1, f * 9) * (1 + 0.15 * Math.max(0, 1 - f * 7)), COLORS[i], Math.min(1, (1 - f) * 6)); });
+    if (!replaying) state.forEach((b, i) => { if (b.dead) return; /* crying は効果音も鳴らすので、脱落した機体では呼ばない */ const f = crying(i); if (f === null) return; const c = cries[i], size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)); c.box ??= seat(c.word, X(b.x), Y(b.y) - S * 0.9, size, cries.filter((o, k) => k !== i && o?.box && crying(k) !== null).map((o) => o.box)); balloon(c.word, c.box, quiet ? 1 : Math.min(1, f * 9) * (1 + 0.15 * Math.max(0, 1 - f * 7)), COLORS[i], Math.min(1, (1 - f) * 6)); });
     // 声援が届いた機体は、足元の輪が一度広がる。言葉は、画面の上の札から出す（cheer）。機体の横に出すと、混戦を隠していた
     if (!replaying) for (const [i, b] of state.entries()) { const f = (performance.now() - cheers[i].at) / 1400; if (b.dead || f < 0 || f >= 1) continue; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); x.globalAlpha = 1; }
     // 強い一撃と撃破では、画面のふちから中心へ向かう墨の線（集中線）を出す。暗い色なので、点滅にはならない
@@ -479,7 +479,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     // 決着の一撃で少し止め、倒れる姿を見せてから、勝者の画面にする
     const ms = elapsed(), end = INTRO_MS + fightMs(rec), t = tickAt(rec, ms), done = ms >= winMs(rec), after = quiet ? 0 : clamp(ms - end - (focus ? 0 : 250), 0, FALL_MS) * TICK / 1000, back = ms - fallenMs(rec);
     replaying = !focus && !done && replayMs(rec) > 0 && back >= 0; // 見せ直しの間も、HPや知らせの表示は、決着した時のままにする
-    if (W > 2) { if (replaying) draw(replayTick(rec, back), ms); else hud(t, draw(t + after, ms)); }
+    if (W > 2 && H > 2) { /* 幅か高さが無い間は描かない。倍率が0になり、絵が作れない */ if (replaying) draw(replayTick(rec, back), ms); else hud(t, draw(t + after, ms)); }
     if (duel && !focus) { // 見せ直しの間に戻ってきた画面でも消えるよう、hud とは別に、毎回決める
       put("versus", t >= duel.t && t < duel.t + 1 && duel.t < rec.ticks, (v) => { versus.classList.toggle("on", v); if (v) versus.replaceChildren(...faceoff.flat()); });
       put("poll", t < duel.t || t >= rec.ticks ? "" : ms < callTime(rec).until ? " on open" : " on", (v) => { poll.className = `poll${v}`; votes(...told); }); // 選べる間だけ、呼びかけを出す
