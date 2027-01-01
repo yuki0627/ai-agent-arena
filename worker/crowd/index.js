@@ -21,9 +21,9 @@ export function crowdOf(env, game, room) {
 // 共通の入口（worker/router.js）から呼ぶ。/crowd/<ゲーム>/<部屋> はスマホの画面、/ws/crowd/<ゲーム>/<部屋> は通信
 const PATH = /^(\/ws)?\/crowd\/([a-z0-9-]+)\/([\w-]{22})$/;
 export async function crowdRoute(request, env, page) {
-  const [, ws, game, room] = new URL(request.url).pathname.match(PATH) ?? [];
-  if (!room || !env.CROWD_ROOM || !GAMES.some((g) => g.id === game)) return null;
-  if (!ws) return page();
+  const [, ws, game, room] = new URL(request.url).pathname.match(PATH) ?? [], entry = GAMES.find((g) => g.id === game);
+  if (!room || !env.CROWD_ROOM || !entry) return null;
+  if (!ws) return page(entry);
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return Response.json({ error: { code: "upgrade", message: "WebSocketで接続してください" } }, { status: 426 });
   return env.CROWD_ROOM.getByName(`${game}:${room}`).fetch(request);
 }
