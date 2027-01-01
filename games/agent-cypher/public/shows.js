@@ -28,5 +28,6 @@ export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。ど�
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
 export const ROARS = ["いくぞー！", "まだまだ！", "見てろよ！"]; // 戦っている人の掛け声
-export const TEAM =["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
+export const cheerId = (no) => `cheer-${no}`; // 観客席に出す声援のボタンの名前。会場の画面は、これで、どの戦いへの声援かを見分ける
+export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
 export const showDefaults = () => Object.fromEntries(SHOWS.map((s) => [s.id, s.on]));

@@ -5,6 +5,7 @@ import { BASE, makeRoom, makeServer, worker } from "./helpers.js";
 import { requestBody } from "../src/ai.js";
 import { TYPES } from "../public/presets.js";
 import { CLIMB } from "../public/shows.js";
+import { CRY_MS, cryPart } from "../public/timeline.js";
 
 const { KEEP_MS, QUOTA_ID } = await import("../src/room.js"); // 代用品を入れた後に読む
 const REAL = globalThis.fetch;
@@ -169,8 +170,11 @@ t("最終対決の予想: 決勝で残り2機になってから数秒だけ、�
     if (v.phase === "battle") {
       a.equal(v.match.duel, undefined); if (m.id.split("-")[0] !== "final") a.equal(m.duel, null);
       if (m.duel && m.duel.until > m.duel.from) {
-        tried++; const { bots, from, until } = m.duel, out = Object.keys(ps).filter((id) => !bots.includes(id)), send = (id, pick) => r.post("call", ps[id], { id: pick });
+        tried++; const { bots, from, until } = m.duel, out = Object.keys(ps).filter((id) => !bots.includes(id)), send = (id, pick, step = v.step) => r.post("call", ps[id], { id: pick, step });
         a.equal((await send(out[0], bots[0])).status, 409); mock.timers.tick(from - Date.now()); a.deepEqual((await r.view(host)).match.duel.bots, bots);
+        // 前の戦いの画面から遅れて届いた予想や、場面の番号が無い予想は、受け付けない
+        for (const step of [-1, v.step - 1, v.step + 1, String(v.step), null]) { const late = await send(out[0], bots[0], step); a.equal(late.status, 409, `${step}`); a.equal(late.body.error.code, "stale"); }
+        a.equal((await r.post("call", ps[out[0]], { id: bots[0] })).status, 409); a.deepEqual((await r.view(host)).match.duel.count, [0, 0]); a.equal((await r.view(ps[out[0]])).me.call, null);
         for (const id of bots) if (ps[id]) a.equal((await send(id, bots[0])).status, 400);
         a.equal((await send(out[0], m.players.find((id) => !bots.includes(id)))).status, 404); a.equal((await r.post("call", host, { id: bots[0] })).status, 403);
         await send(out[0], bots[1]); await send(out[0], bots[0]); await send(out[1], bots[1]); const w = await r.view(host);
@@ -191,6 +195,8 @@ t("掛け声: 戦っている人だけが、1戦に1回、機体が動いてい�
   for (const bad of [9, -1, 1.5, "1", "length", "constructor", [1], null, undefined]) a.equal((await send(bad)).status, 404, String(bad));
   a.equal((await send(1, r.entry.obj.room.step - 1)).status, 409, "前の戦いの分"); a.equal((await send(1)).status, 200); a.equal(await log(), before); a.equal((await send(2)).status, 409);
   const v = await r.view(k); a.equal(v.match.roars.on, true); a.deepEqual(v.match.roars.list.map((x) => [x.who, x.word]), [[m.players.indexOf(id), 1]]); a.ok(!JSON.stringify(v).includes('"stands"')); a.equal(JSON.stringify(m.ranking), ranking);
+  // 出た時刻も配る。つなぎ直した画面が、もう終わった掛け声を出し直さないため
+  const { at } = v.match.roars.list[0], rec = JSON.parse(before); a.equal(at, Date.now() - v.match.startsAt); a.equal(cryPart(rec, at, at), 0); a.equal(cryPart(rec, at, at + CRY_MS), null);
   m.roars = {}; m.stands[id] = 0; a.equal((await send(1)).status, 409); m.stands[id] = 1e9; r.entry.obj.room.show = { roar: false }; a.equal((await send(1)).status, 409);
   r.entry.obj.room.show = {}; delete m.stands; delete m.roars; a.equal((await r.view(k)).match.roars.on, false, "この仕組みが入る前に始まった戦いでは、ボタンを出さない");
   const cup = await makeRoom(s, { mode: "cup" }), out = {}; for (let i = 0; i < 9; i++) { const j = await cup.join(`参加${i}`); out[(await cup.view(j)).me.id] = j; } const host = cup.tokens.host;

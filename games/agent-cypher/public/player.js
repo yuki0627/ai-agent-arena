@@ -68,7 +68,7 @@ export function enterPlayer(root, room, token) {
         }
         if (last) { // 最終対決の間だけ、「どっちが勝つ？」を出す。戦っている本人には出さない
           const bots = last.bots.map((i) => v.match.players[i]), now = () => api.now() - v.match.startsAt, { from, until } = callTime(rec), mine = !bots.includes(v.me.id); let stage = 0; // 0: 始まる前、1: 選べる、2: 締め切った後
-          drawCall = () => { main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(!stage ? "" : callBox(api.view, bots, stage === 1, (id) => api.post("call", { id })) ?? ""); };
+          drawCall = () => { main.classList.toggle("voting", stage === 1 && mine); call.replaceChildren(!stage ? "" : callBox(api.view, bots, stage === 1, (id) => api.post("call", { id, step })) ?? ""); };
           // 時計は通信のたびに直るので、先に予約せず、その場の時刻を短い間隔で見る
           const look = () => { if (key !== `${v.phase}|${v.step}`) return clearInterval(timer); const was = stage, t = now(); stage = t < from ? 0 : t < until ? 1 : 2; if (stage !== was) { drawCall(); if (stage === 1 && mine) navigator.vibrate?.(80); } }, timer = setInterval(look, 200); look();
         }

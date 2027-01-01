@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
-import { CHEERS, CLIMB, GIFTS, ROARS, TEAM, showDefaults } from "../public/shows.js";
+import { CHEERS, CLIMB, GIFTS, ROARS, TEAM, cheerId, showDefaults } from "../public/shows.js";
 import { INTRO_MS, REPLAY_MS, callTime, fightMs, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
@@ -278,7 +278,7 @@ export class AgentCypherRoom extends DurableObject {
     m.outs = Object.fromEntries(rec.events.filter((e) => e.type === "out").map((e) => [m.players[e.who], r.startsAt + Math.ceil(msAt(rec, e.t))]));
     const options = m.players.map((id, i) => ({ id, label: r.players.find((p) => p.id === id).name, color: TEAM[i] })); this.seat(async (crowd) => {
       if (m.poll) await crowd.clear(m.poll) ?? await crowd.clear(m.poll); // 投票が残っていると、声援のボタンが出ない
-      await crowd.cheer({ id: `cheer-${m.no}`, title: "声援を送る", options, words: CHEERS }); // except は使わない。脱落した人は、その戦いの間に声援を送れるようになるため
+      await crowd.cheer({ id: cheerId(m.no), title: "声援を送る", options, words: CHEERS }); // except は使わない。脱落した人は、その戦いの間に声援を送れるようになるため
     });
   }
   async fight() {
@@ -393,6 +393,7 @@ export class AgentCypherRoom extends DurableObject {
   async call(p, body) {
     const r = this.room, m = r.match, now = Date.now();
     if (r.phase !== "battle" || !m?.duel || now < m.duel.from || now > m.duel.until + CALL_LATE_MS) throw no(409, "wrong_phase", "予想の受付は終わりました");
+    if (body.step !== r.step) throw no(409, "stale", "画面が古くなっていました。いまの対決を見て、もう一度選んでください"); // 遅れて届いた、前の戦いへの予想を混ぜない。決勝は3戦とも同じ4機なので、機体の id では見分けられない
     if (m.duel.bots.includes(p.id)) throw no(400, "self", "自分が出る対決は予想できません");
     if (!m.duel.bots.includes(body.id)) throw no(404, "no_player", "残っている2機から選んでください");
     m.calls = { ...m.calls, [p.id]: body.id }; await this.commit();

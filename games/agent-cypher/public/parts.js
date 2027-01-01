@@ -24,7 +24,7 @@ export function resultTable(v) {
 }
 // 会場の画面の、1戦の結果。勝者を大きく見せ、ほかは一目で読める量にする。作戦の全文は、手元の画面で読める
 export function hallResult(v) {
-  const rows = v.match.rows, [top] = rows, e = who(v, top.id), c = colorOf(v, top.id), line = (r, big) => r.best && h("div", { class: "best" }, h("small", {}, big ? `この一行で、与えたダメージの${r.best.share}%` : "効いた一行"), h("q", {}, r.best.text));
+  const rows = v.match.rows, [top] = rows, e = who(v, top.id), c = colorOf(v, top.id), line = (r, big) => r.best?.share > 0 && h("div", { class: "best" }, h("small", {}, big ? `この一行で、与えたダメージの${r.best.share}%` : "効いた一行"), h("q", {}, r.best.text));
   const how = top.outAt === null ? `${top.kills ? `${top.kills}機を倒し、` : ""}HP${top.hp}で生き残った` : `${top.kills ? `${top.kills}機を倒し、` : ""}判定で1位`, now = v.cup && (v.match.stage === "決勝" ? v.cup.final : v.match.stage === "準決勝" ? v.cup.semi.find((s) => s.players.includes(top.id))?.rows : v.cup.qual.find((q) => q.some((r) => r.id === top.id)));
   return h("div", { class: "hallresult" },
     h("section", { class: "victor", vars: { c } }, robot(e.type, c, 2), h("div", {}, !top.dq && h("b", { class: "winword" }, "勝者"), h("h1", {}, top.dq ? "勝者なし" : e.name), h("p", {}, top.dq ? "全機が反則になった" : how), line(top, true), top.drawn && h("em", {}, "同じ成績だったので、抽選で決めました"))),

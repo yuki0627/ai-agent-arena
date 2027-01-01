@@ -10,7 +10,7 @@ import { ACTIONS } from "./rules.js";
 import { mood, play } from "./sound.js";
 import { soundTrack } from "./track.js";
 import { ROARS, giftOf } from "./shows.js";
-import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
+import { CLOSE_HP, FALL_MS, INTRO_MS, brightHits, callTime, comeback, cryPart, fallenMs, fightMs, lastDuel, msAt, mutual, replayHit, replayMs, replayTick, tickAt, winMs } from "./timeline.js";
 import { COLORS, art, calm, h } from "./util.js";
 
 const TILT = 0.74, INK = "#0c0c10", BONE = "#f2f0ea", SHOUT = '"Reggae One", "Zen Kaku Gothic New", sans-serif', NUM = '"Barlow Condensed", "Zen Kaku Gothic New", sans-serif';
@@ -507,13 +507,12 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
   // 声援が届いた機体。足元の輪が1秒広がり、札の声援の数が増える
   //   札の棒は ROAR 回でいっぱいになり、いっぱいになるたびに「大声援」を出す。戦いの勝ち負けには関わらない
   //   人数が多い時は、長くて10秒ぶんがまとめて届く（site/crowd.js）。数字が跳ねないよう、少しずつ足す
-  const cries = roster.map(() => null), CRY = 2000, crying = (i) => { // 戦っている人の掛け声。出しているのは2秒
-    const c = cries[i]; if (!c || versus.classList.contains("on")) return null; // 最終対決の紹介で隠れている間は、終わるまで待つ
-    if (c.from === null) { c.from = performance.now(); const pan = { pan: 0 }; play("entry", pan); play(`melee-${roster[i].type}`, pan); }
-    const f = (performance.now() - c.from) / CRY; return f < 1 ? f : null;
+  const cries = roster.map(() => null), crying = (i) => { // 戦っている人の掛け声。出た時刻（at）から2秒だけ見せる。遅れて届いて、もう終わっている物は、音も出さない
+    const c = cries[i], f = c && cryPart(rec, c.at, elapsed()); if (f === null) return null;
+    if (!c.heard) { c.heard = true; const pan = { pan: 0 }; play("entry", pan); play(`melee-${roster[i].type}`, pan); } return f;
   };
   // list は、これまでに出た掛け声の全部。画面を開いた時にもう出ていた物は、残りの時間だけ、音なしで出す
-  let opened = false; const roars = (list) => { for (const { who, word, at } of list) cries[who] ??= { word: ROARS[word], from: opened ? null : performance.now() - (elapsed() - at) }; opened = true; };
+  let opened = false; const roars = (list) => { for (const { who, word, at } of list) cries[who] ??= { word: ROARS[word], at, heard: !opened }; opened = true; };
   const ROAR = 40, cheers = roster.map(() => ({ n: 0, wait: 0, at: -9999 })); // n は札に出ている数、wait はこれから足す数
   const cheer = (i, n = 1, word = "") => {
     const c = cheers[i]; if (!c) return; const had = c.n + c.wait; c.wait += n; if (Math.floor((had + n) / ROAR) > Math.floor(had / ROAR)) roar(c, cards[i].root); c.at = performance.now(); if (word && stage) { const old = cards[i].root.querySelector(".shoutout"); old?.remove(); const el = h("b", { class: "shoutout", onanimationend: () => el.remove() }, word); cards[i].root.append(el); } if (!c.pour) { c.pour = setInterval(() => pour(i), 200); pour(i); }

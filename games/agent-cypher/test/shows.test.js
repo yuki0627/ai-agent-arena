@@ -6,7 +6,7 @@ import { brawls, finishName, finisher } from "../public/director.js";
 import { GIFTS as ruled, ruleOf, simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { GIFTS, showDefaults } from "../public/shows.js";
-import { INTRO_MS, REPLAY_MS, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
+import { CRY_MS, DUEL_MS, INTRO_MS, REPLAY_MS, cryPart, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
 import { soundTrack } from "../public/track.js";
 import { battleCues, speakMs } from "../src/commentary.js";
 import { wordCues } from "../src/words.js";
@@ -31,6 +31,21 @@ t("時計: 演出を入れても、刻みと時刻は行き来でき、後戻り
     a.equal(tickAt(r, 0), 0); a.equal(tickAt(r, 1e9), r.ticks); const more = fallenMs(r) - fallenMs(plain); a.ok(more >= 0 && more < 3000, `${more}`);
     a.equal(showMs(r) - Math.ceil(fallenMs(r)) >= REPLAY_MS + 3000,!!finisher(r));
   }
+});
+const near = (got, want) => a.ok(got !== null && Math.abs(got - want) < 1e-6, `${got} ${want}`);
+t("掛け声: 出た時刻から2秒だけ見せる。遅れて届いた物は残りだけになり、2秒を過ぎていれば見せない", () => {
+  const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, at = INTRO_MS + 3000;
+  a.equal(cryPart(r, at, at), 0); near(cryPart(r, at, at + 1500), 0.75); near(cryPart(r, at, at + CRY_MS - 1), 1 - 1 / CRY_MS);
+  for (const late of [CRY_MS, CRY_MS + 1, 8000, 60000]) a.equal(cryPart(r, at, at + late), null, `${late}`); a.equal(cryPart(r, at, at - 1), null);
+});
+t("掛け声: 最終対決の紹介の間は隠し、終わってから続きを見せる。紹介の長さは、2秒に数えない", () => {
+  const r = { ticks: 400, events: [{ type: "last", t: 100, bots: [0, 1] }], bots: [{ alive: true }, { alive: true }] }, from = msAt(r, 100), to = msAt(r, 101); near(to - from, DUEL_MS);
+  // 紹介の途中で出た掛け声は、紹介の後に2秒ぶん全部
+  for (const ms of [from + 1000, from + 1500, to - 1]) a.equal(cryPart(r, from + 1000, ms), null); near(cryPart(r, from + 1000, to + 100), 100 / CRY_MS); a.equal(cryPart(r, from + 1000, to + CRY_MS + 1), null);
+  // 紹介の直前に出た掛け声は、見せた分を引いた残り
+  near(cryPart(r, from - 500, from - 100), 400 / CRY_MS); a.equal(cryPart(r, from - 500, from + 10), null); near(cryPart(r, from - 500, to + 100), 600 / CRY_MS); a.equal(cryPart(r, from - 500, to + CRY_MS - 499), null);
+  // 紹介より前に終わった物は、紹介の後に出直さない。後に出た物は、いつもどおり
+  a.equal(cryPart(r, from - 5000, to + 100), null); near(cryPart(r, to + 300, to + 1300), 1000 / CRY_MS); a.equal(cryPart(r, to + 300, to + 300 + CRY_MS + 1), null);
 });
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
   let n = 0; const names = new Set();
@@ -190,6 +205,10 @@ t("効いた一行: 割合は、標準の動きも含めた全部のダメージ
   const p = await enter(r, "ア", true); await r.run("start", host); await r.run("next", host); await r.run("start", host); await r.run("skip", host); const { room } = r.entry.obj, m = room.match, i = m.players.indexOf("p1");
   m.stats[i].damage = 1000; m.dealt[i] = m.dealt[i].map((_, k) => (k ? 0 : 400)); const best = async () => (await r.view(host)).match.rows.find((x) => x.id === "p1").best;
   a.equal((await best()).share, 40); m.dq = [i]; a.equal(await best(), undefined); m.dq = []; await r.post("consent", p, { consent: false }); a.equal(await best(), undefined);
+}));
+t("効いた一行: だれにもダメージを与えなかった機体には出さない", () => cup(async (r, host) => {
+  await enter(r, "ア", true); await r.run("start", host); await r.run("next", host); await r.run("start", host); await r.run("skip", host); const m = r.entry.obj.room.match, i = m.players.indexOf("p1");
+  m.stats[i].damage = 0; m.dealt[i] = m.dealt[i].map(() => 0); a.ok(m.dealt[i].length > 0); const v = await r.view(host), row = v.match.rows.find((x) => x.id === "p1"); a.equal(row.damage, 0); a.equal(row.best, undefined); a.ok(!JSON.stringify(v).includes('"share":null'));
 }));
 t("差し入れ: 投票なしで始めた戦いは、再試合でも投票しない", () => party(async ({ r, host }) => {
   const { obj } = r.entry, was = obj.askGift; obj.askGift = async () => false; await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); obj.askGift = was;

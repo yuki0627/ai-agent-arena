@@ -34,6 +34,15 @@ function table(rec) {
 export const msAt = (rec, t) => { const at = table(rec), k = Math.min(rec.ticks, Math.max(0, Math.floor(t))), f = Math.min(1, Math.max(0, t - k)); return INTRO_MS + at[k] + (k < rec.ticks ? (at[k + 1] - at[k]) * f : 0); };
 // 最終対決の勝者を予想できる時間（始まりからのミリ秒）。サーバーの受付と、会場・手元の画面が同じものを使う
 export function callTime(rec) { const e = lastDuel(rec); if (!e) return null; const from = Math.ceil(msAt(rec, e.t)); return { from, until: Math.min(from + CALL_MS, Math.floor(msAt(rec, rec.ticks)) - 1000) }; }
+export const CRY_MS = 2000; // 戦っている人の掛け声を見せておく長さ
+// 掛け声を、どこまで見せたか（0〜1）。見せない時は null。at は掛け声が出た時刻、ms はいまの時刻（どちらも始まりからのミリ秒）
+//   届いた時刻ではなく、出た時刻から数える。通信が切れていて遅れて届いた掛け声は、残りの時間だけ見せ、もう終わっていれば見せない
+//   最終対決の紹介の間は隠れるので、その長さは数えず、紹介が終わってから続きを見せる
+export function cryPart(rec, at, ms) {
+  const e = lastDuel(rec), stop = e && e.t < rec.ticks, from = stop ? msAt(rec, e.t) : 0, to = stop ? msAt(rec, e.t + 1) : 0;
+  if (stop && ms >= from && ms < to) return null;
+  const shown = ms - at - Math.max(0, Math.min(ms, to) - Math.max(at, from)); return shown >= 0 && shown < CRY_MS ? shown / CRY_MS : null;
+}
 export const fightMs =(rec) => msAt(rec, rec.ticks) - INTRO_MS;
 // 決着から後の区切り。倒れる姿 →（決まり手の見せ直し）→ 勝者の画面
 export const replayMs = (rec) => (rec.show?.replay && finisher(rec) ? REPLAY_MS : 0);
