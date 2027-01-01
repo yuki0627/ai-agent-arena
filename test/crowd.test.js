@@ -22,7 +22,7 @@ t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
 t("入口: 登録されたゲームの観客席だけに画面を返す。用意する前と、でたらめな URL では、何も保存しない", async () => {
   const c = makeCrowd();
-  a.equal(await (await c.visit(PATH)).text(), "page /crowd"); a.equal((await c.visit(`/ws${PATH}`)).status, 426);
+  a.equal(await (await c.visit(PATH)).text(), "page /crowd/liars-dice"); a.equal((await c.visit(`/ws${PATH}`)).status, 426);
   const none = await c.visit(`/ws${PATH}`, { upgrade: "websocket" }); a.equal(none.status, 101); a.equal(none.webSocket.code, CLOSED.gone, "理由を付けて切る。つなぎ直しを続けさせない"); a.deepEqual(c.ctx.tables(), []);
   for (const bad of [`/crowd/nothing/${ROOM}`, "/crowd/liars-dice/short", "/crowd/", `${PATH}/x`]) a.equal((await c.visit(bad)).status, 404, bad);
   a.equal(await c.crowd.ask({ id: "q", title: "?", options: YESNO }), null, "setup の前は null"); const made = await c.crowd.setup({ title: "ゲーム" }); a.match(made.screen, /^[\w-]{22}$/); a.deepEqual(await c.crowd.setup({ title: "ゲーム" }), { here: 0, total: 0, screen: made.screen });

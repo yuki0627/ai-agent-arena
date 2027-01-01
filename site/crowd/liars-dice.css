@@ -1,0 +1,12 @@
+/* ライアーズダイスの観客のスマホ。夜の闘技場に、左から青、右から赤の照明。金の文字とボタン（games/liars-dice/public/style.css の色と形にそろえる） */
+@import url("https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap");
+body.crowd-page { --night: #070b18; --line: #2b3657; --paper: #eef3ff; --mute: #a3b0cf; --gold: #ffcf4a; --display: "Dela Gothic One", "Noto Sans JP", "Hiragino Kaku Gothic StdN", sans-serif; background: var(--night); color: var(--paper); }
+body.crowd-page::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(115deg, #00d4ff4d, transparent 38%), linear-gradient(245deg, #ff33664d, transparent 38%), linear-gradient(#070b18, #111827 62%, #0a0f1f); } /* fixed の背景は、iPhone で動かないことがあるので、別の面に敷く */
+
+.crowd-page .crowd-phone { --crowd-gold: var(--gold); } .crowd-page .crowd-phone .game { font: 400 1.15rem/1.5 var(--display); color: var(--gold); text-shadow: 0 2px 0 #8a4f07; } .crowd-page .crowd-phone .game:empty::before { content: "ライアーズダイス"; }
+.crowd-page .crowd-phone .hint { color: var(--mute); text-wrap: balance; } .crowd-page .crowd-phone h1 { font-family: var(--display); font-weight: 400; }
+
+/* 名前を入れる札。手元の画面の「あなたの設定」と同じ、金の縁の濃い札 */
+.crowd-page .crowd-phone .entry { flex: 0 1 auto; margin-block: auto; padding: 24px 18px; border: 1px solid #ffffff24; border-top: 5px solid var(--gold); border-radius: 18px; background: #0d1428e6; box-shadow: 0 30px 80px #0009; }
+.crowd-page .crowd-phone .entry input { border: 2px solid #747d94; border-radius: 8px; background: var(--night); color: var(--paper); font-weight: 700; } .crowd-page .crowd-phone .entry input::placeholder { color: #8492b5; }
+.crowd-page .crowd-phone .go { border-radius: 10px; background: linear-gradient(#ffe891, #ffcf4a 48%, #f0a51f 52%, #ffc53a); font: 400 1.25rem/1.3 var(--display); }

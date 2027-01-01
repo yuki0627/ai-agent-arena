@@ -9,6 +9,7 @@ import { FakeContext } from "../games/liars-dice/test/helpers.js"; // cloudflare
 import "./site-modules.js";
 import { GAMES } from "../games/registry.js";
 import { assemble, crowdPage } from "../scripts/assemble.js";
+import { LOOKS } from "../site/crowd/looks.js";
 
 const { CrowdRoom } = await import("../worker/crowd/room.js"), { crowdOf } = await import("../worker/crowd/index.js"), { default: arena } = await import("../worker/index.js"), { qrSvg } = await import("../site/qr.js");
 const ROOM = "r".repeat(22), PATH = `/crowd/liars-dice/${ROOM}`, key = (n) => String(n).padStart(22, "k");
@@ -84,6 +85,11 @@ t("声援: 同じ id で出し直しても、送る前の声援は会場に届�
   await c.crowd.ask({ id: "hidden", title: "?", options: MEN }); await c.cheer(p, "go-2", "a"); await c.crowd.cheer({ ...CHEER, id: "go-2", of: "hidden" }); a.deepEqual(got(), []);
   const fan = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), pad = { ...CHEER, id: "go-3", of: "fan" }; await fan(); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); await c.cheer(p, "go-3", "a"); await fan(); await c.crowd.cheer(pad); a.deepEqual(got(), [], "同じ名前で聞き直したら、前の答えへの分は届かない");
 });
+t("声援: of の質問を同じ名前で聞き直すと、スマホに届く印が変わる。声援を出し直しただけ、サーバーが作り直されただけでは変わらない", async () => {
+  const c = await makeCrowd(), p = await c.phone(1), fan = () => c.crowd.ask({ id: "fan", title: "?", options: MEN, secret: false }), pad = { ...CHEER, of: "fan" }, mark = () => c.view(p).cheer.ask;
+  await fan(); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); const first = mark(); a.ok(first); await c.crowd.cheer({ ...pad, options: MEN.slice(0, 2) }); a.equal(mark(), first); c.restart(); await c.crowd.cheer(pad); a.equal(mark(), first);
+  await fan(); const second = mark(); a.ok(second); a.notEqual(second, first); await c.pick(p, "fan", "a"); await c.crowd.cheer(pad); a.equal(mark(), second);
+});
 t("応援先: 同じ id のまま start から of に替えても、伏せた答えのボタンは、めくるまで出ない", async () => {
   const c = await makeCrowd(), p = await c.phone(1), ask = (id, x) => c.crowd.ask({ id, title: "?", options: MEN, ...x }); await ask("fan", { secret: false }); await c.pick(p, "fan", "a"); await c.crowd.cheer({ ...CHEER, start: "fan" });
   await ask("hidden"); await c.pick(p, "hidden", "b"); await c.crowd.cheer({ ...CHEER, of: "hidden" }); a.equal(c.view(p).cheer, null); await c.crowd.close("hidden", { flip: true }); a.equal(c.view(p).me.fan, "b");
@@ -107,20 +113,22 @@ t("応援先: 片付けて同じ id で出し直した後に、前の回の声�
 });
 
 /* ---------- 見た目 ---------- */
-t("見た目: game.js に crowd を書いたゲームだけ、共通の CSS の後に、自分の CSS を読むページになる", async () => {
+t("見た目: game.js に crowd を書いたゲームは、共通の側の見た目より優先して、共通の CSS の後に、自分の CSS を読むページになる", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "arena-")), [first, ...rest] = GAMES.map((g) => ({ ...g, crowd: undefined }));
   try {
-    assemble(out, [first, ...rest]); a.equal(fs.existsSync(path.join(out, "crowd")), false);
-    assemble(out, [{ ...first, crowd: { css: "style.css", theme: "#123456" } }, ...rest]); a.deepEqual(fs.readdirSync(path.join(out, "crowd")), [`${first.id}.html`]);
+    const pages = () => fs.readdirSync(path.join(out, "crowd")).filter((x) => x.endsWith(".html")).sort(), looks = Object.keys(LOOKS).map((x) => `${x}.html`).sort();
+    assemble(out, [first, ...rest]); a.deepEqual(pages(), looks);
+    for (const [id, look] of Object.entries(LOOKS)) { const html = fs.readFileSync(path.join(out, "crowd", `${id}.html`), "utf8"); a.ok(html.includes(`href="${look.css}"`) && html.includes(`content="${look.theme}"`), id); a.ok(fs.existsSync(path.join(out, look.css)), look.css); }
+    assemble(out, [{ ...first, crowd: { css: "style.css", theme: "#123456" } }, ...rest]); a.deepEqual(pages(), [...new Set([...looks, `${first.id}.html`])].sort());
     const doc = new JSDOM(fs.readFileSync(path.join(out, "crowd", `${first.id}.html`), "utf8")).window.document, css = [...doc.querySelectorAll('link[rel="stylesheet"]')].map((x) => x.getAttribute("href"));
     a.deepEqual(css.slice(-2), ["/crowd.css", `/games/${first.id}/style.css`]); a.equal(doc.title, `${first.title} ─ 観客席 ─ AI AGENT ARENA`); a.equal(doc.querySelector('meta[name="theme-color"]').content, "#123456"); a.ok(doc.querySelector('script[src="/crowd-page.js"]'));
     a.throws(() => assemble(out, [{ ...first, crowd: { css: "nothing.css" } }]), /nothing\.css/);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
   for (const crowd of [{}, { css: "a.png" }, { css: "../../kijo/public/a.css" }, { css: "/a.css" }, { css: "a.css?x.css" }, { css: "a%2f.css" }, { css: "" }, { css: "a.css", theme: "red" }]) a.throws(() => crowdPage(fs.readFileSync(new URL("../site/crowd.html", import.meta.url), "utf8"), { id: "x", title: "x", crowd }), /crowd/);
 });
-t("見た目: 入口は、crowd を書いたゲームにはそのページを、書いていないゲームには共通のページを返す", async () => {
-  const c = await makeCrowd(), game = GAMES.find((g) => g.id === "liars-dice"), before = game.crowd, page = async () => (await c.visit(PATH)).text();
-  try { delete game.crowd; a.equal(await page(), "page /crowd"); game.crowd = { css: "x.css" }; a.equal(await page(), "page /crowd/liars-dice"); } finally { if (before) game.crowd = before; else delete game.crowd; }
+t("見た目: 入口は、見た目を決めたゲームにはそのページを、決めていないゲームには共通のページを返す", async () => {
+  const c = await makeCrowd(), game = GAMES.find((g) => g.id === "liars-dice"), before = game.crowd, look = LOOKS["liars-dice"], page = async () => (await c.visit(PATH)).text();
+  try { delete game.crowd; a.equal(await page(), "page /crowd/liars-dice"); delete LOOKS["liars-dice"]; a.equal(await page(), "page /crowd"); game.crowd = { css: "x.css" }; a.equal(await page(), "page /crowd/liars-dice"); } finally { LOOKS["liars-dice"] = look; if (before) game.crowd = before; else delete game.crowd; }
 });
 
 /* ---------- 画面 ---------- */
@@ -161,6 +169,17 @@ t("スマホ: まとめて送る時、最後に押した相手を最後に送る
   const [root, ws] = sit(page), men = ["2", "1"].map((id) => ({ id, label: id })), go = (n) => { root.querySelectorAll(".targets button")[n].click(); root.querySelector(".words button").click(); }; ws.give({ ...BASE, cheer: { ...CHEER, of: null, options: men }, me: ME });
   go(0); for (const n of [0, 1, 0]) go(n); mock.timers.tick(20000); a.deepEqual(ws.sent.slice(1).map((m) => [m.option, m.hits[0]]), [["1", 1], ["2", 2]]);
 }));
+t("スマホ: of の質問を同じ名前で聞き直されたら、同じ相手を選び直しても、前の質問でためた声援は送らない", () => withPage((page) => {
+  const [root, ws] = sit(page), word = () => root.querySelector(".words button").click(), give = (ask, fan) => ws.give({ ...BASE, cheer: { ...CHEER, of: "fan", ask }, me: { ...ME, fan } });
+  give("q1", "a"); word(); word(); word(); a.equal(ws.sent.length, 1); give("q2", null); give("q2", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 1);
+  word(); a.deepEqual([ws.sent.length, ws.sent[1].hits], [2, { 0: 1 }], "新しい質問への1回目は、すぐ送る"); word(); give("q3", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 2, "選び直す前の状態を見逃しても混ざらない");
+  word(); word(); give("q3", "a"); mock.timers.tick(20000); a.equal(ws.sent.length, 4, "同じ質問のままなら、ためた分も届く");
+}));
+t("スマホ: 最後に応援した相手がいなくなったら、ためた声援を全部捨てる。ほかの相手がいなくなった時は、その相手の分だけを捨てる", () => withPage((page) => {
+  const [root, ws] = sit(page), go = (n) => { root.querySelectorAll(".targets button")[n].click(); root.querySelector(".words button").click(); }, give = (options) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, options }, me: ME }), sent = () => ws.sent.map((m) => [m.option, m.hits[0]]);
+  give(MEN); go(1); go(1); go(0); give(MEN.slice(1)); mock.timers.tick(20000); a.deepEqual(sent(), [["b", 1]], "a が倒れたら、前の b の分も送らない");
+  give(MEN); go(1); go(0); go(1); give(MEN.slice(1)); mock.timers.tick(20000); a.deepEqual(sent().slice(1), [["b", 1], ["b", 1]], "最後が b なら、b の分は送る");
+}));
 t("会場: QRコードの行き先を替えられる。省くと、共通のページ", () => withPage(({ crowdBoard }) => {
   const code = (x) => crowdBoard({ game: "liars-dice", room: ROOM, ...x }).join.querySelector(".qr").innerHTML, of = (url) => new JSDOM(qrSvg(url)).window.document.querySelector(".qr").innerHTML;
   a.equal(code({}), of(`https://arena.test${PATH}`)); a.equal(code({ url: "https://arena.test/x" }), of("https://arena.test/x"));
@@ -176,4 +195,11 @@ t("スマホ: carry が false の声援は、サーバーが覚えている相�
   tap(2); give("m1", "a", undefined, [MEN[0], MEN[2]]); a.equal(on(), "c番", "ほかの相手が減っても、自分で選んだ相手のまま"); give("m1", "a", undefined, [MEN[0], MEN[1]]); a.equal(on(), null, "選んだ相手がいなくなったら、選び直す"); a.equal(root.querySelector(".words"), null);
   give("m2", "b"); a.equal(on(), "b番"); give("m3", null); a.equal(on(), null); tap(0); ws.give({ ...BASE, me: ME }); give("m3", null); a.equal(on(), null, "片付けた後は、同じ id でも残さない");
   give("m4", null, {}); tap(1); give("m5", null, {}); a.equal(on(), "b番");
+}));
+t("スマホ: start で初めから選ばれていた相手へ、選び直さずに声援を送ったら、次の指定なしの声援はその相手から始まる。送らなければ、前に選んだ相手のまま", () => withPage((page) => {
+  const [root, ws] = sit(page), on = () => root.querySelector('.targets [aria-pressed="true"]')?.textContent ?? null, word = () => root.querySelector(".words button").click();
+  const plain = (id) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, id }, me: ME }), start = (id, turn, to) => ws.give({ ...BASE, cheer: { ...CHEER, of: null, id, start: "fan", carry: false, turn }, me: { ...ME, to } });
+  plain("m1"); root.querySelector(".targets button").click(); word(); a.equal(ws.sent.at(-1).option, "a");
+  start("m2", 2, "b"); a.equal(on(), "b番"); plain("m3"); a.equal(on(), "a番", "見ただけでは替わらない");
+  start("m4", 4, "b"); word(); a.deepEqual([ws.sent.at(-1).id, ws.sent.at(-1).option], ["m4", "b"]); a.equal(on(), "b番"); plain("m5"); a.equal(on(), "b番", "古い相手に戻らない"); word(); a.deepEqual([ws.sent.at(-1).id, ws.sent.at(-1).option], ["m5", "b"]);
 }));

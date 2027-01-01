@@ -2,6 +2,7 @@
 //   crowdPhone … 参加する人のスマホ（/crowd/<ゲーム>/<部屋>。ゲームの手元の画面に埋め込んでもよい）
 //   crowdBoard … 会場の画面に置く部品（QRコード、名札、客席）
 // どちらも「名札」が主役。スマホに出る自分の名札が、会場の画面にも並ぶ。
+import { LOOKS } from "./crowd/looks.js";
 import { qrSvg } from "/qr.js";
 
 const CROWDED = 8; // 答えられる人がこれを超えたら、名札に加えて割合の帯も出す
@@ -15,7 +16,8 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) if (v != null && v !== false) { if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v === true ? "" : v); }
   e.append(...kids.flat(3).filter((x) => x != null && x !== false && x !== "")); return e;
 }
-const style = () => { if (!document.querySelector('link[href="/crowd.css"]')) document.head?.append(h("link", { rel: "stylesheet", href: "/crowd.css" })); };
+const sheet = (href) => { if (!document.querySelector(`link[href="${href}"]`)) document.head?.append(h("link", { rel: "stylesheet", href })); };
+const style = () => sheet("/crowd.css");
 const buzz = (x) => { try { navigator.vibrate?.(x); } catch { /* 鳴らせない端末 */ } };
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -69,7 +71,7 @@ function tag(name) {
 const flipped = (poll) => poll.state === "flipped" || poll.state === "shown";
 const decided = (poll) => !!poll.vote && poll.state === "shown"; // 投票で決まった物。当たり・はずれは無い
 const stateOf = (poll, pick) => (poll.state === "shown" && !poll.vote && poll.answer !== null && pick ? (pick === poll.answer ? "right" : "wrong") : flipped(poll) ? "flip" : pick ? "done" : "wait");
-const turnOf = (pad) => (pad ? `${pad.id} ${pad.turn ?? ""}` : null); // どの回の声援か。つなぎ直している間に、片付けて同じ id で出し直されても見分ける（turn は carry: false の声援だけに付く）
+const turnOf = (pad) => (pad ? `${pad.id} ${pad.turn ?? ""} ${pad.ask ?? ""}` : null); // どの回の声援か。つなぎ直している間に、片付けて同じ id で出し直されても、of の質問を同じ名前で聞き直されても見分ける（turn は carry: false、ask は of の声援だけに付く）
 const verdict = (poll) => { const top = optionOf(poll.options, poll.answer); return top ? `「${top.label}」に決まりました` : "決まりませんでした"; };
 const noteOf = (state, person) => (state !== "right" ? "" : person.streak > 1 ? `${person.streak}連続 正解！` : "正解！");
 
@@ -94,7 +96,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
   root.classList.add("crowd-phone"); root.replaceChildren(h("header", {}, title && heading, score), news, h("div", { class: "mine" }, badge.el, rename), status, time.el, body);
 
-  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; if (hitsFor !== null && turnOf(v.cheer) !== hitsFor) forget(); status.textContent = ""; draw(); }, tell } }); };
+  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; sift(v.cheer); status.textContent = ""; draw(); }, tell } }); };
   function tell({ text, buzz: shake }) { news.textContent = text; news.hidden = false; news.classList.remove("in"); void news.offsetWidth; news.classList.add("in"); if (shake) buzz([60, 40, 140]); clearTimeout(told); told = setTimeout(() => { news.hidden = true; }, 4000); }
 
   function join(e) {
@@ -128,9 +130,15 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   /* 応援する。1回目はすぐ、続きはまとめて送る（bundleMs） */
   let hits = new Map(), hitsFor = null, waiting = 0; // hits: 相手 → { 言葉の番号: 押した数 }。最後に押した相手が後ろ。hitsFor は、ためている声援の宛先
   function forget() { hits.clear(); hitsFor = null; clearTimeout(waiting); waiting = 0; } // 応援先が替わった・なくなった。次の1回目は、またすぐ送る
+  // 新しい状態が届いたら、ためている声援のうち、もう送れない分を捨てる。サーバーの cheer と同じ決まり: いなくなった相手の分だけを捨て、最後に応援した相手がいなくなった時は全部捨てる（残すと、応援先が前の相手に戻る）
+  function sift(pad) {
+    if (hitsFor === null) return; if (turnOf(pad) !== hitsFor) return forget();
+    const all = [...hits.keys()], gone = all.filter((to) => !optionOf(pad.options, to));
+    if (gone.length && gone.includes(all.at(-1))) forget(); else for (const to of gone) hits.delete(to);
+  }
   function flush() { waiting = 0; const list = [...hits]; hits.clear(); if (!list.length || !v?.cheer) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, turn: v.cheer.turn, option: to, hits: n }); waiting = setTimeout(flush, bundleMs(v.here)); }
-  function shout(pad, to, word) { const n = hits.get(to.id) ?? {}; n[word] = (n[word] ?? 0) + 1; hits.delete(to.id); hits.set(to.id, n); hitsFor = turnOf(pad); buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
-  // いま応援している相手。ふだんは、この端末で最後に押した相手（次の声援にも続く）。carry が false の声援では、その声援の間に押した相手で、まだなら、サーバーが覚えている相手（start で選んだ相手か、最後に声援を送った相手）
+  function shout(pad, to, word) { const n = hits.get(to.id) ?? {}; n[word] = (n[word] ?? 0) + 1; hits.delete(to.id); hits.set(to.id, n); hitsFor = turnOf(pad); if (pad.carry === false) option = to.id; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
+  // いま応援している相手。ふだんは、この端末で最後に押した相手（次の声援にも続く。start で初めから選ばれていた相手も、声援を送れば入る。shout）。carry が false の声援では、その声援の間に押した相手で、まだなら、サーバーが覚えている相手（start で選んだ相手か、最後に声援を送った相手）
   let chosenIn = null; // option を押した時の、声援の回（turnOf）
   const aimOf = (pad) => optionOf(pad.options, pad.of ? v.me.fan : pad.carry === false && chosenIn !== turnOf(pad) ? v.me.to : option) ?? (pad.of || pad.options.length > 1 ? null : pad.options[0]);
   function cheering(pad) {
@@ -157,6 +165,8 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
     if (v && !body.children.length) body.append(h("div", { class: "ask rest" }, h("h1", {}, "会場の画面を見てください"), h("p", {}, "出番が来ると、ここにボタンが出ます。画面はこのまま開いておいてください。")));
     if (inside) [...body.querySelectorAll("button")].find((b) => b.textContent === focus)?.focus();
   }
+  // ゲームのページを丸ごと観客席にした時（body に crowd-page）も、/crowd/… で開いた時と同じ見た目にする。/crowd/… のページは、はじめから読み込んである
+  if (LOOKS[game] && document.body?.classList.contains("crowd-page") && !location.pathname.startsWith("/crowd/")) sheet(LOOKS[game].css);
   if (!editing) start(); draw(true);
   return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); } };
 }
