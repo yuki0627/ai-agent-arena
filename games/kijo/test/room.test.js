@@ -49,6 +49,25 @@ test("作戦文と変換結果は、書いた本人にだけ見える", async (t
   for (const role of ["orange", "spectator"]) assert.equal((await room.post(role, "config", { blue: { strategy: "x" } })).status, 403);
 });
 
+test("動いた決まりは、動いた後に、行動の名前だけを観戦の画面へ知らせる。条件と、本人の書いた文は出さない。相手の端末には何も送らない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: ai(), orange: human }), seats = [await room.join("blue"), await room.join("orange"), await room.join("spectator")];
+  const hidden = () => { for (const s of seats.slice(1)) assert.doesNotMatch(JSON.stringify(s.received), /ひみつ|summary/); };
+  await room.post("blue", "ready"); await room.post("blue", "ready");
+  assert.equal(room.obj.room.phase, "lobby"); assert.ok(room.obj.room.plans.blue, "作戦はできている"); hidden();
+  await room.post("orange", "ready"); play(room, 8); assert.equal(room.obj.room.phase, "playing"); hidden();
+  play(room, RULES.timeLimit + 10); assert.equal(seats[1].last("state").view.phase, "over");
+  for (const s of seats) {
+    const orders = s.received.flatMap((m) => m.events ?? []).filter(([name]) => name === "order");
+    if (s !== seats[2]) { assert.deepEqual(orders, []); assert.ok(s.received.some((m) => m.events?.length), "ほかの出来事は届く"); continue; }
+    assert.ok(orders.length > 0 && orders.length < 12); assert.deepEqual(orders[0], ["order", 0, "blue", "煙幕を使う"]);
+    for (const [i, e] of orders.entries()) { assert.equal(e[2], "blue"); assert.doesNotMatch(JSON.stringify(e), /ひみつ|undefined/); assert.notDeepEqual(e, orders[i + 1], "続けて同じ決まりは出さない"); }
+  }
+  const programs = await makeRoom(makeServer(), { blue: program, orange: program }), host = await programs.join("spectator");
+  await programs.post("spectator", "start"); play(programs, 60);
+  assert.ok(!host.received.some((m) => m.events?.some(([name]) => name === "order")), "練習プログラムの決まりは出さない");
+});
+
 test("AI が作戦文をそのまま summary に書いて返しても、ほかの人には届かない", async (t) => {
   clock(t);
   t.mock.method(globalThis, "fetch", async () => Response.json({ content: [{ type: "text", text: JSON.stringify({ ...DEFAULT_PLAN, summary: SECRET, unread: [SECRET] }) }] }));
@@ -187,6 +206,25 @@ test("始める手続きが途中で失敗しても、試合前のままで、�
   delete room.obj.save; assert.equal((await room.post("spectator", "start")).status, 200); assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.matchNo, 1);
 });
 
+test("再戦を始められなかった時は、戦場も前の試合のままにする", async (t) => {
+  clock(t); t.mock.method(console, "error", () => {});
+  const room = await makeRoom(makeServer(), { blue: program, orange: program, desk: "turn" }); await room.join("spectator");
+  await room.post("spectator", "start"); play(room, RULES.timeLimit + 10);
+  const { desk, matchNo } = room.obj.room; assert.equal(room.obj.room.phase, "over");
+  const save = room.obj.save; room.obj.save = () => { room.obj.save = save; throw new Error("disk"); };
+  assert.equal((await room.post("spectator", "rematch")).status, 500);
+  assert.equal(room.obj.room.phase, "over"); assert.equal(room.obj.room.matchNo, matchNo); assert.equal(room.obj.room.desk, desk);
+});
+
+test("一度も動かなかった決まりは、試合の後も相手に見せない", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: ai("最初に土のうを積む。残り1秒になったら煙幕を使う。"), orange: program }), host = await room.join("spectator"); await room.join("blue");
+  await room.post("blue", "ready"); await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start");
+  play(room, RULES.timeLimit + 10);
+  const { last } = host.last("state").view, { summary, orders } = last.sides.blue;
+  assert.ok(last.time < RULES.timeLimit - 1, "煙幕の決まりが動く前に決着している"); assert.match(summary, /土のう/); assert.doesNotMatch(JSON.stringify([summary, orders]), /煙幕/);
+});
+
 test("自動で始まる時に失敗したら、準備完了を取り消して理由を出し、押し直せる", async (t) => {
   clock(t); t.mock.method(console, "error", () => {});
   const room = await makeRoom(makeServer(), { blue: human, orange: human }), blue = await room.join("blue"), orange = await room.join("orange"), set = room.ctx.storage.setAlarm;
@@ -201,7 +239,7 @@ test("実況の文は全員に配り、つなぎ直しても前の文は読み�
   const room = await makeRoom(makeServer(), { blue: program, orange: program }), host = await room.join("spectator"), blue = await room.join("blue");
   await room.post("spectator", "start");
   const said = (seat) => seat.received.filter((m) => m.type === "say").flatMap((m) => m.lines);
-  assert.match(said(host)[0].id, /^1-start-both-1$/); assert.deepEqual(said(blue), said(host));
+  assert.match(said(host)[0].id, /^1\d{3}-start-both-1$/); assert.deepEqual(said(blue), said(host));
   play(room, 10); const again = await room.join("spectator"); assert.deepEqual(said(again), []);
   play(room, 130); assert.equal(room.obj.room.phase, "over");
   const all = said(host), order = host.received.map((m) => (m.type === "say" && m.cut ? "end" : m.type === "state" && m.view.phase === "over" ? "over" : "")).filter(Boolean);
@@ -231,7 +269,7 @@ test("だれも見ていない試合は始めず、途中で全員いなくな�
   clock(t);
   const room = await makeRoom(makeServer(), { blue: program, orange: program });
   assert.equal((await room.post("spectator", "start")).status, 409);
-  let host = await room.join("spectator"); await room.post("spectator", "start"); play(room, 5);
+  let host = await room.join("spectator"); await room.post("spectator", "start"); room.obj.battle.hurt = () => {}; play(room, 5); // 途中で決着がつかないよう、だれも傷つかない
   await host.leave(); play(room, EMPTY / 1000 - 5); assert.equal(room.obj.room.phase, "playing"); host = await room.join("spectator"); play(room, 1); assert.equal(room.obj.room.phase, "playing", "戻ってくれば続く");
   await host.leave(); play(room, EMPTY / 1000 + 1); assert.equal(room.obj.timer, null); assert.equal(room.ctx.alarmAt, null); assert.equal(room.obj.room.phase, "lobby");
 });
@@ -252,10 +290,29 @@ test("実況の音声: 番号から組み立てた文だけを、鍵のある人
   assert.deepEqual(warmed, [["host"]], "部屋を作った時に、声を準備しておく");
   assert.equal((await get("3-die-blue-2", "x".repeat(22))).status, 401); assert.equal((await get("3-die-both-2")).status, 404); assert.equal(asked.length, 1);
   await room.join("blue"); await new Promise(setImmediate); assert.equal(asked.length, 1, "対戦する画面だけなら作らない");
-  await room.join("spectator"); await room.join("spectator"); for (let i = 0; i < 200; i++) await new Promise(setImmediate);
+  // 文の一覧の目印（ハッシュ）は別のスレッドで計算されるので、回数ではなく、そろうまで待つ。多く作りすぎないことも見るため、その後も少し待つ
+  const spin = async (ms, done = () => false) => { for (const from = performance.now(); performance.now() - from < ms && !done();) await new Promise(setImmediate); };
+  const wait = async (n) => { await spin(5000, () => asked.length >= n); await spin(150); };
+  await room.join("spectator"); await room.join("spectator"); await wait(1 + allLines().length);
   const made = asked.slice(1).map((x) => x.text); assert.equal(made.length, allLines().length); assert.equal(new Set(made).size, made.length);
 
+  // 全部そろったと分かっている間は、次の部屋では1つも確かめない。1日たつと、もう一度だけ確かめる
+  asked.length = 0; await (await makeRoom(server)).join("spectator"); await wait(0); assert.equal(asked.length, 0);
+  mock.timers.setTime(Date.now() + 25 * 3_600_000); await (await makeRoom(server)).join("spectator"); await wait(allLines().length); assert.equal(asked.length, allLines().length);
+
   asked.length = 0; const broken = await makeRoom(makeServer({ ELEVENLABS_API_KEY: "test", VOICE_DESK: desk(() => ({ error: "resting" })) }));
-  await broken.join("spectator"); for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  await broken.join("spectator"); await wait(1);
   assert.equal(asked.length, 1, "作れなければ、続けて頼まない");
+});
+
+test("部屋を作る回数: 共通の受付に、使う量の見積もりを渡す。いっぱいなら429で、部屋を作らない。受付が動かない時は作る", async () => {
+  const asked = []; let full = null; const pass = "for-the-test-hall";
+  const server = makeServer({ ARENA_PASS: pass, ROOM_DESK: { getByName: () => ({ take: async (x) => { if (full === "down") throw new Error("down"); asked.push(x); return full; } }) } });
+  const make = (body, headers) => server.call("POST", "/api/rooms", { body, headers });
+  assert.equal((await make({ blue: human, orange: program })).status, 201); assert.equal((await make({ blue: { kind: "ai" }, orange: program })).status, 201);
+  assert.ok(asked[0].cost > asked[1].cost, "人が操作する部屋は、多めに数える"); assert.equal(asked[0].hall, 0);
+  assert.equal((await make({ blue: human, orange: human }, { "x-arena-pass": pass })).status, 201); assert.deepEqual([asked[2].cost, asked[2].hall], [480, 160], "人どうしは、もっと多い。会場用の合言葉があれば、1試合の分で数える");
+  assert.equal((await make({ blue: { kind: "cat" } })).status, 400); assert.equal(asked.length, 3, "形の違う依頼は数えない");
+  full = "source"; const no = await make({}); assert.equal(no.status, 429); assert.equal(no.body.error.code, "source_limit"); assert.match(no.body.error.message, /会場用のURL/);
+  full = "down"; assert.equal((await make({})).status, 201);
 });
