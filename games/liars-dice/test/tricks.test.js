@@ -212,6 +212,16 @@ t("勝者予想: 締め切りが届かないまま試合が始まっても、始
   a.deepEqual([one, two, three].map((ws) => seats.view(ws).stay.pick), ["blue", null, "red"], "スマホにも、数えた答えが出る");
 });
 
+t("勝者予想: 締め切りが、送り直しも含めて1度も届かなくても、正解を出す時に締め切りの時刻へ戻し、始まった後の票は数えない", async () => {
+  const { s, r, seats } = await stage({ tricks: only() }), [one, two, three] = [await seats.phone(1), await seats.phone(2), await seats.phone(3)];
+  await seats.pick(one, "win-1", "blue"); await seats.pick(three, "win-1", "red"); let calls = 0; breakDesk(s, (m) => m === "close" && ++calls); await r.post("spectator", "start");
+  while (r.obj.room.cues?.length) await r.ring(); a.equal(calls, 4); a.equal(seats.poll("win-1").state, "open");
+  await seats.pick(one, "win-1", "red"); await seats.pick(two, "win-1", "red"); a.equal(seats.poll("win-1").picks.size, 3); r.restart(); seats.restart();
+  while (phaseOf(r) !== "match_over") await r.ring(); await seats.pick(three, "win-1", "blue"); r.restart(); await finish(r);
+  a.equal(seats.poll("win-1").state, "shown"); a.deepEqual(Object.fromEntries(seats.poll("win-1").picks), { 1: "blue", 3: "red" });
+  r.restart(); const { votes } = await r.state("spectator"); a.deepEqual([votes.blue, votes.red, votes.total, votes.right], [1, 1, 2, 1]); idle(r);
+});
+
 t("勝者予想: 遅れた質問が、締め切りの後に届いても、確定した票は消えず、受付も始まらない", async () => {
   // 最初に送った質問だけを、late を呼ぶまで観客席に届けない
   const hold = (s) => { const real = s.env.CROWD_ROOM, x = { late: null }; s.env.CROWD_ROOM = { getByName: (name) => new Proxy({}, { get: (_, m) => (...args) => { if (m !== "ask" || x.late) return real.getByName(name)[m](...args); x.late = () => real.getByName(name).ask(...args); return new Promise(() => {}); } }) }; return x; };
@@ -327,6 +337,21 @@ t("見破る: 質問が始まった後に手元を開いた端末も、答えら
     let left = lost; breakDesk(s, (m) => m === "exclude" && left-- > 0); const hand = await r.socket(first); await r.say(hand, JSON.stringify({ type: "seat", key }));
     a.deepEqual([...seats.poll(id).picks.keys()], [2]); a.deepEqual([seats.view(me).poll.can, seats.view(guest).poll.can], [false, true]);
     seats.restart(); await seats.pick(me, id, "true"); a.deepEqual([...seats.poll(id).picks.keys()], [2]);
+  }
+});
+
+t("見破る: 除外が、送り直しも含めて1度も届かなくても、つなぎ直した時に送り直す。つなぎ直さなくても、出場者に点は入らない", async () => {
+  for (const back of [true, false]) {
+    const { s, r, seats } = await stage({ blue: human("A"), red: human("B") }), key = "q".repeat(22), id = "doubt-1-1", me = await seats.phone(1, key), guest = await seats.phone(2); await r.post("spectator", "start");
+    const first = r.obj.room.game.turn; await r.move(first, { action: "bid", count: 2, face: 3 }); await r.move(L.other(first), { action: "doubt" });
+    let broken = true, calls = 0; breakDesk(s, (m) => m === "exclude" && !!++calls && broken); const sit = async () => r.say(await r.socket(first), JSON.stringify({ type: "seat", key }));
+    await sit(); a.equal(calls, 4, "最初の1回と、送り直し3回"); a.deepEqual(r.obj.room.crowd.seats[first], [key], "端末の登録は済んでいる");
+    const answer = r.obj.room.game.history[0].truth ? "true" : "lie"; for (const ws of [me, guest]) await seats.pick(ws, id, answer); a.equal(seats.poll(id).picks.size, 2); r.restart(); broken = false;
+    if (back) {
+      await sit(); a.equal(calls, 5); a.deepEqual([...seats.poll(id).picks.keys()], [2]); await seats.pick(me, id, answer); a.equal(seats.poll(id).picks.size, 1); a.equal(seats.view(me).poll.can, false);
+      r.restart(); await sit(); a.equal(calls, 5, "届いた後は、つなぎ直しても送らない"); a.deepEqual(r.obj.room.crowd.seats[first], [key]);
+    }
+    while (seats.poll(id).state !== "shown") await r.ring(); a.deepEqual([1, 2].map((n) => seats.obj.people.get(n).score), [0, 1], `つなぎ直し: ${back}`);
   }
 });
 

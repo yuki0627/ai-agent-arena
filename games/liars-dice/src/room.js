@@ -242,7 +242,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (!vote) return;
     if (!vote.open) { await this.seatsDesk().clear(vote.id); r.crowd.vote = null; return; }
     const at = Date.now(), out = await this.seatsDesk().close(vote.id, { at }); // at: 締め切りの時刻。送り直しが後で届いても、これより後に選んだ分は数えない
-    r.crowd.vote = { id: vote.id, open: false, blue: out?.counts.blue ?? 0, red: out?.counts.red ?? 0, ...(vote.unsure && !out && { unsure: true }) }; // unsure: 観客席に予想があるかどうか、まだ分からない
+    r.crowd.vote = { id: vote.id, open: false, at, blue: out?.counts.blue ?? 0, red: out?.counts.red ?? 0, ...(vote.unsure && !out && { unsure: true }) }; // at: 送り直しも全部届かなかった時に、正解と一緒に送る（schedule）。unsure: 観客席に予想があるかどうか、まだ分からない
     if (!out) r.cues = [{ at: Date.now() + RETRY_MS, do: "close", id: vote.id, tries: 1, until: at }]; // 届かなかった。試合が始まってからも予想を受け付けないよう、送り直す
   }
 
@@ -252,12 +252,24 @@ export class LiarsDiceRoom extends DurableObject {
   // その端末で開いた観客席からは「ウソ」「本当」を選べない。試合の間は、増えるだけで外れない
   async seatAt(role, key) {
     const r = this.room, list = r.crowd?.seats[role] ?? [];
-    if (!r.crowd || !r.game || typeof key !== "string" || !VOTER.test(key) || list.includes(key) || list.length >= MAX_SEATS) return;
-    r.crowd.seats[role] = [...list, key]; this.save();
-    // 観客に聞いた後で開いた端末。いまの質問からも外す。届かなければ、続けて送り直す
-    const id = this.doubtId(); if (!id || !this.humans().includes(role)) return;
-    for (let i = 0; i <= RETRIES; i++) if (await this.seatsDesk().exclude(id, [key])) return;
+    if (!r.crowd || !r.game || typeof key !== "string" || !VOTER.test(key)) return;
+    const id = this.humans().includes(role) ? this.doubtId() : null;
+    if (!list.includes(key)) {
+      if (list.length >= MAX_SEATS) return;
+      r.crowd.seats[role] = [...list, key];
+      if (id) r.crowd.owed = { id, keys: [...this.owedOf(id), key] }; // 観客に聞いた後で開いた端末。いまの質問からも外す
+      this.save();
+    }
+    // 届かなければ、続けて送り直す。全部届かなくても owed に残るので、つなぎ直した時と、正解を出す時（runCue）に、また送る
+    for (let i = 0; id && i <= RETRIES; i++) {
+      const keys = this.owedOf(id); if (!keys.length) return;
+      if (await this.seatsDesk().exclude(id, keys)) return this.excluded(id, keys);
+    }
   }
+  // crowd.owed = { id, keys }。その質問から外すことが、まだ観客席に届いたと分かっていない端末。次の質問では seated() が最初から外すので、いまの質問の分だけを持つ
+  owedOf(id) { const owed = this.room?.crowd?.owed; return owed?.id === id ? owed.keys : []; }
+  // keys を外し終えた。待つ間に足された端末は残す
+  excluded(id, keys) { if (!keys.length || !this.owedOf(id).length) return; this.room.crowd.owed = { id, keys: this.owedOf(id).filter((k) => !keys.includes(k)) }; this.save(); }
   // いま出番の人の端末。前の試合に出た人も、いま出番でなければ答えられる
   seated() { return this.humans().flatMap((s) => this.room.crowd.seats[s] ?? []); }
   // 観客に聞いている、ダウトの質問の id。返事を待っている間（まだ場面に反映していない）も含む
@@ -284,7 +296,7 @@ export class LiarsDiceRoom extends DurableObject {
   schedule(asked) {
     const r = this.room, h = r.game.history.at(-1), plan = planOf(r, h), at = r.openedAt, over = r.game.phase === "match_over", id = `doubt-${r.matchNo}-${h.round}`, cues = [];
     if (asked) cues.push({ at: at + plan.vote.flip, do: "flip", id }, { at: at + plan.at[2], do: "show", id, answer: h.truth ? "true" : "lie" });
-    if (over && r.crowd.vote && !r.crowd.vote.unsure) cues.push({ at: at + plan.at[3], do: "show", id: r.crowd.vote.id, answer: r.game.winner });
+    if (over && r.crowd.vote && !r.crowd.vote.unsure) cues.push({ at: at + plan.at[3], do: "show", id: r.crowd.vote.id, answer: r.game.winner, until: r.crowd.vote.at });
     if (asked || over) cues.push({ at: at + (over ? plan.at[3] + 1000 : plan.next), do: "end", id: asked ? id : null, match: r.matchNo, best: over && this.tricks().crowd });
     r.cues = [...(r.cues ?? []).filter((x) => x.do === "close"), ...cues]; // 予想の締め切りがまだ届いていなければ、残す
   }
@@ -314,12 +326,12 @@ export class LiarsDiceRoom extends DurableObject {
   async runCue(cue) {
     const desk = this.seatsDesk();
     if (cue.do === "flip") { this.broadcast(); return !!(await desk.close(cue.id, { flip: true })); } // 観客が選び終わったので、手元の画面にも答えを渡す
-    if (cue.do === "show") return !!(await desk.show(cue.id, cue.answer));
-    if (cue.do === "close") {
-      const out = await desk.close(cue.id, { at: cue.until }), vote = this.room?.crowd?.vote;
-      if (out && vote?.id === cue.id) { Object.assign(vote, { blue: out.counts.blue, red: out.counts.red }); delete vote.unsure; this.broadcast(); }
+    if (cue.do === "show") { // 届いていないかもしれない締め切りの時刻と、除外も、一緒に渡す。正解だけが先に届いて、点が入ることがないように
+      const keys = this.owedOf(cue.id), out = await desk.show(cue.id, cue.answer, { at: cue.until ?? null, except: keys });
+      if (out) { this.excluded(cue.id, keys); this.counted(cue.id, out); }
       return !!out;
     }
+    if (cue.do === "close") { const out = await desk.close(cue.id, { at: cue.until }); if (out) this.counted(cue.id, out); return !!out; }
     if (cue.id && !(await desk.clear(cue.id))) return false;
     if (!cue.best) return true;
     const top = await desk.best(BEST), r = this.room;
@@ -327,6 +339,13 @@ export class LiarsDiceRoom extends DurableObject {
     if (!r || cue.match !== r.matchNo || r.game?.phase !== "match_over") return true;
     r.best = top.map(({ name, score, best }) => ({ name, score, best })); r.rev += 1; this.save(); this.broadcast();
     return true;
+  }
+
+  // 観客席で確定した、勝者予想の人数を写す（保存は sendCues がする）
+  counted(id, { counts }) {
+    const vote = this.room?.crowd?.vote; if (vote?.id !== id) return;
+    const changed = vote.unsure || vote.blue !== counts.blue || vote.red !== counts.red;
+    Object.assign(vote, { blue: counts.blue, red: counts.red }); delete vote.unsure; if (changed) this.broadcast();
   }
 
   // 観戦（ホスト）はすぐ開始。プレイヤーは「準備完了」になる。観戦画面が開いている時は、観客の予想を集められるよう、開始はホストに任せる。

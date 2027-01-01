@@ -20,6 +20,16 @@ const KEY = /^[\w-]{22}$/;
 
 const hangUp = (ws, code) => { try { ws.close(code); } catch { /* すでに閉じている */ } };
 const noteOf = (ws) => ws.deserializeAttachment() ?? {};
+// 答えの履歴を PICKS 個までに減らす。最初と最後は必ず残し、間の物は、選ばれていた時間が短い順に捨てる。
+// 古い順に捨てると、締め切りの後に何度も選び直した人の、締め切りの時の答えが消えてしまう
+function trim(log) {
+  while (log.length > PICKS) {
+    const held = (i) => log[i + 1][0] - log[i][0]; let drop = 1;
+    for (let i = 2; i < log.length - 1; i++) if (held(i) < held(drop)) drop = i;
+    log = log.filter((_, i) => i !== drop);
+  }
+  return log;
+}
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
 export class CrowdRoom extends DurableObject {
@@ -130,9 +140,11 @@ export class CrowdRoom extends DurableObject {
     if (!this.meta) return null;
     const poll = this.polls.get(id), add = who.map(String);
     if (!poll) { const { barred } = this.meta; this.meta.barred = { id, who: [...new Set([...(barred?.id === id ? barred.who : []), ...add])] }; this.saveMeta(); return this.status(); }
-    poll.except = [...new Set([...poll.except, ...add])]; this.savePoll(poll);
+    this.bar(poll, add); this.changed(true); return this.status();
+  }
+  bar(poll, who) {
+    poll.except = [...new Set([...poll.except, ...who])]; this.savePoll(poll);
     if (poll.state !== "shown") for (const n of [...poll.picks.keys()]) { const p = this.people.get(n); if (p && !this.canPick(poll, p)) this.setPick(poll, n, []); }
-    this.changed(true); return this.status();
   }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
@@ -154,9 +166,13 @@ export class CrowdRoom extends DurableObject {
 
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
   // vote: true なら、答え合わせではなく「投票で決まった物」として見せる。当たり・はずれと言わず、点も、続けて当てた数も動かさない
-  async show(id, answer = null, { vote = false } = {}) {
+  // at: 締め切りの時刻。close が1度も届いていなければ、ここで、その時刻の答えに戻してから確定する（もう締め切っていれば、何もしない）
+  // except: exclude が届いていないかもしれない人。点を入れる前に、答えを取り消す
+  async show(id, answer = null, { vote = false, at = null, except = [] } = {}) {
     const poll = this.polls.get(id); if (!poll) return null;
     if (poll.state !== "shown") {
+      if (at !== null && poll.state === "open") this.rewind(poll, at);
+      if (except.length) this.bar(poll, except.map(String));
       Object.assign(poll, { state: "shown", answer, ...(vote && { vote: true }) }); this.savePoll(poll);
       if (poll.points && !vote && answer !== null) for (const [n, pick] of poll.picks) {
         const p = this.people.get(n); if (!p) continue;
@@ -305,7 +321,7 @@ export class CrowdRoom extends DurableObject {
     const poll = this.polls.get(id);
     if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
     if (poll.picks.get(p.id) === option) return;
-    this.setPick(poll, p.id, [...(poll.log.get(p.id) ?? []), [Date.now(), option]].slice(-PICKS));
+    this.setPick(poll, p.id, trim([...(poll.log.get(p.id) ?? []), [Date.now(), option]]));
     this.sendTo(ws); this.changed();
   }
 

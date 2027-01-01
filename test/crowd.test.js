@@ -16,7 +16,7 @@ function makeCrowd() {
   const say = (ws, m) => obj.webSocketMessage(ws.peer, typeof m === "string" ? m : JSON.stringify(m));
   const open = async (hello) => { const ws = (await visit(`/ws${PATH}`, { upgrade: "websocket" })).webSocket; await say(ws, { type: "hello", ...hello }); return ws; };
   const tick = (ms = 200) => mock.timers.tick(ms), last = (ws, type = "state") => ws.received.filter((m) => m.type === type).at(-1), view = (ws) => { tick(); return last(ws).view; };
-  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { obj = new CrowdRoom(ctx, env); }, get obj() { return obj; } };
+  return { ctx, env, crowd: crowdOf(env, "liars-dice", ROOM), visit, say, open, tick, last, view, phone: (n, name = `客${n}`) => open({ role: "phone", key: key(n), name }), screen: () => open({ role: "screen", key: obj.meta.screen }), pick: (ws, poll, option) => say(ws, { type: "pick", poll, option }), restart() { for (const timer of [obj.sending, obj.cheering, obj.aiming]) clearTimeout(timer); obj = new CrowdRoom(ctx, env); /* 本物と同じく、前の部屋のタイマーも消える。残すと、古い状態が後から画面に届く */ }, get obj() { return obj; } };
 }
 t.afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
@@ -118,6 +118,20 @@ t("close の at: その時刻より後に選んだ答えは、前の答えに戻
   c.ctx.db.exec("ALTER TABLE pick DROP COLUMN log"); c.restart(); a.deepEqual(picks(), { 1: "lie", 3: "lie" }, "前の作りで保存した答えも読める");
   const at = Date.now(); c.tick(500); await c.pick(one, "q", "true"); await c.pick(two, "q", "true"); c.tick(); c.restart(); a.deepEqual(picks(), { 1: "true", 2: "true", 3: "lie" });
   a.deepEqual((await c.crowd.close("q", { at })).counts, { lie: 2, true: 0 }); a.deepEqual([c.view(one).poll.pick, c.view(two).poll.pick], ["lie", null]); c.restart(); a.deepEqual(picks(), { 1: "lie", 3: "lie" }, "戻した答えは、保存もされている");
+});
+t("show の at と except: 締め切りが届いていなければ、その時刻の答えに戻してから点を入れる。もう締め切っていれば戻さない。except の人の答えは、点を入れる前に消える", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)], ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true }), scores = () => [1, 2].map((n) => c.obj.people.get(n).score);
+  await ask("q1"); await c.pick(one, "q1", "lie"); const at = Date.now(); c.tick(500); for (const p of [one, two]) await c.pick(p, "q1", "true"); c.restart();
+  a.deepEqual((await c.crowd.show("q1", "true", { at })).counts, { lie: 1, true: 0 }); a.deepEqual(scores(), [0, 0], "締め切りの後の答えには、点が入らない"); c.restart(); a.deepEqual([...c.obj.polls.get("q1").picks], [[1, "lie"]]);
+  await ask("q2"); await c.pick(one, "q2", "lie"); await c.crowd.close("q2"); a.equal((await c.crowd.show("q2", "lie", { at: 0 })).total, 1); a.deepEqual(scores(), [1, 0]);
+  await ask("q3"); for (const p of [one, two]) await c.pick(p, "q3", "lie"); a.equal((await c.crowd.show("q3", "lie", { except: [key(1)] })).total, 1); a.deepEqual(scores(), [1, 1]); a.equal(c.view(one).poll.can, false);
+});
+t("締め切りの後に何十回も選び直しても、締め切りの時の答えに戻せる。覚えておく数は増え続けない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)]; await c.crowd.ask({ id: "q", title: "?", options: YESNO });
+  await c.pick(two, "q", "true"); c.tick(10_000); for (const p of [one, two]) await c.pick(p, "q", "lie"); c.tick(10_000); const at = Date.now();
+  for (let i = 0; i < 41; i++) { c.tick(1000); for (const p of [one, two]) await c.pick(p, "q", i % 2 ? "lie" : "true"); }
+  const { picks, log } = c.obj.polls.get("q"); a.deepEqual([...picks.values()], ["true", "true"]); for (const x of log.values()) a.equal(x.length, 20);
+  c.restart(); a.deepEqual((await c.crowd.close("q", { at })).counts, { lie: 2, true: 0 });
 });
 t("exclude: 聞いている途中で足した端末は答えられず、前の答えも消える。質問より先に届けば、その質問にだけ効く。正解を出した後の答えは消さない", async () => {
   const c = makeCrowd(); a.equal(await c.crowd.exclude("q", [key(1)]), null, "setup の前は null"); await c.crowd.setup(); const [one, two] = [await c.phone(1), await c.phone(2)], ask = (id) => c.crowd.ask({ id, title: "?", options: YESNO, points: true });
