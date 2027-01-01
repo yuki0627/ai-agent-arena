@@ -51,14 +51,18 @@ export function button(label, cls, run) {
 
 // サーバーに合わせた時計。サーバーとの時刻の差を、ありえる範囲（low〜high）で持ち、知らせが届くたびに狭める
 //   サーバーが now を書いたのは、必ず、こちらが受け取るより前で、問い合わせた時（sent）より後。だから差は「now - 受け取った時刻」以上、「now - sent」以下になる
-//   WebSocket の知らせは、いつ送られたか分からないので、下の端だけを決める。どれだけ遅れて届いても、時計は後ろへ戻らない
+//   WebSocket の知らせは、いつ送られたか分からないので、下の端だけを決める
 //   前の範囲と合わない時は、端末の時計が変えられている。新しい範囲の、近い方の端へ移す
+//   範囲が狭まると、真ん中が前より小さくなることがある（最初の問い合わせの行きが遅かった時など）。戻すと、終わった掛け声がまた出るので、一度見せた時刻（shown）より前は返さず、追いつくまで止めて待つ
+//   端末の時計が JUMP より大きく進められていた時だけは、戻して合わせ直す。待つと、進められた分だけ画面が止まってしまう
+const JUMP = 1000;
 function serverClock() {
-  let low = -Infinity, high = Infinity, skew = 0;
+  let low = -Infinity, high = Infinity, skew = 0, shown = -Infinity;
   return {
-    now: () => Date.now() + skew,
+    now: () => (shown = Math.max(shown, Date.now() + skew)),
     sync(now, sent) {
       const from = now - Date.now(), to = sent === undefined ? Infinity : now - sent, fit = (x) => Math.min(to, Math.max(from, x));
+      if (to < low - JUMP) shown = -Infinity;
       low = fit(low); high = fit(high); skew = high === Infinity ? low : (low + high) / 2;
     },
   };

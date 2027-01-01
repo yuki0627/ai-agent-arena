@@ -49,10 +49,10 @@ t("掛け声: 最終対決の紹介の間は隠し、終わってから続きを
   a.equal(cryPart(r, from - 5000, to + 100), null); near(cryPart(r, to + 300, to + 1300), 1000 / CRY_MS); a.equal(cryPart(r, to + 300, to + 300 + CRY_MS + 1), null);
 });
 // 画面の通信（joinRoom）を、作り物の fetch と WebSocket で動かす。端末の時計は、サーバーより5秒遅れている
-//   trip は、問い合わせの行きと帰りにかかる時間。push(lag) は、lag ミリ秒前に送られた状態の知らせが、いま届いたことにする
-async function online(body) {
+//   trip は、問い合わせの行きと帰りにかかる時間（引数で渡すのは、最初の問い合わせの分）。push(lag) は、lag ミリ秒前に送られた状態の知らせが、いま届いたことにする
+async function online(body, trip = [50, 50]) {
   mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
-  let ws, rev = 0; const net = { ahead: 5000, trip: [50, 50] }, server = () => Date.now() + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
+  let ws, rev = 0; const net = { ahead: 5000, trip }, server = () => Date.now() + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
   const fake = {
     document: { hidden: false, body: { classList: { add() {}, remove() {} } } }, location: { protocol: "https:", host: "arena.test" }, addEventListener() {}, removeEventListener() {},
     WebSocket: class { constructor() { ws = this; } send() {} close() {} },
@@ -77,6 +77,17 @@ t("画面の時計: 操作や問い合わせの返事が6秒遅れても、巻�
   net.trip = [20, 6000]; await api.post("roar", { word: 0 }); a.ok(Math.abs(off()) <= 50, `${off()}`);
   await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`);
 }));
+t("画面の時計: 最初の問い合わせの行きが遅くて進みすぎても、合わせ直す時に巻き戻らず、3秒前の掛け声をもう一度見せない", async () => {
+  // drift は、合わせ直すまでに端末の時計が進んだ分。少しのずれなら、巻き戻さずに待つ
+  for (const drift of [0, 200]) await online(async ({ api, net, server, off }) => {
+    const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000; a.equal(off(), 1475);
+    let was = api.now(); const at = was - 3000 - startsAt; a.equal(cryPart(r, at, was - startsAt), null);
+    const check = (when) => { const now = api.now(); a.ok(now >= was, `${drift} ${when} ${now - was}`); a.equal(cryPart(r, at, now - startsAt), null, `${drift} ${when}`); was = now; };
+    net.ahead -= drift; net.trip = [50, 50]; await api.refresh(); check("合わせ直した直後");
+    for (let ms = 100; ms <= 3000; ms += 100) { mock.timers.tick(100); check(ms); }
+    a.ok(Math.abs(off()) <= 50, `${drift} ${off()}`); // 待っている間に追いつき、その後は正しく進む
+  }, [3000, 50]);
+});
 t("画面の時計: 端末の時計が途中で変えられても、合わせ直す",() => online(async ({ api, net, push, off }) => {
   net.ahead += 10000; push(80); a.equal(off(), -80); // 端末の時計が戻された。知らせだけで追いつく
   net.ahead -= 20000; await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`); // 端末の時計が進められた。問い合わせの往復で分かる
