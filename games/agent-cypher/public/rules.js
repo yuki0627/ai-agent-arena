@@ -175,21 +175,27 @@ const findAction = (t) => ACT_WORDS.find(([re]) => re.test(t))?.[1];
 const MIDDLE = /(?:(?:中くらい|中ぐらい|中間|ほどほど|ちょうどいい|ちょうど良い)の?|中)距離/g; // 近いとも遠いとも言えない所は、弾の届く所として読む
 const NOT_NEXT = /^(?:に出?|て|い|で|じゃ|は|く)*(?:な(?:い|けれ|かった)|(?<=[てでくはゃい])なくな|ませ?ん|の?(?:とき|時|間|場合)?以外|ず(?=に|、|$|[^ぁ-んー]))/, NOT_IN = /な(?:けれ|かった|い(?:とき|時|なら|間|$))|(?<!以上)なくな|ませ?ん|以外|より(?:も)?(?:遠|近)|[かがさたなばらわえけげせてべめれ]ず(?=に|[^ぁ-んー])/; // 条件のすぐ後ろ・条件の中の、打ち消し
 // 打ち消した後に続きがある形。「逃げず」「隠れず」は、打ち消したのが行動の時だけ消す（「ミサイルを諦めずに撃つ」のミサイルは残す）
-const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように|(?:では|じゃ|こと[はも]?)なく(?!な|て[はも])て?)(?=.)/g, NOT_THEN_E = /[^、。]*?[えけげべめれ]ず(?:に|(?![からりるれっん]))(?=.)/g;
+const NOT_THEN = /[^、。]*?(?:せずに?|[かがさたなばまらわ]ずに|[かがさたならわ]ず(?![かれ])|ないで|ないように|(?:では|じゃ|こと[はも]?)なく(?!な|て[はも])て?|禁止(?:で|にして|として|して)?|(?:格闘|ミサイル|射撃|攻撃|ダッシュ)は?(?:なし|無し|抜き)で|[をは](?:やめて|控えて))(?=.)/g, NOT_THEN_E = /[^、。]*?[えけげべめれ]ず(?:に|(?![からりるれっん]))(?=.)/g;
 // 打ち消したまま終わる形。「逃げず」「逃げることなく」「逃げないし」のように、読点の前で切れた文も、行動として読まない
-const TAIL = "(?:よ|ね|し|が|けど|けれど|ので|から|まま|、)*$", NEVER = new RegExp(`(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて|なくて(?:も)?(?:いい|良い|よい|OK|大丈夫)|(?<!なく)(?:ちゃ|じゃ|ては|では)(?:ダメ|だめ|駄目)|不要|(?<!必)ずに?|(?<!死)ぬ|(?:では|じゃ|こと[はも]?|[かがさたなばまらわけげせめれ])なくて?)${TAIL}`), STAY = new RegExp(`(?:動か|うごか)ない${TAIL}`);
+const TAIL = "(?:よ|ね|し|が|けど|けれど|ので|から|まま|、)*$", NEVER = new RegExp(`(?:ない(?:こと|ように(?:する)?|で)?|ません|[るつくぐぬすうぶむ]な|禁止|控える|やめる|やめて|なくて(?:も)?(?:いい|良い|よい|OK|大丈夫)|(?<!なく)(?:ちゃ|じゃ|ては|では)(?:ダメ|だめ|駄目)|(?<=格闘|ミサイル|射撃|攻撃|ダッシュ|ビーム|パンチ|タックル|体当たり|突撃)[はも]?(?:NG|なし|無し|ナシ|だめ|ダメ|駄目|厳禁|封印)で?|不要|(?<!必)ずに?|(?<!死)ぬ|(?:では|じゃ|こと[はも]?|[かがさたなばまらわけげせめれ])なくて?)${TAIL}`), STAY = new RegExp(`(?:動か|うごか)ない${TAIL}`);
 const denied = (t) => NEVER.test(t) && !STAY.test(t); // 「動かない」は、その場で待つ行動
-const affirm = (t) => t.replace(NOT_THEN, "、").replace(NOT_THEN_E, (m) => (findAction(m.replace(/ずに?$/, "").replace(/^.*[をにでへはも]/, "")) ? "、" : m));
+// しない事を外して、する事だけを残す。「格闘しない、撃つ」のように、読点の前で言い終わった打ち消しも外す（「まず、」「必ず、」は、打ち消しではない）
+const affirm = (t) => {
+  const list = t.replace(NOT_THEN, "、").replace(NOT_THEN_E, (m) => (findAction(m.replace(/ずに?$/, "").replace(/^.*[をにでへはも]/, "")) ? "、" : m)).split("、");
+  return list.map((x, i) => (!/ずに?$/.test(x) && denied(x) && findAction(x) && list.slice(i + 1).some((y) => y.trim()) ? "" : x)).join("、");
+};
 const POWER = ["energy_below", "energy_above", "dash_short"]; // 電力の条件。自分で書いた行は、前の行の分を引き継がない
 const FLEEING = /逃げ(?:る|てい?る|ていく|た)(?:やつ|奴|敵|相手)(?:は|を|なら)?/g, VAGUE_FOE = /(?:強い|強そうな|硬い|固い|速い|早い|でかい|大きい|怖い|こわい|元気な|しぶとい)(?:やつ|奴|敵|相手)/;
 // 条件を読み終えた後に残った、一騎打ちと大技の話。「なるまで」「使える前」など、当てはまる条件が無い言い方なので、読まずに知らせる。「大技を撃つ」「大技で殴る」だけは、行動として読む
-const LEFT = /一騎打ち|最終対決|大技(?!(?:を|で)(?:撃(?:つ|ち|て(?![るたばな])|と)|打(?:つ|ち|て(?![るたばな])|と)|出す|出し|放つ|放て|当て|決め|狙|攻撃|格闘|殴|叩|倒|敵|相手|目の前))|大技(?:[^、。]*?(?:まで|(?<!目の)前|まえ))/;
+const LEFT = /一騎打ち|最終対決|大技(?!(?:を|で)(?:撃(?:つ|ち|て(?![るたばな])|と)|打(?:つ|ち|て(?![るたばな])|と)|出す|出し|放つ|放て|当て|決め|狙|攻撃|格闘|殴|叩|倒|敵|相手|目の前))|大技(?:[^、。]*?(?:まで|(?<!目の)前|まえ))|大技[^、。]*?そう(?:な|に|だ(?!と)|で)/;
 // 大技の前にある言葉から、だれの大技かを見分ける。「敵の機体が大技を」は相手の話で、それを見る条件は無い。「敵が見えて大技が」「敵が近い時に大技が」は、相手の話がそこで終わっているので、自分の大技
 // 「他の」「別の」「自分以外」も相手の話。「その他の時は」「それ以外は」は、だれの話でもないので入れない
 const SELF = "(?:自分|自身|自機|俺|私|僕|おれ|わたし|ぼく|こちら|こっち)", NOT_US = `(?:${SELF}|味方|仲間)以外`;
 // 「敵」「相手」と書かない、ほかの人の呼び方。「もう一人が」は人の話で、「一人で」「一人の時」は人数の話
 const RIVAL = "(?:対戦|参加|挑戦|出場|競技|第三)者|[あそ]いつ|片方|(?:(?<!自分)[一二三四1-4](?:人|体(?!\\d)|機|名)(?:目|とも)?|(?:ひと|ふた)り)(?!で(?!も)|に|の?(?:時|とき|場合))";
 const FOES = new RegExp(`敵|相手|やつ|奴|${RIVAL}|ライバル|向こう|誰|だれ|みんな|全員|味方|仲間|${NOT_US}|(?:(?<!その)(?:他|ほか)(?=[のが人者機])|(?<!特)別(?=[の人]))(?!の?(?:時|とき|場合))|(?<!自|危|(?:${SELF}|こ)の)(?:機(?!会)|プレイヤー|プレーヤー|選手|ロボ)`, "g");
+// 「大技を撃ちそうな敵」「大技を撃ってくる相手」。大技の話が、そのまま敵の説明になっている。「大技が使えるなら近い敵を」「大技で目の前の敵を」は、敵の説明ではない
+const THEIR_SUPER = new RegExp(`大技(?:(?!たら|れば|なら|とき|時|間|うち|場合|まで|ので|から|ため|ながら|つつ|目の前|敵|相手|て(?![いくる来き]))[^、。])*?(?:[うくぐすつぬぶむるただいな]|(?:準備中?|構え|気|体勢|態勢|最中|途中|つもり|予定)の)(?:敵|相手|やつ|奴|機体|ロボ|プレイヤー|プレーヤー|選手|ライバル|${RIVAL})`);
 const THEIRS = /^の(?!み|行動|動き|作戦|方針|攻撃)/; // 「大技を持っている時の相手は」。だれの話に続くか分からないので、「時のみ」などのほかは読まない
 const FOE_DONE = /^と、|^体?[がを](?:見え|見つけ|発見)(?!な)|たら|れば|なら|(?<=[るいたな])(?:時(?!間)|とき|間|うち|場合)|(?:自分|自身|自機|俺|私|僕|おれ|わたし|ぼく|こちら|こっち)(?:の機体)?[がもは]$/;
 const foesTurn = (before) => { const last = [...before.matchAll(FOES)].at(-1); return !!last && !FOE_DONE.test(before.slice(last.index + last[0].length)); };
@@ -235,12 +241,31 @@ function takeLeads(rest, cuts) {
   for (const cut of [...cuts].sort((p, q) => q - p)) { const p = Math.min(cut, last); last = leadAt(own.slice(0, p)); leads.push(own.slice(last, p)); own = own.slice(0, last) + own.slice(p); }
   return { own, leads };
 }
+// 条件の前に書いた武器の話題。「ミサイルは敵が（射程に入ったら）撃つ」「ミサイルは必ず（敵が遠い時に）撃つ」のように、後ろに主語や「必ず」が続いても見つける
+const ARM = "(?:ミサイル|爆弾|追尾弾|格闘|パンチ|近接|体当たり|タックル)", ARM_TOPIC = new RegExp(`^(?:(?!敵|相手|やつ|奴)[^、])*?(${ARM})(?:攻撃|戦|だけ|の(?:方|ほう)|に(?:関して|ついて))*([はもをで])、?(.*)$`);
+const ARM_WAITS = new RegExp(`^${ARM}(?:攻撃|だけ)*[はもを](?:必ず|まず|なるべく|できるだけ|絶対に?|常に|いつも|基本的に|主に|すぐに?|とにかく)$`); // 「ミサイルは必ず、（敵が遠い時に撃つ）」。まだ行動を書き終えていない
+const SPARED = /^(?:使わ|撃た|打た|出さ|頼ら|せ|し)(?:ず|な)|やめ|控え|禁止|避け|捨て|諦め|なし|無し|抜き|残し|温存|[取と]ってお|節約|我慢/; // 「ミサイルは温存して」。その武器を使わない話
+const REASON = /ので|のに|ため(?!ら)|けど|けれど|(?<=[いだるたす])(?:から|が|し)|(?<!すべ|全|せめ|初め|はじめ|決し)て|ながら|つつ/; // 「ミサイルは強いので」。話題だけでなく、別の文が入っている
+const REFUSED = /^[、\sばにはも]*(?:使わ|撃た|打た|出さ|頼ら|せ|し)(?:ず|な)|禁止|やめて|控えて/; // 「格闘は（敵が遠い時は）せずに撃つ」
+const USE = /^[、\s]*[ばにはの]?(?:(?:だけ|のみ)に?)?(?:使(?:う|え|用(?:する)?|って)|発射(?:する)?|放[つて]|飛ばす|出す|行う|やる|する|限る|限定)?$/; // 武器の名前を話題にした時の、残りの言い方
+// 武器が分かればその行動、どちらとも読めなければ null、話題でなければ undefined。「ミサイルを敵に（撃たれたら）」は、敵が撃つ話
+function armTopic(lead) {
+  const m = lead.match(ARM_TOPIC); if (!m) return undefined;
+  const [, arm, mark, tail] = m;
+  if (SPARED.test(tail) || (mark === "を" && /に$/.test(tail))) return undefined;
+  if (mark === "で") return REASON.test(tail) ? undefined : null; // 「格闘で（攻撃されたら）撃つ」と「ミサイルで（敵が遠い時に）攻撃する」は、見分けられない
+  return REASON.test(tail) ? null : findAction(arm);
+}
 // 行動を決める。「ミサイルは（敵が遠い時に）撃つ」「格闘は（敵が近い時）だけ」のように、先に話題として書いた武器は、行動の一部として読む
 function actionOf(rest, cuts) {
   const { own, leads } = takeLeads(rest, cuts), act = (t) => findAction(affirm(t).replace(FLEEING, "")), plain = act(own); // 「逃げるやつは追う」の「逃げる」は、相手の様子で、自分の行動ではない
-  if (plain === "shoot" && leads.some((x) => /で、?$/.test(x) && ARMS.includes(act(x)))) return undefined; // 「格闘で（攻撃されたら）撃つ」と「ミサイルで（敵が遠い時に）攻撃する」は、見分けられない
-  const held = act([...leads.filter((x) => /(?<!敵|相手|やつ|奴)[はを]、?$/.test(x)), own].join("、"));
-  return !plain || (plain === "shoot" && ARMS.includes(held)) ? held : plain;
+  if (plain && plain !== "shoot") return plain;
+  const topics = leads.map(armTopic), arm = topics.includes(null) ? null : topics.find(Boolean);
+  const held = act([...leads.filter((x) => /(?<!敵|相手|やつ|奴)[はを]、?$/.test(x) && !/(?:敵|相手|やつ|奴)が[^、]*を、?$/.test(x)), own].join("、")); // 「敵がミサイルを（撃ってきたら）」は、敵の行動
+  if (!plain) return REFUSED.test(own) ? undefined : held ?? (arm && /[^、\s]/.test(own) && USE.test(own) ? arm : undefined);
+  if (arm === null || leads.some((x) => /で、?$/.test(x) && ARMS.includes(act(x)))) return undefined;
+  if (REFUSED.test(own)) return plain;
+  return arm ?? (ARMS.includes(held) ? held : plain);
 }
 function readClause(clause, prev) {
   if (EXCEPT.test(clause)) return null;
@@ -252,6 +277,7 @@ function readClause(clause, prev) {
     const before = rest.slice(0, m.index), after = rest.slice(m.index + m[0].length);
     if (NOT_NEXT.test(after) || (!not && NOT_IN.test(m[0].replace(/少な|危な|あぶな/g, "")))) return null;
     const c = make(m);
+    if (/^(?:enemy_(?:close|far|visible)|in_range)$/.test(c.kind) && m[0].includes("大技")) return null; // 「敵が近くて大技を撃つなら」。自分の大技の条件は先に読んで消してあるので、残っているのは読めない話
     if (elseOnly(after)) return null;
     if (c.kind !== "time_before" && DUE.test(after)) return null; // 「30秒になるまで」は、time_before のとおり
     if (["duel", "super_ready"].includes(c.kind) && (UNDONE.test(after) || (OPEN.test(m[0]) && (OFF.test(after) || BRINK.test(after))) || notMine(before, c.kind === "duel"))) return null;
@@ -267,7 +293,7 @@ function readClause(clause, prev) {
     rest = `${head}、${after}`;
   }
   if (FOE_HP.test(rest) && /(?:間|うち|場合)(?:は|に|だけ|、|$)/.test(rest)) return null; // 「敵のHPが多い間は」
-  if (LEFT.test(rest)) return null;
+  if (LEFT.test(rest) || THEIR_SUPER.test(clause)) return null;
   // 「できなければ撃つ」は、前の文の続き。それ以外で「〜なければ」が残ったら、条件が分からない
   const goesOn = prev && /^(?:もし)?(?:電力|エネルギー|電池|弾|熱|無理|だめ|ダメ|でき|撃て)/.test(clause);
   if (!goesOn && !/^[、\s]*(?:(?:敵|相手|誰|だれ)[もがは]?)?(?:見え|見つから|い)な/.test(rest) && /な(?:ければ|かったら)(?!なら|いけ|だめ|ダメ)|ない(?:とき|時|なら|間)/.test(rest)) return null;
@@ -322,7 +348,7 @@ export function readWords(text) {
     const clauses = []; let now = "";
     for (const p of parts) {
       // 「次の攻撃が、」「ミサイルは、」は、まだ行動を書き終えていない。「撃たず、」は、しない事を書き終えている。ただし「それ以外は」が続く時は、分けると「いつでも」になってしまう
-      const left = now.replace(/[^、]*(?:たら|れば|なら|とき|時)は?、?/g, ""), hangs = HANGS.test(left) && (left === now || !left.endsWith("を"));
+      const left = now.replace(/[^、]*(?:たら|れば|なら|とき|時)は?、?/g, ""), hangs = ARM_WAITS.test(left) || (HANGS.test(left) && (left === now || !left.endsWith("を")));
       const done = !hangs && (left !== now && denied(left) ? !ELSE.test(p) : findAction(left));
       if (done && HAS_COND.test(p)) { clauses.push(now); now = p; } else now = now ? `${now}、${p}` : p;
     }

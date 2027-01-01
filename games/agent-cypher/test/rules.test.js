@@ -2,7 +2,8 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { ACTIONS, CONDITIONS, MAX_RULES, MAX_TEXT, cleanRules, insertPlan, isAlways, readWords, ruleText, shadowed, wordRules } from "../public/rules.js";
 import { STANDARD_LOADOUT, TYPES } from "../public/presets.js";
-import { ACT } from "../public/engine.js";
+import { ACT, RULE } from "../public/engine.js";
+import { LAST_NOTE } from "../public/shows.js";
 
 const brief = (list) => list.map((r) => `${r.when.map((c) => c.kind + (c.value ?? "")).join("+")}>${r.do}${r.move ? `/${r.move}` : ""}${r.target ? `@${r.target}` : ""}`);
 t("足す文は、「それ以外は」の前に入り、どの見本でも順番が回ってくる", () => {
@@ -183,6 +184,38 @@ t("言葉の読み取り: 文の終わりの打ち消しを、する行動とし
 t("言葉の読み取り: 持ち主ではない「〜の」が付いた大技と一騎打ちは、自分の話として読む", () => {
   for (const [x, want] of [["とどめの大技が使えるなら撃つ", "super_ready>shoot"], ["ラストの一騎打ちになったら撃つ", "duel>shoot"], ["決勝の最終対決になったら撃つ", "duel>shoot"]]) same(x, [want]);
   for (const x of ["隣の大技が使えるなら撃つ", "ボスの大技が使えるなら逃げる"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+});
+const REST = "敵が近ければ格闘する。\n敵が見えたら撃つ。\nそれ以外は敵を探す。", REST_RULES = ["enemy_close>melee", "enemy_visible>shoot", "always>search"];
+const firstLine = (line) => { const { rules, missed } = readWords(`${line}。\n${REST}`); return [brief(rules), missed]; };
+t("言葉の読み取り: 先に話題として書いた武器は、後ろに主語や「必ず」が続いても、その武器として読む", () => {
+  a.deepEqual(firstLine("ミサイルは敵が射程に入ったら撃つ"), [["in_range>missile", ...REST_RULES], []]);
+  a.deepEqual(brief(wordRules("ミサイルは敵が射程に入ったら撃つ")), brief(wordRules("敵が射程に入ったらミサイルを撃つ")));
+  for (const [x, want] of [
+    ["ミサイルは敵に撃たれたら撃つ", "under_fire>missile"], ["ミサイルは必ず敵が遠い時に撃つ", "enemy_far>missile"], ["ミサイルは必ず、敵が遠い時に撃つ", "enemy_far>missile"], ["ミサイルは敵が、射程に入ったら撃つ", "in_range>missile"],
+    ["ミサイルを敵が射程に入ったら撃つ", "in_range>missile"], ["ミサイルだけは敵が射程に入ったら撃つ", "in_range>missile"], ["ミサイルは敵が射程に入ったら使う", "in_range>missile"], ["格闘は敵が射程に入った時だけ", "in_range>melee"],
+    // その武器を使わない話と、敵が撃つ話は、自分の武器の指定ではない
+    ["格闘はせずに敵が近ければ撃つ", "enemy_close>shoot"], ["ミサイルは温存して敵が近ければ撃つ", "enemy_close>shoot"], ["ミサイルを敵に撃たれたら撃つ", "under_fire>shoot"], ["敵がミサイルを撃ってきたら撃つ", "under_fire>shoot"],
+    ["ミサイルは敵が射程に入ったら逃げる", "in_range>retreat"],
+  ]) same(x, [want]);
+  for (const x of ["格闘は苦手なので敵が近ければ撃つ", "ミサイルで敵が射程に入ったら攻撃する", "ミサイルは敵が射程に入ったら様子を見る", "ミサイルは敵が近ければ使用禁止だ"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+});
+t("言葉の読み取り: 読点の前で言い終わった「禁止」「しない」は外し、後ろに書いた行動だけを読む", () => {
+  for (const x of ["大技が使えるなら格闘禁止、射撃のみ", "大技が使えるなら格闘しない、撃つ", "大技が使えるなら格闘せず、射撃のみ", "大技が使えるなら格闘はダメ、射撃のみ", "大技が使えるなら格闘なし、射撃のみ", "大技が使えるなら格闘禁止で射撃のみ", "大技が使えるなら格闘をやめて撃つ"]) a.deepEqual(firstLine(x), [["super_ready>shoot", ...REST_RULES], []], x);
+  for (const [x, want] of [["敵が近ければ射撃禁止、格闘のみ", "enemy_close>melee"], ["敵が近ければ攻撃しない、逃げる", "enemy_close>retreat"], ["ミサイルをまず、撃つ", "always>missile"], ["敵が近ければ必ず、殴る", "enemy_close>melee"], ["HPが30以下なら動かない、待つ", "hp_below30>wait"]]) same(x, [want]);
+  // する事が書かれていない時と、「それ以外は」の範囲が分からない時は、読まずに知らせる
+  for (const x of ["大技が使えるなら格闘禁止", "大技が使えるなら格闘禁止、様子を見る", "大技が使えるなら格闘禁止、それ以外は撃つ", "格闘なし"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+  a.deepEqual(readWords("格闘なし\n敵が見えたら撃つ").missed, ["格闘なし"]); same("格闘なし\n敵が見えたら撃つ", ["enemy_visible>shoot"]);
+});
+t("言葉の読み取り: 敵の大技を警戒する文を、敵が見えただけで動く行にせず、読めなかったと知らせる", () => {
+  for (const x of [
+    "大技を撃ちそうな敵がいたら逃げる", "大技を使いそうな敵がいたら逃げる", "大技を撃ってくる敵がいたら逃げる", "大技を撃つ敵がいたら逃げる", "大技を撃とうとしている相手がいたら離れる", "大技を撃つ構えの敵がいたら隠れる", "敵が見えて大技を撃ちそうなら逃げる", "敵が近くて大技を撃つなら逃げる",
+  ]) a.deepEqual(firstLine(x), [REST_RULES, [x]], x);
+  for (const [x, want] of [
+    ["大技が使えるなら近い敵を殴る", "super_ready>melee"], ["大技が使えるなら弱った敵を撃つ", "super_ready>shoot@weak"], ["大技が使える時は別の敵を狙う", "super_ready>shoot"], ["敵が見えたら大技を撃つ", "enemy_visible>shoot"], ["敵が近ければ大技で殴る", "enemy_close>melee"], ["敵が見えたら大技で目の前の敵を殴る", "enemy_visible>melee"],
+  ]) same(x, [want]);
+});
+t("最終対決の追加ルールは、戦場の案内に全部書いてある", () => {
+  for (const x of [`HPが${RULE.LAST_HEAL}回復`, `攻撃が${RULE.LAST_ATTACK}倍`, "大技", "電力は満タン", "ミサイルは1発戻る", "「敵を探す」で見えない相手の方へ"]) a.ok(LAST_NOTE.includes(x), x);
 });
 t("順番の間違い:上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
   const of = (text) => shadowed(readWords(text).rules);

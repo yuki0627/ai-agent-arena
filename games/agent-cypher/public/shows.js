@@ -24,7 +24,7 @@ export const FIELDS = {
 // 一人で遊ぶ時の勝ち抜き。1位になると次の戦場へ進み、4つとも勝つと制覇。null は、いつもの床（大会の予選と同じ）
 export const CLIMB = [null, "cross", "duel", "core"], climbName = (i) => FIELDS[CLIMB[i]]?.name ?? "鉄板の訓練場";
 // 決勝と、勝ち抜きの2つ目からのルール。中身は engine.js の「最終対決」
-export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、攻撃が1.5倍。熱がたまると大技";
+export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、電力は満タン、使い切ったミサイルは1発戻る。攻撃が1.5倍で、熱がたまると大技。残り2機からは、「敵を探す」で見えない相手の方へ向かう";
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
 export const ROARS = ["いくぞー！", "まだまだ！", "見てろよ！"]; // 戦っている人の掛け声
