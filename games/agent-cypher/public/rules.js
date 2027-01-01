@@ -532,7 +532,7 @@ const FIXED_COND = [
   [/^敵が遠ければ$/, () => [{ kind: "enemy_far" }]],
   [/^敵が射程内なら$/, () => [{ kind: "in_range" }]],
   [/^敵がいなければ$/, () => [{ kind: "no_enemy" }]],
-    [/^それ以外は$/, () => [{ kind: "always" }]],
+  [/^それ以外は$/, () => [{ kind: "always" }]],
   [/^弾が飛んできたら$/, () => [{ kind: "incoming" }]],
   [/^攻撃されたら$/, () => [{ kind: "under_fire" }]],
   [/^最初の(\d+)秒は$/, (m) => [{ kind: "time_before", value: +m[1] }]],
@@ -544,7 +544,7 @@ const FIXED_COND = [
   [/^一騎打ちの間は$/, () => [{ kind: "duel" }]],
   [/^一騎打ちになったら$/, () => [{ kind: "duel" }]],
   [/^敵が見えなければ$/, () => [{ kind: "no_enemy" }]],
-];
+].map(([re, make]) => [new RegExp(re.source.replace(/\$$/, "(.+)$")), make]); // 最後の括弧に行動の全文を残す
 const FIXED_ACT = [
   [/^中へ戻る$/, () => ({ do: "return_zone" })],
   [/^戻る$/, () => ({ do: "return_zone" })],
@@ -584,43 +584,56 @@ function whyUnused(s) {
   if (/または|もしくは/.test(s)) return "「または」でつないだ文は、決まった形ではない";
   return "決まった形ではない";
 }
+function fixedAction(s) {
+  for (const [re, make] of FIXED_ACT) if (re.test(s)) return make();
+  return null;
+}
+function fixedRule(s) {
+  // 旧標準機の文を読み直した時も、近くに敵がいない時は格闘しない。
+  if (s === "近い敵を攻撃する") return { when: [{ kind: "enemy_close" }], do: "melee" };
+  if (s === "弱った敵がいれば弱った敵を撃つ") return { when: [{ kind: "enemy_hp_below", value: 40 }], do: "shoot", target: "weak" };
+  if (s === "電力が足りなければ格闘する") return { when: [{ kind: "dash_short" }, { kind: "enemy_close" }], do: "melee" };
+  if (s === "撃ってきた敵を横に動きながら撃つ") return { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker" };
+  if (s === "いなければ敵を探す") return { when: [{ kind: "always" }], do: "search" };
+  for (const [re, make] of FIXED_COND) {
+    const m = s.match(re);
+    if (!m) continue;
+    const action = fixedAction(m.at(-1));
+    if (action) return { when: make(m), ...action };
+  }
+  const action = fixedAction(s);
+  return action ? { when: [{ kind: "always" }], ...action } : null;
+}
+
+// 改行だけでは直前の文を保留し、次の固定文を読み切るか句点が来たら確定する。
+// 「撃つ\nただし〜」のように続きが読めない時は、保留した行動もまとめて使わない。
+// 追加ボタンが文の途中に入らないよう、開始位置は正規化する前の原文で数える。
+function* fixedSentences(text) {
+  for (const block of text.matchAll(/[^。｡！!？?]+/g)) {
+    let pending = null, raw = "", source = "", start;
+    for (const line of block[0].matchAll(/[^\n]+/g)) {
+      const piece = zen(line[0]).trim();
+      if (!piece) continue;
+      if (!raw) start = block.index + line.index;
+      raw += piece;
+      source = raw.replace(/^(?:\d+[.)、:]|[・-])\s*/, "");
+      const rule = fixedRule(source);
+      if (!rule) continue;
+      if (pending) yield pending;
+      pending = { start, source, rule };
+      raw = source = "";
+    }
+    if (source) yield { start: pending?.start ?? start, source: (pending?.source ?? "") + source };
+    else if (pending) yield pending;
+  }
+}
+
 function readFixed(text) {
   const rules = [], missed = [];
-  const raw = zen(String(text ?? "")).slice(0, MAX_TEXT * 2);
-  const chunks = [];
-  for (const line of raw.split(/\n/)) {
-    const piece = line.trim();
-    if (!piece) continue;
-    if (chunks.length && !/[。！!？?]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += piece;
-    else chunks.push(piece);
-  }
-  for (const sentence of chunks.join("\n").split(/[。！!？?]+/)) {
-    const s = sentence.replace(/^\s*(?:\d+[.)、:]|[・\-])\s*/, "").trim();
-    if (!s) continue;
-    let hit = null;
-    if (/^弱った敵がいれば弱った敵を撃つ$/.test(s)) hit = { when: [{ kind: "enemy_hp_below", value: 40 }], do: "shoot", target: "weak", source: s };
-    if (/^電力が足りなければ格闘する$/.test(s)) hit = { when: [{ kind: "dash_short" }, { kind: "enemy_close" }], do: "melee", source: s };
-    if (/^撃ってきた敵を横に動きながら撃つ$/.test(s)) hit = { when: [{ kind: "enemy_visible" }], do: "shoot", move: "side", target: "attacker", source: s };
-    if (/^いなければ敵を探す$/.test(s)) hit = { when: [{ kind: "always" }], do: "search", source: s };
-    for (const [cre, cmake] of hit ? [] : FIXED_COND) {
-      const m = s.match(new RegExp(cre.source.replace(/\$$/, "") + "(.+)$"));
-      if (!m) continue;
-      const actText = m[m.length - 1];
-      for (const [are, amake] of FIXED_ACT) {
-        if (!are.test(actText)) continue;
-        hit = { when: cmake(m), ...amake(), source: s };
-        break;
-      }
-      if (hit) break;
-    }
-    if (!hit) {
-      for (const [are, amake] of FIXED_ACT) {
-        if (are.test(s)) { hit = { when: [{ kind: "always" }], ...amake(), source: s }; break; }
-      }
-    }
-    if (!hit) { missed.push(`${s}（${whyUnused(s)}）`); continue; }
-    if (rules.length >= MAX_RULES) { missed.push(`${s}（10行を超える）`); continue; }
-    rules.push(hit);
+  for (const { source, rule } of fixedSentences(String(text ?? "").slice(0, MAX_TEXT * 2))) {
+    if (!rule) { missed.push(`${source}（${whyUnused(source)}）`); continue; }
+    if (rules.length >= MAX_RULES) { missed.push(`${source}（10行を超える）`); continue; }
+    rules.push({ ...rule, source });
   }
   return { rules: cleanRules(rules), missed: [...new Set(missed)].slice(0, 40) };
 }
@@ -666,9 +679,14 @@ const runs = (up, r) => up.do === "approach" ? r.when.some((c) => c.kind === "en
 export const shadowed = (rules) => rules.map((r, j) => rules.slice(0, j).findIndex((up) => (ACTS.includes(up.do) || ["wait", "go_center"].includes(up.do)) && runs(up, r) && facts(up).every((d) => facts(r).some((c) => implies(c, d)))));
 // 足す文は、「それ以外は〜」の前に入れる。後ろに足しても、順番が回ってこない
 export function insertPlan(text, phrase) {
-  const last = readAll(text, true).rules.find((r) => isAlways(r) && r.source), at = last ? text.lastIndexOf(last.source) : -1;
-  if (at < 0) return `${text.trimEnd()}${text.trim() ? "\n" : ""}${phrase}`;
-  const before = text.slice(0, at).trimEnd(); return `${before}${before ? "\n" : ""}${phrase}\n${text.slice(at)}`;
+  let at = text.length, complete = false;
+  for (const { start, rule } of fixedSentences(text)) {
+    if (rule && isAlways(rule)) { at = start; break; }
+    complete = !!rule;
+  }
+  let before = text.slice(0, at).trimEnd();
+  if (complete && !/[。｡！!？?]$/.test(before)) before += "。";
+  return `${before}${before ? "\n" : ""}${phrase}${at < text.length ? "\n" + text.slice(at) : ""}`;
 }
 // AI が読み取った時に、どの行の元にもなっていない文
 export function unusedText(text, rules) {
