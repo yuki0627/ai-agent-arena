@@ -129,8 +129,8 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   let hits = new Map(), hitsFor = null, waiting = 0; // hits: 相手 → { 言葉の番号: 押した数 }。最後に押した相手が後ろ。hitsFor は、ためている声援の宛先
   function forget() { hits.clear(); hitsFor = null; clearTimeout(waiting); waiting = 0; } // 応援先が替わった・なくなった。次の1回目は、またすぐ送る
   function flush() { waiting = 0; const list = [...hits]; hits.clear(); if (!list.length || !v?.cheer) return; for (const [to, n] of list) net?.send({ type: "cheer", id: v.cheer.id, turn: v.cheer.turn, option: to, hits: n }); waiting = setTimeout(flush, bundleMs(v.here)); }
-  function shout(pad, to, word) { const n = hits.get(to.id) ?? {}; n[word] = (n[word] ?? 0) + 1; hits.delete(to.id); hits.set(to.id, n); hitsFor = turnOf(pad); buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
-  // いま応援している相手。ふだんは、この端末で最後に押した相手（次の声援にも続く）。carry が false の声援では、その声援の間に押した相手で、まだなら、サーバーが覚えている相手（start で選んだ相手か、最後に声援を送った相手）
+  function shout(pad, to, word) { const n = hits.get(to.id) ?? {}; n[word] = (n[word] ?? 0) + 1; hits.delete(to.id); hits.set(to.id, n); hitsFor = turnOf(pad); if (pad.carry === false) option = to.id; buzz(12); badge.hop(pad.words[word], to); if (!waiting) flush(); }
+  // いま応援している相手。ふだんは、この端末で最後に押した相手（次の声援にも続く。start で初めから選ばれていた相手も、声援を送れば入る。shout）。carry が false の声援では、その声援の間に押した相手で、まだなら、サーバーが覚えている相手（start で選んだ相手か、最後に声援を送った相手）
   let chosenIn = null; // option を押した時の、声援の回（turnOf）
   const aimOf = (pad) => optionOf(pad.options, pad.of ? v.me.fan : pad.carry === false && chosenIn !== turnOf(pad) ? v.me.to : option) ?? (pad.of || pad.options.length > 1 ? null : pad.options[0]);
   function cheering(pad) {
