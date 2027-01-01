@@ -25,7 +25,7 @@ const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(va
 const tint = (option) => (option?.color ? `--c: ${option.color}` : "");
 const optionOf = (list, id) => list?.find((x) => x.id === id);
 
-export const crowdUrl = (game, room, key = "") => `${location.origin}/crowd/${game}/${room}${key && `#${key}`}`;
+export const crowdUrl = (game, room) => `${location.origin}/crowd/${game}/${room}`;
 
 /* ---------- 通信。切れたら、間を空けてつなぎ直す ---------- */
 function link({ game, room, hello, on, onlost = () => {}, onended = () => {} }) {
@@ -86,36 +86,104 @@ function clock() {
 }
 
 /* ---------- 参加する人のスマホ ---------- */
-// key: 出場者がゲームから受け取った鍵。なければ、この端末の番号で入り、最初に名前を聞く
+// この端末の、観客席での番号と名前。手元の画面と観客席が別のタブでも同じ番号になるよう、localStorage に残す。残せなければ（拒否・容量不足）、Cookie に残す。
+// 書いた後に読み戻して確かめる。IndexedDB は localStorage と一緒に止められ、BroadcastChannel は両方のタブが同時に開いていないと届かないので、使わない
+const COOKIE_SECONDS = 14 * 86400;
+const isKey = (key) => typeof key === "string" && /^[\w-]{22}$/.test(key);
+const readCookie = (save) => { try { return JSON.parse(decodeURIComponent(document.cookie.split("; ").find((x) => x.startsWith(`${save}=`)).slice(save.length + 1))); } catch { return null; } };
+const writeCookie = (save, mine) => { try { document.cookie = `${save}=${encodeURIComponent(JSON.stringify(mine))}; path=/; max-age=${COOKIE_SECONDS}; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`; } catch { /* 残せないだけ */ } };
+const savedOf = (save) => [recall(save), readCookie(save)].find((x) => isKey(x?.key)) ?? null;
+const keysOf = (save) => [recall(save), readCookie(save)].map((x) => x?.key).filter(isKey); // localStorage と Cookie に、別々の番号が残っていることもある
+// 残せたら true。false なら、別のタブは違う番号になる
+function remember(save, { key, name }) { keep(save, { key, name }); if (recall(save)?.key !== key) writeCookie(save, { key, name }); return savedOf(save)?.key === key; }
+// 残っている番号が先。なければ key（このページがもう使っている番号）、それもなければ新しく作る
+function device(save, { key = null, name = "" } = {}) { const saved = savedOf(save), mine = { key: saved?.key ?? key ?? newKey(), name: saved?.name || name }; return { ...mine, shared: remember(save, mine) }; }
+// この端末の、いまの番号。key: もう一度呼ぶ時に、前に受け取った番号を渡す。出場者の手元の画面では、これではなく deviceSeat を使う
+export const deviceKey = ({ game, room, name, key }) => device(`arena-crowd-${game}-${room}`, { key, name }).key;
+// 出場者の手元の画面を開いた時に1回呼ぶ。返り値は関数で、ゲームの部屋への全部の通信に、その都度呼んだ結果を付ける（部屋は、これを登録してから、手や出目を返す）。ask の except に渡すと、この端末で開いた観客席からは答えられない。
+// 先に観客席を開いていても、後から会場の QR コードを開いても同じ番号になる。別の端末までは分からない
+//   結果は「番号」か「番号,番号,…」。最後に ",apart" が付くのは、番号をまだ残せていない時
+// 呼ぶたびに、残っている番号と照らし合わせる。開いた後に保存できるようになり、観客席が先に別の番号を作っていたら、両方を並べる（部屋は、両方を外す）。
+// apart の間は、この手元より後に観客席へ入った人が、同じブラウザかもしれない。部屋は、その人たちに、点の付く質問を答えさせない（ask の before）
+// 先に入っていた観客席が、後から保存を止められて、手元と別の番号になった時は、観客席の側で気付く（crowdPhone の resync）
+//   name を渡すと、この端末の観客席での名前として覚える（もう名前があれば、そのまま）
+const SEAT_KEYS = 4; // 並べる番号の数。ゲームの部屋も、これより多い物は受け取らない
+export function deviceSeat({ game, room }) {
+  const save = `arena-crowd-${game}-${room}`; let keys = [];
+  return (name = "") => {
+    const saved = keysOf(save), now = device(save, { key: keys.at(-1), name });
+    keys = [...new Set([...keys, ...saved, now.key])].slice(-SEAT_KEYS); return [...keys, ...(now.shared ? [] : ["apart"])].join(",");
+  };
+}
+// key: 出場者がゲームから受け取った鍵（サーバーの admit が発行した物だけ。ほかの物では入れない）。なければ、この端末の番号で入り、最初に名前を聞く
 // title: false で、上のゲーム名を省く（ゲームの画面に埋め込む時）
 export function crowdPhone({ root, game, room, key = null, title = true }) {
   style();
-  const save = `arena-crowd-${game}-${room}`, saved = recall(save), mine = { key: key ?? saved?.key ?? newKey(), name: saved?.name ?? recall("arena-crowd-name") ?? "" };
+  const save = `arena-crowd-${game}-${room}`, saved = key ? recall(save) : device(save), mine = { key: key ?? saved.key, name: saved?.name || (recall("arena-crowd-name") ?? "") };
+  let apart = !key && !saved.shared; // いま、番号を残せていない。同じブラウザで手元の画面を開いていても、部屋には分からないので、点の付く質問には答えられないと、サーバーに伝える
+  let known = [mine.key], said = null; // known: このブラウザの番号だと分かった物。先頭は、つないでいる番号。said: 最後にサーバーへ伝えた claim。まだ名乗っていなければ null
   let v = null, net = null, sig = "", late = "", wanted = null, editing = !key && !saved?.name, option = null, told = 0;
   const heading = h("p", { class: "game" }), score = h("p", { class: "score" }), status = h("p", { class: "status", role: "status" }), news = h("p", { class: "news", role: "alert", hidden: true }), body = h("section"), time = clock(), badge = tag(mine.name);
   const rename = h("button", { type: "button", class: "rename", onclick: () => { editing = true; draw(true); } }, "名前を変える");
   root.classList.add("crowd-phone"); root.replaceChildren(h("header", {}, title && heading, score), news, h("div", { class: "mine" }, badge.el, rename), status, time.el, body);
 
-  const start = () => { net ??= link({ game, room, hello: () => ({ role: "phone", key: mine.key, name: mine.name }), onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state: (m) => { v = m.view; sift(v.cheer); status.textContent = ""; draw(); }, tell } }); };
+  // 残っている番号と、いまの番号を照らし合わせる。入った後で保存を止められると、手元の画面は、ここの番号を読めず、別の番号を作る。
+  // その番号が読めれば also として伝え（サーバーは、どれか1つでも出場者の番号なら外す）、何も読めず、残し直すこともできなければ apart にする
+  const claim = () => ({ ...(known.length > 1 && { also: known.slice(1) }), ...(apart && { apart }) });
+  function check() {
+    if (key) return; if (!keysOf(save).length) remember(save, mine);
+    const now = keysOf(save); apart = !now.length; known = [mine.key, ...[...new Set([...known, ...now])].filter((x) => x !== mine.key).slice(1 - SEAT_KEYS)];
+  }
+  // 変わっていたら、サーバーに伝える。画面を切り替えた時、ほかのタブが番号を残した時、点の付く質問が届いた時と、それに答える直前に呼ぶ
+  function resync() {
+    if (key || !net || said === null) return; check();
+    const before = said, now = JSON.stringify(claim()); if (now === said) return;
+    said = now; if (!net.send({ type: "device", ...claim() })) said = before; // つながっていなければ、次の名乗りで伝わる
+  }
+  const checks = key ? [] : [[document, "visibilitychange"], [globalThis, "focus"], [globalThis, "storage"]];
+  for (const [x, name] of checks) x.addEventListener?.(name, resync);
+
+  const start = () => { net ??= link({ game, room, hello: () => { check(); said = JSON.stringify(claim()); return { role: "phone", key: mine.key, name: mine.name, ...(key && { issued: true }), ...claim() }; }, onlost: (n) => { status.textContent = n > 3 ? "つながりません。電波を確かめるか、QRコードを読み取り直してください" : "つなぎ直しています…"; }, onended: ([head, text]) => { net = null; v = null; root.replaceChildren(h("div", { class: "ended" }, h("h1", {}, head), h("p", {}, text))); }, on: { state, tell } }); };
+  function state({ view }) {
+    v = view; sift(v.cheer); status.textContent = ""; const polls = [v.poll, v.stay].filter(Boolean);
+    if (wanted && !polls.some((x) => x.id === wanted.id && x.ask === wanted.ask && x.can)) wanted = null; // 同じ id でも、聞き直されたら、前の質問で押した答えは残さない。答えられなくなった時も同じ
+    if (polls.some((x) => x.points && x.state === "open")) resync();
+    draw();
+  }
   function tell({ text, buzz: shake }) { news.textContent = text; news.hidden = false; news.classList.remove("in"); void news.offsetWidth; news.classList.add("in"); if (shake) buzz([60, 40, 140]); clearTimeout(told); told = setTimeout(() => { news.hidden = true; }, 4000); }
 
+  // 名前を入れている間に、別のタブ（手元の画面など）が番号を残していたら、まだつないでいないうちは、そちらに合わせる。つないだ後は、つないでいる番号は変えず、ほかのタブが残した番号も消さない
+  function store() {
+    if (!net) { mine.key = savedOf(save)?.key ?? mine.key; known = [mine.key]; }
+    if ((savedOf(save)?.key ?? mine.key) === mine.key) remember(save, mine); // 名前も一緒に残す
+    resync();
+  }
   function join(e) {
     e.preventDefault(); const name = new FormData(e.target).get("name").trim();
-    Object.assign(mine, { name }); keep(save, mine); if (name) keep("arena-crowd-name", name);
+    mine.name = name; if (!key) store(); if (name) keep("arena-crowd-name", name);
     editing = false; if (net) net.send({ type: "name", name }); else start(); draw(true);
   }
   const form = () => h("form", { class: "entry", onsubmit: join }, h("h1", {}, v ? "名前を変える" : "観客席へようこそ"), h("p", {}, "この名札が、会場の画面に並びます。"),
     h("label", {}, "会場に出す名前", h("input", { name: "name", maxlength: 10, autocomplete: "off", enterkeyhint: "go", placeholder: "10文字まで", value: mine.name })), h("button", { class: "go" }, v ? "この名前にする" : "参加する"), !v && h("p", { class: "hint" }, "空のままでも参加できます（「ゲスト」になります）"));
 
   /* 答える */
-  function choose(poll, x) { if (late === poll.id) return; wanted = { id: poll.id, pick: x.id }; buzz(30); if (!net.send({ type: "pick", poll: poll.id, option: x.id })) wanted = null; draw(true); }
-  const pickOf = (poll) => (poll.state === "open" && wanted?.id === poll.id ? wanted.pick : poll.pick);
+  // poll.full は、選び直せる回数を使い切った印（worker/crowd/room.js の PICKS）。サーバーが覚えている答えだけを見せる
+  // poll.ask は、聞くたびに変わる印。答えと一緒に送り、聞き直された後に遅れて届いても、新しい質問への答えと取り違えられないようにする
+  function choose(poll, x) {
+    if (late === poll.id || poll.full) return;
+    if (poll.points && !key) {
+      resync(); if (apart) return draw(true);
+      keep(`${save}-touch`, Date.now()); // 同じブラウザの手元の画面に storage イベントを届け、番号をすぐ確かめ直してもらう（保存が止まっていた間に開いた手元は、ここの番号をまだ知らないかもしれない）
+    }
+    wanted = { id: poll.id, ask: poll.ask, pick: x.id }; buzz(30); if (!net.send({ type: "pick", poll: poll.id, ask: poll.ask, option: x.id })) wanted = null; draw(true);
+  }
+  const pickOf = (poll) => (poll.state === "open" && !poll.full && wanted?.id === poll.id && wanted.ask === poll.ask ? wanted.pick : poll.pick);
   function asking(poll) {
     const pick = pickOf(poll), chosen = optionOf(poll.options, pick), open = poll.state === "open" && late !== poll.id;
-    if (!poll.can && !decided(poll)) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
+    if ((!poll.can || (apart && poll.points)) && !decided(poll)) return h("div", { class: "ask" }, h("h1", {}, poll.title), h("p", {}, apart && poll.points ? "このブラウザには端末の番号を保存できないため、点の付く質問には答えられません。Cookie を許可するか、別のブラウザで開き直すと、答えられます。" : "今回は、ほかの人が答えます。結果は会場の画面に出ます。"));
     if (open) return h("div", { class: "ask" }, h("h1", {}, poll.title), poll.note && h("p", {}, poll.note),
-      h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
-      h("p", { class: "hint" }, pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
+      h("div", { class: `options n${Math.min(poll.options.length, 5)}` }, poll.options.map((x) => h("button", { type: "button", style: tint(x), disabled: !!poll.full, "aria-pressed": String(x.id === pick), onclick: () => choose(poll, x) }, h("b", {}, x.label), x.note && h("small", {}, x.note)))),
+      h("p", { class: "hint" }, poll.full ? "選び直せる回数を使い切りました。この答えで決まりです" : pick ? "締め切りまで、選び直せます" : "1つ選んでください"));
     const counts = poll.counts && h("ul", { class: "counts" }, poll.options.map((x) => h("li", { class: decided(poll) && x.id === poll.answer ? "top" : null, style: `${tint(x)}; --w: ${poll.total ? (poll.counts[x.id] / poll.total) * 100 : 0}%` }, h("span", {}, x.label), h("b", {}, `${poll.counts[x.id]}人`))));
     if (decided(poll)) {
       const top = optionOf(poll.options, poll.answer);
@@ -168,7 +236,7 @@ export function crowdPhone({ root, game, room, key = null, title = true }) {
   // ゲームのページを丸ごと観客席にした時（body に crowd-page）も、/crowd/… で開いた時と同じ見た目にする。/crowd/… のページは、はじめから読み込んである
   if (LOOKS[game] && document.body?.classList.contains("crowd-page") && !location.pathname.startsWith("/crowd/")) sheet(LOOKS[game].css);
   if (!editing) start(); draw(true);
-  return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); } };
+  return { close() { net?.close(); clearTimeout(waiting); clearTimeout(told); for (const [x, name] of checks) x.removeEventListener?.(name, resync); } };
 }
 
 /* ---------- 会場の画面 ---------- */

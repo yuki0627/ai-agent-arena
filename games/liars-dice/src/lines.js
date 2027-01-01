@@ -1,11 +1,14 @@
 // 読み上げる文。いまの試合の状態だけから組み立てるので、部屋が休止から戻っても同じ id で同じ文になる。
 // tone は演技の札で、声だけに効く（画面の字幕には出さない）。入れるのは、声に出して言ったことと勝ち負けだけ。出目・本音・作戦は入れない（会場の全員に聞こえるため）
 import { GIVEN_NAMES, HELLO } from "../public/presets.js";
+import { revealPlan } from "../public/reveal.js";
+import { TRICKS } from "../public/tricks.js";
+import { mergeTricks } from "../../../site/tricks.js";
 
 // 宣言は「ごが、さんこ。」と、ひらがなで書く。いまの青と赤の声で36通りずつ作り、文字起こしで比べて選んだ書き方。
 // 「4の目が、3個！」は、赤の声が「しのめ」と読む。青の「にが、ごこ。」だけは「ぼこ」に聞こえたので、数字で書く。声を替えたら、作り直して比べること。
 // 演技の札（tone）は、数字や「ダウト！」が崩れて聞こえることがあったので、プレイヤーの声には付けない
-const FACE = ["", "いち", "に", "さん", "よん", "ご", "ろく"], COUNT = ["", "いっこ", "にこ", "さんこ", "よんこ", "ごこ", "ろっこ"];
+const FACE = ["", "いち", "に", "さん", "よん", "ご", "ろく"], COUNT = ["", "いっこ", "にこ", "さんこ", "よんこ", "ごこ", "ろっこ", "ななこ"]; // 7個は、運命のサイコロが入る時だけ
 const bidLine = (b) => (b.face === 2 && b.count === 5 ? "2が、5個。" : `${FACE[b.face]}が、${COUNT[b.count]}。`);
 
 // 実況（host）の決まり文句。名前も数字も入れないので、一度作った音声を、どの部屋でも使い回せる。
@@ -47,16 +50,20 @@ const spoken = (id, call, x, sides) => [{ id, voice: x.by, text: call }, ...(x.s
 // ダウトの場面の -open・-count・-verdict は、画面がサイコロを開ける・数える・判定を出す合図にも使う（public/room.js）
 function scenes({ game: g, matchNo, config }) {
   if (!g) return [];
-  const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids, dice: g.dice }] : [])], name = (s) => config.sides[s].name;
+  const rounds = [...g.history, ...(g.phase === "bidding" ? [{ round: g.round, bids: g.bids, dice: g.dice, fate: g.fate }] : [])], name = (s) => config.sides[s].name;
   const typed = (...sides) => (sides.every((s) => GIVEN_NAMES.includes(name(s))) ? {} : { typed: true }); // 人が自由に付けた名前が入る文も、別の上限で数える
   const start = [call(`${matchNo}-start`, "start"), { id: `${matchNo}-names`, voice: "host", text: `${name("blue")}と、${name("red")}の対決！`, tone: "excited", ...typed("blue", "red") }];
   return [start, ...rounds.flatMap((r, at) => {
-    const id = `${matchNo}-${r.round}`, total = r.dice.blue.length + r.dice.red.length;
+    const id = `${matchNo}-${r.round}`, total = r.dice.blue.length + r.dice.red.length + (r.fate ? 1 : 0);
     const out = r.bids.map((b, i) => [...spoken(`${id}-${i + 1}`, bidLine(b), b, config.sides), ...rising(`${id}-${i + 1}`, r.bids, i, total)]);
+    // 観客に聞いた時は、開け始めるまで、ここから先を読まない（答えを声が先に言わないように。site/voice.js の after）。
+    // まとめて開ける時の運命のサイコロは、後から開く。個数は、それを見せてから言う
+    const plan = r.asked || (r.challenge && r.fate) ? revealPlan({ dice: { ...r.dice, ...(r.fate && { fate: [r.fate] }) }, bid: r.bids.at(-1), say: r.challenge.say, tricks: mergeTricks(TRICKS, config.tricks) }) : null;
+    const wait = r.asked ? { after: plan.at[0] } : {}, late = plan?.fate && !plan.cups.length ? { after: plan.fate.at } : {};
     if (r.challenge) out.push([
       ...spoken(`${id}-doubt`, "ダウト！", r.challenge, config.sides),
-      call(`${id}-open`, "open"),
-      { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！" },
+      { ...call(`${id}-open`, "open"), ...wait },
+      { id: `${id}-count`, voice: "host", text: r.actual ? `あったのは、${r.actual}個！` : "ひとつもない！", ...late },
       call(`${id}-verdict`, r.truth ? "truth" : "lie"),
       g.phase === "match_over" && at === rounds.length - 1 ? { id: `${id}-winner`, voice: "host", text: `優勝は、${name(r.winner)}！`, tone: "excited", ...typed(r.winner) } : winnerLine(`${id}-winner`, g, at, name, typed),
     ]);

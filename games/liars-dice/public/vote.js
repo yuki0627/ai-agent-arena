@@ -1,10 +1,11 @@
 // 観客の画面。始まる前に、どちらが勝つかを予想する。出目や作戦は届かないので、だれが開いてもよい。
-import { bidText, fill, h, toast } from "./util.js";
+import { api, bidText, fill, h, toast } from "./util.js";
 import { BASE } from "./base.js";
 import { beast, die, logo } from "./art.js";
 import { live } from "./live.js";
 import { askSound, buzz, howto } from "./effects.js";
 import { createSound } from "/sound.js";
+import { crowdPhone } from "/crowd.js";
 
 const SIDES = ["blue", "red"];
 export const share = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : "0%");
@@ -30,6 +31,12 @@ function memory(roomId) {
 export function enterVote(root, roomId) {
   const mine = memory(roomId), status = h("p", { class: "status", role: "status" }, "接続しています…"), main = h("main", { class: "poll" }), audio = createSound({ sfx: { base: `${BASE}/sfx/` } }), { sfx } = audio, ask = askSound(sfx), rules = howto();
   let v = null, choice = null, stage = 2, timers = []; // stage: 0 ダウト！、1 判定、2 優勝まで。会場の画面より先に答えを出さない
+  // 観客席がある部屋では、この URL も観客席にする（会場の QR コードを、1部屋に1つにする）。名前を入れて、予想も「ウソ」「本当」もここで選ぶ
+  function sit() {
+    const box = h("div");
+    root.className = ""; root.replaceChildren(box); document.body.classList.add("crowd-page");
+    crowdPhone({ root: box, game: "liars-dice", room: roomId });
+  }
   const sending = new Set(); // 返事を待っている試合の番号
   root.className = "room audience";
   root.replaceChildren(h("header", { class: "bar" }, h("a", { href: `${BASE}/`, "aria-label": "最初の画面へ" }, logo("wide")), h("strong", {}, "🙋 勝者予想"), status, audio.el), main);
@@ -47,13 +54,13 @@ export function enterVote(root, roomId) {
   function apply(next) {
     if (v && next.rev < v.rev) return; // 追い越された古い状態
     const prev = v; v = next;
-    const at = (x) => `${x?.matchNo}-${x?.result?.round}-${!!x?.story?.doubt}`;
+    const at = (x) => `${x?.matchNo}-${x?.result?.round}-${!!x?.story?.doubt}-${!!x?.story?.doubt?.waits}`;
     if (at(prev) !== at(v)) {
       timers.forEach(clearTimeout); timers = []; stage = 2;
       if (v.story?.doubt) {
-        const rest = v.story.doubt.waits ?? []; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる
+        const { waits } = v.story.doubt, rest = waits ?? []; // 判定と優勝までの待ち時間。途中から開いた時は、残りの分だけになる。観客が選んでいる間は null で、めくった後に届く
         stage = rest.filter((ms) => ms <= 0).length;
-        if (prev && !prev.story?.doubt && rest[0] > 0) { sfx.play("doubt"); buzz([90, 50, 220]); }
+        if (prev && !prev.story?.doubt && (!waits || rest[0] > 0)) { sfx.play("doubt"); buzz([90, 50, 220]); }
         timers = rest.map((ms, i) => ms > 0 && setTimeout(() => { stage = i + 1; draw(); if (stage === 1) sfx.play(v.story.doubt.truth ? "truth" : "lie"); else ended(); }, ms)).filter(Boolean);
       }
     }
@@ -106,5 +113,7 @@ export function enterVote(root, roomId) {
     fill(choice.tally, v.votes.total > 0 && split(v.votes, nameOf), h("p", { class: "note" }, `いま${v.votes.total}人が予想しています`));
   }
 
-  net.connect();
+  // 観客席があるかを先に確かめる。あれば、ゲームの部屋にはつながない。確かめられるまでは、どちらの画面にも進まない
+  function look() { api(`${BASE}/api/rooms/${roomId}/state?role=audience`).then((x) => (x.crowd ? sit() : net.connect()), (e) => { if (e.status === 404) return net.connect(); status.textContent = "つながりません。つなぎ直しています…"; setTimeout(look, 3000); }); } // 部屋がない時は、つなぐと、その知らせが出る
+  look();
 }

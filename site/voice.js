@@ -47,7 +47,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // onoff: 読み上げが切られた時に呼ぶ（なくてもよい）
 // onidle: 頼まれた文を全部読み終えた時に呼ぶ（なくてもよい）
 // 読んでいる間かどうかは、window の "arena-voice" イベント（detail.speaking）でも知らせる。効果音（/sfx.js）が、声の間だけ音量を下げる
-// 返り値: el = ボタンと音量、play(lines, { cut, onstart }) = 新しい場面の文を順番に読む、hush() = 止める、on() = 入れてあるか、open() = 音が出る状態か
+// 返り値: el = ボタンと音量、play(lines, { cut, more, onstart }) = 新しい場面の文を順番に読む、hush() = 止める、on() = 入れてあるか、open() = 音が出る状態か
 export function createVoice({ get, audience = false, hello = null, onoff = null, onidle = null }) {
   const key = `arena-voice-${audience ? "audience" : "player"}`, saved = read(key);
   let on = typeof saved.on === "boolean" ? saved.on : audience, volume = saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 0.8;
@@ -143,10 +143,11 @@ export function createVoice({ get, audience = false, hello = null, onoff = null,
   // onstart(line): その文の声が実際に出始めた時に呼ぶ。画面の演出を声に合わせるために使う。捨てられた文や、鳴らせなかった文では呼ばないので、待つ側は上限を決めておく
   // 文に after（ミリ秒）を付けると、前の文が早く終わっても、play を呼んでからその長さがたつまで読まない。画面が答えを見せる前に、声が言わないようにするため
   // 声を出せない時は false を返す
-  function play(lines, { cut = false, onstart = null } = {}) {
+  // more: まだ読んでいない文を捨てずに、その後ろへ足す（同じ場面の続きが、後から届いた時）
+  function play(lines, { cut = false, more = false, onstart = null } = {}) {
     if (!on || !open()) return false;
-    if (cut) hush(); else drop(queue);
-    queue = lines.map((line) => ({ line, onstart, from: Date.now() + (line.after ?? 0), ctl: new AbortController(), dead: false, started: false }));
+    if (cut) hush(); else if (!more) drop(queue);
+    queue = (more ? queue : []).concat(lines.map((line) => ({ line, onstart, from: Date.now() + (line.after ?? 0), ctl: new AbortController(), dead: false, started: false })));
     if (!busy) run();
     return true;
   }

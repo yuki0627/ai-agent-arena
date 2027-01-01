@@ -1,12 +1,16 @@
 // 1部屋 = 1 Durable Object。状態の保存、進行（alarm で1手ずつ）、リアルタイム配信を受け持つ。
 import { DurableObject } from "cloudflare:workers";
 import { LIMITS, TARGET } from "../public/presets.js";
-import { SIDES, RuleError, newMatch, nextRound, play } from "./engine.js";
+import { SIDES, RuleError, atEdge, newMatch, nextRound, play } from "./engine.js";
 import { claudeMove, programMove, readMove } from "./players.js";
 import { AiError, DEFAULT_MODEL, askClaude, callLimit, dailyLimit } from "./ai.js";
 import { HttpError, bearer, failure, json, readBody, sameToken } from "./http.js";
 import { patchAgent, patchAll } from "./config.js";
-import { buildClientView, planOf } from "./view.js";
+import { answersIn, buildClientView, catchOf, planOf } from "./view.js";
+import { VOTE_MS } from "../public/reveal.js";
+import { TRICKS, rulesOf } from "../public/tricks.js";
+import { changedRules, mergeTricks } from "../../../site/tricks.js";
+import { crowdOf } from "../../../worker/crowd/index.js";
 import { findLine } from "./lines.js";
 import { QUOTA_ID, takeCall } from "./quota.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
@@ -32,6 +36,20 @@ export const gapOf = (bids) => Math.min(3500, 2500 + 250 * bids);
 // 宣言1つにつき7秒まで。公開中は、ダウトから勝者までの5つの文を続けて読むので長くする
 export const READ_MS = { bidding: 7000, round_over: 16000 };
 const ALARM_GRACE = 3000; // 予約の時刻をこれだけ過ぎても進んでいなければ、入れ直す
+const TITLE = "ライアーズダイス"; // 観客のスマホの上に出す名前
+const COLORS = { blue: "#2f6fd0", red: "#c8304f" };
+export const STAND_IN_THINK = "代打ちの一手。"; // 代打ちの手の本音。手元の出目や確率が分かる文にしない
+const BEST = 3; // 「今日いちばん見破った人」として渡す人数
+const RETRY_MS = 1000, RETRIES = 3; // 観客席に届かなかった合図を、送り直すまでの間と回数
+export const MAX_SEATS = 30; // 1つの側で、1試合に手元の画面を開ける端末の数。超えた端末には、何も渡さない
+const SEAT_HEADER = "x-arena-seat"; // 手元の画面が、HTTP のたびに付ける端末の番号（site/crowd.js の deviceSeat）。WebSocket では、名乗りの seat に入れ、後で変わったら {"type":"seat","seat":…} で送る
+const SEAT_KEYS = 4; // 1台が並べられる番号の数（同じブラウザの観客席が、別の番号を先に作っていた時は、両方を言う）
+const MAX_LOOSE = 100; // 番号を残せていない端末を、覚えておく数。登録できる端末の数（両側で MAX_SEATS × 2）より多くする
+// 「番号」か「番号,番号,…」を読む。最後の ",apart" は、番号をまだブラウザに残せていない印。読めなければ null
+export function seatOf(text) {
+  const keys = typeof text === "string" ? text.split(",") : [], apart = keys.at(-1) === "apart"; if (apart) keys.pop();
+  return keys.length && keys.length <= SEAT_KEYS && keys.every((key) => VOTER.test(key)) ? { keys: [...new Set(keys)], apart } : null;
+}
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 const newStats = (now, model) => ({ startedAt: now, endedAt: null, moves: 0, rounds: 0, ai: { calls: 0, fallbacks: 0, turns: 0, totalMs: 0, minMs: null, maxMs: null, model } });
@@ -45,6 +63,11 @@ export class LiarsDiceRoom extends DurableObject {
     this.room = null;
     this.votes = new Map(); // 端末の番号 → 予想した側
     this.stepping = false;
+    this.busy = false; // 観客席の返事を待っている間。ほかの操作と alarm で、場面を進めない
+    this.left = false; // busy の間に、だれかが画面を閉じた
+    this.asking = null; // ダウトの質問を送ってから、場面に反映するまでの間だけ入る、質問の id
+    this.sendingCues = null; // 観客席へ合図を送っている間だけ入る
+    this.excluding = null; // 観客席へ、除外する端末を送っている間だけ入る
     this.earliest = null; // AI が早く答えても、宣言の間を縮めないための時刻 { rev, at }
     this.reading = null; // 観戦画面が、いまの場面の文を読んでいる間だけ入る { rev, ws, until, done }。休止で消えても、待たずに進むか、上限の時刻に進むだけなので保存しない
     this.load();
@@ -69,10 +92,11 @@ export class LiarsDiceRoom extends DurableObject {
 
   // held は、読み終わるのを待っている手 { rev, move, auto }。AI をもう一度呼ばないように残す。画面には渡さない
   // usedAt（最後に使った時刻）と covers（作り話用の手）は後から足したので、前からある部屋の記録にはない
+  // crowd（観客席の鍵と予想）、cues（観客席へ後で送る合図）、best も後から足した。crowd がない部屋は、観客席を使わない
   save() {
-    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held } = this.room;
+    const { config, game, stats, ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held, crowd, cues, best } = this.room;
     this.ctx.storage.sql.exec("UPDATE room SET config = ?, game = ?, stats = ?, progress = ? WHERE id = 1",
-      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held }));
+      JSON.stringify(config), JSON.stringify(game), JSON.stringify(stats), JSON.stringify({ ready, matchNo, rev, nextAt, usedAt, covers, openedAt, held, crowd, cues, best }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -84,7 +108,10 @@ export class LiarsDiceRoom extends DurableObject {
     sql.exec("INSERT INTO room (id, room_id, spectator_token, blue_token, red_token, created_at, config, game, stats, progress) VALUES (1, ?, ?, ?, ?, ?, ?, 'null', 'null', ?)",
       roomId, tokens.spectator, tokens.blue, tokens.red, Date.now(), JSON.stringify(config), JSON.stringify({ ready: { blue: false, red: false }, matchNo: 0, rev: 1, nextAt: null, usedAt: Date.now() }));
     this.load();
+    await this.openSeats();
     if (config.demo) return this.begin(); // 見本の試合は、作ったらすぐ始める
+    await this.openPrediction();
+    this.save();
     await this.ctx.storage.setAlarm(this.dueAt());
     this.warm();
   }
@@ -105,12 +132,15 @@ export class LiarsDiceRoom extends DurableObject {
       if (url.searchParams.has("token")) throw new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
       if (area === "ws") return this.connect(); // だれなのかは、つながった後の最初のメッセージで確かめる（greet）
       if (!this.admits(role, bearer(request))) throw new HttpError(401, "bad_token", "このURLでは入れません");
+      const device = request.headers.get(SEAT_HEADER);
+      this.takeSeat(role, device);
       if (action === "voice") return await this.voice(role, item);
       const body = action === "state" ? null : await readBody(request);
       if (!(await this.gone())) await this.ensureAlarm();
       if (await this.gone()) throw new HttpError(404, "no_room", "この部屋は見つかりません"); // 本文や予約を待つ間に、期限が過ぎたか、消えた
       if (action !== "state") await this.act(action, role, body);
       this.touch(); // 断った操作では、ここまで来ないので期限は延びない
+      this.takeSeat(role, device); // 待つ間や、いまの操作で、次の試合が始まったかもしれない（登録は試合ごと）。ここから下は待たないので、登録していない端末に状態を返すことはない
       return json(this.viewOf(role));
     } catch (e) {
       if (e instanceof HttpError) return failure(e.status, e.code, e.message);
@@ -126,15 +156,16 @@ export class LiarsDiceRoom extends DurableObject {
   voice(role, id) {
     if (role === "audience") throw new HttpError(403, "forbidden", "このURLでできるのは予想だけです");
     const line = findLine(this.room, id);
-    if (!line) throw new HttpError(404, "no_line", "この文はありません");
+    if (!line || (role !== "spectator" && answersIn(this.room, Date.now()).includes(id))) throw new HttpError(404, "no_line", "この文はありません");
     return voiceResponse(this.env, { game: "liars-dice", room: this.room.id, line });
   }
 
   async act(action, role, body) {
     if ((role === "audience") !== (action === "vote")) throw new HttpError(403, "forbidden", role === "audience" ? "このURLでできるのは予想だけです" : "予想は、観客用のURLから入れてください");
+    if (this.busy) throw new HttpError(409, "stale", "場面を進めているところです。もう一度操作してください");
     if (action === "vote") return this.vote(body);
     if (action === "config") return this.configure(role, body);
-    if (action === "start") return this.start(role);
+    if (action === "start") return this.start(role, body);
     if (action === "move") return this.humanMove(role, body);
     if (action === "standin") return this.standIn(role, body);
     if (action === "rematch") {
@@ -148,20 +179,26 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room;
     if (r.game) throw new HttpError(409, "already_started", "試合が始まっているので、設定は変えられません");
     if (role === "spectator") {
+      const before = this.rules();
       r.config = patchAll(r.config, body);
-      for (const s of SIDES) if (body.mode !== undefined || body[s] !== undefined) r.ready[s] = false;
+      for (const s of SIDES) if (body[s] !== undefined || this.rules() !== before) r.ready[s] = false; // ルールが変わったら、見てから準備完了を押し直してもらう
     } else {
       if (["mode", "blue", "red"].some((k) => body[k] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
       r.config = { ...r.config, sides: { ...r.config.sides, [role]: patchAgent(r.config.sides[role], body, role) } };
       r.ready[role] = false;
     }
+    if (r.crowd) await this.locked(() => this.openPrediction()); // 名前が変わったら、予想を聞き直す
     await this.commit();
+    await this.leftWhileBusy();
   }
+  // 観客席の返事を待つ間に、相手が画面を閉じていた時は、残りの人だけで始められるかを見直す
+  async leftWhileBusy() { if (!this.left) return; this.left = false; if (this.room && this.allSet()) await this.begin(); }
 
   // 勝者予想。試合が始まるまでは変えられる。voter は端末が自分で決めた番号で、1つの端末を1票と数えるためだけに使う
   // match は、何試合目への予想か。遅れて届いた予想が、次の試合に混ざらないようにする
   async vote({ voter, side, match }) {
     if (typeof voter !== "string" || !VOTER.test(voter) || !SIDES.includes(side) || !Number.isInteger(match)) throw new HttpError(400, "bad_vote", "予想を読み取れません");
+    if (this.room.crowd) throw new HttpError(409, "vote_closed", "予想は、観客席から入れてください。ページを再読み込みしてください");
     if (this.room.game || match !== this.room.matchNo + 1) throw new HttpError(409, "vote_closed", "その試合の予想は締め切りました");
     if (this.votes.get(voter) === side) return;
     if (!this.votes.has(voter) && this.votes.size >= MAX_AUDIENCE) throw new HttpError(409, "vote_full", "予想できる人数がいっぱいです");
@@ -171,15 +208,220 @@ export class LiarsDiceRoom extends DurableObject {
   }
 
   clearVotes() { this.ctx.storage.sql.exec("DELETE FROM vote"); this.votes.clear(); }
-  tally() { const n = { blue: 0, red: 0 }; for (const side of this.votes.values()) n[side] += 1; return n; }
+  // 観客席がある部屋は、締め切った時の人数（受付中は、観客席の画面の側にしか分からない）
+  tally() {
+    const { crowd } = this.room, n = { blue: crowd?.vote?.blue ?? 0, red: crowd?.vote?.red ?? 0 };
+    if (!crowd) for (const side of this.votes.values()) n[side] += 1;
+    return n;
+  }
+
+  /* ---------- 観客席（worker/crowd/）。どの呼び出しも、失敗と2秒の遅れは null になり、試合は進む ---------- */
+  seatsDesk() { return crowdOf(this.env, "liars-dice", this.room.id); }
+  tricks() { return mergeTricks(TRICKS, this.room.config.tricks); }
+  rules() { return rulesOf(this.room.config.mode, this.tricks()); }
+  async locked(work) { this.busy = true; try { return await work(); } finally { this.busy = false; } }
+
+  // 部屋を作った時に開く。観客席がない環境（wrangler.legacy.jsonc）では、crowd を持たず、前からの予想の仕組みを使う
+  async openSeats() {
+    const opened = await this.seatsDesk().setup({ title: TITLE });
+    if (opened) { this.room.crowd = { screen: opened.screen, seats: {} }; this.save(); }
+  }
+
+  // 観客席は、1日使わないと消える。消えていたら開き直して true（画面の鍵が変わることで分かる）
+  async reviveSeats() {
+    const r = this.room, opened = await this.seatsDesk().setup({ title: TITLE });
+    if (!opened || opened.screen === r.crowd.screen) return false;
+    r.crowd = { screen: opened.screen, seats: r.crowd.seats, ...(r.crowd.loose && { loose: r.crowd.loose }) };
+    return true;
+  }
+
+  // 次の試合の勝者予想を聞く。同じ相手への予想をもう聞いていれば、そのまま
+  async openPrediction() {
+    const r = this.room;
+    if (!r.crowd) return;
+    const match = r.matchNo + 1, id = `win-${match}`, options = SIDES.map((s) => { const a = r.config.sides[s]; return { id: s, label: a.name, note: catchOf(a), color: COLORS[s] }; });
+    const rules = changedRules(TRICKS, this.tricks()).map((x) => x.name), note = rules.length ? `今日の特別ルール「${rules.join("」「")}」` : ""; // ルールの変わる仕掛けは、始まる前に観客のスマホにも出す
+    const sig = JSON.stringify([match, options, ...(note ? [note] : [])]);
+    if (r.crowd.vote?.sig === sig) return;
+    const asked = await this.seatsDesk().ask({ id, title: "どちらが勝つ？", note, options, stay: true, secret: false, mark: sig });
+    // 返事がなくても、スマホには届いているかもしれない。始まる時に必ず締め切れるよう、聞いたことは残す。sig を残さないので、次に設定が変わった時は聞き直す
+    // mark は、返事がなくても残す。聞き直しが届かず、前の名前やルールの質問が残っていたら、観客席は、その票を数えない（close と show に渡す）
+    r.crowd.vote = { id, sig: asked ? sig : null, mark: sig, open: true, blue: 0, red: 0, ...(!asked && { unsure: true }) };
+  }
+
+  // 試合が始まる時に締め切る。予想を聞かずに次の試合を始めた時は、前の結果を片付ける
+  async closePrediction() {
+    const r = this.room, vote = r.crowd.vote;
+    if (!vote) return;
+    if (!vote.open) { await this.seatsDesk().clear(vote.id); r.crowd.vote = null; return; }
+    const at = Date.now(), mark = vote.mark ?? null, out = await this.seatsDesk().close(vote.id, { at, mark }); // at: 締め切りの時刻。送り直しが後で届いても、これより後に選んだ分は数えない。mark がないのは、前の版で聞いた予想
+    r.crowd.vote = { id: vote.id, mark, open: false, at, blue: out?.counts.blue ?? 0, red: out?.counts.red ?? 0, ...(vote.unsure && !out && { unsure: true }) }; // at: 送り直しも全部届かなかった時に、正解と一緒に送る（schedule）。unsure: 観客席に予想があるかどうか、まだ分からない
+    if (!out) r.cues = [{ at: Date.now() + RETRY_MS, do: "close", id: vote.id, mark, tries: 1, until: at }]; // 届かなかった。試合が始まってからも予想を受け付けないよう、送り直す
+  }
+
+  // 手元の画面（青・赤の URL）には、その側の出目や本音が届く。その端末で開いた観客席から「ウソ」「本当」を選べないよう、
+  // 秘密を渡す前に、必ず端末の番号を登録する。番号を言わない端末（前の版の画面もふくむ）には、秘密のない試合前でも、何も渡さない
+  needsSeat(role) { return !!this.room.crowd && SIDES.includes(role); }
+
+  // 手元へ状態を渡す直前に、必ず通す。試合中なら、その端末を登録してから true。false なら、渡してはいけない。
+  // 登録は試合ごと（begin で空になる）。試合の間は、増えるだけで外れない。人の側か AI の側かは問わない（どちらの画面にも、出目が届くため）
+  // text は、手元が言った seat（seatOf）。番号がいくつかあれば、全部を登録する
+  seat(role, text) {
+    if (!this.needsSeat(role)) return true;
+    const device = seatOf(text); if (!device) return false;
+    const r = this.room, list = r.crowd.seats[role] ?? [], add = device.keys.filter((key) => !list.includes(key));
+    if (!r.game || !add.length) return true;
+    if (list.length + add.length > MAX_SEATS) return false;
+    r.crowd.seats[role] = [...list, ...add];
+    this.owe(add); // 観客に聞いた後で開いた端末。いまの質問からも外す（excludeOwed）
+    this.save();
+    return true;
+  }
+  owe(keys) { const id = this.doubtId(); if (id) this.room.crowd.owed = { id, keys: [...new Set([...this.owedOf(id), ...keys])] }; }
+  // 番号をまだ残せていない端末を、最初に見た時刻と一緒に覚える（crowd.loose = { 番号: 時刻 }）。その後に保存できるようになると、同じブラウザの観客席は、別の番号で入ってくる。
+  // だから、その時刻より後に観客席へ入った人には、点の付く質問を答えさせない（unsyncedSince）。残せたと言ってきたら、忘れる。
+  // 試合前に開いた手元も覚える（観客席を開くのは、その後で、試合より前かもしれないため）。つながったままの接続に書いた seat は古いことがあるので、通信してきた時にだけ呼ぶ
+  heed(role, text) {
+    if (!this.needsSeat(role)) return;
+    const { keys, apart } = seatOf(text), { crowd } = this.room, loose = { ...crowd.loose }, fresh = keys.filter((key) => (key in loose) !== apart);
+    if (!fresh.length) return;
+    for (const key of fresh) if (apart) loose[key] = Date.now(); else delete loose[key];
+    const seated = this.seated(); for (const key of Object.keys(loose).slice(0, -MAX_LOOSE)) if (!seated.includes(key)) delete loose[key];
+    crowd.loose = loose; if (apart) this.owe(fresh.filter((key) => seated.includes(key))); // いまの質問にも、この時刻を伝える
+    this.save();
+  }
+  // この試合で手元を開いた端末のうち、番号をまだ残せていない物を、最初に見た時刻。なければ null
+  unsyncedSince() { const at = this.seated().map((key) => this.room.crowd.loose?.[key]).filter((x) => x != null); return at.length ? Math.min(...at) : null; }
+  // HTTP の入口。登録できなければ断る。観客席への知らせは待たない（届く前に選んだ答えも、届いた時と、正解を出す時に取り消される）
+  takeSeat(role, text) {
+    if (!this.seat(role, text)) throw seatOf(text) ? new HttpError(429, "seat_full", "この側の画面を開ける端末の数がいっぱいです") : new HttpError(401, "old_client", "画面が新しくなりました。ページを再読み込みしてください");
+    this.heed(role, text);
+    if (SIDES.includes(role)) this.ctx.waitUntil(this.excludeOwed());
+  }
+  // WebSocket で送る直前に通す。登録できない接続は、何も渡さずに切る
+  letIn(ws, role) {
+    const text = ws.deserializeAttachment()?.seat;
+    if (this.seat(role, text)) return true;
+    hangUp(ws, seatOf(text) ? CLOSED.full : CLOSED.auth);
+    return false;
+  }
+  // つながった後で、手元の番号が変わった（保存できるようになった時など）。次の試合の登録にも使うので、接続に書き直す
+  async reseat(ws, role, message) {
+    let m = null; try { m = JSON.parse(message); } catch { /* 読めない知らせ */ }
+    if (m?.type !== "seat" || !this.needsSeat(role) || !seatOf(m.seat)) return;
+    ws.serializeAttachment({ ...ws.deserializeAttachment(), seat: m.seat });
+    if (!this.letIn(ws, role)) return;
+    this.heed(role, m.seat); await this.excludeOwed();
+  }
+
+  // いまの質問から外すことを、観客席に知らせる。送っている間に呼ばれたら、その1回に任せる（待つ間に足された端末も、続けて送る）。
+  // 届かなければ、続けて送り直す。全部届かなくても owed に残るので、次の通信の時と、正解を出す時（runCue）に、また送る
+  async excludeOwed() {
+    if (this.owedNow().length) await (this.excluding ??= this.sendOwed());
+  }
+  async sendOwed() {
+    try {
+      for (let left = RETRIES, keys; left >= 0 && (keys = this.owedNow()).length; ) {
+        const id = this.doubtId();
+        if (await this.seatsDesk().exclude(id, keys, { before: this.unsyncedSince() })) this.excluded(id, keys); else left -= 1;
+      }
+    } finally { this.excluding = null; }
+  }
+  owedNow() { const id = this.room?.crowd ? this.doubtId() : null; return id ? this.owedOf(id) : []; }
+  // crowd.owed = { id, keys }。その質問から外すことが、まだ観客席に届いたと分かっていない端末。次の質問では seated() が最初から外すので、いまの質問の分だけを持つ
+  owedOf(id) { const owed = this.room?.crowd?.owed; return owed?.id === id ? owed.keys : []; }
+  // keys を外し終えた。待つ間に足された端末は残す
+  excluded(id, keys) { if (!keys.length || !this.owedOf(id).length) return; this.room.crowd.owed = { id, keys: this.owedOf(id).filter((k) => !keys.includes(k)) }; this.save(); }
+  // この試合で、手元の画面を開いた端末。前の試合に出た人も、この試合で手元を開いていなければ答えられる
+  seated() { return SIDES.flatMap((s) => this.room.crowd.seats[s] ?? []); }
+  // 観客に聞いている、ダウトの質問の id。返事を待っている間（まだ場面に反映していない）も含む
+  doubtId() {
+    const { game, matchNo } = this.room, h = game && game.phase !== "bidding" ? game.history.at(-1) : null;
+    return this.asking ?? (h?.asked ? `doubt-${matchNo}-${h.round}` : null);
+  }
+
+  // ダウトした。開ける前に、観客に聞く。見ている人がいなくて、質問も片付けられた時だけ false
+  async askDoubt(state) {
+    const r = this.room, h = state.history.at(-1), bid = h.bids.at(-1), id = `doubt-${r.matchNo}-${h.round}`, desk = this.seatsDesk();
+    this.asking = id;
+    const seat = await desk.ask({
+      id, title: "いまの宣言は、ウソ？ 本当？", note: `${r.config.sides[bid.by].name}の「${bid.face}が${bid.count}個以上」`,
+      options: [{ id: "lie", label: "ウソ", color: "#c8304f" }, { id: "true", label: "本当", color: "#1f7a5c" }], ms: VOTE_MS, points: true, except: this.seated(), before: this.unsyncedSince(),
+    });
+    if (!seat || seat.here) return true; // 返事がない時も、スマホには届いているかもしれないので、聞けたものとして進める（答えを先に出さない）
+    // 見ている人がいない。片付いたのを確かめてから、待たずに開ける。
+    // 片付けが届かなければ、質問が残って、答えが出た後に来た人が答えられてしまう。その時は、聞けた時と同じ流れ（締め切るまで答えを伏せる）で進める
+    return !(await desk.clear(id));
+  }
+
+  // ダウトの後、決まった時刻に観客席へ送る合図。保存するので、休止しても続きから送る
+  schedule(asked) {
+    const r = this.room, h = r.game.history.at(-1), plan = planOf(r, h), at = r.openedAt, over = r.game.phase === "match_over", id = `doubt-${r.matchNo}-${h.round}`, cues = [];
+    if (asked) cues.push({ at: at + plan.vote.flip, do: "flip", id }, { at: at + plan.at[2], do: "show", id, answer: h.truth ? "true" : "lie" });
+    const vote = over ? r.crowd.vote : null, win = vote && { at: at + plan.at[3], do: "show", id: vote.id, answer: r.game.winner, until: vote.at, mark: vote.mark ?? null };
+    if (win && !vote.unsure) cues.push(win);
+    if (asked || over) cues.push({ at: at + (over ? plan.at[3] + 1000 : plan.next), do: "end", id: asked ? id : null, match: r.matchNo, best: over && this.tricks().crowd });
+    // 予想が観客席にあるか分からない時も、受け付けたまま残っているかもしれないので、必ず送る。なければ null が返り、送り直しの後であきらめる。その間、ほかの合図を待たせないよう、最後に置く
+    if (win && vote.unsure) cues.push({ ...win, at: cues.at(-1).at });
+    r.cues = [...(r.cues ?? []).filter((x) => x.do === "close"), ...cues]; // 予想の締め切りがまだ届いていなければ、残す
+  }
+
+  // 時刻が来た合図を順に送る。all なら、残りを全部送る（次の試合や、次のダウトへ進む時）。どの合図も、2度送っても同じ。
+  // 届かなかった合図は、間を空けて送り直す（正解した人の点が消えないように）。試合は、その間も進む
+  async runCues(all = false) {
+    while (this.sendingCues) await this.sendingCues; // 予約と操作が重なっても、送るのは1か所ずつ
+    this.sendingCues = this.sendCues(all).finally(() => { this.sendingCues = null; });
+    return this.sendingCues;
+  }
+  // all の時に届かなかった物は、あきらめる。予想の締め切り（close）だけは、後からでも効くので残す
+  async sendCues(all) {
+    let i = 0;
+    while (i < (this.room?.cues?.length ?? 0) && (all || Date.now() >= this.room.cues[i].at)) {
+      const cue = this.room.cues[i], sent = await this.runCue(cue);
+      if (this.room?.cues?.[i] !== cue) continue; // 待つ間に入れ替わった
+      if (!sent && (!all || cue.do === "close") && (cue.tries ?? 0) < RETRIES) {
+        cue.tries = (cue.tries ?? 0) + 1; cue.at = Date.now() + RETRY_MS; this.save();
+        if (!all) return;
+        i += 1;
+      } else { this.room.cues.splice(i, 1); this.save(); }
+    }
+  }
+
+  // 届いたら true
+  async runCue(cue) {
+    const desk = this.seatsDesk();
+    if (cue.do === "flip") { this.broadcast(); return !!(await desk.close(cue.id, { flip: true })); } // 観客が選び終わったので、手元の画面にも答えを渡す
+    if (cue.do === "show") { // 届いていないかもしれない締め切りの時刻と、除外も、一緒に渡す。正解だけが先に届いて、点が入ることがないように
+      const keys = this.owedOf(cue.id), out = await desk.show(cue.id, cue.answer, { at: cue.until ?? null, except: keys, before: this.unsyncedSince(), mark: cue.mark ?? null });
+      if (out) { this.excluded(cue.id, keys); this.counted(cue.id, out); }
+      return !!out;
+    }
+    if (cue.do === "close") { const out = await desk.close(cue.id, { at: cue.until, mark: cue.mark ?? null }); if (out) this.counted(cue.id, out); return !!out; }
+    if (cue.id && !(await desk.clear(cue.id))) return false;
+    if (!cue.best) return true;
+    const top = await desk.best(BEST), r = this.room;
+    if (!top) return false;
+    if (!r || cue.match !== r.matchNo || r.game?.phase !== "match_over") return true;
+    r.best = top.map(({ name, score, best }) => ({ name, score, best })); r.rev += 1; this.save(); this.broadcast();
+    return true;
+  }
+
+  // 観客席で確定した、勝者予想の人数を写す（保存は sendCues がする）
+  counted(id, { counts }) {
+    const vote = this.room?.crowd?.vote; if (vote?.id !== id) return;
+    const changed = vote.unsure || vote.blue !== counts.blue || vote.red !== counts.red;
+    Object.assign(vote, { blue: counts.blue, red: counts.red }); delete vote.unsure; if (changed) this.broadcast();
+  }
 
   // 観戦（ホスト）はすぐ開始。プレイヤーは「準備完了」になる。観戦画面が開いている時は、観客の予想を集められるよう、開始はホストに任せる。
   // 観戦画面がなければ、待つ相手がいなくなった時に開始する。
   // 待つ相手 = 人間の側と、いま画面を開いている側（AI の作戦を書いている途中かもしれない）
-  async start(role) {
+  // seen は、準備完了を押した人の画面に出ていたルール（rulesOf）
+  async start(role, { seen }) {
     const r = this.room;
     if (r.game) throw new HttpError(409, "already_started", "試合はもう始まっています");
     if (role !== "spectator") {
+      if (seen !== undefined && seen !== this.rules()) throw new HttpError(409, "rules_changed", "ルールが変わりました。確かめてから、もう一度押してください");
       r.ready[role] = true;
       if (!this.allSet()) return this.commit();
     }
@@ -194,6 +436,9 @@ export class LiarsDiceRoom extends DurableObject {
 
   async begin() {
     const r = this.room;
+    if (r.crowd) await this.locked(async () => { await this.runCues(true); await this.reviveSeats(); await this.closePrediction(); });
+    if (r.crowd) r.crowd.seats = {}; // 開いたままの手元は、新しい出目を送る時に登録し直す（letIn）
+    r.best = null;
     r.game = newMatch({ mode: r.config.mode, target: TARGET }, secureRandom).state;
     r.matchNo += 1;
     r.ready = { blue: false, red: false };
@@ -205,10 +450,13 @@ export class LiarsDiceRoom extends DurableObject {
   // {edit:true} なら、作戦を直せるように試合前の画面へ戻す
   async rematch(body) {
     const r = this.room;
-    if (r.game?.phase !== "match_over") throw new HttpError(409, "not_over", "試合が終わってから再戦できます");
+    // 観客が選んでいる間や、開けている間に次へ進むと、答えが先に出てしまう。断る文も、試合が決まったかどうかで変えない（勝ち負けが分かるため）
+    const last = r.game?.phase === "match_over" ? r.game.history.at(-1) : null;
+    if (!last || (last.asked && Date.now() < r.openedAt + planOf(r, last).min[3])) throw new HttpError(409, "not_over", "試合が終わってから再戦できます");
     this.clearVotes(); // 予想は1試合ごと。すぐ次の試合を始めた時は、受け付ける時間がないので予想なしになる
     if (body.edit !== true) return this.begin();
-    r.game = null; r.stats = null; r.ready = { blue: false, red: false };
+    if (r.crowd) await this.locked(async () => { await this.runCues(true); await this.reviveSeats(); await this.openPrediction(); });
+    r.game = null; r.stats = null; r.ready = { blue: false, red: false }; r.best = null;
     await this.commit();
   }
 
@@ -223,8 +471,7 @@ export class LiarsDiceRoom extends DurableObject {
     // 古い画面からの操作や、送り直しで二重に届いた操作を、いまの場面の手として受け取らない
     if (rev !== r.rev) throw new HttpError(409, "stale", "画面が古くなっていました。いまの場面を見て、もう一度選んでください");
     // 検査した項目だけを渡す。think など、ほかの項目は何が入っていても読まない
-    this.apply(role, readMove({ action, count, face, say }, null, LIMITS.say));
-    await this.commit();
+    await this.playMove(role, readMove({ action, count, face, say }, null, LIMITS.say));
   }
 
   // 手番の人が戻らない時に、観戦（ホスト）が、練習プログラムに1手だけ代わりをさせる。次の番までに戻れば、続きは本人が指せる
@@ -232,13 +479,25 @@ export class LiarsDiceRoom extends DurableObject {
     const r = this.room, side = r.game?.turn;
     if (role !== "spectator") throw new HttpError(403, "forbidden", "代わりに進められるのは、観戦用のURLだけです");
     if (r.game?.phase !== "bidding" || r.config.sides[side].kind !== "human" || rev !== r.rev) throw new HttpError(409, "stale", "もう次の場面に進んでいます");
-    this.apply(side, programMove(r.game, side, secureRandom), { fallback: true, reason: "席を外している" });
+    await this.playMove(side, this.standInMove(r.game, side), { fallback: true, reason: "席を外している" });
+  }
+  standInMove(game, side) { return { ...programMove(game, side, secureRandom), think: STAND_IN_THINK }; }
+
+  /* ---------- 進行 ---------- */
+  // 1手を進めて保存する。ダウトの時は、開ける前に観客に聞く
+  async playMove(side, move, auto) {
+    const r = this.room, before = r.game, { state } = play(before, side, move), opening = state.phase !== "bidding";
+    const asked = opening && !!r.crowd && this.tricks().crowd && (await this.locked(async () => { await this.runCues(true); return this.askDoubt(state); })); // 新しく聞くと前の答えが消えるので、残った合図を先に送る
+    this.asking = null; // ここから下の apply まで待たないので、doubtId は途切れない
+    if (r.game !== before) return;
+    this.apply(side, move, auto, state, asked);
+    if (opening && r.crowd) this.schedule(asked);
     await this.commit();
   }
 
-  /* ---------- 進行 ---------- */
-  apply(side, move, auto) {
-    const r = this.room, st = r.stats, { state } = play(r.game, side, move);
+  apply(side, move, auto, state, asked) {
+    const r = this.room, st = r.stats;
+    if (asked) { const h = state.history.at(-1); h.asked = true; h.bids.at(-1).asked = true; } // 画面も、同じ長さの演出にする（public/reveal.js）
     const said = move.action === "bid" ? state.bids.at(-1) : state.history.at(-1).challenge;
     if (auto) said.auto = auto;
     if (r.config.sides[side].kind === "human" && !auto) said.typed = true; // 人が書いたひとこと。読み上げの上限を分けて数える（src/lines.js）
@@ -251,12 +510,14 @@ export class LiarsDiceRoom extends DurableObject {
   // alarm は1つの部屋に1つだけ。次の1手があればその時刻に、なければ保存期限の時刻に予約する
   // 使った時刻は TOUCH_MS まで古いことがあるので、その分を足す。これで、最後に使ってから KEEP_MS より早くは消えない
   expiresAt() { return (this.room.usedAt ?? Date.now()) + (this.room.config.demo ? DEMO_KEEP_MS : KEEP_MS) + TOUCH_MS; }
-  dueAt() { return this.room.nextAt ?? this.expiresAt(); }
+  // 次の1手と、観客席への次の合図の、早い方
+  pendingAt() { const at = [this.room.nextAt, this.room.cues?.[0]?.at].filter((x) => x != null); return at.length ? Math.min(...at) : null; }
+  dueAt() { return this.pendingAt() ?? this.expiresAt(); }
 
   // 部屋がないか、期限を過ぎているか。alarm が遅れていても、試合の途中で進行が止まっていても、期限を過ぎた部屋を開いて生き返らせない。
   // 次の1手を進めている間（AI の返事待ちなど）は消さない。進み終わると、使った時刻が新しくなる
   async gone() {
-    if (this.room && !this.stepping && Date.now() >= this.expiresAt()) await this.expire();
+    if (this.room && !this.stepping && !this.busy && Date.now() >= this.expiresAt()) await this.expire();
     return !this.room;
   }
 
@@ -287,15 +548,20 @@ export class LiarsDiceRoom extends DurableObject {
     if (!this.room.usedAt) { this.room.usedAt = Date.now(); this.save(); } // 期限ができる前の部屋。起点を1度だけ決める（決めないと、鳴るたびに先へ延びる）
     const at = await this.ctx.storage.getAlarm();
     if (this.stepping || !this.room || this.room.nextAt !== nextAt) return; // 調べている間に進んだ
-    if (at === null || (nextAt && Date.now() > nextAt + ALARM_GRACE)) await this.ctx.storage.setAlarm(Math.max(this.dueAt(), Date.now()));
+    const pending = this.pendingAt();
+    if (at === null || (pending && Date.now() > pending + ALARM_GRACE)) await this.ctx.storage.setAlarm(Math.max(this.dueAt(), Date.now()));
   }
 
   async alarm() {
-    if (!this.room || this.stepping) return;
+    if (!this.room || this.stepping || this.busy) return; // busy の間に鳴った予約は、そのあとの commit が入れ直す
     if (await this.gone()) return;
     if (Date.now() < this.dueAt()) return this.ctx.storage.setAlarm(this.dueAt());
     this.stepping = true;
-    try { await this.step(); } finally { this.stepping = false; }
+    try {
+      await this.runCues();
+      const { nextAt } = this.room;
+      if (nextAt && Date.now() >= nextAt) await this.step(); else await this.ctx.storage.setAlarm(this.dueAt());
+    } finally { this.stepping = false; }
   }
 
   // 保存期限が来た部屋を、名前・作戦・トークンごと消す。開いたままの画面があっても、期限の間だれも操作していないので消す。
@@ -308,17 +574,22 @@ export class LiarsDiceRoom extends DurableObject {
 
   async step() {
     const r = this.room, before = r.game;
-    if (before?.phase === "round_over") { if (this.waitForVoice()) return; r.game = nextRound(before, secureRandom).state; return this.commit(PACE.deal); }
+    if (before?.phase === "round_over") {
+      if (this.waitForVoice()) return;
+      const next = nextRound(before, secureRandom).state;
+      // 両方があと1敗の、最後のラウンドだけ、卓の真ん中にもう1個入る
+      if (this.tricks().fate && SIDES.every((s) => atEdge(next, s))) next.fate = 1 + Math.floor(secureRandom() * 6);
+      r.game = next; return this.commit(PACE.deal);
+    }
     if (before?.phase !== "bidding") return;
     const side = before.turn, kind = r.config.sides[side].kind;
     if (kind === "human") return;
     const { move, auto } = r.held?.rev === r.rev ? r.held : kind === "ai" ? await this.aiMove(side) : { move: programMove(before, side, secureRandom) };
     if (r.game !== before) return; // 待っている間に状態が変わっていたら、この手は使わない
     r.held = { rev: r.rev, move, auto };
-    if (this.earliest?.rev === r.rev && Date.now() < this.earliest.at) { r.nextAt = this.earliest.at; this.save(); return this.ctx.storage.setAlarm(r.nextAt); }
+    if (this.earliest?.rev === r.rev && Date.now() < this.earliest.at) { r.nextAt = this.earliest.at; this.save(); return this.ctx.storage.setAlarm(this.dueAt()); }
     if (this.waitForVoice()) return; // AI には先に考えさせておき、読み終わったらすぐ出す
-    this.apply(side, move, auto);
-    await this.commit();
+    await this.playMove(side, move, auto);
   }
 
   /* ---------- 読み終わるまで待つ（VOICE_WAIT が "1" の時だけ） ---------- */
@@ -327,12 +598,13 @@ export class LiarsDiceRoom extends DurableObject {
   waitForVoice() {
     const x = this.reading, r = this.room;
     if (x?.rev !== r.rev || x.done || Date.now() >= x.until) return false;
-    r.nextAt = x.until; this.save(); this.ctx.storage.setAlarm(x.until);
+    r.nextAt = x.until; this.save(); this.ctx.storage.setAlarm(this.dueAt());
     return true;
   }
   // 観戦画面からの知らせ。{"type":"reading"} は読み始め、{"type":"read"} は読み終わり。早く進めるか、上限まで待たせることしかできない
   heard(ws, { type, rev }) {
-    const r = this.room, max = READ_MS[r.game?.phase];
+    const r = this.room, phase = r.game?.phase;
+    const max = READ_MS[phase] && READ_MS[phase] + (phase !== "bidding" && r.game.history.at(-1).asked ? VOTE_MS : 0); // 観客に聞いた分だけ、読み終わりも遅い
     if (!this.waits() || rev !== r.rev || !max) return;
     if (type === "reading" && !this.reading) this.reading = { rev, ws, until: Date.now() + max };
     if (type === "read" && this.reading?.ws === ws) this.goOn();
@@ -366,13 +638,14 @@ export class LiarsDiceRoom extends DurableObject {
       try { return await askClaude(this.env, prompt); } finally { waited += Date.now() - t; }
     };
     try {
-      const { move, replaced } = await claudeMove(r.game, side, r.config.sides[side], ask, this.coverFor(side));
+      const { move, fouls, replaced } = await claudeMove(r.game, side, r.config.sides[side], ask, this.coverFor(side));
+      if (fouls.length) console.warn("ai_foul", fouls.join(" / ")); // 理由だけ。返事の中身・出目・作戦は残さない
       out = { move, auto: replaced ? { replaced: true, reason: "反則が2回続いた" } : null };
     } catch (e) {
       const known = e instanceof AiError;
       console.warn("ai_fallback", known ? e.code : "unexpected");
       st.fallbacks += 1;
-      out = { move: programMove(r.game, side, secureRandom), auto: { fallback: true, reason: known ? e.reason : "内部エラー" } };
+      out = { move: this.standInMove(r.game, side), auto: { fallback: true, reason: known ? e.reason : "内部エラー" } };
     }
     if (called) {
       st.turns += 1; st.totalMs += waited;
@@ -397,19 +670,23 @@ export class LiarsDiceRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  // 最初のメッセージ {"type":"hello","role":…,"token":…}。URL にもヘッダーにも鍵を載せないためにこうしている
+  // 最初のメッセージ {"type":"hello","role":…,"token":…,"seat":…}。URL にもヘッダーにも鍵を載せないためにこうしている。seat は手元の画面だけで、端末の番号
   async greet(ws, message) {
     if (Date.now() - since(ws) > WAITING_MS) return hangUp(ws, CLOSED.late);
     let m = null;
     try { if (typeof message === "string" && message.length <= 200) m = JSON.parse(message); } catch { /* 読めないものは、鍵が違う時と同じ扱い */ }
-    if (m?.type !== "hello" || !this.admits(m.role, m.token)) return hangUp(ws, CLOSED.auth);
+    if (m?.type !== "hello" || !this.admits(m.role, m.token) || (this.needsSeat(m.role) && !seatOf(m.seat))) return hangUp(ws, CLOSED.auth);
     if (m.role === "audience" && this.sockets("audience").length >= MAX_AUDIENCE) return hangUp(ws, CLOSED.full);
-    ws.serializeAttachment({ role: m.role });
+    ws.serializeAttachment({ role: m.role, ...(SIDES.includes(m.role) && seatOf(m.seat) && { seat: m.seat }) });
+    this.heed(m.role, m.seat);
     await this.ensureAlarm();
     if (await this.gone()) return hangUp(ws, CLOSED.gone);
+    // 試合前に会場の画面を開いた時は、観客席が消えていないかを確かめる
+    if (m.role === "spectator" && this.room.crowd && !this.room.game && !this.busy) await this.locked(async () => { if (await this.reviveSeats()) { await this.openPrediction(); await this.commit(); } }).then(() => this.leftWhileBusy());
     this.touch();
     // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く。観客の出入りは、ほかの人の画面に関係ない
     if (m.role === "audience") this.sendTo(ws, m.role); else this.broadcast();
+    if (SIDES.includes(m.role)) await this.excludeOwed();
   }
 
   sockets(role) { return this.ctx.getWebSockets().filter((ws) => ws.readyState < 2 && roleOf(ws) === role); } // 2以上は閉じかけか、閉じた後
@@ -421,14 +698,14 @@ export class LiarsDiceRoom extends DurableObject {
 
   broadcast() {
     for (const role of ROLES) {
-      const list = this.sockets(role);
+      const list = this.sockets(role).filter((ws) => this.letIn(ws, role));
       if (!list.length) continue;
       const text = JSON.stringify({ type: "state", view: this.viewOf(role) });
       for (const ws of list) try { ws.send(text); } catch { /* 切れた相手には送れない。close の通知で片付く */ }
     }
   }
 
-  sendTo(ws, role) { try { ws.send(JSON.stringify({ type: "state", view: this.viewOf(role) })); } catch { /* 待つ間に切れた */ } }
+  sendTo(ws, role) { if (!this.letIn(ws, role)) return; try { ws.send(JSON.stringify({ type: "state", view: this.viewOf(role) })); } catch { /* 待つ間に切れた */ } }
 
   // 画面からの操作は HTTP で受ける。名乗った後は、止まっていれば進行を直し、最新の状態を送り直すだけ
   async webSocketMessage(ws, message) {
@@ -436,6 +713,7 @@ export class LiarsDiceRoom extends DurableObject {
     const role = roleOf(ws);
     if (!role) return this.greet(ws, message);
     if (role === "spectator" && typeof message === "string" && message.startsWith("{") && message.length <= 200) { try { await this.heard(ws, JSON.parse(message) ?? {}); } catch { /* 読めない知らせ */ } return; }
+    if (SIDES.includes(role) && typeof message === "string" && message.startsWith("{") && message.length <= 200) return this.reseat(ws, role, message);
     if (message !== "sync") return;
     await this.ensureAlarm();
     if (await this.gone()) return hangUp(ws, CLOSED.gone);
@@ -450,6 +728,7 @@ export class LiarsDiceRoom extends DurableObject {
     if (this.reading?.ws === ws) await this.goOn(); // 読んでいた画面が閉じた
     if (!KEYED.includes(roleOf(ws)) || (await this.gone())) return;
     // 観戦画面が閉じただけでは始めない。ホストが読み込み直しただけのことがある
-    if (roleOf(ws) !== "spectator" && this.allSet()) await this.begin(); else this.broadcast();
+    if (this.busy && roleOf(ws) !== "spectator") this.left = true;
+    if (roleOf(ws) !== "spectator" && !this.busy && this.allSet()) await this.begin(); else this.broadcast();
   }
 }
