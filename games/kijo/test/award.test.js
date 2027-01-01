@@ -252,6 +252,28 @@ test("通信が正常でも、最初の1人が倒れたのを対戦者の画面�
   }
 });
 
+test("最初の1人が倒れてから、次の配信までの間に変えた推しと予想にも、点を付けない。倒れる前に選んだ答えの点は残る", async (t) => {
+  clock(t);
+  for (const how of ["計算の途中", "狙い撃ち"]) for (const [poll, good, bad] of [["fan-1", "blue-1", "orange-1"], ["win-1", "blue", "orange"]]) for (const wait of [25, 75]) { // wait: 倒れてから、答えを変えるまで
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, ...(how === "狙い撃ち" && { blue: { kind: "human" } }) }), name = `${how} ${poll} ${wait}ミリ秒後`, player = await room.join("blue"); await room.join("spectator"); await settle();
+    const [yuki, haru] = [await seat.phone("ゆき"), await seat.phone("はる")], pick = (p, option) => p.say({ type: "pick", poll, option }), saw = () => player.received.some((m) => m.type === "frame" && m.events.some(([n]) => n === "die"));
+    if (poll === "win-1") await pass(CHOOSE); assert.equal((await room.post("spectator", "start")).status, 200, name); // すぐ始めれば、推しをまだ選べる間に倒れる
+    const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 500);
+    await pick(yuki, good); await pick(haru, bad); await pass(100); let at = 0;
+    if (how === "計算の途中") { // 奇数回目の計算で倒れる。配信は偶数回目なので、50ミリ秒後になる
+      const step = b.step.bind(b); b.step = () => { step(); if (!at && b.tick % 2) { at = Date.now(); fall(b.alive("orange").slice(0, 1)); } }; while (!at) await pass(25, 25);
+    } else { // 青の人が狙い撃ちで倒す。計算と計算の間に、操作が届いた時に倒れる
+      const [foe] = b.alive("orange"), { random } = b; foe.hp = 1; b.team.blue.aim = { shooter: by, foe, from: b.time, place: null }; Object.assign(b, { hurt, random: () => 0 }); b.field.visible = () => 1; // 必ず見えて、必ず当たる
+      at = Date.now(); await player.say({ type: "fire" }); Object.assign(b, { hurt: () => {}, random }); delete b.field.visible; assert.equal(player.last("reply").hit, true, name);
+    }
+    assert.equal(b.falls.length, 1, name); assert.equal(Date.now(), at, name); await pass(wait, 25); if (wait === 25) assert.equal(saw(), false, `${name}: 配信の前の状態を作れていない`);
+    await pick(yuki, bad); await pick(haru, good); assert.deepEqual([...seat.crowd.polls.get(poll).picks.values()], [bad, good], `${name}: まだ受け付けている状態を作れていない`);
+    if (poll === "fan-1") assert.deepEqual(seat.of("mark").map((x) => x.slice(1)), [["fan-1", at]], `${name}: 観客席に知らせた時刻が、倒れた時刻と違う`);
+    await pass(3000); assert.ok(saw(), name); fall(b.alive("orange")); await pass(500); assert.equal(room.obj.room.phase, "over", name); assert.equal(room.obj.room.due.fell, at, name);
+    await pass(left(room) + 500); assert.deepEqual([yuki, haru].map((p) => p.view.me.score), [1, 0], name);
+  }
+});
+
 test("最初の1人が倒れた後に変えた推しには、決着の前に締め切れても、点を付けない", async (t) => {
   clock(t);
   for (const [wait, score] of [[0, 1], [500, 0], [3000, 0]]) { // wait: だれかが倒れてから、推しを変えて、締め切りが届くまで。0 は、倒れる直前に変えた時
@@ -325,6 +347,17 @@ test("観客席が期限切れで消えていたら、作り直して新しい�
     const { seat, room, venue } = await decided(); if (when === "準備中") { await pass(left(room) + READ + 500); await room.post("spectator", "rematch", { edit: true }); await settle(); assert.equal(room.obj.room.asked, 2); mock.timers.tick(25 * 3_600_000); }
     const old = venue.last("state").view.seat; assert.ok(old); seat.crowd.meta.usedAt = 0; await seat.crowd.alarm(); assert.equal(seat.crowd.meta, null);
     crash(room); const wide = await room.join("spectator"); await sleep(room, 60000); const { seat: key } = wide.last("state").view; assert.notEqual(key, old, when); assert.equal(key, seat.crowd.meta.screen); assert.ok([...seat.crowd.polls.values()].some((x) => x.id === "fan-2" && x.on), when); assert.equal(room.ctx.alarmAt, null, when);
+  }
+});
+
+test("物を落とす投票だけの部屋でも、観客席が期限切れで消えていたら、観戦の画面を開き直した時に作り直し、試合の前からスマホで入れる。1日たつまでは、確かめ直さない", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const [swap, old] of [[true, false], [false, false], [true, true]]) { // swap: サーバーが入れ替わる ／ old: 確かめた時刻（seatAt）を残す前に作られた部屋
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, tricks: { fan: false, drop: true } }), name = `入れ替わり${swap} 前の部屋${old}`, venue = await room.join("spectator"); await settle();
+    const before = venue.last("state").view.seat; assert.ok(before, name); await venue.leave(); mock.timers.tick(3_600_000); const again = await room.join("spectator"); await settle(); assert.equal(seat.of("setup").length, 1, `${name}: 開くたびに確かめている`); await again.leave();
+    mock.timers.tick(26 * 3_600_000); await seat.crowd.alarm(); assert.equal(seat.crowd.meta, null, name); if (old) { delete room.obj.room.seatAt; room.obj.save(); } if (swap) crash(room);
+    const wide = await room.join("spectator"); await settle(); assert.equal(room.obj.room.phase, "lobby"); assert.ok(seat.crowd.meta, `${name}: 作り直していない`); const { seat: key } = wide.last("state").view; assert.notEqual(key, before, name); assert.equal(key, seat.crowd.meta.screen, name);
+    const yuki = await seat.phone("ゆき"); assert.equal(yuki.view.me.name, "ゆき", name); assert.equal(seat.of("ask").length, 0, `${name}: 推しを聞いている`);
   }
 });
 

@@ -69,8 +69,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, asking, askedAt, messy, due, fresh, rounds, locked } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, asked, asking, askedAt, messy, due, fresh, rounds, locked }));
+    const { config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, seatAt, asked, asking, askedAt, messy, due, fresh, rounds, locked } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, paid, plans, ready, phase, desk, matchNo, wins, last, notice, wrote, told, shown, seat, seatAt, asked, asking, askedAt, messy, due, fresh, rounds, locked }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -294,7 +294,9 @@ export class KijoRoom extends DurableObject {
       }
       if (!this.tricks.fan && (r.asked || r.asking)) { r.asked = r.asking = 0; this.save(); this.crew.off(); }
       if (!hasSeats(r.config) || !this.sockets("spectator").length) return;
-      if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; this.commit(); }
+      if (!r.seat) { r.seat = await this.crew.open(); if (!r.seat) return; r.seatAt = Date.now(); this.commit(); }
+      // 推しを聞かない部屋（物を落とす投票だけ）は、下の聞き直しの所まで進まない。観客席が期限切れで消えていないかを、ここで確かめる。最後に確かめてから1日たつまでは、消えないので聞かない
+      if (!this.tricks.fan && !(Date.now() - r.seatAt < KEEP_MS) && !await this.reach()) return retry(); // seatAt を残す前に作られた部屋は、1回確かめる
       // 推しを聞いた返事が無いまま、だれかが倒れた試合。聞き直すと、倒れた後に受付が始まることがあるので、始まっていたかだけを確かめる。始まっていれば、いつもどおり締め切って（askFans）、点を付ける
       if (this.battle && !this.picking && r.asking === r.matchNo) {
         const no = r.matchNo, there = await this.crew.there(no); if (there === null) { await this.reach(); return retry(); }
@@ -326,9 +328,10 @@ export class KijoRoom extends DurableObject {
   }
   // 頼みごとが通らなかった時に、観客席につながるかを見る。観客席は、使わないまま1日たつと、点ごと消える。消えていたら作り直し、新しい鍵を会場の画面に渡して、前の試合の続きは捨てる
   async reach() {
-    const r = this.room, seat = await this.crew.open();
-    if (seat && seat !== r.seat) { Object.assign(r, { seat, due: null, messy: false, asked: 0, asking: 0 }); this.crew.left.clear(); this.commit(); }
-    return !!seat;
+    const r = this.room, seat = await this.crew.open(); if (!seat) return false;
+    r.seatAt = Date.now(); // 観客席があると、最後に確かめた時刻
+    if (seat !== r.seat) { Object.assign(r, { seat, due: null, messy: false, asked: 0, asking: 0 }); this.crew.left.clear(); this.commit(); } else this.save();
+    return true;
   }
 
   // 推しの締め切りと、勝つ方の予想。試合が始まったら、だれも倒れないうちに推しを締め切り、続けて予想を聞く。その後は、最後まで声援を送れる。
@@ -463,7 +466,7 @@ export class KijoRoom extends DurableObject {
       for (let i = 0; i < 4 && now - this.clock >= TICK && !b.result; i++) {
         this.clock += TICK;
         for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) { const from = c.log.length; c.step(); this.showOrders(c, c.log.slice(from)); }
-        b.step();
+        b.step(); this.noteFall(b);
         if (b.tick % SEND_EVERY === 0 || b.result) this.sendFrame();
       }
       this.askFans(b);
@@ -474,6 +477,12 @@ export class KijoRoom extends DurableObject {
       console.error("kijo_tick_error", e?.name);
       this.stop({ phase: "lobby", notice: "試合の計算で問題が起きました。もう一度始めてください" });
     }
+  }
+
+  // だれかが倒れていれば、観客席の係に伝える。推しと予想は、最初の1人が倒れた時刻までの答えで決まるので、配信を待たず、倒れうる処理（計算の1刻みと、人の狙い撃ち）のすぐ後に呼ぶ
+  noteFall(b) {
+    const { seat, config, matchNo: no, locked } = this.room;
+    if (b.falls.length && seat && hasSeats(config)) this.crew.fallen(no, this.mayAsked(no) && locked !== no);
   }
 
   // しばらくだれも倒れない時、机に落とす物を観客に聞く（仕掛け）。だれも見ていない・答えない時は、何も起こさず、また後で聞く
@@ -598,7 +607,7 @@ export class KijoRoom extends DurableObject {
     const b = this.battle, events = withEvents ? b.takeEvents() : [], whole = { type: "frame", ...b.snapshot(), events }, frame = JSON.stringify(whole);
     const secret = events.some(([name]) => name === "order"), players = secret ? JSON.stringify({ ...whole, events: events.filter(([name]) => name !== "order") }) : frame; // 作戦が動いたことは、対戦する人の端末には送らない
     for (const role of ROLES) this.send(role, role === "spectator" ? frame : players);
-    if (withEvents) { const { seat, config, matchNo: no, locked } = this.room; this.comment(events); if (seat && hasSeats(config)) this.crew.saw(no, events, b.units, this.mayAsked(no) && locked !== no); }
+    if (withEvents) { const { seat, config, matchNo: no } = this.room; this.comment(events); if (seat && hasSeats(config)) this.crew.saw(no, events, b.units); }
     for (const side of SIDES) {
       if (!this.sockets(side).length) continue; // 送る相手がいない。つないだ時に、connect() がすぐ送る
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side, this.room.config[side].kind === "human"), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
@@ -665,7 +674,7 @@ export class KijoRoom extends DurableObject {
     if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
-    const t = Math.round(this.battle.time * 1000) / 1000, out = this.battle.order(role, cmd); // t: 受けた時刻（場面の時刻と同じ丸め方）。結果が写るのは、これより後の場面
+    const t = Math.round(this.battle.time * 1000) / 1000, out = this.battle.order(role, cmd); this.noteFall(this.battle); // t: 受けた時刻（場面の時刻と同じ丸め方）。結果が写るのは、これより後の場面
     try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, t, ...out })); } catch { /* 切れた */ }
   }
 

@@ -140,21 +140,25 @@ export class Fans {
     const { era } = this;
     this.later(SEEN, () => this.run(() => this.era === era && this.crowd.tell(`${THINGS.find((x) => x.id === kind).label}が机に落ちました`)));
   }
+  // 最初の1人が倒れた。この時刻より後に変えた推しと予想には、受付が開いていても、点を付けない（award）。何度呼んでも、時刻は最初の1回のまま
+  // 配信（saw）は計算2回に1回なので、それを待って時刻を決めると、倒れてから配信までの間に変えた答えに、点が付いてしまう
+  // open: 推しを、まだ締め切れていない。倒れた時刻を観客席へ知らせ、締め切りが届かない間に何度選び直されても、間に合った推しが残るようにする
+  fallen(no, open = false) {
+    if (this.fell) return;
+    const at = (this.fell = Date.now()), { era } = this; this.later(BLIND, () => this.shut());
+    if (open) this.retry(() => this.era === era, () => this.crowd.mark(`fan-${no}`, at)); // 予想は5秒で必ず閉じ、選び直せる数が観客席の覚えておく数を超えないので、知らせない
+  }
   // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
   // 途中で推しを聞いた時は、最初の1人が倒れてもまだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
   // 知らせが届くのは、最初に選んだ兵士のことだけ
-  // open: 推しを、まだ締め切れていない。最初の1人が倒れた時刻を観客席へ知らせ、締め切りが届かない間に何度選び直されても、間に合った推しが残るようにする
-  saw(no, events, units, open = false) {
+  saw(no, events, units) {
     const up = SOLDIERS.filter((x) => units.some((u) => !u.dead && fanId(u.side, u.number) === x.id)), known = up.map((x) => x.id).join();
     if (known !== this.known) { this.known = known; this.later(SEEN, () => { this.up = up; if (this.padded === no) this.run(() => this.padded === no && this.pad(no)); }); }
     const tell = (u, text) => { const pick = fanId(u.side, u.number); this.later(SEEN + 200, () => this.run(() => this.likes.has(pick) && this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true }))); };
     for (const [name, id, what, by] of events) {
       if (name === "landed") this.landed(what);
       if (name !== "die") continue;
-      if (!this.fell) { // この時刻より後に変えた推しと予想には、受付が開いていても、点を付けない（award）
-        const at = (this.fell = Date.now()), { era } = this; this.later(BLIND, () => this.shut());
-        if (open) this.retry(() => this.era === era, () => this.crowd.mark(`fan-${no}`, at)); // 予想は5秒で必ず閉じ、選び直せる数が観客席の覚えておく数を超えないので、知らせない
-      }
+      this.fallen(no); // ふつうは、部屋が先に呼んでいる（room.js の noteFall）
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }

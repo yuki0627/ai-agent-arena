@@ -9,7 +9,7 @@ const { COUNTDOWN } = await import("../src/room.js"), { CrowdRoom } = await impo
 
 export const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(setImmediate); };
 export const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.UTC(2027, 0, 9) }); t.after(async () => { await settle(); mock.timers.reset(); }); }; // 途中の処理が済んでから戻す。先に戻すと、本物の時計で何日も先の予約が入り、テストが終わらない
-export const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
+export const pass = async (ms, step = 100) => { for (let i = 0; i < ms / step; i++) { mock.timers.tick(step); await settle(); } }; // step: 時計を進める刻み。計算（50ミリ秒ごと）と配信（100ミリ秒ごと）の間を見る時は、25 にする
 export const ai = (strategy) => ({ kind: "ai", strategy }), sides = { blue: ai("横から回り込む"), orange: ai("守る") };
 
 // phone(名前) で観客が入る。fault(操作の名前, 渡した物) が "lost" を返すと届かず、"mute" を返すと、済んだのに返事だけが消える。数を返すと、済んだ後、返事だけがそのミリ秒だけ遅れる
