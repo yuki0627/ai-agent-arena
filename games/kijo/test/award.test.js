@@ -87,9 +87,9 @@ test("点は付いたのに返事だけが消えた時は、もう一度頼ん�
   }
 });
 
-// 推しをまだ選べる間に、最初の1人が倒れてすぐ決着した部屋。ゆきは、はずれの橙1番を選んでいる
-async function sudden() {
-  const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), venue = await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await yuki.say({ type: "pick", poll: "fan-1", option: "orange-1" });
+// 推しをまだ選べる間に、最初の1人が倒れてすぐ決着した部屋。ゆきは、pick（ふつうは、はずれの橙1番）を選んでいる
+async function sudden(pick = "orange-1") {
+  const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), venue = await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await yuki.say({ type: "pick", poll: "fan-1", option: pick });
   await room.post("spectator", "start"); await pass(COUNTDOWN + 500); const b = room.obj.battle, by = b.units.find((u) => u.side === "blue" && u.number === 1); for (const u of b.alive("orange")) b.hurt(u, 9, by, 0, 1, "shot"); while (room.obj.battle) await pass(100);
   assert.equal(room.obj.room.phase, "over"); assert.equal(yuki.view.stay.state, "open"); return { seat, room, venue, yuki, change: () => yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }) };
 }
@@ -167,13 +167,27 @@ test("観戦の画面が全部閉じていても、終わった試合の点は�
   }
 });
 
-test("最初の1人が会場の画面で倒れた後に変えた推しには、決着の前に締め切れても、点を付けない", async (t) => {
+test("通信が正常でも、最初の1人が倒れたのを対戦者の画面で見てから、締め切り（1.8秒後）までに変えた推しと予想には、点を付けない。倒れる前に選んだ答えの点は、後で触っても残る", async (t) => {
   clock(t);
-  for (const [wait, score] of [[500, 1], [3000, 0]]) { // wait: だれかが倒れてから、推しを変えて、締め切りが届くまで。会場の画面に出る前なら、点は付く
+  for (const [poll, good, bad] of [["fan-1", "blue-1", "orange-1"], ["win-1", "blue", "orange"]]) for (const wait of [200, 1000, 1600]) { // wait: 倒れてから、答えを変えるまで
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), name = `${poll} ${wait}ミリ秒後`, player = await room.join("orange"); await room.join("spectator"); await settle();
+    const all = []; for (const who of ["ゆき", "はる", "そら", "なお"]) all.push(await seat.phone(who)); const [yuki, haru, sora, nao] = all, pick = (p, option) => p.say({ type: "pick", poll, option }), saw = () => player.received.some((m) => m.type === "frame" && m.events.some(([n]) => n === "die"));
+    if (poll === "win-1") await pass(CHOOSE); await room.post("spectator", "start"); // すぐ始めれば、推しをまだ選べる間に倒れる
+    const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 500);
+    await pick(yuki, good); await pick(haru, bad); await pick(sora, good); await pass(100); assert.equal(saw(), false, name); fall(b.alive("orange").slice(0, 1)); await pass(wait); assert.ok(saw(), `${name}: 対戦者の画面に、まだ出ていない`);
+    await pick(haru, good); await pick(nao, good); await pick(sora, bad); await pick(yuki, bad); await pick(yuki, good); const now = seat.crowd.polls.get(poll); assert.equal(now.state, "open", name); assert.deepEqual([...now.picks.values()], [good, good, bad, good], `${name}: まだ受け付けている状態を作れていない`);
+    await pass(3000); assert.notEqual(now.state, "open", name); fall(b.alive("orange")); await pass(500); assert.equal(room.obj.room.phase, "over", name); await pass(left(room) + 500);
+    assert.deepEqual(all.map((p) => p.view.me.score), [1, 0, 1, 0], name); if (poll === "win-1") assert.deepEqual(all.map(cheered), [1, 0, 1, 0], name);
+  }
+});
+
+test("最初の1人が倒れた後に変えた推しには、決着の前に締め切れても、点を付けない", async (t) => {
+  clock(t);
+  for (const [wait, score] of [[0, 1], [500, 0], [3000, 0]]) { // wait: だれかが倒れてから、推しを変えて、締め切りが届くまで。0 は、倒れる直前に変えた時
     const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides); await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await pass(300); await yuki.say({ type: "pick", poll: "fan-1", option: "orange-1" });
     await pass(CHOOSE); seat.fault = (m, id) => (m === "close" && id === "fan-1" ? "lost" : null); await room.post("spectator", "start");
     const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 1000);
-    fall(b.alive("orange").slice(0, 1)); await pass(wait); await yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); seat.fault = () => null; await room.obj.crew.lock(1); await pass(5000);
+    const change = () => yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); if (!wait) await change(); fall(b.alive("orange").slice(0, 1)); await pass(wait); if (wait) await change(); assert.equal(yuki.view.stay.pick, "blue-1"); seat.fault = () => null; await room.obj.crew.lock(1); await pass(5000);
     assert.equal(room.obj.room.phase, "playing"); assert.equal(room.obj.room.locked, 1); fall(b.alive("orange")); await pass(20000); assert.equal(yuki.view.me.score, score, `${wait}ミリ秒後`);
   }
 });
@@ -191,9 +205,9 @@ test("推しは間に合うように締め切れたのに、返事だけが遅�
 
 test("前のバージョンが保存した試合（最初の1人が倒れた時刻 fell が無く、決着の時刻 over だけ）でも、締め切りが間に合ったかを見分ける", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
-  for (const late of [true, false]) {
-    const { seat, room, yuki, change } = await sudden(), { due } = room.obj.room; due.over = due.fell; delete due.fell; room.obj.save(); crash(room); if (late) seat.fault = (m, x) => (m === "close" && x === "fan-1" ? "lost" : null);
-    await room.join("spectator"); await settle(); assert.ok(room.obj.room.due.over && room.obj.room.due.fell === undefined); if (late) await pass(2500); await change(); assert.equal(yuki.view.stay.pick, "blue-1"); seat.fault = () => null;
+  for (const late of [true, false]) { // late: 決着の後に、当たりへ変える。false なら、始めから当たりを選んでいる
+    const { seat, room, yuki, change } = await sudden(late ? "orange-1" : "blue-1"), { due } = room.obj.room; due.over = due.fell; delete due.fell; room.obj.save(); crash(room); if (late) seat.fault = (m, x) => (m === "close" && x === "fan-1" ? "lost" : null);
+    await room.join("spectator"); await settle(); assert.ok(room.obj.room.due.over && room.obj.room.due.fell === undefined); if (late) { await pass(2500); await change(); } assert.equal(yuki.view.stay.pick, "blue-1"); seat.fault = () => null;
     await pass(2500); assert.notEqual(yuki.view.stay.state, "open"); await pass(left(room) + 500); assert.equal(yuki.view.me.score, late ? 0 : 1, late ? "結果を見てから変えて、点を取れる" : "間に合ったのに、点が付かない");
   }
 });
@@ -211,7 +225,7 @@ test("推しの締め切りの返事が、結果の発表まで一度も届か�
 
 test("勝つ方の予想の締め切りが届かなくても、倒れた・決着したのを見てから変えた予想には、点を付けず、「当たり」とも知らせない。間に合った予想には付ける", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
-  for (const [falls, wait, score] of [[1, 500, 1], [1, 2500, 0], [5, 1000, 0]]) { // 何人倒れて、その何ミリ秒後に、はるが予想を変えるか。5人なら決着で、対戦している人の端末には、もう結果が出ている
+  for (const [falls, wait, score] of [[1, 500, 0], [1, 2500, 0], [5, 1000, 0]]) { // 何人倒れて、その何ミリ秒後に、はるが予想を変えるか。5人なら決着で、対戦している人の端末には、もう結果が出ている
     const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), name = `${falls}人 ${wait}ミリ秒後`; await room.join("spectator"); await settle(); const [yuki, haru] = [await seat.phone("ゆき"), await seat.phone("はる")]; await pass(CHOOSE);
     await room.post("spectator", "start"); const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {};
     await pass(COUNTDOWN + 500); await yuki.say({ type: "pick", poll: "win-1", option: "blue" }); await haru.say({ type: "pick", poll: "win-1", option: "orange" }); assert.equal(haru.view.poll?.pick, "orange", name); await pass(100);

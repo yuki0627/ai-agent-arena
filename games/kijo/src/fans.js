@@ -6,11 +6,12 @@ import { DROP, RULES, SIDES } from "../public/shared/rules.js";
 
 const NAME = { blue: "青", orange: "橙" }, COLOR = { blue: "#1f6fc4", orange: "#c2540f" };
 // 推しを選べるのは、試合が始まるまで。短い試合は25秒ほどで終わるので、早く声援へ移る。試合の直前や途中に聞いた時だけは、聞いてからこの長さ（ミリ秒）を取る。
-// その間にだれかが倒れたら、BLIND 後に締め切る（倒れたのを見てから選べると、1点が不公平になる）
+// その間にだれかが倒れたら、BLIND 後に締め切る。点になるのは、倒れた時刻までに選んだ答えだけ（award）
 export const CHOOSE = 8000;
-// だれかが倒れてから、推しと予想を締め切るまでの長さ。会場の画面に出るのは、いちばん早くても 2140 ミリ秒後なので、見てからは変えられない。
-// 締め切りで「何かあった」とは分かるが、会場の画面より先になるのは、ふつう0.4秒、いちばん遅い時で1.7秒ほど。だれが倒れたかは、SEEN がたつまで出さない
-export const BLIND = 1800, PEEK = 2140; // PEEK: 会場の画面に出る、いちばん早い時
+// だれかが倒れてから、推しと予想の受付を閉じるまでの長さ。会場の画面に出るのは、いちばん早くても 2140 ミリ秒後なので、その前に閉じる。
+// すぐ閉じないのは、閉じると「何かあった」と分かるため。会場の画面より先になるのは、ふつう0.4秒、いちばん遅い時で1.7秒ほど。だれが倒れたかは、SEEN がたつまで出さない。
+// 対戦している人の画面には、この遅れがなく、閉じる前に見てから変えられる。だから、点が付くかどうかを、閉じた時刻や会場の画面の時刻で決めないこと
+export const BLIND = 1800;
 export const FIRST = 25; // だれも倒れなくても、試合が始まってこの秒数がたったら、推しを締め切り、机に落とす物も聞き始める
 // スマホが会場の画面より先に知らせないよう、待つ長さ。会場の画面は、試合より2.14秒遅れて出て（room.js の AHEAD と stage.js の DELAY）、狙い撃ちの後のゆっくりと決着の場面で、さらに遅れる。
 // AI どうしの300試合で測ると、真ん中で約2.2秒、いちばん遅い時は、通信が揺れなければ3.2秒、0.6秒揺れると3.5秒だった（test/seen.test.js）
@@ -145,7 +146,7 @@ export class Fans {
     for (const [name, id, what, by] of events) {
       if (name === "landed") this.landed(what);
       if (name !== "die") continue;
-      if (!this.fell) { this.fell = Date.now(); this.later(BLIND, () => this.shut()); } // 人数の差を見てからは、予想を変えられない
+      if (!this.fell) { this.fell = Date.now(); this.later(BLIND, () => this.shut()); } // この時刻より後に変えた推しと予想には、受付が開いていても、点を付けない（award）
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
@@ -153,13 +154,14 @@ export class Fans {
   hush() { this.padded = 0; return this.crowd.cheer(null); } // 声援のボタンを片付ける
   // 当たった人に点を付け、結果をスマホに出す。bet: 勝つ方の予想も聞いた。両方の返事があった時だけ true。同じ試合で何度呼んでも、点は1回だけ（観客席の show が見ている）
   // fell: 最初の1人が倒れた時刻 ／ over: 決着した時刻。見てから変えた答えに点を付けないよう、間に合ったかは、観客席が答えを受け付けた時刻で決める。締め切りの返事が届いたかどうかは、点に関係しない
-  // 推しは、最初の1人が会場の画面で倒れるまで。予想は、それと決着の早い方まで（対戦している人の端末には、決着がすぐ出る）。前のバージョンで保存した試合には、fell が無く、over だけの物がある
+  // 推しも予想も、最初の1人が倒れた時刻まで。対戦している人の画面にはすぐ出るので、会場の画面の遅れは足さない。後から変えた人は、間に合った最後の答えで決まる
+  // 前のバージョンで保存した試合には、fell が無く、over だけの物がある
   async award({ no, best, winner, bet, fell, over }) {
-    const by = (fell ?? over ?? Infinity) + PEEK;
+    const by = fell ?? over ?? Infinity;
     this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
     if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number), { by })) return false;
     await this.crowd.cheer(null); if (!bet) return true;
-    const id = `win-${no}`; if (!await this.crowd.show(id, winner, { by: Math.min(by, over ?? Infinity) })) return false;
+    const id = `win-${no}`; if (!await this.crowd.show(id, winner, { by })) return false;
     // 予想の当たり・はずれは、結果の画面には残せない（観客席が残して見せるのは、推しの方）。知らせは4秒で消え、その時につながっていないスマホには届かないので、結果を読む間に、もう一度だけ出す
     const now = (this.telling = {}), tell = async () => { for (const s of SIDES) await this.crowd.tell(!winner ? "引き分けでした。勝つ方の予想に、点は付きません" : s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s }); };
     await tell(); this.later(READ / 2, () => this.run(() => this.telling === now && tell()));
