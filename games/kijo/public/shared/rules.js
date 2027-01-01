@@ -27,5 +27,6 @@ export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfec
 
 // にらみ合い。両軍合わせて men 人以下で、wait 秒のあいだ1発も撃たれなければ、count 秒の秒読みをして、その時の人数で決める。差が無い間は、始めない
 export const CALM = { men: 4, wait: 8, count: 10 };
+export const leftOf = ({ t, closeAt }) => Math.min(RULES.timeLimit, closeAt || Infinity) - t; // 残り時間。にらみ合いの秒読みの間は、その残り
 
 export const STEP = 0.05; // 計算の刻み（秒）

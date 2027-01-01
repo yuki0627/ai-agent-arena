@@ -2,7 +2,7 @@
 // ここにあるのは、命令の一覧、戦況の文、自動の側の決め方。止める・動かす・配るのは src/room.js、兵士の動きは commander.js の obey()。
 import { LINE } from "./commander.js";
 import { DEFAULT_PLAN } from "./plan.js";
-import { RULES, other } from "./rules.js";
+import { RULES, STEP, leftOf, other } from "./rules.js";
 
 // every: 何秒戦うごとに止めるか（始まる時にも1回止める）／ think: 命令を出すまでの制限時間（秒）／ read: 読みの文字数
 // auto: AI と練習プログラムの側が、命令を出すまでの秒数 ／ show: 観戦の画面を、試合より何秒遅らせるか。この間、止まった戦場の上に、両方の読みを見せる
@@ -18,7 +18,10 @@ export const ORDERS = {
 export const isOrder = (v) => typeof v === "string" && Object.hasOwn(ORDERS, v);
 export const FIRST = "defend"; // 1回目から時間切れの時の命令。2回目からは、前の命令を続ける
 
-// 人が命令する側の、細かい動き。両軍とも同じ。byOrder は、命令に合わせて土のうと煙幕を使ってよい印（commander.js の mayUse）
+// 戦った秒数を、刻みの数から出す。battle.time は 0.05 を足し続けるので、40秒の所で 39.999… になり、そのまま比べると「40秒たったら」が1回（20秒）遅れる
+const clockOf = (battle) => Math.round(battle.time / STEP) / Math.round(1 / STEP);
+
+// 人が命令する側の、細かい動き。両軍とも同じ。byOrder は、命令に合わせて土のうと煙幕を使ってよい印（commander.js の useTold）
 export const COUNCIL_PLAN = {
   ...DEFAULT_PLAN, summary: "作戦タイムの命令に従う", byOrder: true,
   rules: [
@@ -43,8 +46,11 @@ export function report(battle, side, { no, order = null }) {
   const cover = (u) => { const n = alive[other(u.side)].filter((f) => battle.field.covered(u.x, u.z, f)).length; return n === alive[other(u.side)].length ? "物陰" : n ? "一部の敵から丸見え" : "丸見え"; };
   const men = (s) => battle.units.filter((u) => u.side === s).map((u) => `${u.number}番 ${u.dead ? "倒れた" : `体力${u.hp}・${zoneOf(u, side)}・${cover(u)}`}`).join("、");
   const fell = battle.falls.filter((f) => f.t > battle.time - COUNCIL.every).map((f) => `${name(f.side)}の${f.number}番が倒れた（${CAUSE[f.cause] ?? "爆発"}）`);
+  const now = clockOf(battle), rest = (closeAt) => Math.max(0, Math.ceil(Math.round(leftOf({ t: now, closeAt }) * 1000) / 1000)); // 画面の上の時計（hud.js）と同じ数になるように切り上げる
   return [
-    ["残り時間", `${Math.max(0, Math.round(RULES.timeLimit - battle.time))}秒。作戦タイムは、今回を入れてあと${Math.max(1, TIMES - no + 1)}回`],
+    ["残り時間", battle.closeAt // にらみ合いの秒読みの間。秒読みは COUNCIL.every より短いので、続けば、次の作戦タイムより先に決着する
+      ? `${rest(battle.closeAt)}秒で、にらみ合いの決着（人数、同じなら残りの体力の多い方の勝ち）。だれかが撃つか手榴弾を投げると取り消しになり、残りは${rest(0)}秒に戻る。取り消しにならなければ、作戦タイムは今回が最後`
+      : `${rest(0)}秒。作戦タイムは、今回を入れてあと${Math.max(1, TIMES - no + 1)}回`],
     ["人数", `自軍${alive[side].length}人（体力の合計${hp(side)}） 対 敵軍${alive[foe].length}人（体力の合計${hp(foe)}）`],
     ["自軍", men(side)], ["敵軍", men(foe)],
     ["道具", `自軍は ${items(side)}、敵軍は ${items(foe)}`],
@@ -71,8 +77,8 @@ function guessOf({ side, mine, foes, foesCome }) {
 
 // c は、その側の Commander。no は何回目の作戦タイムか。rule は、命令の元になった作戦の決まり（無ければ undefined）
 export function autoOrder(c, no) {
-  const { plan, mine, foes } = c, late = RULES.timeLimit - c.battle.time <= 45, gap = mine.length - foes.length, [guess, n] = guessOf(c);
-  const rule = plan.rules.findLastIndex((r) => isOrder(r.do) && (r.when === "start" ? no === 1 : c.holds(r))), guards = plan.stance === "defend" || plan.stance === "camp";
+  const { plan, mine, foes } = c, now = clockOf(c.battle), late = RULES.timeLimit - now <= 45, gap = mine.length - foes.length, [guess, n] = guessOf(c);
+  const rule = plan.rules.findLastIndex((r) => isOrder(r.do) && (r.when === "start" ? no === 1 : c.holds(r, now))), guards = plan.stance === "defend" || plan.stance === "camp";
   const order = rule >= 0 ? plan.rules[rule].do // 作戦文に「〜の時は攻める」などとあれば、それが先
     : late && gap <= 0 ? "attack" // 時間切れでは勝てない
     : gap <= -2 && plan.stance !== "attack" ? "retreat"

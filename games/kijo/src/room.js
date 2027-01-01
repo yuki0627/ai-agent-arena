@@ -348,7 +348,7 @@ export class KijoRoom extends DurableObject {
   openCouncil(now) {
     const no = ++this.councils;
     const lines = Object.fromEntries(SIDES.map((s) => [s, report(this.battle, s, { no, order: this.commanders.find((c) => c.side === s).told })]));
-    this.council = { no, from: now, until: now + COUNCIL.think * 1000, lines, orders: { blue: null, orange: null } };
+    this.council = { no, from: now, until: now + COUNCIL.think * 1000, lines, orders: { blue: null, orange: null }, drafts: { blue: null, orange: null } }; // drafts: 選んだだけで、まだ出していない命令
     this.sendCouncil();
   }
 
@@ -363,7 +363,7 @@ export class KijoRoom extends DurableObject {
     if (!late && !SIDES.every((s) => c.orders[s])) { if (added) this.sendCouncil(); return false; }
     this.council = null; this.clock = now;
     const given = Object.fromEntries(SIDES.map((s) => {
-      const v = this.commanders.find((x) => x.side === s), mine = c.orders[s], order = mine?.order ?? v.told ?? FIRST; // 時間切れなら、前の命令を続ける
+      const v = this.commanders.find((x) => x.side === s), mine = c.orders[s] ?? c.drafts[s], order = mine?.order ?? v.told ?? FIRST; // 時間切れなら、選んであった命令を出す。選んでもいなければ、前の命令を続ける
       if (mine || !v.told) v.obey(order);
       if (mine?.rule !== undefined) v.log.push({ rule: mine.rule, at: Math.round(this.battle.time) });
       return [s, { order, read: mine?.read ?? "", late: !mine }];
@@ -372,10 +372,14 @@ export class KijoRoom extends DurableObject {
     return true;
   }
 
-  // 人の命令。もう片方も出していれば、その場で動き出す
+  // 人の命令。もう片方も出していれば、その場で動き出す。締め切りを過ぎて届いた物は、次の tick を待たずに、ここで時間切れにする。
+  // draft は、選んだだけの命令。締め切りまで預かるだけで、返事もせず、相手にも観戦の画面にも知らせない
   takeOrder(ws, role, cmd) {
-    const c = this.council, reason = !c ? "いまは作戦タイムではありません" : c.no !== cmd.no ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : null;
+    const c = this.council, over = !!c && Date.now() >= c.until;
+    if (cmd.draft) { if (c && !over && c.no === cmd.no && !c.orders[role]) c.drafts[role] = { order: cmd.order, read: cmd.read }; return; }
+    const reason = !c ? "いまは作戦タイムではありません" : c.no !== cmd.no ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
     try { ws.send(JSON.stringify({ type: "reply", order: "council", no: cmd.no, ok: !reason, ...(reason && { reason }) })); } catch { /* 切れた */ }
+    if (over) return void this.tick();
     if (reason) return;
     c.orders[role] = { order: cmd.order, read: cmd.read };
     this.sendCouncil(); this.tick();
@@ -388,7 +392,7 @@ export class KijoRoom extends DurableObject {
     const c = this.council, head = { type: "council", open: !!c, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
     if (role === "spectator") return { ...head, ...(c && { left: c.until - Date.now(), given: Object.fromEntries(SIDES.map((s) => [s, !!c.orders[s]])) }), ...(closed && { reveal: closed.given }) };
     const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null;
-    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)] }) };
+    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: c.drafts[role] }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す
   }
   sendCouncil(closed = null) {
     if (this.battle && this.room.config.strategyTime) for (const role of ROLES) this.send(role, this.councilOf(role, closed));
@@ -554,12 +558,12 @@ export class KijoRoom extends DurableObject {
   }
 }
 
-// 作戦タイムの命令 { type: "council", no, order, read }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）
+// 作戦タイムの命令 { type: "council", no, order, read, draft }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物
 export function readOrder(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== "object" || raw.type !== "council" || !Number.isInteger(raw.no) || !isOrder(raw.order)) return null;
-  return { no: raw.no, order: raw.order, read: tidyRead(raw.read) };
+  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true }) };
 }
 
 const FIELDS = { move: ["id", "x", "z"], frag: ["x", "z"], smoke: ["x", "z"], wall: ["ax", "az", "bx", "bz"], repair: ["id"], aim: ["id"], fire: [], cancel: [] };

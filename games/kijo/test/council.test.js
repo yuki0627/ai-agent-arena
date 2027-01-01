@@ -7,7 +7,7 @@ import { Battle } from "../public/shared/battle.js";
 import { Commander, LINE } from "../public/shared/commander.js";
 import { COUNCIL, COUNCIL_PLAN, FIRST, ORDERS, TIMES, autoOrder, report, tidyRead } from "../public/shared/council.js";
 import { DEFAULT_PLAN, planFromWords } from "../public/shared/plan.js";
-import { RULES, SIDES } from "../public/shared/rules.js";
+import { RULES, SIDES, STEP } from "../public/shared/rules.js";
 
 const { readOrder } = await import("../src/room.js");
 const human = { kind: "human" }, program = { kind: "program" }, ai = { kind: "ai", strategy: "ひみつの作戦。最初に煙幕を使う。" };
@@ -164,6 +164,79 @@ test("自動の側: 作戦文に書かれた切り替えを先に使い、無け
   const text = "守りを固める。残り30秒になったら攻める。"; assert.equal(of(text), "defend"); assert.equal(of(text, 100, 6), "attack");
 });
 
+test("自動の側: 時刻の決まりは、20秒ごとの区切りちょうどで動く。時計の誤差で1回遅れない", () => {
+  const b = new Battle({ seed: 3 }); b.hurt = () => {};
+  const at = (when, value, no) => autoOrder(new Commander(b, "blue", { ...DEFAULT_PLAN, stance: "defend", rules: [{ when, value, do: "attack", times: 1 }] }), no);
+  for (const [i, time] of [20, 40, 60, 80, 100].entries()) {
+    while (b.tick < Math.round(time / STEP)) b.step(); // 部屋と同じに、刻みを足して進める（b.time は、ちょうどの数にならない）
+    for (const [when, value, early] of [["time_after", time, time + 1], ["time_left", RULES.timeLimit - time, RULES.timeLimit - time - 1]]) {
+      const found = at(when, value, i + 2); assert.equal(found.rule, 0, `${when} ${value} が、${time}秒で動く（時計は ${b.time}）`); assert.equal(found.order, "attack");
+      assert.equal(at(when, early, i + 2).rule, undefined, `${when} ${early} は、${time}秒ではまだ動かない`);
+    }
+  }
+});
+
+test("自動の側: 「40秒たったら攻める」は、部屋の中でも40秒の作戦タイムで出る", async (t) => {
+  clock(t);
+  const room = await makeRoom(makeServer(), { blue: { kind: "ai", strategy: "守りを固める。40秒たったら攻める。" }, orange: human, strategyTime: true }), orange = await room.join("orange"); await room.join("blue");
+  await room.post("blue", "ready"); await room.post("blue", "ready"); await room.post("orange", "ready"); room.obj.battle.hurt = () => {};
+  const orders = []; play(room, 4);
+  for (const no of [1, 2, 3]) {
+    assert.equal(room.obj.council.no, no); await tell(orange, no, "defend"); play(room, COUNCIL.auto + 1);
+    assert.equal(room.obj.council, null); orders.push(room.obj.commanders.find((c) => c.side === "blue").told); if (no < 3) play(room, COUNCIL.every);
+  }
+  assert.deepEqual(orders, ["defend", "defend", "attack"]); assert.ok(room.obj.battle.time < 45);
+});
+
+test("締め切りを過ぎて届いた命令は、次の刻みより前でも受け付けず、時間切れにする", async (t) => {
+  clock(t);
+  const { room, blue, orange, host } = await opened(true); await tell(blue, 1, "attack");
+  mock.timers.setTime(room.obj.council.until + 1); await tell(orange, 1, "retreat", "おくれた読み"); // 時計だけを進める。tick はまだ動いていない
+  assert.equal(orange.last("reply").ok, false); assert.match(orange.last("reply").reason, /時間切れ/); assert.equal(room.obj.council, null);
+  assert.equal(room.obj.commanders.find((c) => c.side === "orange").told, FIRST);
+  const { reveal } = host.last("council"); assert.deepEqual(reveal.orange, { order: FIRST, read: "", late: true }); assert.equal(reveal.blue.late, false);
+});
+
+test("選んだだけの命令は、だれにも知らせずに預かり、締め切りの時に、最後に選んだ物を出す", async (t) => {
+  clock(t);
+  const { room, blue, orange, host } = await opened(true), choose = (no, order, read) => blue.say({ type: "council", no, order, read, draft: true });
+  await choose(1, "flank", "書きかけ"); assert.equal(blue.last("reply"), undefined); assert.equal(room.obj.council.orders.blue, null);
+  play(room, COUNCIL.think - 5); assert.equal(room.obj.battle.time, 0, "締め切りまで待つ"); await choose(1, "retreat", "書き直した読み"); await choose(2, "attack", "違う回");
+  const again = await room.join("blue"); assert.deepEqual(again.last("council").draft, { order: "retreat", read: "書き直した読み" }, "開き直しても、選んだ物が分かる");
+  await room.join("orange"); for (const seat of [orange, host]) assert.doesNotMatch(JSON.stringify(seat.received), /書き|flank|retreat/); assert.equal(orange.last("council").foe, false);
+  play(room, 6); assert.equal(room.obj.council, null);
+  assert.deepEqual(host.last("council").reveal, { blue: { order: "retreat", read: "書き直した読み", late: false }, orange: { order: FIRST, read: "", late: true } });
+  assert.doesNotMatch(JSON.stringify(orange.received), /書き|flank|retreat/, "終わった後も、相手には送らない");
+});
+
+test("作戦文で任された側は、命令があっても、道具を、決まりの時・回数だけ使う", () => {
+  const b = new Battle({ seed: 3 }), c = new Commander(b, "blue", { ...DEFAULT_PLAN, rules: [{ when: "time_left", value: 30, do: "wall", times: 1 }] });
+  c.obey("defend"); assert.equal(b.team.blue.used.wall, 0, "残り30秒までは使わない");
+  b.time = 91; c.step(); assert.equal(b.team.blue.used.wall, 1); assert.deepEqual(c.log, [{ rule: 0, at: 91 }]);
+  c.obey("defend"); assert.equal(b.team.blue.used.wall, 1, "回数を超えて使わない");
+});
+
+test("「引く」で煙幕を使ったら、撃たれた時の決まりで、すぐにもう1つ使わない", () => {
+  const b = new Battle({ seed: 3 }), c = new Commander(b, "blue", COUNCIL_PLAN); b.alive("blue")[2].fear = 2;
+  c.obey("retreat"); assert.equal(b.team.blue.used.smoke, 1); c.step(); assert.equal(b.team.blue.used.smoke, 1);
+});
+
+test("「引く」の時に投げていた兵士も、投げ終わったらすぐ、自分の側へ走る", () => {
+  const b = new Battle({ seed: 2 }), c = new Commander(b, "blue", { ...COUNCIL_PLAN, rules: [] }), u = b.alive("blue")[2]; b.hurt = () => {};
+  const far = (s) => Math.hypot(s.x, s.z - (LINE.blue + LINE.orange) / 2), spot = b.field.spots.reduce((p, q) => (far(q) < far(p) ? q : p)); // 机の真ん中に一番近い物陰まで、前へ出ている
+  Object.assign(u, { x: spot.x, z: spot.z, home: { x: spot.x, z: spot.z } }); assert.ok(c.beyond(u) > 0.1);
+  assert.equal(b.order("blue", { type: "smoke", x: u.x, z: u.z }).ok, true); assert.equal(u.state, "throw");
+  c.obey("retreat"); while (u.state === "throw") { c.step(); b.step(); }
+  for (const end = b.time + 0.3; b.time < end;) { c.step(); b.step(); }
+  assert.equal(u.state, "move"); assert.equal(c.beyond(u.home), 0, `行き先は、自分の側 ${u.home.z}`);
+});
+
+test("戦況の文: にらみ合いの秒読みの間は、早い決着までの時間と、取り消しになる条件を言う", () => {
+  const b = new Battle(), rest = () => report(b, "blue", { no: 3 })[0]; b.time = 39.999999999999865;
+  assert.deepEqual(rest(), ["残り時間", "80秒。作戦タイムは、今回を入れてあと4回"]);
+  b.closeAt = 49; const [name, text] = rest(); assert.equal(name, "残り時間"); assert.match(text, /^9秒で、にらみ合いの決着/); assert.match(text, /撃つか手榴弾を投げると取り消し/); assert.match(text, /残りは80秒/); assert.match(text, /今回が最後/); assert.doesNotMatch(text, /あと4回/);
+});
+
 test("戦況の文: 人数・体力・兵士の位置・道具を、その人の側から言う", () => {
   const b = new Battle(), [foe] = b.alive("orange"); b.hurt(foe, 3, b.alive("blue")[0], 0, 1, "shot");
   const text = (side) => report(b, side, { no: 2, order: "attack" }).map((x) => x.join(": ")).join("\n");
@@ -181,11 +254,26 @@ test("画面: 命令を選ぶまで出せず、選ぶと読みと一緒に送る
   const go = $("button[type=submit]"), buttons = [...mine.el.querySelectorAll(".council-orders button")]; assert.equal(buttons.length, Object.keys(ORDERS).length); assert.equal(go.disabled, true);
   buttons[1].click(); $("input[name=read]").value = "攻めてくる"; mine.open({ ...base, foe: true }, until); assert.equal($("input[name=read]").value, "攻めてくる", "続報が届いても、書きかけは消えない");
   const submit = () => $("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
-  submit(); submit(); assert.deepEqual(sent, [{ type: "council", no: 1, order: "flank", read: "攻めてくる" }], "続けて押しても1回だけ");
+  submit(); submit(); assert.deepEqual(sent.filter((x) => !x.draft), [{ type: "council", no: 1, order: "flank", read: "攻めてくる" }], "続けて押しても1回だけ");
   mine.open({ ...base, no: 2 }, until); assert.equal($("input[name=read]").value, ""); assert.equal(go.disabled, true);
 
   const host = council({ me: null }); t.after(() => host.clear());
   const given = { blue: true, orange: false }; host.open({ open: true, no: 1, of: 6, given }, until); assert.match(host.el.textContent, /考えています/);
   host.reveal({ open: false, no: 1, reveal: { blue: { order: "attack", read: "<b id=x>読み</b>", late: false }, orange: { order: "defend", read: "", late: true } } });
   assert.match(host.el.textContent, /攻める/); assert.match(host.el.textContent, /<b id=x>読み<\/b>/); assert.equal(host.el.querySelector("#x"), null); assert.match(host.el.textContent, /時間切れ/);
+});
+
+test("画面: 残り1秒になっても勝手に出さない。選んだ命令と書きかけの読みは、出す前の物として預ける", async (t) => {
+  const { window } = new JSDOM("<body></body>"), had = globalThis.document; globalThis.document = window.document; t.after(() => { globalThis.document = had; });
+  const { council } = await import("../public/council.js"), sent = [], until = performance.now() + 900;
+  const base = { type: "council", open: true, no: 1, of: 6, auto: false, told: null, mine: null, foe: false, draft: null, lines: [] };
+  const mine = council({ me: "blue", send: (x) => sent.push(x) }), $ = (q) => mine.el.querySelector(q); t.after(() => mine.clear());
+  mine.open(base, until); assert.deepEqual(sent, [], "選ぶ前は、何も送らない"); assert.match(mine.el.textContent, /書きかけでも観戦の画面に出る/);
+  const buttons = [...mine.el.querySelectorAll(".council-orders button")], read = $("input[name=read]"); buttons[0].click(); read.value = "端から"; read.dispatchEvent(new window.Event("input"));
+  await new Promise((ok) => setTimeout(ok, 500)); // 200ミリ秒ごとの時計と、書きかけを預けるまでの間を待つ
+  assert.deepEqual(sent, [{ type: "council", no: 1, order: "attack", read: "", draft: true }, { type: "council", no: 1, order: "attack", read: "端から", draft: true }]);
+  buttons[2].click(); assert.equal(sent.at(-1).order, "defend", "締め切りまで選び直せる"); assert.equal($("button[type=submit]").disabled, false);
+
+  const again = council({ me: "blue", send: () => {} }); t.after(() => again.clear()); again.open({ ...base, draft: { order: "defend", read: "端から" } }, until);
+  assert.equal(again.el.querySelector("[aria-pressed=true] b").textContent, ORDERS.defend.name); assert.equal(again.el.querySelector("input[name=read]").value, "端から");
 });

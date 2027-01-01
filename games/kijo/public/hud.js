@@ -1,9 +1,9 @@
 // 試合中の表示。上に両軍の人数・時間・優勢、横に倒れた記録、中央に見せ場の大きな文字、下に実況の字幕と、道具（人）か作戦（AI）。
 import { ITEM, KIND, SIDE_NAME, fill, h, icon } from "./util.js";
 import { dist } from "./shared/battlefield.js";
-import { CALM, FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
+import { CALM, FRAG, RULES, SIDES, SNIPE, leftOf, other } from "./shared/rules.js";
 
-export const leftOf = (f) => Math.min(RULES.timeLimit, f.closeAt || Infinity) - f.t; // 残り時間。にらみ合いの秒読みの間は、その残り
+export { leftOf }; // 計算は、作戦タイムの戦況の文（shared/council.js）と同じ物を使う
 
 const clock = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 const HOW = { frag: "投げる場所を押す", smoke: "煙を出す場所を押す", wall: "置く場所を押す。横に引くと向きが決まる" }; // 道具のボタンを押した後の案内

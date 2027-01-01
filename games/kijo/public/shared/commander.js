@@ -67,7 +67,7 @@ export class Commander {
     if (b.time < this.nextLook) return;
     this.nextLook = b.time + 0.2;
     if (!this.mine.length || !this.foes.length) return;
-    this.dodge(); this.meet(); this.runRules(); this.snipe();
+    this.dodge(); this.meet(); this.catchUp(); this.runRules(); this.snipe();
     for (const u of this.mine) this.think(u);
   }
 
@@ -77,20 +77,21 @@ export class Commander {
     const b = this.battle;
     this.told = order; this.stance = TOLD[order]; this.formation = order === "flank" ? "flank" : "line";
     for (const r of this.rules) if (!Object.hasOwn(RULES.items, r.do)) r.left = 0; // 構えを変える決まりは、命令とぶつかるので使わない。道具の決まりは残す
-    for (const m of this.minds.values()) Object.assign(m, { flank: false, lane: null, rushTo: 0, thinkAt: b.time + b.between(0, 1.2) });
+    for (const m of this.minds.values()) Object.assign(m, { flank: false, lane: null, back: false, rushTo: 0, thinkAt: b.time + b.between(0, 1.2) });
     if (!this.mine.length || !this.foes.length) return;
     if (order === "flank") this.sendAround();
-    else if (order === "defend" && this.mayUse("wall")) this.buildWall();
+    else if (order === "defend") this.useTold("wall");
     else if (order === "retreat") {
-      if (this.mayUse("smoke") && (this.holds({ when: "under_fire" }) || this.holds({ when: "enemy_close" }))) this.throwSmoke();
+      if (this.holds({ when: "under_fire" }) || this.holds({ when: "enemy_close" })) this.useTold("smoke");
       this.fallBack();
     }
   }
 
-  // 命令に合わせて道具を使ってよいか。作戦文で任された側は、作戦に書かれた道具だけを、残すと書かれた数まで使う
-  mayUse(tool) {
-    const rule = this.plan.rules.find((r) => r.do === tool);
-    return !!(rule || this.plan.byOrder) && this.battle.team[this.side].items[tool] > (rule?.keep ?? 0);
+  // 命令に合わせて道具を使う。人が命令する側（byOrder）だけ。作戦文で任された側と練習プログラムは、使う時・回数・残す数が作戦の決まりにあるので、runRules だけで使う。
+  // 同じ道具の決まりがあれば、1回使ったと数える（すぐ後に、決まりでもう1つ使わないように）
+  useTold(tool) {
+    if (!this.plan.byOrder || !(tool === "wall" ? this.buildWall() : this.throwSmoke())) return;
+    for (const r of this.rules) if (r.do === tool) { r.left--; r.nextAt = this.battle.time + GAP; }
   }
 
   // 回り込む: 左右の端に一番近い1人ずつが、その端の道を通る。もう通り過ぎた所へは戻らない
@@ -100,10 +101,11 @@ export class Commander {
     for (const [u, lane] of go) Object.assign(this.minds.get(u.id), { flank: true, lane, tries: 0, leg: LANES[lane].filter((p) => (u.z - p.z) * ahead > 0).length });
   }
 
-  // 引く: 全員がすぐ、自分の側の物陰へ走る。途中で敵に会っても止まらない
-  fallBack() {
+  // 引く: 全員（list）がすぐ、自分の側の物陰へ走る。途中で敵に会っても止まらない
+  fallBack(list = this.mine) {
     const b = this.battle, { mine, foes } = this, back = this.side === "blue" ? 1 : -1;
-    for (const u of mine) {
+    for (const u of list) {
+      if (u.state === "throw") { this.minds.get(u.id).back = true; continue; } // 投げ終わるまで動けない。続きは catchUp
       const mates = mine.filter((o) => o !== u);
       let best = null, score = -Infinity;
       for (const s of b.field.spots) {
@@ -113,6 +115,15 @@ export class Commander {
       }
       if (!best || dist(best, u.home) < 0.05 || !b.order(this.side, { type: "move", id: u.id, x: best.x, z: best.z }).ok) continue;
       Object.assign(this.minds.get(u.id), { rushTo: b.time + 3, thinkAt: b.time + 3 });
+    }
+  }
+  // 「引く」と命令された時に投げていた兵士と、下がる途中で投げた兵士を、投げ終わったらすぐ下がらせる
+  catchUp() {
+    if (this.told !== "retreat") return;
+    for (const u of this.mine) {
+      const mind = this.minds.get(u.id);
+      if (u.state === "throw") mind.back ||= this.beyond(u) > 0;
+      else if (mind.back) { mind.back = false; this.fallBack([u]); }
     }
   }
 
@@ -127,8 +138,9 @@ export class Commander {
     }
   }
 
-  holds({ when, value }) {
-    const { mine, foes, battle } = this, time = battle.time;
+  // time: 比べる時刻。作戦タイムでは、誤差を除いた時刻を渡す（council.js の clockOf）
+  holds({ when, value }, time = this.battle.time) {
+    const { mine, foes } = this;
     const power = (list) => list.length * 10 + list.reduce((n, u) => n + u.hp, 0);
     if (when === "start") return time >= 1;
     if (when === "time_after") return time >= value;
