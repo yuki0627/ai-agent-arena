@@ -86,10 +86,10 @@ t("AIが使えない時: 理由を付けて言葉の一致に切り替わり、�
   }
 });
 t("AIの上限: 1人・部屋・1日のどれに達しても呼ばず、日が変われば1日分は戻る", async () => {
-  const rule = [{ source: "", when: [], do: "search", move: "auto", target: "near" }], go = async (vars, n, rooms = 1) => { const s = makeServer({ ANTHROPIC_API_KEY: "k", ...vars }), seen = claude(rule); for (let q = 0; q < rooms; q++) { const r = await makeRoom(s, { mode: "battle", name: "ア" }); for (let i = 0; i < n; i++) await r.post("compile", r.tokens.player, { text: `敵を探す${i}` }); } return { s, seen }; };
+  const rule = [{ source: "", when: [], do: "search", move: "auto", target: "near" }], go = async (vars, n, rooms = 1) => { const s = makeServer({ ANTHROPIC_API_KEY: "k", ...vars }), seen = claude(rule); for (let q = 0; q < rooms; q++) { const r = await makeRoom(s, { mode: "battle", name: "ア" }); for (let i = 0; i < n; i++) await r.post("compile", r.tokens.player, { text: `HPが${20 + i}以下ならその場で待つ` }); } return { s, seen }; };
   a.equal((await go({}, 30)).seen.length, 25); a.equal((await go({ AGENT_CYPHER_ROOM_LIMIT: "3" }, 5)).seen.length, 3);
   const { s, seen } = await go({ AGENT_CYPHER_DAILY_LIMIT: "4" }, 3, 3); a.equal(seen.length, 4);
-  mock.timers.tick(86400000); const r = await makeRoom(s, { mode: "battle", name: "ア" }); a.equal((await r.post("compile", r.tokens.player, { text: "敵を探す" })).body.draft.by, "ai");
+  mock.timers.tick(86400000); const r = await makeRoom(s, { mode: "battle", name: "ア" }); a.equal((await r.post("compile", r.tokens.player, { text: "敵を探す。" })).body.draft.by, "ai");
 });
 t("作戦の秘密: 同意が無ければ、ほかの人・司会者・観戦・記録のどこにも文も条件も出ない。同意すれば、結果の画面に文だけが出る", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), other = await r.join("イ"), me = r.tokens.player;
@@ -230,14 +230,14 @@ t("修正の締め切り: 保存の受付と次へ進む予約は、同じ時刻
 t("AIの返事を待つ間に場面が変わったら、その下書きは残さない", async () => {
   const s = makeServer({ ANTHROPIC_API_KEY: "k" }), r = await makeRoom(s, { mode: "battle", name: "ア" }), me = r.tokens.player; let answer;
   globalThis.fetch = () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify({ rules: [{ when: [], do: "search" }] }) }] })); });
-  const wait = r.post("compile", me, { text: "敵を探す" }); while (!answer) await new Promise((ok) => setImmediate(ok));
+  const wait = r.post("compile", me, { text: "敵を探す。" }); while (!answer) await new Promise((ok) => setImmediate(ok));
   await r.run("start", me); answer(); a.equal((await wait).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
   await r.run("skip", me); await r.run("again", me, { edit: true }); answer = null; const late = r.post("compile", me, { text: "敵を探す2" }); while (!answer) await new Promise((ok) => setImmediate(ok)); // 待つ間に1戦して、また直せる場面に戻った
   await r.run("start", me); await r.run("skip", me); await r.run("again", me, { edit: true }); answer(); a.equal((await late).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
 });
 t("1日の上限で Claude を呼ばなかった分は、1人と部屋の回数に数えない", async () => {
   const s = makeServer({ ANTHROPIC_API_KEY: "k", AGENT_CYPHER_DAILY_LIMIT: "0" }), r = await makeRoom(s, { mode: "battle", name: "ア" }); claude([]);
-  for (let i = 0; i < 3; i++) a.match((await r.post("compile", r.tokens.player, { text: `敵を探す${i}` })).body.draft.reason, /1日/);
+  for (let i = 0; i < 3; i++) a.match((await r.post("compile", r.tokens.player, { text: `HPが${20 + i}以下ならその場で待つ` })).body.draft.reason, /1日/);
   a.equal(r.entry.obj.room.aiCalls, 0); a.equal(r.entry.obj.room.players[0].aiCalls, 0);
 });
 t("参加を取り消された席の鍵は使えなくなり、参加用のURLから入り直せる", async () => {
