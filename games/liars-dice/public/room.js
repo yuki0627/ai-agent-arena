@@ -183,7 +183,7 @@ export function enterRoom(root, roomId, role, token) {
     blocks.setAttribute("style", `--sway: ${top ? swayOf(top.strain) : 0}deg`);
     tower.dataset.fall = told ? fall ?? "none" : "";
     // 判定の前に「ウソ」の字を出さないよう、画面では「塔」とだけ書く
-    towerNote.textContent = !top ? "塔 まだ0段" : `塔 ${list.length}段${told ? (fall ? `${nameOf(fall)}の方へ崩れた！` : "崩れなかった！") : `揺れ ${shakeOf(top.strain)}`}`;
+    towerNote.textContent = !top ? "塔 まだ0段" : `塔 ${list.length}段${told ? (fall ? `${nameOf(fall)}の方へ崩れた！` : "崩れなかった！") : ` 揺れ ${shakeOf(top.strain)}`}`;
   }
 
   function drawCorner(side, dealt, opened) {
