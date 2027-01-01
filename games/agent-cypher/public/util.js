@@ -49,12 +49,28 @@ export function button(label, cls, run) {
   return b;
 }
 
+// サーバーに合わせた時計。サーバーとの時刻の差を、ありえる範囲（low〜high）で持ち、知らせが届くたびに狭める
+//   サーバーが now を書いたのは、必ず、こちらが受け取るより前で、問い合わせた時（sent）より後。だから差は「now - 受け取った時刻」以上、「now - sent」以下になる
+//   WebSocket の知らせは、いつ送られたか分からないので、下の端だけを決める。どれだけ遅れて届いても、時計は後ろへ戻らない
+//   前の範囲と合わない時は、端末の時計が変えられている。新しい範囲の、近い方の端へ移す
+function serverClock() {
+  let low = -Infinity, high = Infinity, skew = 0;
+  return {
+    now: () => Date.now() + skew,
+    sync(now, sent) {
+      const from = now - Date.now(), to = sent === undefined ? Infinity : now - sent, fit = (x) => Math.min(to, Math.max(from, x));
+      low = fit(low); high = fit(high); skew = high === Infinity ? low : (low + high) / 2;
+    },
+  };
+}
+
 // 部屋とのつながり。様子が変わるたびに onView を呼ぶ。切れたら自分でつなぎ直す
 export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords = () => {}) {
-  let ws, tries = 0, view = null, ended = false, skew = 0, best = Infinity;
-  const got = (v, delay = 0) => {
-    if (ended || (view && v.rev < view.rev)) return;
-    if (delay <= best) { best = delay; skew = v.now + delay / 2 - Date.now(); }
+  let ws, tries = 0, view = null, ended = false; const clock = serverClock();
+  // sent は、問い合わせを送った時刻。サーバーから送られてきた知らせでは省く
+  const got = (v, sent) => {
+    if (ended) return; clock.sync(v.now, sent);
+    if (view && v.rev < view.rev) return;
     view = v; onView(v);
   };
   // 入れなくなった席は忘れる。残すと、QRコードを読み直しても古い席へ送られ、参加し直せない
@@ -64,10 +80,10 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords =
   const seen = () => { if (!document.hidden) api.refresh().catch(() => {}); }, timers = [];
   const fail = (e) => { if (["no_room", "bad_token"].includes(e.code)) over(e.message); else throw e; };
   const api = {
-    now: () => Date.now() + skew,
+    now: clock.now,
     get view() { return view; },
-    async refresh() { if (ended) return; const at = Date.now(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, Date.now() - at); } catch (e) { fail(e); } },
-    async post(action, body = {}) { try { const d = await call("POST", `/api/rooms/${room}/${action}`, token, body); got(d.view); return d; } catch (e) { if (e.code === "stale") api.refresh().catch(() => {}); return fail(e); } },
+    async refresh() { if (ended) return; const at = Date.now(); try { const { view: v } = await call("GET", `/api/rooms/${room}/state`, token); got(v, at); } catch (e) { fail(e); } },
+    async post(action, body = {}) { const at = Date.now(); try { const d = await call("POST", `/api/rooms/${room}/${action}`, token, body); got(d.view, at); return d; } catch (e) { if (e.code === "stale") api.refresh().catch(() => {}); return fail(e); } },
     run: (action, body = {}) => api.post(action, { step: view.step, ...body }), // 進行の操作には、いま見ている場面の番号を付ける
     record: (no) => call("GET", `/api/rooms/${room}/record/${no}`, token),
   };
@@ -75,7 +91,7 @@ export function joinRoom(room, token, onView, onEnd, onSay = () => {}, onWords =
     if (ended) return;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${room}`);
     ws.onopen = () => { tries = 0; ws.send(`auth ${token}`); document.body.classList.remove("offline"); };
-    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else if (d.type === "words") { if (view?.step === d.step) onWords(d); } else got(d.view, 80); };
+    ws.onmessage = (e) => { if (e.data === "pong") return; const d = JSON.parse(e.data); if (d.type === "say") { if (view?.step === d.step && !document.hidden) onSay(d); } else if (d.type === "words") { if (view?.step === d.step) onWords(d); } else got(d.view); };
     ws.onclose = (e) => {
       if (e.code === 4001) return over("参加が取り消されました", "間違いの時は、もう一度QRコードを読み取ると参加し直せます。");
       if (e.code === 4004) return over("この部屋は期限が切れました", "ゲームの入口から、新しい部屋を作ってください。");
