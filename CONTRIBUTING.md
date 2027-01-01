@@ -270,7 +270,7 @@ await crowd.best(1);                                       // [{ name, score, be
 |---|---|
 | `setup({ title, join })` | 観客席を開く。`join: false` なら、`admit` の鍵を持つ人だけが入れる（途中で替えると、前からいた観客は出る）。返り値の `screen` は、**観戦（司会）の画面だけ**に渡す |
 | `ask({ id, title, note, options, ms, points, secret, stay, except, only })` | 聞く。返り値は `{ here, total }`（`here` は、いま見ていて、答えられる人の数）。`options` は1〜24個の `{ id, label, note, color }`（`color` は `#rrggbb`。文字は白）。`ms` を省くと `close` まで受け付ける。`secret: false` は、割れ方を受付中から見せる。`except` は答えられない人、`only` はその人たちだけが答えられる人（どちらも `admit` の `who` の配列。両方に書いた人は答えられない） |
-| `close(id, { flip })` | 締め切る。`{ total, counts, top, people }` を返す。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
+| `close(id, { flip })` | 締め切る。`{ total, counts, top, people, closedAt }` を返す。`closedAt` は、答えを受け付けなくなった時刻（ミリ秒。分からなければ `null`）で、もう一度呼んでも変わらない。`top` はいちばん多い答えの配列（同数なら全部、だれも答えなければ空）なので、抽選はゲームの側でする |
 | `show(id, answer, { vote })` | 正解を見せ、`points` なら点を入れる。`vote: true` を付けると、答え合わせではなく、投票で決まった物として見せる。スマホにも会場にも「◯◯に決まりました」と出し、当たり・はずれと言わず、点も、続けて当てた数も動かさない |
 | `clear(id)` | 片付ける。`id` を省くと、声援のボタンも含めて全部。答えは次に聞くまで残る |
 | `cheer({ id, title, options, words, of, start, carry, except })` | 声援のボタンを出す。`options` は応援する相手、`words` は送れる言葉（1〜6個）。`of` に `ask` の id を書くと、そこで選んだ相手だけを応援する（だれの推しかが会場に出るので、めくった後か、`secret: false` で聞いた物だけ。それまでボタンは出ない）。`except` は送れない人（`admit` の `who` の配列。その人にはボタンも出ない）。`cheer(null)` で片付ける |

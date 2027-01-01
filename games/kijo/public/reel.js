@@ -31,10 +31,11 @@ export class Reel {
   }
   // from から to までの間（物が落ちる瞬間の前後）は、ほかの物を映さない。少し食い込むだけの予定は縮め、その間に倒れる分は捨てる。試合を決める一発だけは、残す
   // 続けて倒れた人たちの予定は、前に倒れる人と後に倒れる人に分け、間の人だけを捨てる
+  // 毎コマ呼ばれる。映す人が変わらなければ、同じ予定の時刻だけを直す（作り直すと、カメラは別の予定とみなし、毎コマ切り替える）
   spare(from, to) {
     this.films = this.films.flatMap((f) => {
       if (f.to <= from || f.from >= to || f.men.some((m) => m.last)) return [f];
-      const early = f.men.filter((m) => m.t + HOLD <= from + BRIEF), late = f.men.filter((m) => m.t >= to + 0.1), part = (men, more) => ({ ...f, men, ...(men.length < f.men.length && { view: null }), ...more });
+      const early = f.men.filter((m) => m.t + HOLD <= from + BRIEF), late = f.men.filter((m) => m.t >= to + 0.1), part = (men, more) => (men.length === f.men.length ? Object.assign(f, more) : { ...f, men, view: null, ...more });
       return [
         ...(early.length ? [part(early, { to: Math.min(f.to, Math.max(from, early.at(-1).t + HOLD)) })] : []),
         ...(late.length ? [part(late, { from: Math.max(f.from, to) })] : []),

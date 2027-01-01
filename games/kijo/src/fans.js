@@ -67,8 +67,8 @@ export class Fans {
       return out;
     });
   }
-  // 推しの受付だけを締め切る。届いたら onlock(番号) を呼ぶ
-  async lock(no) { const out = await this.crowd.close(`fan-${no}`, { flip: true }); if (out) this.onlock(no); return out; }
+  // 推しの受付だけを締め切る。届いたら onlock(番号, 観客席が実際に締め切った時刻) を呼ぶ
+  async lock(no) { const out = await this.crowd.close(`fan-${no}`, { flip: true }); if (out) this.onlock(no, out.closedAt); return out; }
   // work() が null を返したら、TRIES 回まで、AGAIN ミリ秒ずつあけてやり直す。待つ間も、ほかの頼みごとは先へ進める
   async retry(live, work, left = TRIES) {
     if (!live() || await work() || !left) return;

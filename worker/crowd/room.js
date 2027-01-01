@@ -105,12 +105,13 @@ export class CrowdRoom extends DurableObject {
   canPick(poll, p) { return !poll.except.includes(p.who) && (!poll.only || poll.only.includes(p.who)); }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）
-  // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]
+  // 返り値: total、counts = { 答え: 人数 }、top = いちばん多い答え（同数なら全部。だれも答えていなければ空）、people = [{ id, who, name, pick }]、
+  // closedAt = 答えを受け付けなくなった時刻（分からなければ null）。返事が遅れたり消えたりして、もう一度呼んでも、最初に締め切った時刻のまま
   async close(id, { flip = false } = {}) {
     const poll = this.polls.get(id); if (!poll) return null;
-    if (poll.state === "open") poll.state = "closed";
+    if (poll.state === "open") Object.assign(poll, { state: "closed", closedAt: Math.min(Date.now(), poll.until ?? Infinity) });
     if (flip && poll.state === "closed") poll.state = "flipped";
-    this.savePoll(poll); this.changed(true); return this.tally(poll);
+    this.savePoll(poll); this.changed(true); return { ...this.tally(poll), closedAt: poll.closedAt ?? null };
   }
 
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ

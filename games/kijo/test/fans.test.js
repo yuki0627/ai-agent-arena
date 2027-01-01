@@ -201,7 +201,7 @@ const can = (p) => p.view.cheer?.options.map((o) => o.id) ?? [], cheer = async (
 
 test("本物の観客席を通して: 推しが倒れたら、残っている兵士へ何度でも選び直せる。点は、最初に選んだ兵士と、勝つ方の予想だけで決まる", async (t) => {
   clock(t);
-  const seat = await realSeats(), room = await makeRoom(makeServer(seat.env), sides); await room.join("spectator"); await settle();
+  const seat = await realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, tricks: { rescue: false } }); await room.join("spectator"); await settle(); // 救助があると、倒れた兵士が戻り、残る人数が変わる
   const wide = await seat.screen(), [yuki, haru, late] = [await seat.phone("ゆき"), await seat.phone("はる"), await seat.phone("そら")]; await pass(300);
   await yuki.say({ type: "pick", poll: "fan-1", option: "blue-3" }); await haru.say({ type: "pick", poll: "fan-1", option: "blue-1" }); assert.match(yuki.view.stay.note, /最初の推し/, "点の決まり方を、選ぶ前に書いておく");
   await pass(CHOOSE); await room.post("spectator", "start"); await pass(6000); const b = room.obj.battle, hurt = b.hurt.bind(b), at = (id) => b.units.find((u) => `${u.side}-${u.number}` === id), down = (id, by) => hurt(at(id), 9, at(by), 0, 1, "shot"); b.hurt = () => {}; // ここからは、決めた兵士だけが倒れる

@@ -34,7 +34,15 @@ test("オフの時は、乱数の順番も、出来事も、届く場面も、�
     const from = on.rows.findIndex((r) => r.includes('"rescue"'));
     assert.deepEqual(on.rows.slice(0, from < 0 ? undefined : from), none.rows.slice(0, from < 0 ? undefined : from));
   }
-  const [trick] = TRICKS.filter((t) => t.id === "rescue"); assert.equal(trick.rule, true); assert.ok(!trick.on, "勝ち負けが変わるので、最初はオフ");
+  const [trick] = TRICKS.filter((t) => t.id === "rescue"); assert.equal(trick.rule, true); assert.equal(trick.on, true, "本採用なので、最初からオン");
+});
+
+test("部屋: 仕掛けを何も選ばなければ、救助は最初からオン。オフにした部屋と、勝ち抜きの部屋では入らない", async (t) => {
+  mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.UTC(2027, 0, 9) }); t.after(() => mock.timers.reset());
+  const program = { kind: "program" };
+  for (const [name, more, on] of [["何も選ばない", {}, true], ["オフ", { tricks: { rescue: false } }, false], ["勝ち抜き", { orange: { kind: "program", rival: 0 } }, false]]) {
+    const room = await makeRoom(makeServer(), { blue: program, orange: program, ...more }); await room.join("spectator"); await room.post("spectator", "start"); assert.equal(!!room.obj.battle.canRescue, on, name);
+  }
 });
 
 test("2人の差がつくと始まり、4秒後に体力2で1人戻る。両軍合わせて1回だけ", () => {

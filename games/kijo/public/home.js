@@ -43,8 +43,8 @@ export function home(root) {
   const enter = async (role, sides) => {
     lock(true);
     try {
-      // 観戦では、選んだ仕掛けを使う。ルールが変わる物は、始める前に見せる画面がないので入れない。練習相手と1人で遊ぶ時は、どれも渡さない
-      const kept = Object.fromEntries(TRICKS.filter((x) => !x.rule).map((x) => [x.id, tricks.value()[x.id]]));
+      // 観戦では、選んだ仕掛けを使う。ルールが変わる物は、始める前に見せる画面がないので、最初からオンの物（ピンセットの救助）だけを、選んだとおりに渡す。練習相手と1人で遊ぶ時は、どれも渡さない
+      const kept = Object.fromEntries(TRICKS.filter((x) => !x.rule || x.on).map((x) => [x.id, tricks.value()[x.id]]));
       const { roomId, urls } = await open({ ...sides, desk, ...(role === "spectator" && { tricks: kept }) });
       try { sessionStorage.setItem(linksKey(roomId), JSON.stringify(urls)); sessionStorage.setItem(goKey(roomId), "1"); if (role !== "spectator") sessionStorage.setItem(aloneKey(roomId), "1"); } catch { /* 覚えられなくても遊べる */ }
       // ページを開き直さずに部屋へ入る。開き直すと、もう一度押されるまで、ブラウザが音を出させない

@@ -178,6 +178,26 @@ test("最初の1人が会場の画面で倒れるまでに締め切れなかっ�
   }
 });
 
+test("推しは間に合うように締め切れたのに、返事だけが遅れた時や、消えてやり直した時も、当たった人に点を付ける", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const ends of [true, false]) for (const [how, times] of [[500, 1], ["mute", 2]]) { // ends: 全員が同時に倒れて決着する。false なら、1人だけ倒れて、試合は続く
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), sides), name = `決着${ends} 返事${how}`; await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); await room.post("spectator", "start");
+    const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 500); const open = () => seat.crowd.polls.get("fan-1").state === "open"; assert.ok(open(), name);
+    let n = times; seat.fault = (m, x) => (m === "close" && x === "fan-1" && n-- > 0 ? how : null); fall(b.alive("orange").slice(0, ends ? 5 : 1));
+    await pass(2100); assert.ok(!open(), `${name}: 締め切りが遅い`); assert.notEqual(room.obj.room.locked, 1, `${name}: 返事が、もう届いている`); await pass(6000); assert.equal(room.obj.room.locked, 1, name);
+    if (!ends) { assert.equal(room.obj.room.phase, "playing"); fall(b.alive("orange")); } await pass(20000); assert.equal(yuki.view.me.score, 1, `${name}: 正しく締め切れたのに、点が付かない`);
+  }
+});
+
+test("前のバージョンが保存した試合（最初の1人が倒れた時刻 fell が無く、決着の時刻 over だけ）でも、締め切りが間に合ったかを見分ける", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const late of [true, false]) {
+    const { seat, room, yuki, change } = await sudden(), { due } = room.obj.room; due.over = due.fell; delete due.fell; room.obj.save(); crash(room); if (late) seat.fault = (m, x) => (m === "close" && x === "fan-1" ? "lost" : null);
+    await room.join("spectator"); await settle(); assert.ok(room.obj.room.due.over && room.obj.room.due.fell === undefined); if (late) await pass(2500); await change(); assert.equal(yuki.view.stay.pick, "blue-1"); seat.fault = () => null;
+    await pass(2500); assert.notEqual(yuki.view.stay.state, "open"); assert.equal(room.obj.room.due.late, late); await pass(left(room) + 500); assert.equal(yuki.view.me.score, late ? 0 : 1, late ? "結果を見てから変えて、点を取れる" : "間に合ったのに、点が付かない");
+  }
+});
+
 test("だれも見ていないので次の試合を中断した時も、前の試合の点の見回りは残る", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   const { seat, room, venue, scores } = await decided(); seat.fault = () => "lost"; await room.post("spectator", "rematch"); await venue.leave(); await pass(21000); assert.equal(room.obj.room.phase, "lobby");

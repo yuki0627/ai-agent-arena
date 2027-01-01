@@ -65,6 +65,11 @@ t("締め切り: 合図が届かなくても、時間が来れば入らない。
   const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1); await c.crowd.ask({ id: "q", title: "?", options: YESNO, ms: 1000 }); c.tick(1000);
   await c.pick(p, "q", "lie"); a.deepEqual([c.view(p).poll.state, c.view(p).poll.pick], ["closed", null]); a.deepEqual((await c.crowd.close("q")).top, []);
 });
+t("締め切り: closedAt は、実際に締め切った時刻。後でもう一度呼んでも、休止の後でも変わらない。時間切れの後に呼んだ時は、時間切れの時刻", async () => {
+  const c = makeCrowd(), at = async (id, x) => (await c.crowd.close(id, x)).closedAt; await c.crowd.setup(); await c.crowd.ask({ id: "q", title: "?", options: YESNO, stay: true }); c.tick(700);
+  const first = Date.now(); a.equal(await at("q"), first); c.tick(3000); a.equal(await at("q", { flip: true }), first); c.restart(); a.equal(await at("q"), first, "休止の後");
+  await c.crowd.ask({ id: "short", title: "?", options: YESNO, ms: 1000 }); const until = Date.now() + 1000; c.tick(5000); a.equal(await at("short"), until);
+});
 t("残す物: 推しは試合の間ずっと残り、投票が割り込んでも戻る。推した人だけに知らせが届く", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)];
   await c.crowd.ask({ id: "fan", title: "推しは？", options: YESNO, stay: true }); await c.pick(p1, "fan", "lie"); await c.pick(p2, "fan", "true"); await c.crowd.close("fan", { flip: true });

@@ -317,7 +317,7 @@ test("再戦を始められなかった時は、戦場も前の試合のまま�
 
 test("一度も動かなかった決まりは、試合の後も相手に見せない", async (t) => {
   clock(t);
-  const room = await makeRoom(makeServer(), { blue: ai("最初に土のうを積む。残り1秒になったら煙幕を使う。"), orange: program }), host = await room.join("spectator"); await room.join("blue");
+  const room = await makeRoom(makeServer(), { blue: ai("最初に土のうを積む。残り1秒になったら煙幕を使う。"), orange: program, tricks: { rescue: false } }), host = await room.join("spectator"); await room.join("blue");
   await room.post("blue", "ready"); await room.post("blue", "ready"); if (room.obj.room.phase !== "playing") await room.post("spectator", "start");
   play(room, RULES.timeLimit + 10);
   const { last } = host.last("state").view, { summary, orders } = last.sides.blue;

@@ -18,7 +18,7 @@ test("入口: 「2人で対戦」を押すと、両方が人になり、作戦�
   [...root.querySelectorAll(".way")].find((b) => b.textContent.includes("2人で対戦")).click();
   assert.deepEqual([picked("blue"), picked("orange")], ["human", "human"]);
   assert.ok([...root.querySelectorAll(".make .brain")].every((b) => b.hidden));
-  await make(); assert.deepEqual([sent.at(-1).blue.kind, sent.at(-1).orange.kind], ["human", "human"]);
+  await make(); assert.deepEqual([sent.at(-1).blue.kind, sent.at(-1).orange.kind], ["human", "human"]); assert.equal(sent.at(-1).tricks.rescue, true, "救助は、最初からオン");
   assert.match(root.querySelector(".make").textContent, /相手が来ない時は/);
 });
 
@@ -27,4 +27,14 @@ test("入口: 「2人で対戦」の後に相手を AI へ替えたら、AI の�
   [...root.querySelectorAll(".way")].find((b) => b.textContent.includes("2人で対戦")).click();
   root.querySelector(".make .side.orange input[value=ai]").click();
   await make(); assert.equal(sent.at(-1).orange.kind, "ai"); assert.doesNotMatch(root.querySelector(".make").textContent, /相手が来ない時は/);
+});
+
+test("入口: 「試合を見る」でも、救助は最初からオン。この端末でオフにしていれば、オフのまま部屋を作る", async (t) => {
+  const real = globalThis.fetch, asked = []; t.after(() => { globalThis.fetch = real; window.localStorage.clear(); });
+  globalThis.fetch = (url, init) => { if (init?.method !== "POST") return real(url, init); asked.push(JSON.parse(init.body)); return new Promise(() => {}); }; // 渡した物だけを見る。部屋の画面へは進まない
+  for (const [kept, on] of [[null, true], [{ rescue: false }, false]]) {
+    window.localStorage.clear(); if (kept) window.localStorage.setItem("arena-tricks-kijo", JSON.stringify(kept));
+    root.replaceChildren(); home(root); [...root.querySelectorAll(".way")].find((b) => b.textContent.includes("試合を見る")).click(); await later(); assert.equal(asked.at(-1).tricks.rescue, on);
+  }
+  assert.equal(asked.length, 2);
 });

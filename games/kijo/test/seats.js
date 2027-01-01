@@ -12,13 +12,13 @@ export const clock = (t) => { mock.timers.enable({ apis: ["Date", "setInterval",
 export const pass = async (ms) => { for (let i = 0; i < ms / 100; i++) { mock.timers.tick(100); await settle(); } };
 export const ai = (strategy) => ({ kind: "ai", strategy }), sides = { blue: ai("横から回り込む"), orange: ai("守る") };
 
-// phone(名前) で観客が入る。fault(操作の名前, 渡した物) が "lost" を返すと届かず、"mute" を返すと、済んだのに返事だけが消える。expire() で、期限が切れて中身が全部消える
+// phone(名前) で観客が入る。fault(操作の名前, 渡した物) が "lost" を返すと届かず、"mute" を返すと、済んだのに返事だけが消える。数を返すと、済んだ後、返事だけがそのミリ秒だけ遅れる
 export function realSeats() {
   const db = new DatabaseSync(":memory:"), socks = [], calls = [];
   const crowd = new CrowdRoom({ storage: { sql: { exec(q, ...a) { const st = db.prepare(q), rows = /^\s*SELECT/i.test(q) ? st.all(...a) : (st.run(...a), []); return { toArray: () => rows }; } }, async setAlarm() {}, async deleteAlarm() {}, async deleteAll() { for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); } }, getWebSockets: () => socks, setWebSocketAutoResponse() {}, waitUntil() {} }, {});
   const seat = {
     crowd, calls, fault: () => null, of: (name) => calls.filter(([m]) => m === name),
-    env: { CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { const how = seat.fault(m, a[0]); calls.push([m, ...a]); if (how === "lost") throw new Error("lost"); const out = await crowd[m](...a); if (how === "mute") throw new Error("mute"); return out; } }) } },
+    env: { CROWD_ROOM: { getByName: () => new Proxy({}, { get: (_, m) => async (...a) => { const how = seat.fault(m, a[0]); calls.push([m, ...a]); if (how === "lost") throw new Error("lost"); const out = await crowd[m](...a); if (how === "mute") throw new Error("mute"); if (typeof how === "number") await new Promise((go) => setTimeout(go, how)); return out; } }) } },
     screen: () => join({ role: "screen", key: crowd.meta.screen }), phone: (name, key = String(socks.length)) => join({ role: "phone", key: key.padStart(22, "k"), name }),
   };
   const join = async (hello) => { let note = { since: Date.now(), line: `l${socks.length}` }; const got = [], ws = { readyState: 1, send: (x) => got.push(JSON.parse(x)), close() { this.readyState = 3; }, serializeAttachment: (x) => { note = x; }, deserializeAttachment: () => note }; socks.push(ws); const say = (m) => crowd.webSocketMessage(ws, JSON.stringify(m)); await say({ type: "hello", ...hello }); return { say, got, get view() { return got.findLast((m) => m.type === "state").view; } }; };

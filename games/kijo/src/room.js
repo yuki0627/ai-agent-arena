@@ -254,7 +254,7 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 観客席（推しの兵士） ---------- */
   get crew() {
-    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onlock = (no) => this.locked(no); this.fans.onfree = () => { if (this.room.messy || this.fans.left.size) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
+    if (!this.fans) { this.fans = new Fans(this.env, this.room.id); this.fans.onlock = (no, at) => this.locked(no, at); this.fans.onfree = () => { if (this.room.messy || this.fans.left.size) this.ctx.waitUntil(this.openSeats()); }; } // 投票が終わるのを待っていた片付けの続き
     return this.fans;
   }
 
@@ -301,11 +301,11 @@ export class KijoRoom extends DurableObject {
       r.asked = no; r.askedAt = Date.now(); this.save();
     });
   }
-  // 推しの締め切りが届いた
-  locked(no) {
-    const { due } = this.room; this.room.locked = no;
-    if (due?.no === no && due.lock) { due.lock = 0; due.late = Date.now() > due.fell + PEEK; }
-    else if (this.battle && this.crew.fell && Date.now() > this.crew.fell + PEEK) this.peeked = no; // 試合が終わる前でも、最初の1人が倒れた所を見てから変えた答えが、混ざっているかもしれない
+  // 推しの締め切りが届いた。closedAt は、観客席が実際に締め切った時刻。返事は遅れたり、消えてやり直したりするので、返事が届いた時刻では数えない（分からない時だけ、いまの時刻を使う）
+  locked(no, closedAt) {
+    const { due } = this.room, at = closedAt ?? Date.now(); this.room.locked = no;
+    if (due?.no === no && due.lock) { due.lock = 0; due.late = at > (due.fell ?? due.over) + PEEK; } // over: 前のバージョンで保存した試合には、fell が無い
+    else if (this.battle && this.crew.fell && at > this.crew.fell + PEEK) this.peeked = no; // 試合が終わる前でも、最初の1人が倒れた所を見てから変えた答えが、混ざっているかもしれない
     this.save();
   }
   // 頼みごとが通らなかった時に、観客席につながるかを見る。観客席は、使わないまま1日たつと、点ごと消える。消えていたら作り直し、新しい鍵を会場の画面に渡して、前の試合の続きは捨てる
