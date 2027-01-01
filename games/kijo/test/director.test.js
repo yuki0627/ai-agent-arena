@@ -98,7 +98,7 @@ test("カメラ: 物が落ちる0.3秒前から0.5秒後までは、ほかの兵
 });
 
 test("カメラ: 物が落ちる直前に倒れる兵士を映す間、切り替えは最初の1回だけ。毎コマ切り替わったことにしない", () => {
-  for (const times of [[7.8], [7.4, 7.6, 7.8]]) { // 着地は8秒。最後の1人を見せ終えるのは7.95秒
+  for (const times of [[7.5], [7.1, 7.3, 7.5]]) { // 着地は8秒。7.7秒からは必ず落ちる物を映すので、その前に見せ終えられる時刻にする。最後の1人を見せ終えるのは7.65秒
     const s = setup(), [thing] = s.b.field.spots.filter((p) => Math.abs(p.z + 1.1) < 0.3), films = new Set(), { goal } = s.d; let n = 0, cuts = 0;
     s.d.goal = function (...a) { const g = goal.apply(this, a); if (this.film) { n++; films.add(this.film); if (g.cut) cuts++; } return g; };
     s.d.follow({ point: () => ({ ...thing, y: 0 }), to: thing, peak: 8, until: 9.2, back: () => 1.25, sharp: true }); run(s, 4.5, 5, 16 / 9);
