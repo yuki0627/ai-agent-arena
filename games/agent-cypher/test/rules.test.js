@@ -155,6 +155,35 @@ t("言葉の読み取り: 例外・期限・第三者の話は、決まった言
   same("大技が使える時は撃つ、それ以外は逃げる", ["super_ready>shoot", "always>retreat"]);
   same("もう一人が大技を使えるなら逃げる\n敵が見えたら撃つ", ["enemy_visible>shoot"]);
 });
+t("言葉の読み取り: 条件として読んだ部分の言葉を、行動として拾わない", () => {
+  const rest = "敵が近ければ格闘する。\n敵が見えたら撃つ。\nそれ以外は敵を探す。", tail = ["enemy_close>melee", "enemy_visible>shoot", "always>search"];
+  same(`次の攻撃が大技なら近づく。\n${rest}`, ["super_ready>approach", ...tail]);
+  for (const [x, want] of [
+    ["次の攻撃が大技なら離れる", "super_ready>retreat"], ["次の攻撃が、大技なら近づく", "super_ready>approach"], ["次の攻撃は大技なら待つ", "super_ready>wait"], ["次の格闘が大技なら離れる", "super_ready>retreat"], ["次の弾が大技なら隠れる", "super_ready>hide"], ["次の攻撃が大技なら格闘する", "super_ready>melee"],
+    ["敵に格闘で攻撃されたら逃げる", "under_fire>retreat"], ["殴られてHPが減ったら逃げる", "hp_below40>retreat"], ["逃げる敵が見えたら追う", "enemy_visible>approach"],
+    // 話題として先に書いた行動と、「30秒まで」の前に書いた行動は、今までどおり読む
+    ["ミサイルは敵が遠い時に撃つ", "enemy_far>missile"], ["ミサイルは、敵が遠い時に撃つ", "enemy_far>missile"], ["格闘は敵が近い時だけ", "enemy_close>melee"], ["壁に隠れて30秒まで待つ", "time_before30>hide"],
+  ]) same(x, [want]);
+  for (const x of ["次の攻撃が大技なら様子を見る", "敵に格闘で攻撃されたら撃つ"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+});
+t("言葉の読み取り: 文の終わりの打ち消しを、する行動として読まない。後ろに続く別の条件は残す", () => {
+  const { rules, missed } = readWords("大技が使える時は逃げず、敵が近ければ格闘する。\n敵が見えたら撃つ。\nそれ以外は敵を探す。");
+  a.deepEqual([brief(rules), missed], [["enemy_close>melee", "enemy_visible>shoot", "always>search"], ["大技が使える時は逃げず"]]);
+  for (const x of ["大技が使える時は逃げず", "大技が使える時は逃げずに", "大技が使える時は攻撃せず", "大技が使える時は撃たず", "大技が使える時は逃げないし", "大技が使える時は逃げることなく", "大技が使える時は撃つのではなく", "敵が見えたら近づかず"]) {
+    a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+    for (const gap of ["、", "\n"]) { if (gap === "\n" && /[にし]$/.test(x)) continue; const r = readWords(`${x}${gap}敵が近ければ格闘する`); a.deepEqual([brief(r.rules), r.missed], [["enemy_close>melee"], [x]], x + gap); }
+  }
+  // 「それ以外は」の範囲が分からない時と、条件の方を打ち消した時は、読まずに知らせる
+  for (const x of ["大技が使える時は逃げず、それ以外は撃つ", "敵が見えず、HPが30以下なら逃げる"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+  for (const [x, want] of [
+    ["敵が見えたら避けずに近づく", "enemy_visible>approach"], ["敵が近ければ隠れずに逃げる", "enemy_close>retreat"], ["敵が近ければ攻撃せず\n離れる", "enemy_close>retreat"], ["格闘ではなく撃つ", "always>shoot"],
+    ["ミサイルを諦めずに撃つ", "always>missile"], ["敵が近ければ必ず殴る", "enemy_close>melee"], ["敵が近ければまず殴る", "enemy_close>melee"], ["一騎打ちになったらずっと撃つ", "duel>shoot"], ["HPが30以下なら動かない", "hp_below30>wait"],
+  ]) same(x, [want]);
+});
+t("言葉の読み取り: 持ち主ではない「〜の」が付いた大技と一騎打ちは、自分の話として読む", () => {
+  for (const [x, want] of [["とどめの大技が使えるなら撃つ", "super_ready>shoot"], ["ラストの一騎打ちになったら撃つ", "duel>shoot"], ["決勝の最終対決になったら撃つ", "duel>shoot"]]) same(x, [want]);
+  for (const x of ["隣の大技が使えるなら撃つ", "ボスの大技が使えるなら逃げる"]) a.deepEqual(readWords(x), { rules: [], missed: [x] }, x);
+});
 t("順番の間違い:上の行がいつも先に当てはまる行を見つける。見本の作戦には、使われない行がない", () => {
   const of = (text) => shadowed(readWords(text).rules);
   a.deepEqual(of("敵が見えたら撃つ。HPが40以下なら敵から離れる。敵が近ければ格闘する。"), [-1, -1, 0]); // 撃てない過熱中は、離れる行が使われる

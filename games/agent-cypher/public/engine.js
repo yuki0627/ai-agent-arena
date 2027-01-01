@@ -122,7 +122,7 @@ function spawnBot(f, i, p) {
   return {
     i, d, rules: f.rules?.length ? f.rules : [], x: p.x, y: p.y, vx: 0, vy: 0, fx: face.x, fy: face.y,
     hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dodge: false, dx: 0, dy: 0,
-    swing: 0, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
+    swing: 0, swingBig: false, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
     kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], shade: [], pushX: 0, pushY: 0, chain: 0, chainAt: -99, stun: 0, charged: false,
   };
 }
@@ -355,7 +355,8 @@ function run(fighters, seed, gift, arena) {
           if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false, row: b.swingRow });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
-        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
+        // 大技になるかは、振りかぶった時に決める。当たった時に決めると、用意ができる前に選ばれた格闘が、「大技が使えるなら撃つ」のための大技を使ってしまう
+        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.swingBig = b.charged && now >= b.superAt; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
         const gun = p.fire === "gun" && now >= (b.charged ? b.superAt : b.gunAt), missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
           const big = gun && b.charged, w = big ? T.super : gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
@@ -375,7 +376,7 @@ function run(fighters, seed, gift, arena) {
     }
     // 同じ瞬間に当たった格闘は、受けた機体ごとにまとめて数える。3回目に届いたら、強い一撃は1機だけ（同時なら抽選）
     for (const e of new Set(landed.map(([, to]) => to))) {
-      const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, ready = by.filter((b) => b.charged && now >= b.superAt), from = ready.length ? ready : chain < T.melee.chain ? [] : by, strong = from.length ? from[from.length > 1 ? Math.floor(rnd() * from.length) : 0] : null;
+      const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, ready = by.filter((b) => b.swingBig), from = ready.length ? ready : chain < T.melee.chain ? [] : by, strong = from.length ? from[from.length > 1 ? Math.floor(rnd() * from.length) : 0] : null;
       for (const b of by) {
         const blow = b === strong, big = blow && ready.includes(b); hits.push({ by: b.i, to: e.i, power: (big ? T.super.melee : T.melee.damage * (blow ? T.melee.blowPower : 1)) * b.d.attack * boost, kind: big ? "super" : "melee", row: b.swingRow, blow });
         if (big) b.charged = false; else if (boost > 1 && !b.charged) { b.heat += T.super.gain; if (b.heat >= RULE.HEAT_MAX) charge(b); } // 一騎打ちの間は、格闘を当てても熱がたまり、次の格闘が大技になる

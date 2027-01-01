@@ -405,7 +405,7 @@ export function createArena({ rec, roster, elapsed, me = -1, stage = false, fina
     });
     // 掛け声。言葉が機体の上に吹き出しで出る
     root.classList.toggle("yelling", !replaying && state.some((b, i) => !b.dead && crying(i) !== null)); // 1戦に1回だけの掛け声なので、出ている間は、作戦の言葉と説明の札をしまう
-    if (!replaying) state.forEach((b, i) => { const f = crying(i); if (b.dead || f === null) return; const c = cries[i], size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)); c.box ??= seat(c.word, X(b.x), Y(b.y) - S * 0.9, size, cries.filter((o, k) => k !== i && o?.box && crying(k) !== null).map((o) => o.box)); balloon(c.word, c.box, quiet ? 1 : Math.min(1, f * 9) * (1 + 0.15 * Math.max(0, 1 - f * 7)), COLORS[i], Math.min(1, (1 - f) * 6)); });
+    if (!replaying) state.forEach((b, i) => { if (b.dead) return; /* crying は効果音も鳴らすので、脱落した機体では呼ばない */ const f = crying(i); if (f === null) return; const c = cries[i], size = clamp(K * 2.7, stage ? 30 : 17, W * (stage ? 0.05 : 0.07)); c.box ??= seat(c.word, X(b.x), Y(b.y) - S * 0.9, size, cries.filter((o, k) => k !== i && o?.box && crying(k) !== null).map((o) => o.box)); balloon(c.word, c.box, quiet ? 1 : Math.min(1, f * 9) * (1 + 0.15 * Math.max(0, 1 - f * 7)), COLORS[i], Math.min(1, (1 - f) * 6)); });
     // 声援が届いた機体は、足元の輪が一度広がる。言葉は、画面の上の札から出す（cheer）。機体の横に出すと、混戦を隠していた
     if (!replaying) for (const [i, b] of state.entries()) { const f = (performance.now() - cheers[i].at) / 1400; if (b.dead || f < 0 || f >= 1) continue; x.globalAlpha = 1 - f; ring2(X(b.x), Y(b.y), K * (3.4 + (quiet ? 0 : f * 2.6)), COLORS[i]); x.globalAlpha = 1; }
     // 強い一撃と撃破では、画面のふちから中心へ向かう墨の線（集中線）を出す。暗い色なので、点滅にはならない
