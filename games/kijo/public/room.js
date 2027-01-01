@@ -60,7 +60,7 @@ export function enterRoom(root, roomId, role, token) {
     // 鍵は URL に載せず、WebSocket のサブプロトコルで渡す
     clearTimeout(waiting); cutOff();
     const s = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}/ws/rooms/${roomId}`, ["kijo", `t.${token}`]));
-    s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; C.refuse?.(); } }; // 切れる直前に出した命令が届いていなければ、もう一度出せるようにする
+    s.onopen = () => { if (s === ws) { retry = 0; link.hidden = true; C.relink?.(); } }; // 切れる直前に出した命令が届いていなければ、もう一度出せるようにする
     s.onmessage = (e) => { if (s !== ws) return; if (e.data === "pong") clearTimeout(checking); else arrive(JSON.parse(e.data)); };
     s.onclose = () => { if (s === ws) lost(); };
   }

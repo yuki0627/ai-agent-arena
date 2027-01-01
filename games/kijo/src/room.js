@@ -384,19 +384,24 @@ export class KijoRoom extends DurableObject {
   // 同じ画面からの物は、変えるたびに増える番号（seq）で新旧を見分ける。つなぎ直した後に、切れた方の通信から遅れて届いた物で、新しい命令を上書きしない
   // 通信が滞ると、何秒分もの入力が一度に届く。数が多くても、届いた物は1つも捨てない（捨てると、古い命令や、消したはずの読みが残る）。
   // 多すぎる時（tooFast）に減らすのは、draft への返事だけ。次の刻みに、最後の様子を1回だけ返す。出した命令には、いつも返事をする
+  // 出した命令も、同じ決まりで新旧を見分ける。預かっている物より古ければ断り、理由と、いまの様子を、その画面に返す。印（by）の無い物は、見分けられないので、そのまま受け付ける
   takeOrder(ws, role, cmd) {
-    const c = this.council, over = !!c && Date.now() >= c.until;
+    const c = this.council, over = !!c && Date.now() >= c.until, past = !!c && (c.no !== cmd.no || (cmd.match !== undefined && cmd.match !== this.room.matchNo)); // past: 前の回か、前の試合への命令
+    const had = c?.drafts[role], { by, base, seq } = cmd, stale = !!had && by !== undefined && (had.by === by ? seq < had.seq : had.rev !== base);
     if (cmd.draft) {
-      if (!c || over || c.no !== cmd.no || c.orders[role]) return;
-      const had = c.drafts[role], { by, base, seq } = cmd, stale = had && (had.by === by ? seq < had.seq : had.rev !== base);
+      if (!c || over || past || c.orders[role]) return;
       if (!stale) c.drafts[role] = { order: cmd.order, read: cmd.read, by, seq, rev: (had?.rev ?? 0) + 1 };
       if (this.tooFast(ws)) return void c.owed.add(role);
       if (!stale) return this.send(role, this.councilOf(role));
       try { ws.send(JSON.stringify(this.councilOf(role))); } catch { /* 切れた */ }
       return;
     }
-    const reason = !c ? "いまは作戦タイムではありません" : c.no !== cmd.no ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
-    try { ws.send(JSON.stringify({ type: "reply", order: "council", no: cmd.no, ok: !reason, ...(reason && { reason }) })); } catch { /* 切れた */ }
+    const shut = !c ? "いまは作戦タイムではありません" : past ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
+    const reason = shut ?? (stale ? "後から選び直した命令があります。確かめて、もう一度出してください" : null);
+    try {
+      ws.send(JSON.stringify({ type: "reply", order: "council", no: cmd.no, ok: !reason, ...(reason && { reason }) }));
+      if (reason && !shut) ws.send(JSON.stringify(this.councilOf(role))); // 断った返事の後に送る。画面は、選び直せるようになってから、いまの命令に合わせる
+    } catch { /* 切れた */ }
     if (over) return void this.tick();
     if (reason) return;
     c.orders[role] = { order: cmd.order, read: cmd.read };
@@ -407,7 +412,7 @@ export class KijoRoom extends DurableObject {
   // 対戦する人には、相手の命令も読みも、終わった後も送らない。分かるのは、相手がもう出したかどうかだけ。
   // 観戦の画面にも、そろうまでは中身を送らない。会場の大きな画面は、対戦する人からも見えるため
   councilOf(role, closed) {
-    const c = this.council, head = { type: "council", open: !!c, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
+    const c = this.council, head = { type: "council", open: !!c, match: this.room.matchNo, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
     if (role === "spectator") return { ...head, ...(c && { left: c.until - Date.now(), given: Object.fromEntries(SIDES.map((s) => [s, !!c.orders[s]])) }), ...(closed && { reveal: closed.given }) };
     const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null, kept = c?.drafts[role];
     return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: kept ? { order: kept.order, read: kept.read } : null, rev: kept?.rev ?? 0, by: kept?.by ?? null, seq: kept?.seq ?? 0 }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す。rev は預かった回数、by は預けた画面の印、seq はその画面が付けた番号（どの変更まで預かったかを、画面が確かめる）
@@ -577,13 +582,17 @@ export class KijoRoom extends DurableObject {
   }
 }
 
-// 作戦タイムの命令 { type: "council", no, order, read, draft, base, by, seq }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物。
-// base と by と seq は draft の時だけ。base は、その画面が最後に見た rev、by は画面ごとの印、seq はその画面で変えるたびに増える番号（takeOrder）
+// 作戦タイムの命令 { type: "council", match, no, order, read, draft, base, by, seq }。match と no は、どの試合の、どの回への命令か（通信の遅れで、次の回や次の試合に入らないように）。draft: true は、選んだだけで、まだ出していない物。
+// base は、その画面が最後に見た rev、by は画面ごとの印、seq はその画面で変えるたびに増える番号。選んだだけの物にも、出した物にも付く（takeOrder）
 export function readOrder(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== "object" || raw.type !== "council" || !Number.isInteger(raw.no) || !isOrder(raw.order)) return null;
-  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true, base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "", seq: Number.isInteger(raw.seq) ? raw.seq : 0 }) };
+  const draft = raw.draft === true, marked = draft || typeof raw.by === "string";
+  return {
+    no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(draft && { draft }), ...(Number.isInteger(raw.match) && { match: raw.match }),
+    ...(marked && { base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "", seq: Number.isInteger(raw.seq) ? raw.seq : 0 }),
+  };
 }
 
 const FIELDS = { move: ["id", "x", "z"], frag: ["x", "z"], smoke: ["x", "z"], wall: ["ax", "az", "bx", "bz"], repair: ["id"], aim: ["id"], fire: [], cancel: [] };
