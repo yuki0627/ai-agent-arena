@@ -75,11 +75,26 @@ function guessOf({ side, mine, foes, foesCome }) {
   return foes.length < mine.length ? ["defend", 0] : ["wait", 0];
 }
 
-// c は、その側の Commander。no は何回目の作戦タイムか。rule は、命令の元になった作戦の決まり（無ければ undefined）
+// 時刻の決まりが動く時刻（秒）。時刻の決まりでなければ null
+const momentOf = ({ when, value }) => (when === "start" ? 0 : when === "time_after" ? value : when === "time_left" ? RULES.timeLimit - value : null);
+
+// この作戦タイムで新しく動く、作戦の決まりの番号（無ければ -1）。動いた決まりは、ここで1回使ったと数える。
+// 時刻の決まりは1回だけ。前の区切りからの間に2つ以上の時刻を過ぎていれば、書いた順番ではなく、時刻の一番遅い物にする（早い方は、もう済んだことなので、後からは動かない）
+function nextRule(c, no, now) {
+  const due = [...c.rules.entries()].filter(([i, r]) => isOrder(r.do) && r.left > 0 && i !== c.kept && (r.when === "start" ? no === 1 : c.holds(r, now))), timed = due.filter(([, r]) => momentOf(r) !== null);
+  const latest = Math.max(...timed.map(([, r]) => momentOf(r))), found = due.findLast(([, r]) => momentOf(r) === null || momentOf(r) === latest);
+  for (const [, r] of timed) r.left = 0;
+  if (found && momentOf(found[1]) === null) found[1].left--;
+  return found ? found[0] : -1;
+}
+
+// c は、その側の Commander。no は何回目の作戦タイムか。決まりの回数を数えるので、1回の作戦タイムに1度だけ呼ぶ。
+// rule は、この回に新しく動いた作戦の決まり（無ければ undefined）。一度動いた決まりの命令は、次の決まりが動くまで続ける
 export function autoOrder(c, no) {
   const { plan, mine, foes } = c, now = clockOf(c.battle), late = RULES.timeLimit - now <= 45, gap = mine.length - foes.length, [guess, n] = guessOf(c);
-  const rule = plan.rules.findLastIndex((r) => isOrder(r.do) && (r.when === "start" ? no === 1 : c.holds(r, now))), guards = plan.stance === "defend" || plan.stance === "camp";
-  const order = rule >= 0 ? plan.rules[rule].do // 作戦文に「〜の時は攻める」などとあれば、それが先
+  const rule = nextRule(c, no, now), guards = plan.stance === "defend" || plan.stance === "camp";
+  if (rule >= 0) c.kept = rule;
+  const order = c.kept >= 0 ? plan.rules[c.kept].do // 作戦文に「〜の時は攻める」などとあれば、それが先
     : late && gap <= 0 ? "attack" // 時間切れでは勝てない
     : gap <= -2 && plan.stance !== "attack" ? "retreat"
     : plan.formation === "flank" && no % 2 ? "flank"

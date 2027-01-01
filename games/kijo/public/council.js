@@ -1,11 +1,11 @@
 // 作戦タイムの画面。対戦する人には、戦況の一覧と、命令のボタン・読みの欄。観戦の画面には、両方の読み。
 // 人が書いた読みは、必ず文字として入れる（util.js の h と fill は、HTML として解釈させない）。
 import { SIDE_NAME, fill, h } from "./util.js";
-import { COUNCIL, ORDERS } from "./shared/council.js";
+import { COUNCIL, ORDERS, tidyRead } from "./shared/council.js";
 import { SIDES } from "./shared/rules.js";
 
 const AFTER = 4000; // 観戦の画面で、動き出した後も読みを残しておく長さ（ミリ秒）
-const PAUSE = 300; // 読みを打つ手が止まってから、書きかけをサーバーに預けるまでの長さ（ミリ秒）
+const PAUSE = 300, LAST = 2000, HURRY = 100; // 読みを打っている間、書きかけをサーバーに預ける間隔。締め切りまで LAST を切ったら HURRY にする（ミリ秒）
 const secondsTo = (until) => Math.max(0, Math.ceil((until - performance.now()) / 1000));
 
 // どちらも { el, open(届いた物, 締め切りの時刻), close(届いた物), clear() } の形。観戦だけ reveal と state、対戦する人だけ refuse がある
@@ -13,9 +13,11 @@ export const council = ({ me, send }) => (me ? forPlayer(me, send) : forHost());
 
 function forPlayer(me, send) {
   let now = null, picked = null, until = 0, timer = 0, waiting = 0, sent = false;
+  // 同じ席を、ほかの画面でも開いていることがある。by: この画面の印 ／ seen: 最後に見た、サーバーの預かり物の番号 ／ dirty: この画面で変えて、預かったという返事がまだ無い ／ lost: 通信が切れて、つなぎ直した
+  const by = Math.random().toString(36).slice(2, 10); let seen = 0, dirty = false, lost = false;
   const title = h("h2", {}), clock = h("strong", { class: "council-clock" }), list = h("dl", {}), note = h("p", { class: "council-note", role: "status" });
-  const buttons = Object.fromEntries(Object.entries(ORDERS).map(([k, o]) => [k, h("button", { type: "button", "aria-pressed": "false", onclick: () => { pick(k); keep(); } }, h("b", {}, o.name), h("small", {}, o.text))]));
-  const read = h("input", { type: "text", name: "read", maxlength: COUNCIL.read, autocomplete: "off", placeholder: "例: 相手は、端から回り込んでくる", oninput: () => { clearTimeout(waiting); waiting = setTimeout(keep, PAUSE); } });
+  const buttons = Object.fromEntries(Object.entries(ORDERS).map(([k, o]) => [k, h("button", { type: "button", "aria-pressed": "false", onclick: () => { pick(k); dirty = true; keep(); } }, h("b", {}, o.name), h("small", {}, o.text))]));
+  const read = h("input", { type: "text", name: "read", maxlength: COUNCIL.read, autocomplete: "off", placeholder: "例: 相手は、端から回り込んでくる", oninput: () => { dirty = true; if (!read.value.trim()) keep(); else waiting ||= setTimeout(keep, until - performance.now() < LAST ? HURRY : PAUSE); } }); // 打ち続けている間も預ける。全部消した時は、消した読みが観戦の画面に出ないよう、すぐに預ける
   const go = h("button", { type: "submit", class: "btn go" }, "命令を出す");
   const form = h("form", { class: "council-form", onsubmit: (e) => { e.preventDefault(); submit(); } },
     h("div", { class: "council-orders", role: "group", "aria-label": "命令" }, Object.values(buttons)),
@@ -24,34 +26,41 @@ function forPlayer(me, send) {
 
   function pick(k) { picked = k; for (const [key, b] of Object.entries(buttons)) b.setAttribute("aria-pressed", String(key === k)); go.disabled = sent || !k; }
   // 選んだ命令と書きかけの読みを、サーバーに預ける。時間が切れたら、サーバーが最後に預かった物を出す。それまでは何度でも変えられる
-  function keep() { clearTimeout(waiting); if (now && picked && !sent) send({ type: "council", no: now.no, order: picked, read: read.value, draft: true }); }
+  function keep() { rest(); if (now && picked && !sent) send({ type: "council", no: now.no, order: picked, read: read.value, draft: true, base: seen, by }); }
+  const rest = () => { clearTimeout(waiting); waiting = 0; };
+  // サーバーが預かっている物に、この画面を合わせる
+  function adopt(m) { rest(); dirty = false; seen = m.rev ?? 0; read.value = m.draft?.read ?? ""; pick(m.draft?.order ?? null); }
   function submit() {
     if (!now || !picked || sent) return;
-    clearTimeout(waiting); sent = true; go.disabled = true; note.textContent = "送っています…";
+    rest(); sent = dirty = true; go.disabled = true; note.textContent = "送っています…"; // 届かずに切れた時は、つなぎ直した後に、選んだ物として預け直す
     send({ type: "council", no: now.no, order: picked, read: read.value });
   }
   function tick() { const left = secondsTo(until); clock.textContent = `残り${left}秒`; clock.classList.toggle("hurry", left <= 5); }
-  const halt = () => { clearInterval(timer); clearTimeout(waiting); timer = 0; };
+  const halt = () => { clearInterval(timer); timer = 0; };
 
   return {
     el,
     open(m, at) {
-      if (now?.no !== m.no) { read.value = m.draft?.read ?? ""; sent = false; pick(m.draft?.order ?? null); } // 新しい回か、開き直した画面（預けた物を元に戻す）。同じ回の続報では、書きかけを消さない
+      if (now?.no !== m.no) { sent = false; adopt(m); } // 新しい回か、開き直した画面（預けた物を元に戻す）
+      else if (m.rev > seen && m.by !== by) { if (!sent) adopt(m); } // ほかの画面で、後から選び直した
+      else { seen = m.rev ?? seen; if (m.by === by && m.draft?.order === picked && m.draft.read === tidyRead(read.value)) dirty = false; } // 同じ回の続報。書きかけは消さない
       now = m; until = at; if (m.mine) sent = true;
       el.hidden = false; el.classList.remove("running"); form.hidden = m.auto || !!m.mine;
       title.textContent = `作戦タイム ${m.no}/${m.of}`;
       fill(list, m.lines.map(([name, text]) => h("div", {}, h("dt", {}, name), h("dd", {}, text))));
       const own = m.mine && `「${ORDERS[m.mine.order].name}」を出しました。`;
       note.textContent = m.auto ? own || "この側は、自動で命令を出します。" : own ? `${own}相手を待っています。` : sent ? "送っています…" : m.foe ? "相手は、もう命令を出しました。" : "命令を選んで「命令を出す」を押す。両方が出したら、同時に動きます。";
-      halt(); timer = setInterval(tick, 200); tick(); keep(); // 通信が切れていた間に選び直した分も、ここで預け直す
+      halt(); timer = setInterval(tick, 200); tick();
+      if (lost && dirty) keep(); // 通信が切れていた間に選び直した分だけ、預け直す。ほかの続報では送らない（使っていない画面の古い選択で、新しい命令を上書きしないように）
+      lost = false;
     },
     close(m) {
-      halt(); now = null; el.hidden = !m.told; el.classList.add("running");
+      halt(); rest(); now = null; el.hidden = !m.told; el.classList.add("running");
       if (m.told) note.textContent = `${m.mine?.late ? "時間切れ。" : ""}「${ORDERS[m.told].name}」で交戦中`;
     },
-    // サーバーが命令を断った。まだ出せる時は、選び直せるようにする
-    refuse() { if (now && !now.mine) { sent = false; go.disabled = !picked; } },
-    clear() { halt(); now = null; sent = false; el.hidden = true; },
+    // サーバーが命令を断ったか、通信をつなぎ直した。まだ出せる時は、選び直せるようにする
+    refuse() { lost = true; if (now && !now.mine) { sent = false; go.disabled = !picked; } },
+    clear() { halt(); rest(); now = null; sent = dirty = lost = false; el.hidden = true; },
   };
 }
 

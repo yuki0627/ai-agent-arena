@@ -373,10 +373,18 @@ export class KijoRoom extends DurableObject {
   }
 
   // 人の命令。もう片方も出していれば、その場で動き出す。締め切りを過ぎて届いた物は、次の tick を待たずに、ここで時間切れにする。
-  // draft は、選んだだけの命令。締め切りまで預かるだけで、返事もせず、相手にも観戦の画面にも知らせない
+  // draft は、選んだだけの命令。締め切りまで預かるだけで、相手にも観戦の画面にも知らせない。
+  // 同じ席を2つの画面で開いていることがある。ほかの画面（by）が預けた物を書き換えられるのは、それ（rev）を見た後の画面だけ。
+  // 預かった物は、その席の全部の画面に配って、表示をそろえる。古い画面から届いた物は捨てて、いま預かっている物をその画面に送り返す
   takeOrder(ws, role, cmd) {
     const c = this.council, over = !!c && Date.now() >= c.until;
-    if (cmd.draft) { if (c && !over && c.no === cmd.no && !c.orders[role]) c.drafts[role] = { order: cmd.order, read: cmd.read }; return; }
+    if (cmd.draft) {
+      if (!c || over || c.no !== cmd.no || c.orders[role]) return;
+      const had = c.drafts[role], { by, base } = cmd;
+      if (had && had.by !== by && had.rev !== base) { try { ws.send(JSON.stringify(this.councilOf(role))); } catch { /* 切れた */ } return; }
+      c.drafts[role] = { order: cmd.order, read: cmd.read, by, rev: (had?.rev ?? 0) + 1 };
+      return this.send(role, this.councilOf(role));
+    }
     const reason = !c ? "いまは作戦タイムではありません" : c.no !== cmd.no ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
     try { ws.send(JSON.stringify({ type: "reply", order: "council", no: cmd.no, ok: !reason, ...(reason && { reason }) })); } catch { /* 切れた */ }
     if (over) return void this.tick();
@@ -391,8 +399,8 @@ export class KijoRoom extends DurableObject {
   councilOf(role, closed) {
     const c = this.council, head = { type: "council", open: !!c, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
     if (role === "spectator") return { ...head, ...(c && { left: c.until - Date.now(), given: Object.fromEntries(SIDES.map((s) => [s, !!c.orders[s]])) }), ...(closed && { reveal: closed.given }) };
-    const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null;
-    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: c.drafts[role] }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す
+    const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null, kept = c?.drafts[role];
+    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: kept ? { order: kept.order, read: kept.read } : null, rev: kept?.rev ?? 0, by: kept?.by ?? null }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す。rev は預かった回数、by は預けた画面の印
   }
   sendCouncil(closed = null) {
     if (this.battle && this.room.config.strategyTime) for (const role of ROLES) this.send(role, this.councilOf(role, closed));
@@ -558,12 +566,13 @@ export class KijoRoom extends DurableObject {
   }
 }
 
-// 作戦タイムの命令 { type: "council", no, order, read, draft }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物
+// 作戦タイムの命令 { type: "council", no, order, read, draft, base, by }。no は、どの回への命令か（通信の遅れで、次の回に入らないように）。draft: true は、選んだだけで、まだ出していない物。
+// base と by は draft の時だけ。base は、その画面が最後に見た rev、by は画面ごとの印（takeOrder）
 export function readOrder(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== "object" || raw.type !== "council" || !Number.isInteger(raw.no) || !isOrder(raw.order)) return null;
-  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true }) };
+  return { no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(raw.draft === true && { draft: true, base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "" }) };
 }
 
 const FIELDS = { move: ["id", "x", "z"], frag: ["x", "z"], smoke: ["x", "z"], wall: ["ax", "az", "bx", "bz"], repair: ["id"], aim: ["id"], fire: [], cancel: [] };

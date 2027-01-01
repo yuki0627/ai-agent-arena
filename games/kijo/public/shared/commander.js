@@ -34,6 +34,7 @@ export class Commander {
     this.stance = plan.stance; this.formation = plan.formation;
     this.rules = plan.rules.map((r) => ({ ...r, left: r.times, nextAt: 0 }));
     this.log = []; // どの条件が、いつ動いたか（本人の画面に出す）
+    this.kept = -1; // 作戦タイムで、いまの命令の元になっている決まりの番号。次の決まりが動くまで続ける（council.js の autoOrder）
     this.nextLook = 0; this.nextSnipe = 3 + battle.random() * 4; this.lull = 0; this.fireAt = null; // lull: 次に狙うまでの間の、ばらつき（秒）
     this.minds = new Map(battle.alive(side).map((u, i, all) => {
       const lane = laneOf(plan.route, i, all.length); // 通る側が決まっている時は、その端に近い兵士が回り込む
@@ -76,7 +77,6 @@ export class Commander {
   obey(order) {
     const b = this.battle;
     this.told = order; this.stance = TOLD[order]; this.formation = order === "flank" ? "flank" : "line";
-    for (const r of this.rules) if (!Object.hasOwn(RULES.items, r.do)) r.left = 0; // 構えを変える決まりは、命令とぶつかるので使わない。道具の決まりは残す
     for (const m of this.minds.values()) Object.assign(m, { flank: false, lane: null, back: false, rushTo: 0, thinkAt: b.time + b.between(0, 1.2) });
     if (!this.mine.length || !this.foes.length) return;
     if (order === "flank") this.sendAround();
@@ -130,6 +130,7 @@ export class Commander {
   /* ---------- 条件と行動 ---------- */
   runRules() {
     for (const [i, r] of this.rules.entries()) {
+      if (this.told && !Object.hasOwn(RULES.items, r.do)) continue; // 構えを変える決まりは、命令とぶつかるので、戦っている間は使わない。使うのは、作戦タイムに命令を決める時だけ（council.js の autoOrder）
       if (r.left <= 0 || this.battle.time < r.nextAt || !this.holds(r)) continue;
       if (r.keep && this.battle.team[this.side].items[r.do] <= r.keep) continue; // ほかの決まりで使った分も数えて、残すと書かれた数は残す
       if (!this.act(r)) { r.nextAt = this.battle.time + 0.6; continue; } // 投げられる相手がいない等。少し待って見直す
