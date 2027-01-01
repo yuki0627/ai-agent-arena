@@ -35,7 +35,12 @@ t("1試合の分が増えない変更（match: 0）: 会場の人は、どの分
   a.equal(await s.take("192.0.2.9", 100, PASS), "ok"); a.equal(await s.take("192.0.2.1", 100), "ok"); a.equal(await s.take("192.0.2.9", 150, PASS, 1), "daily_limit");
   a.equal(await s.take("192.0.2.9", 150, PASS, 0), "ok"); a.deepEqual([used("hall"), used("public")], [100, 100]); a.equal(await s.take("192.0.2.9", 150, undefined, 0), "daily_limit");
 });
-t("会場の1日: 1つの接続元から、20人の大会15回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
+t("1試合の分だけが増える変更（cost: 0）: 会場の人は、会場用の分で数え、なくなればふつうの分から使う。どちらもいっぱいなら断る。合言葉がなければ、数えずに通す", async () => {
+  const s = server({ ROOM_PUBLIC_LIMIT: "200", ROOM_HALL_LIMIT: "200", ARENA_PASS: PASS }), used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0, add = (pass) => s.take("192.0.2.9", 0, pass, 125);
+  a.equal(await add(PASS), "ok"); a.deepEqual([used("hall"), used("public")], [125, 0]); a.equal(await add(PASS), "ok"); a.deepEqual([used("hall"), used("public")], [125, 125], "会場用がいっぱいの時に、数えずに通している");
+  a.equal(await add(PASS), "daily_limit"); a.equal(await add(), "ok"); a.deepEqual([used("hall"), used("public")], [125, 125]);
+});
+t("会場の1日:1つの接続元から、20人の大会15回と、ほかの2つのゲームを100試合ずつできる。1試合ごとに部屋を作り直しても足りる。その間も合計は無料枠に収まる", async () => {
   const s = server({ ARENA_PASS: PASS }), ip = "192.0.2.1", used = (name) => s.desk.ctx.db.prepare("SELECT cost FROM used WHERE name = ?").get(name)?.cost ?? 0;
   for (let i = 0; i < 15; i++) a.equal(await s.take(ip, 3300, PASS), "ok"); // AGENT CYPHER の大会
   for (let i = 0; i < 100; i++) { a.equal(await s.take(ip, 500, PASS, 220), "ok"); a.equal(await s.take(ip, 300, PASS, 120), "ok"); } // ライアーズダイスと机上作戦

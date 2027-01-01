@@ -60,13 +60,17 @@ const same = (text) => [...text].map((c) => { const n = c.normalize("NFKC"); ret
 // 伝わらなかった文は、本人の作戦文の中にある部分だけを、本人が書いたとおりの文字で残す
 function checkUnread(list, text) {
   const all = tidy(text), key = same(all), out = [];
-  for (const item of Array.isArray(list) ? list : []) {
+  for (const item of list) {
     const want = same(tidy(item)), at = /[\p{L}\p{N}]/u.test(want) ? key.indexOf(want) : -1;
     const part = at < 0 ? "" : cut(all.slice(at, at + want.length), LIMITS.unreadText);
     if (part && !out.includes(part) && out.length < LIMITS.unread) out.push(part);
   }
   return out;
 }
+// 「敵が近づいたら撃つ」「見えたら撃つ」。兵士は、撃てる敵をもともと自動で撃つので、命令にはせず、伝わったとみなす。
+// 「近づくまで撃たない」「引きつけてから撃つ」「一斉に撃つ」は、そのとおりにはならないので、当てはめない
+const FIRE = /^(?!.*な[いかけくし])(?:(?:敵|相手)[がも][^、。]{0,6}?(?:近づ|近付|接近|寄って|来|見え|出て)[^、。]{0,3}?(?:たら|れば|[るた]時|[るた]とき|次第|[るく]と)[はに]?、?)?(?:(?:敵|相手)を)?(?:すぐに?|どんどん|必ず|自動で)?(?:(?:敵|相手)を)?撃(?:つ|て|って|とう|ちます|ち返す)[よね。!]*$/;
+const fire = (item) => FIRE.test(same(tidy(item)));
 
 // どこから来た作戦でも、ここを通った物だけを兵士に渡す。読めない所は安全な値にし、読めない条件は捨てる
 // text は本人の作戦文。unread を確かめるのに使う
@@ -79,9 +83,11 @@ export function checkPlan(raw, text = "") {
     const range = WHEN[when].range;
     rules.push({ when, value: range ? int(r.value || undefined, ...range) : 0, do: act, times: int(r.times, 1, 3, 1), ...(r.auto === true && { auto: true }), ...(act in TOOLS && int(r.keep, 0, 3, 0) && { keep: int(r.keep, 0, 3, 0) }) }); // keep: 手元にこの数が残るまで使う
   }
+  const left = Array.isArray(raw.unread) ? raw.unread : [], fires = raw.fires === true || checkUnread(left.filter(fire), text).length > 0;
   return {
+    ...(fires && { fires }), // 「撃つ」と書かれていた。兵士の動きは変わらず、命令書に「自動で撃つ」と出すだけ
     summary: cut(tidy(raw.summary), LIMITS.summary) || DEFAULT_PLAN.summary, stance: pick(STANCE, raw.stance, "balanced"), formation: pick(FORMATION, raw.formation, "line"), route: pick(ROUTE, raw.route, "any"),
-    focus: pick(FOCUS, raw.focus, "near"), retreatHp: int(raw.retreatHp, 0, 2, 1), snipe: raw.snipe !== false, rules, unread: checkUnread(raw.unread, text),
+    focus: pick(FOCUS, raw.focus, "near"), retreatHp: int(raw.retreatHp, 0, 2, 1), snipe: raw.snipe !== false, rules, unread: checkUnread(left.filter((item) => !fire(item)), text),
   };
 }
 
@@ -110,7 +116,7 @@ export function describe(plan) {
       ["下がる目安", plan.retreatHp ? `体力${plan.retreatHp}で物陰へ` : "下がらない"], ["狙い撃ち", plan.snipe ? "する" : "しない"],
     ],
     rules: plan.rules.map((r) => { const t = ruleText(r, plan); return { when: t.when, do: t.do + times(r.times), auto: !!r.auto }; }),
-    unread: plan.unread ?? [], // 前に保存した作戦には無い
+    unread: plan.unread ?? [], fires: !!plan.fires, // 前に保存した作戦には無い
   };
 }
 
