@@ -7,8 +7,10 @@ import { patchBoth, patchSide } from "./config.js";
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
-import { DEFAULT_PLAN, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
-import { RULES, SIDES, STEP } from "../public/shared/rules.js";
+import { DEFAULT_PLAN, DO, PROGRAM_PLAN, describe, outline, planFromWords } from "../public/shared/plan.js";
+import { deskFor } from "../public/shared/desks.js";
+import { RIVALS, isRival } from "../public/shared/rivals.js";
+import { RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { voiceResponse, warmVoices } from "../../../worker/voice/index.js";
 
 const ROLES = ["spectator", ...SIDES];
@@ -16,9 +18,12 @@ export const COUNTDOWN = 3500; // 始まるまでの秒読み（ミリ秒）
 const TICK = STEP * 1000, SEND_EVERY = 2; // 計算は1秒に20回、配信はその半分
 const WATCH = 30000; // 試合の途中でサーバーが入れ替わっていないかを見る間隔
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
+const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、観戦の画面へ知らせる行動
 const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
+const RECHECK = 24 * 3_600_000; // 実況の声が全部そろっているかを、もう一度確かめるまでの長さ（声は、最後に使ってから30日で消える）
+const markOf = async (lines) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(lines.map((x) => [x.voice, x.tone, x.text])))))].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
 
 export class KijoRoom extends DurableObject {
   constructor(ctx, env) {
@@ -49,8 +54,8 @@ export class KijoRoom extends DurableObject {
   }
 
   save() {
-    const { config, plans, ready, phase, matchNo, wins, last, notice } = this.room;
-    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, plans, ready, phase, matchNo, wins, last, notice }));
+    const { config, plans, ready, phase, desk, matchNo, wins, last, notice } = this.room;
+    this.ctx.storage.sql.exec("UPDATE room SET state = ? WHERE id = 1", JSON.stringify({ config, plans, ready, phase, desk, matchNo, wins, last, notice }));
   }
 
   // Worker からだけ呼ばれる（外から届く経路はない）。検査済みの設定を受け取る
@@ -74,6 +79,15 @@ export class KijoRoom extends DurableObject {
     if (!used) sql.exec("DELETE FROM quota WHERE day <> ?", day);
     sql.exec("INSERT INTO quota (day, used) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET used = used + 1", day);
     return true;
+  }
+
+  // これも QUOTA_ID の部屋だけで使う。実況の声が全部できているかを、文の一覧の印（mark）ごとに覚える。done を付けると「できた」と書く。
+  // 部屋ごとに1文ずつ確かめると、部屋を1つ開くだけで、無料枠の呼び出しを200回以上使ってしまうため
+  async voicesMade(mark, done = false) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS voices (mark TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+    if (done) { sql.exec("DELETE FROM voices"); sql.exec("INSERT INTO voices (mark, at) VALUES (?, ?)", mark, Date.now()); }
+    return sql.exec("SELECT at FROM voices WHERE mark = ? AND at > ?", mark, Date.now() - RECHECK).toArray().length > 0;
   }
 
   /* ---------- 受付 ---------- */
@@ -112,6 +126,7 @@ export class KijoRoom extends DurableObject {
   configure(role, body) {
     const r = this.room;
     this.needLobby();
+    if ([body, ...SIDES.map((s) => body[s])].some((x) => x?.rival !== undefined)) throw new HttpError(403, "forbidden", "勝ち抜きの相手は、部屋を作る時にだけ決められます");
     if (role === "spectator") {
       // 作戦文は書いた本人のもの。部屋を作った後は、観戦の画面からは名前と種別だけを変えられる
       if (SIDES.some((s) => body[s]?.strategy !== undefined)) throw new HttpError(403, "forbidden", "作戦を書けるのは、その側の人だけです");
@@ -119,6 +134,7 @@ export class KijoRoom extends DurableObject {
       for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false;
     } else {
       if (SIDES.some((s) => body[s] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
+      if (body.desk !== undefined) throw new HttpError(403, "forbidden", "戦場を変えられるのは、観戦の画面だけです");
       r.config = { ...r.config, [role]: patchSide(r.config[role], body, role) };
       r.ready[role] = false;
     }
@@ -162,8 +178,12 @@ export class KijoRoom extends DurableObject {
   // {edit:true} なら、作戦や種別を直せるように試合前の画面へ戻す
   async rematch({ edit }) {
     if (this.room.phase !== "over") throw new HttpError(409, "not_over", "試合が終わってから再戦できます");
-    if (edit !== true) { this.needPlayers(); return this.begin(); }
-    Object.assign(this.room, { phase: "lobby", ready: { blue: false, orange: false } });
+    if (edit !== true) this.needPlayers();
+    // 勝ち抜きの相手に、人が勝った後は、次の相手に替わる。最後の相手の次は、1人目に戻る
+    const r = this.room, won = r.last?.winner, lost = won && other(won), rival = lost && r.config[lost].rival;
+    const config = isRival(rival) && r.config[won].kind === "human" ? { ...r.config, [lost]: patchSide(r.config[lost], { rival: (rival + 1) % RIVALS.length }, lost) } : r.config;
+    if (edit !== true) return this.begin(config);
+    Object.assign(this.room, { config, phase: "lobby", ready: { blue: false, orange: false } });
     this.commit();
   }
 
@@ -207,9 +227,10 @@ export class KijoRoom extends DurableObject {
 
   /* ---------- 試合 ---------- */
   // 待つ処理・人数の確認・保存が全部済んでから、時計を動かす。途中で失敗したら、始める前の状態に丸ごと戻す
-  async begin() {
-    const r = this.room, { phase, matchNo, last } = r;
-    this.starting = true;
+  // next は、この試合からの設定（再戦で相手が替わる時）。始められなければ、これも元へ戻す
+  async begin(next = this.room.config) {
+    const r = this.room, { config, phase, matchNo, last, desk } = r;
+    this.starting = true; r.config = next;
     try {
       await this.prepare(SIDES);
       await this.ctx.storage.setAlarm(Date.now() + WATCH);
@@ -218,7 +239,7 @@ export class KijoRoom extends DurableObject {
       this.save();
     } catch (e) {
       this.starting = false;
-      this.stop({ phase, matchNo, last, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
+      this.stop({ config, phase, matchNo, last, desk, ready: { blue: false, orange: false }, notice: e instanceof HttpError ? e.message : "試合を始められませんでした。もう一度押してください" });
       throw e;
     }
     this.starting = false;
@@ -234,15 +255,19 @@ export class KijoRoom extends DurableObject {
 
   setUp() {
     const r = this.room;
-    this.battle = new Battle({ seed: crypto.getRandomValues(new Uint32Array(1))[0] });
+    const [seed, talk] = crypto.getRandomValues(new Uint32Array(2));
+    const desk = deskFor(r.config.desk, r.matchNo + 1);
+    this.battle = new Battle({ seed, desk });
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
       if (kind === "human") return [];
-      return [kind === "ai" ? new Commander(this.battle, side, r.plans[side].plan) : new Commander(this.battle, side, PROGRAM_PLAN, SKILL.program)];
+      if (kind === "ai") return [new Commander(this.battle, side, r.plans[side].plan)];
+      const { plan, skill } = RIVALS[r.config[side].rival] ?? { plan: PROGRAM_PLAN, skill: SKILL.program };
+      return [new Commander(this.battle, side, plan, skill)];
     });
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
-    Object.assign(r, { phase: "playing", matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
-    this.commentator = new Commentator(r.matchNo);
+    Object.assign(r, { phase: "playing", desk, matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null });
+    this.commentator = new Commentator(r.matchNo * 1000 + (talk % 1000)); // どの部屋の1試合目も同じ言い方にならないよう、試合ごとに変える
     this.ctx.waitUntil(this.readyVoice());
   }
 
@@ -255,7 +280,7 @@ export class KijoRoom extends DurableObject {
       // 遅れた分は取り戻すが、一度に進めるのは4回まで（長く止まった後に、一気に飛ばさない）
       for (let i = 0; i < 4 && now - this.clock >= TICK && !b.result; i++) {
         this.clock += TICK;
-        for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) c.step();
+        for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) { const from = c.log.length; c.step(); this.showOrders(c, c.log.slice(from)); }
         b.step();
         if (b.tick % SEND_EVERY === 0 || b.result) this.sendFrame();
       }
@@ -264,6 +289,18 @@ export class KijoRoom extends DurableObject {
     } catch (e) {
       console.error("kijo_tick_error", e?.name);
       this.stop({ phase: "lobby", notice: "試合の計算で問題が起きました。もう一度始めてください" });
+    }
+  }
+
+  // AI に任せた作戦の決まりが動いたことを、出来事として観戦の画面に見せる。同じ決まりが続く時は、最初の1回だけ。
+  // 送るのは、行動の名前だけ。同じ条件は後でまた動くので、条件と回り込む向きは、試合が終わるまで出さない
+  showOrders(c, log) {
+    if (this.room.config[c.side].kind !== "ai") return;
+    for (const { rule } of log) {
+      const r = c.plan.rules[rule];
+      if (c.shown === rule || !SHOWN.has(r.do)) continue;
+      c.shown = rule;
+      this.battle.emit("order", 0, c.side, DO[r.do]);
     }
   }
 
@@ -284,7 +321,7 @@ export class KijoRoom extends DurableObject {
       if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [] });
       orders.get(rule).at.push(at);
     }
-    return { summary: outline(c.plan), orders: [...orders.values()] };
+    return { summary: outline({ ...c.plan, rules: c.plan.rules.filter((_, i) => orders.has(i)) }), orders: [...orders.values()] }; // 動かなかった決まりは、同じ作戦で再戦する時に手の内になるので、まとめにも入れない
   }
 
   stop(change) {
@@ -325,10 +362,11 @@ export class KijoRoom extends DurableObject {
   broadcast() { for (const role of ROLES) if (this.sockets(role).length) this.send(role, { type: "state", view: this.viewOf(role) }); }
   commit() { this.save(); this.broadcast(); }
 
-  // 場面は全員に同じ物を1回だけ組み立てて配る。狙い撃ち・兵士の行き先・作戦の進み具合は、本人にだけ送る
+  // 場面は1回だけ組み立てて配る。狙い撃ち・兵士の行き先・作戦の進み具合は、本人にだけ送る
   sendFrame(withEvents = true) {
-    const b = this.battle, events = withEvents ? b.takeEvents() : [], frame = JSON.stringify({ type: "frame", ...b.snapshot(), events });
-    for (const role of ROLES) this.send(role, frame);
+    const b = this.battle, events = withEvents ? b.takeEvents() : [], whole = { type: "frame", ...b.snapshot(), events }, frame = JSON.stringify(whole);
+    const secret = events.some(([name]) => name === "order"), players = secret ? JSON.stringify({ ...whole, events: events.filter(([name]) => name !== "order") }) : frame; // 作戦が動いたことは、対戦する人の端末には送らない
+    for (const role of ROLES) this.send(role, role === "spectator" ? frame : players);
     if (withEvents) this.comment(events);
     for (const side of SIDES) {
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
@@ -361,8 +399,11 @@ export class KijoRoom extends DurableObject {
     if (this.warming || !this.env.ELEVENLABS_API_KEY) return;
     this.warming = true;
     try {
+      const lines = allLines(), mark = await markOf(lines), book = this.env.KIJO_ROOM.getByName(QUOTA_ID);
+      if (await book.voicesMade(mark)) return; // 今日はもう、全部あると分かっている
       await this.readyVoice(); // 準備の途中で頼むと断られ、1つも作れずに終わるため
-      for (const line of allLines()) { const res = await this.say(line); await res.body?.cancel(); if (!res.ok) { this.warming = false; return; } }
+      for (const line of lines) { const res = await this.say(line); await res.body?.cancel(); if (!res.ok) { this.warming = false; return; } }
+      await book.voicesMade(mark, true);
     } catch (e) { this.warming = false; console.warn("kijo_warm_error", e?.name); }
   }
 
@@ -372,7 +413,9 @@ export class KijoRoom extends DurableObject {
     const view = {
       role, phase: r.phase, matchNo: r.matchNo, wins: r.wins, last: r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
       countdown: this.battle ? this.startsAt - Date.now() : 0, timeLimit: RULES.timeLimit,
-      sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
+      // desk はいま映す戦場、next は次の試合の戦場（先に読み込んでおくため）、choice は選んだ物（「順番に」もある）
+      desk: { now: r.phase === "lobby" ? deskFor(r.config.desk, r.matchNo + 1) : r.desk ?? "night", next: deskFor(r.config.desk, r.matchNo + 1), choice: r.config.desk ?? "turn" },
+      sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, rival: r.config[s].rival, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
     };
     if (role === "spectator") return view;
     const p = r.plans[role], own = p && p.strategy === r.config[role].strategy ? { ...describe(p.plan), summary: p.plan.summary, source: p.source, reason: p.reason ?? null, retry: !!p.retry && r.aiCalls < callLimit(this.env) } : null;
@@ -387,8 +430,8 @@ export class KijoRoom extends DurableObject {
     if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
-    const out = this.battle.order(role, cmd);
-    try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, ...out })); } catch { /* 切れた */ }
+    const t = Math.round(this.battle.time * 1000) / 1000, out = this.battle.order(role, cmd); // t: 受けた時刻（場面の時刻と同じ丸め方）。結果が写るのは、これより後の場面
+    try { ws.send(JSON.stringify({ type: "reply", order: cmd.type, t, ...out })); } catch { /* 切れた */ }
   }
 
   tooFast(ws) {

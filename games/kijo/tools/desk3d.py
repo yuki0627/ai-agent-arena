@@ -1,7 +1,10 @@
-# 2人対戦の机を Blender で作る。形・光を焼き込んだ絵・戦場の升目を、同じ1回の実行から書き出すので、見た目と当たり判定がずれない。
-# 使い方: blender -b -P games/kijo/tools/desk3d.py -- <絵の素材のフォルダ> [draft]
-#   素材は tools/art/ にある。draft を付けると、粗く速く作る
+# 2人対戦の戦場を Blender で作る。形・光を焼き込んだ絵・戦場の升目を、同じ1回の実行から書き出すので、見た目と当たり判定がずれない。
+# 使い方: blender -b -P games/kijo/tools/desk3d.py -- <絵の素材のフォルダ> [戦場] [draft] [grid] [out=<フォルダ>]
+#   素材は tools/art/ にある
+#   戦場は night（夜の机。何も書かない時）、breakfast（朝の食卓）、workshop（工作台）。置く物と光は tools/desks/<戦場>.py にある
+#   draft を付けると、粗く速く作る。grid を付けると、升目だけを書いて終わる。out= で、public/ の代わりに書き出すフォルダを選べる
 # 書き出す物: public/table/（desk.bin・desk.jpg・props.jpg）と public/shared/desk.js
+#   夜の机のほかは、public/table/<戦場>/ と public/shared/desks/<戦場>.js
 # 長さの単位は「スマホの画面のカメラの高さ = 1」（約45cm）。奥が +y、上が +z（画面側では奥が -z、上が +y）
 import base64, json, math, os, random, struct, subprocess, sys, tempfile
 
@@ -11,10 +14,21 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 args = sys.argv[sys.argv.index("--") + 1:]
-ART, DRAFT = os.path.abspath(args[0]), "draft" in args
+ART, DRAFT, GRID = os.path.abspath(args[0]), "draft" in args[1:], "grid" in args[1:]
+DESKS = ("night", "breakfast", "workshop")
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT, SHARED = os.path.join(HERE, "../public/table"), os.path.join(HERE, "../public/shared/desk.js")
+ID, PUBLIC = "night", os.path.join(HERE, "../public")
+for a in args[1:]:
+    if a in DESKS:
+        ID = a
+    elif a.startswith("out="):
+        PUBLIC = os.path.abspath(a[4:])
+    elif a not in ("draft", "grid"):
+        sys.exit(f"知らない言葉: {a}")
+OUT = os.path.join(PUBLIC, "table", "" if ID == "night" else ID)
+SHARED = os.path.join(PUBLIC, "shared", "desk.js" if ID == "night" else f"desks/{ID}.js")
 os.makedirs(OUT, exist_ok=True)
+os.makedirs(os.path.dirname(SHARED), exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 random.seed(7)
 scene = bpy.context.scene
@@ -22,16 +36,17 @@ scene = bpy.context.scene
 # 戦場の升目（public/solo/kijo/field.js と同じ）と、スマホの画面に写る範囲（public/shared/view.js と同じ）
 CELL, NX, NZ, X0, Z0, HEIGHT_STEP = 0.016, 160, 160, -1.28, -2.5, 0.002
 FOCAL, ASPECT = 0.72, 9 / 16
-LAMP = Vector((-0.42, 1.42, 1.22))  # 電気スタンドの光の位置。public/table.js の LAMP と合わせる
 RANGE = 6.0  # 焼き込む明るさの上限。public/table.js の RANGE と合わせる
 INNER = (-1.0, 0.05, 1.0, 2.05)  # 細かく焼く机の範囲（x0, y0, x1, y1）
+EDGE = (-2.1, -0.35, 2.1, 2.7)  # 机の端
 
 
 # ---------- 材質 ----------
 GLOSS = {}  # 材質の名前 → 画面で足すつやの強さ（0〜1）
 
 
-def material(name, color, rough=0.6, gloss=0.0, image=None, emit=0.0, bump=0.0, scale=40):
+# blend=(もう1つの色, 模様の細かさ, 境目の始まり, 境目の終わり) を渡すと、2色のむらにする
+def material(name, color, rough=0.6, gloss=0.0, image=None, emit=0.0, bump=0.0, scale=40, blend=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nodes, link = m.node_tree.nodes, m.node_tree.links.new
@@ -41,13 +56,23 @@ def material(name, color, rough=0.6, gloss=0.0, image=None, emit=0.0, bump=0.0, 
     if image:
         uv, tex, mix = nodes.new("ShaderNodeUVMap"), nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeMix")
         uv.uv_map = "UVMap"
-        tex.image = bpy.data.images.load(os.path.join(ART, image), check_existing=True)
+        tex.image = image if isinstance(image, bpy.types.Image) else bpy.data.images.load(os.path.join(ART, image), check_existing=True)
         mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
         mix.inputs["Factor"].default_value = 1
         mix.inputs["B"].default_value = (*color, 1)
         link(uv.outputs[0], tex.inputs["Vector"])
         link(tex.outputs["Color"], mix.inputs["A"])
         link(mix.outputs["Result"], b.inputs["Base Color"])
+    if blend:
+        other, fine, lo, hi = blend
+        n, ramp = nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeValToRGB")
+        link(nodes.new("ShaderNodeNewGeometry").outputs["Position"], n.inputs["Vector"])  # 物を1つにまとめても、模様の細かさが変わらない
+        n.inputs["Scale"].default_value = fine
+        n.inputs["Detail"].default_value = 6
+        ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = lo, hi
+        ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (*color, 1), (*other, 1)
+        link(n.outputs[0], ramp.inputs[0])
+        link(ramp.outputs[0], b.inputs["Base Color"])
     if emit:
         b.inputs["Emission Color"].default_value = (*color, 1)
         b.inputs["Emission Strength"].default_value = emit
@@ -62,22 +87,23 @@ def material(name, color, rough=0.6, gloss=0.0, image=None, emit=0.0, bump=0.0, 
     return m
 
 
+# 計算で描く模様。paint(横, 縦) は、0〜1 の位置の並びを受け取り、赤・緑・青（画面の色）を返す
+def pattern(name, w, h, paint):
+    u, v = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
+    px = np.ones((h, w, 4), dtype=np.float32)
+    px[..., :3] = np.clip(paint(u, v), 0, 1)
+    im = bpy.data.images.new(name, w, h)
+    im.pixels.foreach_set(px.ravel())
+    im.update()
+    return im
+
+
 # ---------- 形 ----------
 def keep(o, m, smooth=True):
     if m:
         o.data.materials.append(m)
     for p in o.data.polygons:
         p.use_smooth = smooth
-    return o
-
-
-def apply(o):
-    bpy.context.view_layer.objects.active = o
-    for x in bpy.context.selected_objects:
-        x.select_set(False)
-    o.select_set(True)
-    for mod in list(o.modifiers):
-        bpy.ops.object.modifier_apply(modifier=mod.name)
     return o
 
 
@@ -176,60 +202,70 @@ def sheet(center, w, d, m, turn=0.0, curl=0.0, nx=12, ny=12):
     return keep(o, m)
 
 
-# ---------- 戦場になる物（兵士が隠れる・よける） ----------
-white, cream = material("china", (0.86, 0.83, 0.76), 0.22, 0.9), material("pages", (0.80, 0.72, 0.56), 0.9)
-box((-0.20, 1.02, 0.065), (0.50, 0.25, 0.13), material("tissuebox", (1, 1, 1), 0.55, 0.15, "tissue.jpg"), 0.22, 0.006)
-slot = sheet((-0.20, 1.02, 0.1308), 0.26, 0.055, material("slot", (0.02, 0.02, 0.03), 0.9), 0.22)
-soft = material("tissue", (0.95, 0.95, 0.94), 0.95)
-puff = sheet((-0.20, 1.02, 0.128), 0.21, 0.10, soft, 0.22, 0, 24, 14)  # 引き出しかけの紙
-for v in puff.data.vertices:
-    u, w = v.co.x / 0.105, v.co.y / 0.05
-    v.co.z = 0.075 * (1 - u * u) ** 0.7 * (1 - abs(w) ** 1.5 * 0.75) + 0.012 * math.sin(u * 9 + w * 3) * (1 - u * u)
-    v.co.y *= 0.45 + 0.35 * math.sin(u * 5)
+def cutout(center, outline, height, m, turn=0.0, bevel=0.004, top=None):
+    """輪郭（左回りの点の並び）を、上へ厚くした形。top を渡すと、上の面だけ別の材質にする"""
+    bm = bmesh.new()
+    low = [bm.verts.new((x, y, 0)) for x, y in outline]
+    bm.faces.new(low[::-1])
+    high = [bm.verts.new((x, y, height)) for x, y in outline]
+    lid = bm.faces.new(high)
+    n = len(outline)
+    for i in range(n):
+        bm.faces.new((low[i], low[(i + 1) % n], high[(i + 1) % n], high[i]))
+    if bevel:
+        bmesh.ops.bevel(bm, geom=[e for e in lid.edges], offset=bevel, segments=3, affect="EDGES", profile=0.5)
+    x0, x1, y0, y1 = min(p[0] for p in outline), max(p[0] for p in outline), min(p[1] for p in outline), max(p[1] for p in outline)
+    uv = bm.loops.layers.uv.new("UVMap")
+    for f in bm.faces:
+        f.material_index = 1 if top and f.normal.z > 0.9 else 0
+        for l in f.loops:
+            l[uv].uv = ((l.vert.co.x - x0) / (x1 - x0), (l.vert.co.y - y0) / (y1 - y0))
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    me = bpy.data.meshes.new("cutout")
+    bm.to_mesh(me)
+    o = bpy.data.objects.new("cutout", me)
+    scene.collection.objects.link(o)
+    o.location, o.rotation_euler = center, (0, 0, turn)
+    keep(o, m)
+    if top:
+        o.data.materials.append(top)
+    return o
 
-mug = [(0.0, 0.0), (0.070, 0.0), (0.080, 0.006), (0.0845, 0.02), (0.085, 0.19), (0.083, 0.198), (0.079, 0.198), (0.0775, 0.19), (0.0765, 0.03), (0.0, 0.026)]
-lathe((0.30, 0.80, 0), mug, white, 56)
-lathe((0.30, 0.80, 0), [(0.0852, 0.066), (0.0858, 0.068), (0.0858, 0.122), (0.0852, 0.124)], material("band", (0.03, 0.13, 0.36), 0.25, 0.8), 56)
-lathe((0.30, 0.80, 0.178), [(0.0775, 0), (0.05, 0.0004), (0, 0.0006)], material("coffee", (0.035, 0.012, 0.004), 0.08, 1.0), 40)
-tube([(0.380, 0.80, 0.160), (0.430, 0.80, 0.158), (0.455, 0.80, 0.105), (0.425, 0.80, 0.050), (0.378, 0.80, 0.040)], 0.0125, white)
 
-red = material("cover", (0.36, 0.035, 0.03), 0.6, 0.2, None, 0, 0.25, 160)
-book = Matrix.Translation((0.33, 1.45, 0)) @ Matrix.Rotation(-0.3, 4, "Z")
-box((0.33, 1.45, 0.0045), (0.47, 0.34, 0.009), red, -0.3, 0.003)
-p = book @ Vector((-0.004, 0, 0.035))
-box(p, (0.445, 0.322, 0.054), cream, -0.3, 0.002)
-lid = box((0.33, 1.45, 0.0655), (0.47, 0.34, 0.009), red, -0.3, 0.003, material("bookart", (1, 1, 1), 0.55, 0.25, "book.jpg"))
-for l in lid.data.uv_layers["UVMap"].data:  # 表紙の絵は縦長なので、本の向きに合わせて回す
-    l.uv = (l.uv.y, 1 - l.uv.x)
-box(book @ Vector((-0.232, 0, 0.035)), (0.010, 0.34, 0.066), red, -0.3, 0.004)
+def light(kind, where, energy, color, size, aim=None, wide=2.25):
+    d = bpy.data.lights.new("light", kind)
+    d.energy, d.color = energy, color
+    if kind == "AREA":
+        d.size = size
+    else:
+        d.shadow_soft_size = size
+    if kind == "SPOT":
+        d.spot_size, d.spot_blend = wide, 0.75
+    o = bpy.data.objects.new("light", d)
+    scene.collection.objects.link(o)
+    o.location = where
+    if aim is not None:
+        o.rotation_euler = (Vector(aim) - Vector(where)).to_track_quat("-Z", "Y").to_euler()
 
-paper = material("note", (0.97, 0.95, 0.90), 0.9, 0, "note.jpg")
-sheet((-0.42, 0.60, 0.0035), 0.34, 0.46, paper, 0.12, 0.012, 16, 16)
-sheet((-0.435, 0.592, 0.0015), 0.34, 0.46, material("under", (0.80, 0.79, 0.74), 0.9), 0.19)
 
-black = material("remote", (0.018, 0.019, 0.023), 0.42, 0.45)
-turn, at = 0.5, Vector((0.05, 0.47, 0))
-box(at + Vector((0, 0, 0.020)), (0.38, 0.095, 0.038), black, turn, 0.011)
-keys = [material("key", (0.42, 0.42, 0.44), 0.5, 0.3), material("keyred", (0.72, 0.04, 0.03), 0.45, 0.4), material("keyblue", (0.05, 0.25, 0.65), 0.45, 0.4)]
-for i in range(4):
-    for j in range(8):
-        if j == 6:
-            continue
-        q = Matrix.Rotation(turn, 4, "Z") @ Vector((-0.155 + j * 0.044, -0.028 + i * 0.0186, 0))
-        box(at + q + Vector((0, 0, 0.0405)), (0.024, 0.0115, 0.005), keys[1 if j == 0 and i == 3 else 2 if j == 7 and i < 2 else 0], turn, 0.002)
+def sky(color, strength):
+    world = scene.world = bpy.data.worlds.new(ID)
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (*color, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = strength
 
-glass = material("bottle", (0.015, 0.16, 0.075), 0.08, 1.0)
-lathe((-0.52, 1.55, 0), [(0, 0), (0.068, 0), (0.0745, 0.008), (0.075, 0.03), (0.075, 0.25), (0.070, 0.285), (0.045, 0.325), (0.030, 0.355), (0.028, 0.41), (0.033, 0.413), (0.033, 0.425), (0, 0.425)], glass, 48)
-lathe((-0.52, 1.55, 0.075), [(0.0758, 0), (0.0762, 0.002), (0.0762, 0.135), (0.0758, 0.137)], material("label", (0.95, 0.9, 0.8), 0.7, 0.1, "tissue.jpg"), 48)
-lathe((-0.52, 1.55, 0.405), [(0, 0), (0.036, 0), (0.036, 0.024), (0.033, 0.029), (0, 0.029)], material("cap", (0.75, 0.52, 0.12), 0.3, 0.9), 32)
 
-pen = Matrix.Translation((0.02, 0.74, 0.012)) @ Matrix.Rotation(1.1, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X") @ Matrix.Translation((0, 0, -0.17))
-for profile, m in [([(0, 0.0), (0.0025, 0.0), (0.009, 0.030), (0.011, 0.034), (0.011, 0.20), (0, 0.20)], material("pen", (0.02, 0.06, 0.42), 0.2, 0.9)), ([(0.0, 0.20), (0.0125, 0.20), (0.0125, 0.335), (0.009, 0.342), (0, 0.342)], material("pencap", (0.02, 0.03, 0.12), 0.2, 0.9))]:
-    lathe((0, 0, 0), profile, m, 20).matrix_world = pen
+# ---------- 戦場ごとの中身 ----------
+# LAMP（主な光の場所）、field()（兵士が隠れる・よける物）、around()（戦場の外の物）、surface()（机の面の材質と、絵の貼り方）、lights()（光）を決める
+JPEG = 3  # 絵の圧縮の強さ（大きいほど小さく粗い）。戦場ごとに変えられる
+PROPS = 4096  # 物の絵の一辺
+MARGIN = 6  # 面のまわりに色を伸ばす幅。明るい物は、広くしないと継ぎ目に黒い線がにじむ
+GAP = 0.0015  # 面どうしの間隔（絵の一辺を1とした長さ）
+where_ = os.path.join(HERE, "desks", f"{ID}.py")
+with open(where_) as f:
+    exec(compile(f.read(), where_, "exec"))
 
-yellow = material("postit", (0.95, 0.72, 0.07), 0.85)
-box((0.12, 1.12, 0.009), (0.12, 0.12, 0.018), yellow, 0.4, 0.001)
-sheet((0.121, 1.121, 0.0185), 0.12, 0.12, yellow, 0.44, 0.02)
+field()
 
 # ---------- 升目 ----------
 bpy.context.view_layer.update()
@@ -250,112 +286,32 @@ for r in range(NZ):
         cells.append((ids.setdefault(o.name, len(ids) + 1) % 127 + 1 if high * HEIGHT_STEP > 0.012 else 0) + (128 if inside else 0))
 with open(SHARED, "w") as f:
     f.write('// 机の升目。tools/desk3d.py が、画面に出す机と同じ形から作るので、手で直さない\nexport const DESK =\n  "%s";\n' % base64.b64encode(cells).decode())
-print("FIELD play", play, "things", len(ids))
+print("FIELD", ID, "play", play, "things", len(ids))
+if GRID:
+    sys.stdout.flush()
+    os._exit(0)
 
-# ---------- 戦場の外の物（観戦の画面の奥行き。兵士は入らない） ----------
-brass, dark = material("brass", (0.55, 0.33, 0.09), 0.3, 0.9), material("lampgreen", (0.02, 0.10, 0.075), 0.28, 0.9)
-lathe((-1.12, 1.92, 0), [(0, 0), (0.19, 0), (0.20, 0.012), (0.19, 0.028), (0.05, 0.045), (0.03, 0.06), (0, 0.06)], dark, 48)
-tube([(-1.12, 1.92, 0.04), (-1.12, 1.92, 0.75), (-1.02, 1.85, 1.22), (-0.72, 1.62, 1.42), (LAMP.x - 0.02, LAMP.y + 0.02, 1.40)], 0.017, brass)
-shade = lathe((LAMP.x, LAMP.y, 1.18), [(0.23, 0.0), (0.205, 0.075), (0.13, 0.17), (0.05, 0.215), (0.0, 0.22)], dark, 48)
-lathe((LAMP.x, LAMP.y, 1.18), [(0.226, 0.002), (0.20, 0.073), (0.126, 0.166), (0.0, 0.21)], material("lampin", (1.0, 0.80, 0.48), 0.6, 0, None, 1.6), 48)
-bulb = lathe((LAMP.x, LAMP.y, 1.215), [(0, 0), (0.035, 0.008), (0.05, 0.035), (0.03, 0.08), (0, 0.09)], material("bulb", (1.0, 0.86, 0.6), 0.5, 0, None, 9), 24)
-
-spines = [(0.02, 0.12, 0.22), (0.44, 0.25, 0.05), (0.10, 0.20, 0.13), (0.45, 0.40, 0.32), (0.30, 0.03, 0.05)]
-z = 0.0
-for i, c in enumerate(spines):  # 積んだ本
-    h, w, d, a = 0.05 + random.random() * 0.035, 0.52 - random.random() * 0.08, 0.38 - random.random() * 0.05, random.uniform(-0.16, 0.16)
-    m = material(f"spine{i}", c, 0.6, 0.25, None, 0, 0.2, 140)
-    where = Vector((1.18, 1.72, z))
-    box(where + Vector((0, 0, h / 2)), (w - 0.012, d - 0.012, h - 0.014), cream, a, 0.002)
-    for k in (0.004, h - 0.004):
-        box(where + Vector((0, 0, k)), (w, d, 0.008), m, a, 0.002)
-    box(where + Matrix.Rotation(a, 4, "Z") @ Vector((0, -d / 2 + 0.004, h / 2)), (w, 0.008, h), m, a, 0.003)
-    z += h
-
-clay, leaf = material("clay", (0.42, 0.15, 0.07), 0.85, 0.05, None, 0, 0.3, 60), [material(f"leaf{i}", c, 0.5, 0.35) for i, c in enumerate([(0.05, 0.20, 0.07), (0.08, 0.27, 0.10), (0.04, 0.16, 0.08)])]
-lathe((1.22, 1.73, z), [(0, 0), (0.075, 0), (0.105, 0.13), (0.112, 0.13), (0.112, 0.16), (0.098, 0.16), (0.094, 0.14), (0, 0.135)], clay, 36)
-for ring, (n, tilt_, long) in enumerate([(11, 0.35, 0.19), (9, 0.8, 0.17), (6, 1.15, 0.13)]):  # 多肉植物
-    for i in range(n):
-        o = sheet((0, 0, 0), long, 0.06, leaf[(i + ring) % 3], 0, 0, 8, 4)
-        for v in o.data.vertices:
-            k = v.co.x / long + 0.5
-            v.co = Vector((k * long, v.co.y * math.sin(min(1, k * 1.15 + 0.12) * math.pi) ** 0.7 * 1.2, 0.035 * k * k + abs(v.co.y) * 0.5))
-        o.matrix_world = Matrix.Translation((1.22, 1.73, z + 0.14)) @ Matrix.Rotation(i / n * math.tau + ring * 0.3, 4, "Z") @ Matrix.Rotation(-tilt_, 4, "Y")
-        o.data.materials[0].use_backface_culling = False
-
-steel = material("cup", (0.05, 0.10, 0.17), 0.3, 0.8)
-lathe((0.86, 2.12, 0), [(0, 0), (0.085, 0), (0.088, 0.005), (0.088, 0.24), (0.081, 0.24), (0.081, 0.01), (0, 0.01)], steel, 40)
-for i, c in enumerate([(0.75, 0.10, 0.03), (0.03, 0.35, 0.65), (0.80, 0.55, 0.05), (0.03, 0.03, 0.03), (0.10, 0.40, 0.15), (0.65, 0.65, 0.62)]):
-    a, m = i / 6 * math.tau, material(f"pencil{i}", c, 0.4, 0.5)
-    foot, tip = Vector((0.86 - math.cos(a) * 0.03, 2.12 - math.sin(a) * 0.03, 0.02)), Vector((0.86 + math.cos(a) * 0.085, 2.12 + math.sin(a) * 0.085, 0.34 + random.random() * 0.12))
-    tube([foot, tip], 0.0095, m, 8)
-    lathe((0, 0, 0), [(0.0095, 0), (0.0035, 0.024), (0, 0.032)], cream, 8).matrix_world = Matrix.Translation(tip) @ (tip - foot).to_track_quat("Z", "Y").to_matrix().to_4x4()
-
-tin, tinlid = material("tin", (0.10, 0.17, 0.09), 0.45, 0.6), material("tinart", (0.85, 0.95, 0.75), 0.45, 0.5, "tissue.jpg")
-box((-1.34, 1.42, 0.075), (0.40, 0.30, 0.15), tin, 1.35, 0.02)  # 兵隊の入っていた缶と、立てかけたふた。観戦のカメラの前をふさがないよう、向こう側に置く
-o = box((0, 0, 0), (0.42, 0.32, 0.03), tin, 0, 0.012, tinlid)
-o.matrix_world = Matrix.Translation((-1.56, 1.42, 0.145)) @ Matrix.Rotation(1.35, 4, "Z") @ Matrix.Rotation(1.12, 4, "X")
-box((-1.34, 1.42, 0.151), (0.36, 0.26, 0.002), material("tinin", (0.03, 0.035, 0.03), 0.8), 1.35, 0)
-
-biscuit = material("biscuit", (0.62, 0.36, 0.13), 0.95, 0, None, 0, 0.8, 70)
-lathe((-1.12, 0.98, 0), [(0, 0.012), (0.10, 0.010), (0.19, 0.030), (0.225, 0.042), (0.228, 0.047), (0.19, 0.037), (0.10, 0.018), (0, 0.018)], white, 56)
-for i, (x, y, h) in enumerate([(-0.05, 0.02, 0.03), (0.07, 0.05, 0.034), (0.01, -0.06, 0.042), (0.02, 0.03, 0.062)]):
-    lathe((-1.12 + x, 0.98 + y, h), [(0, 0), (0.066, 0), (0.073, 0.008), (0.068, 0.018), (0, 0.022)], biscuit, 28)
-ruler = material("ruler", (0.72, 0.52, 0.24), 0.5, 0.4)
-box((0.88, 0.40, 0.005), (0.72, 0.07, 0.008), ruler, 1.35, 0.002)
-box((-0.95, 0.42, 0.02), (0.14, 0.07, 0.04), material("eraser", (0.88, 0.88, 0.86), 0.9), -0.5, 0.006)
-box((-0.915, 0.401, 0.0205), (0.075, 0.073, 0.043), material("sleeve", (0.03, 0.12, 0.45), 0.7, 0.2), -0.5, 0.004)
-box((0.10, 2.32, 0.012), (0.80, 0.26, 0.024), black, 0.06, 0.008)  # キーボード
-for i in range(15):
-    for j in range(5):
-        q = Matrix.Rotation(0.06, 4, "Z") @ Vector((-0.364 + i * 0.052, -0.098 + j * 0.049, 0))
-        box(Vector((0.10, 2.32, 0.029)) + q, (0.043, 0.040, 0.012), material(f"cap{j}", (0.05, 0.055, 0.065), 0.55, 0.3) if i == 0 else bpy.data.materials[f"cap{j}"], 0.06, 0.003)
-
+around()
 props = [o for o in scene.objects if o.type == "MESH"]
 
 # ---------- 机と部屋 ----------
-walnut = material("wood", (1.55, 1.55, 1.5), 0.5, 0.35, "wood.jpg")
+board, laid = surface()
 
 
 def slab(x0, y0, x1, y1):
-    o = sheet(((x0 + x1) / 2, (y0 + y1) / 2, 0), x1 - x0, y1 - y0, walnut, 0, 0, 1, 1)
+    o = sheet(((x0 + x1) / 2, (y0 + y1) / 2, 0), x1 - x0, y1 - y0, board, 0, 0, 1, 1)
     for l in o.data.loops:
         v = o.data.vertices[l.vertex_index].co
-        o.data.uv_layers["UVMap"].data[l.index].uv = ((v.x + o.location.x) / 2.7 + 0.5, (v.y + o.location.y) / 1.8 + 0.1)
+        o.data.uv_layers["UVMap"].data[l.index].uv = laid(v.x + o.location.x, v.y + o.location.y)
     return o
 
 
 a0, b0, a1, b1 = INNER
-EDGE = (-2.1, -0.35, 2.1, 2.7)
 inner = slab(*INNER)
 outer = [slab(EDGE[0], EDGE[1], EDGE[2], b0), slab(EDGE[0], b1, EDGE[2], EDGE[3]), slab(EDGE[0], b0, a0, b1), slab(a1, b0, EDGE[2], b1)]
-rim = box(((EDGE[0] + EDGE[2]) / 2, (EDGE[1] + EDGE[3]) / 2, -0.041), (EDGE[2] - EDGE[0] + 0.02, EDGE[3] - EDGE[1] + 0.02, 0.08), walnut, 0, 0.02)
+rim = box(((EDGE[0] + EDGE[2]) / 2, (EDGE[1] + EDGE[3]) / 2, -0.041), (EDGE[2] - EDGE[0] + 0.02, EDGE[3] - EDGE[1] + 0.02, 0.08), board, 0, 0.02)
 props += outer + [rim]
-
-
-def light(kind, where, energy, color, size, aim=None):
-    d = bpy.data.lights.new("light", kind)
-    d.energy, d.color = energy, color
-    if kind == "AREA":
-        d.size = size
-    else:
-        d.shadow_soft_size = size
-    if kind == "SPOT":
-        d.spot_size, d.spot_blend = 2.25, 0.75
-    o = bpy.data.objects.new("light", d)
-    scene.collection.objects.link(o)
-    o.location = where
-    if aim is not None:
-        o.rotation_euler = (Vector(aim) - Vector(where)).to_track_quat("-Z", "Y").to_euler()
-
-
-light("SPOT", LAMP + Vector((0, 0, -0.06)), 62, (1.0, 0.80, 0.56), 0.055, (LAMP.x + 0.30, LAMP.y - 0.28, 0))
-light("AREA", (1.6, 4.2, 2.2), 22, (0.34, 0.52, 1.0), 2.4, (0, 1, 0))  # 窓の夜の明かり
-light("AREA", (2.6, -1.4, 2.4), 7, (0.5, 0.65, 1.0), 2.2, (0, 1, 0))
-world = scene.world = bpy.data.worlds.new("night")
-world.use_nodes = True
-world.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.08, 0.17, 1)
-world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
+lights()
 
 # ---------- 光を焼き込む ----------
 scene.render.engine = "CYCLES"
@@ -407,7 +363,7 @@ def bake(o, size, name, unwrap):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.select_all(action="SELECT")
-        bpy.ops.uv.pack_islands(margin=0.0015, rotate=True, scale=True)
+        bpy.ops.uv.pack_islands(margin=GAP, rotate=True, scale=True)
         bpy.ops.object.mode_set(mode="OBJECT")
         layer = o.data.uv_layers["bake"]
     else:
@@ -421,7 +377,7 @@ def bake(o, size, name, unwrap):
         n.image = im
         slot_.material.node_tree.nodes.active = n
     b = scene.render.bake
-    b.margin, b.use_pass_direct, b.use_pass_indirect, b.use_pass_diffuse, b.use_pass_glossy, b.use_pass_transmission, b.use_pass_emit = 6, True, True, True, False, False, True
+    b.margin, b.use_pass_direct, b.use_pass_indirect, b.use_pass_diffuse, b.use_pass_glossy, b.use_pass_transmission, b.use_pass_emit = MARGIN, True, True, True, False, False, True
     bpy.ops.object.bake(type="COMBINED")
     # 明るい所をつぶさないよう、0〜RANGE の明るさを 1/2.4 乗して8ビットに入れる。public/table.js が元に戻す
     px = np.empty(size * size * 4, dtype=np.float32)
@@ -431,16 +387,16 @@ def bake(o, size, name, unwrap):
     flat = bpy.data.images.new(name + "8", size, size)
     flat.colorspace_settings.name = "Non-Color"
     flat.pixels.foreach_set(px)
-    flat.filepath_raw, flat.file_format = os.path.join(tempfile.gettempdir(), name + ".png"), "PNG"
+    flat.filepath_raw, flat.file_format = os.path.join(tempfile.gettempdir(), f"kijo-{ID}-{name}.png"), "PNG"
     flat.save()
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", flat.filepath_raw, "-q:v", "3", os.path.join(OUT, name + ".jpg")], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", flat.filepath_raw, "-q:v", str(JPEG), os.path.join(OUT, name + ".jpg")], check=True)
     print("BAKED", name, size)
 
 
 # 光は全部の物を置いたまま計算する。机の絵には物の影が、物の絵には机の照り返しが入る
 table, inner = join(props), join([inner])
 bake(inner, 2048 if DRAFT else 3072, "desk", False)
-bake(table, 2048 if DRAFT else 4096, "props", True)
+bake(table, 2048 if DRAFT else PROPS, "props", True)
 
 
 # ---------- 形を書き出す ----------

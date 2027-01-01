@@ -71,16 +71,48 @@ test("人数の多い側が入れ替わった時だけ、逆転と読む", () =>
 test("続けて起きたら大事な方だけを、前の文が終わってから読む。古くなったら読まない", () => {
   const { b, see, kill } = field();
   assert.equal(see(5, ["wall", 50, "blue"], ...kill("blue"), ["throw", 11, 99, "frag"]), "first blue");
-  assert.equal(see(6.1, ["throw", 1, 99, "frag"]), null); assert.equal(see(6.2, ["wall", 51, "orange"]), null);
-  assert.equal(see(7.9), "frag blue", "土のうより手榴弾を残す");
-  assert.equal(see(8, ["wall", 52, "blue"]), null); assert.equal(see(12), null, "2秒より前の出来事は捨てる");
+  assert.equal(see(7.1, ["throw", 1, 99, "frag"]), null); assert.equal(see(7.2, ["wall", 51, "orange"]), null);
+  assert.equal(see(8.2), "frag blue", "土のうより手榴弾を残す");
+  assert.equal(see(8.5, ["wall", 52, "blue"]), null); assert.equal(see(12), null, "1.2秒より前の出来事は捨てる");
   see(20, ["wall", 53, "blue"]); b.result = { winner: null };
   assert.equal(see(20.1), "draw both", "決着だけは、読んでいる途中でも出す");
 });
 
-test("文は短く、名前や数字を含まず、番号だけから同じ文を組み立て直せる", () => {
+test("大事なことが起きたら、読んでいる途中でも読み替える。同じくらいのことでは止めない", () => {
+  const { b, c, see, kill } = field(), at = (time, ...events) => { b.time = time; return c.watch(b, events); };
+  assert.equal(at(5, ["throw", 1, 99, "frag"]).quick, false);
+  const out = at(6, ...kill("blue")); assert.match(out.lines[0].id, /-first-blue-/); assert.deepEqual([out.quick, out.cut], [true, false]);
+  assert.equal(see(6.5, ...kill("orange")), null, "倒れた文を、次の倒れた文では止めない");
+  assert.equal(at(20, ...kill("blue", 3)).quick, false);
+  assert.equal(at(20.5, ["throw", 1, 99, "frag"]), null);
+});
+
+test("番号と場所は、確かに分かる時だけ入れる。番号を読む文には、声の札を付けない", () => {
+  const { field: map } = new Battle(), say = (x, z, matchNo, what = map) => {
+    const units = [1, 2, 3].map((n) => ({ id: n, side: "blue", number: n, dead: n === 2, x, z })), b = { time: 9, units: [...units, ...units.map((u) => ({ ...u, id: u.id + 9, side: "orange", dead: false }))], field: what, alive: (s) => b.units.filter((u) => u.side === s && !u.dead) };
+    const c = new Commentator(matchNo); c.watch(b, []); c.fallen = true;
+    return c.watch(b, [["die", 2, 0, 0]]).lines[0];
+  };
+  const seen = (...at) => [1, 2, 3, 4, 5, 6].map((n) => say(...at.slice(0, 2), n, at[2]));
+  const near = seen(-0.02, -1.02), far = seen(0, -0.2), none = seen(-0.02, -1.02, null);
+  assert.ok(near.some((l) => /箱/.test(l.text))); assert.ok(near.some((l) => /2番/.test(l.text) && !("tone" in l)));
+  for (const l of [...far, ...none]) assert.doesNotMatch(l.text, /箱|本の|カップ|びん/);
+  for (const l of [...near, ...far]) assert.deepEqual(lineOf(l.id), l);
+});
+
+test("試合ごとに言い方の順が変わり、一巡するまで同じ文に戻らない", () => {
+  const n = SCENES.snipe.lines.length, of = (match) => Array.from({ length: n }, (_, i) => lineOf(`${match}-snipe-blue-${i + 1}`).text);
+  for (let m = 1; m < 30; m++) assert.equal(new Set(of(m)).size, n);
+  assert.ok(new Set(Array.from({ length: 20 }, (_, m) => of(m + 1).join())).size >= 10);
+});
+
+test("文は短く、番号だけから同じ文を組み立て直せる", () => {
   const all = allLines().map((x) => x.text), made = new Set(all);
-  assert.equal(made.size, all.length, "同じ文を2回作らない"); assert.ok(all.join("").length <= 1800, `合計 ${all.join("").length}字`);
+  assert.equal(made.size, all.length, "同じ文を2回作らない"); assert.ok(all.length <= 300 && all.join("").length <= 6000, `合計 ${all.length}文 ${all.join("").length}字`);
+  for (const line of allLines()) {
+    assert.ok([...line.text].length <= 25, line.text); assert.doesNotMatch(line.text, /[◯●#△]|undefined/); assert.deepEqual(lineOf(line.id), line);
+    assert.equal("tone" in line, !/[0-9]/.test(line.text), "数字を読む文には、声の札を付けない");
+  }
   for (const [scene, { lines }] of Object.entries(SCENES)) {
     assert.ok(lines.length >= 2);
     const sides = lines.some((x) => /[◯●]/.test(x)) ? ["blue", "orange"] : ["both"];
@@ -90,7 +122,7 @@ test("文は短く、名前や数字を含まず、番号だけから同じ文�
     }
   }
   assert.notEqual(lineOf("1-die-blue-1").text, lineOf("1-die-blue-2").text, "続けて同じ言い方にしない");
-  for (const id of ["", "1-die-both-1", "1-die-both-2", "1-hurry-blue-1", "1-constructor-blue-1", "1-die-blue-1x", "x-die-blue-1", "1-die-blue-99999"]) assert.equal(lineOf(id), null, id);
+  for (const id of ["", "1-die-both-1", "1-die-both-2", "1-hurry-blue-1", "1-constructor-blue-1", "1-die-blue-1x", "x-die-blue-1", "1-die-blue-99999", "1-die-blue-1-n6", "1-die-blue-1-n0", "1-die-blue-1-pdesk", "1-die-blue-1-pconstructor", "1-smoke-blue-1-n1", "1-win-blue-1-pbox", "1-die-blue-1-n1-pbox"]) assert.equal(lineOf(id), null, id);
 });
 
 test("狙い撃ちの準備・行き先・作戦が違っても、実況は同じ", () => {
@@ -99,7 +131,8 @@ test("狙い撃ちの準備・行き先・作戦が違っても、実況は同�
     while (!battle.result) {
       for (const x of sides) x.step(); battle.step();
       if (battle.tick % 2 && !battle.result) continue;
-      const shown = { time: battle.time, result: battle.result, units: battle.units.map(({ id, side, dead }) => ({ id, side, dead })), alive: (s) => battle.alive(s) };
+      const units = battle.units.map(({ id, side, dead, number, x, z }) => ({ id, side, dead, number, x, z })), nades = battle.nades.map(({ id, x, z }) => ({ id, x, z }));
+      const shown = { time: battle.time, result: battle.result, units, nades, field: battle.field, alive: (s) => units.filter((u) => u.side === s && !u.dead) };
       const out = c.watch(hide ? shown : battle, battle.takeEvents());
       if (out) said.push(...out.lines.map((l) => l.id));
     }
