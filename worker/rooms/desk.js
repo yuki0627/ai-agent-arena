@@ -27,9 +27,10 @@ export class RoomDesk extends DurableObject {
     const used = (name) => sql.exec("SELECT cost FROM used WHERE day = ? AND name = ?", day, name).toArray()[0]?.cost ?? 0, fits = (name, n, limit) => used(name) + n <= limit;
     const add = (n, ...names) => { for (const name of names) sql.exec("INSERT INTO used (day, name, cost) VALUES (?, ?, ?) ON CONFLICT (day, name) DO UPDATE SET cost = cost + excluded.cost", day, name, n); return null; };
     if (hall && fits("hall", hall, hallLimit)) return add(hall, "hall"); // 会場用がいっぱいなら、ふつうの分から使う
-    if (!fits(`from ${source}`, cost, sourceLimit(this.env))) return "source";
+    const plain = Math.max(cost, hall); // ふつうの分で数える数。設定を変えた時は、1試合の分（hall）だけが増えて cost が 0 のことがある。その時も、数えずに通さない
+    if (!fits(`from ${source}`, plain, sourceLimit(this.env))) return "source";
     const held = Math.max(used("hall"), passOf(this.env) ? hallLimit : 0); // 会場用に空けておく分
-    if (!fits("public", cost, Math.min(limitOf(this.env, "ROOM_PUBLIC_LIMIT"), TOTAL - held))) return "daily";
-    return add(cost, `from ${source}`, "public");
+    if (!fits("public", plain, Math.min(limitOf(this.env, "ROOM_PUBLIC_LIMIT"), TOTAL - held))) return "daily";
+    return add(plain, `from ${source}`, "public");
   }
 }

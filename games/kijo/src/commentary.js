@@ -20,6 +20,7 @@ const PLACES = Object.assign({}, ...Object.values(DESKS).map((d) => d.places)), 
 // lines はいつでも使える文。num は兵士の番号（#）、at は場所（△）の入る文で、分かる時だけ、lines と交ぜて使う。
 // rank が大きいほど大事。cut は、読んでいる途中の文を止めて読む。
 // 倒した側をほめる文は入れない。味方の手榴弾で倒れることもあるため
+// win と draw のほかには、「決めたのは」のように、試合が終わったと聞こえる文も入れない
 export const SCENES = {
   start: { rank: 14, lines: ["さあ、机の上の戦いが始まります！", "両チーム、位置につきました！", "小さな兵士たちの、大きな戦いです！", "いつもの机が、いま戦場に変わる！"] },
   win: { rank: 14, cut: true, lines: ["決着！ ◯の勝利です！", "勝負あり！ 勝ったのは◯！", "◯、見事な勝利です！", "これで決まった！ ◯の勝ち！"] },
@@ -27,13 +28,18 @@ export const SCENES = {
   duel: { rank: 13, lines: ["どちらも残りひとり！ 一騎打ちです！", "ついに、ひとり対ひとり！"] },
   last: { rank: 12, lines: ["◯、残りはたったひとり！", "◯、最後のひとりです！", "◯、もうひとりしかいない！"], num: ["◯、残ったのは#番だけ！"] },
   flip: { rank: 11, lines: ["逆転！ ◯が上回りました！", "ひっくり返した！ ◯がリード！", "流れが変わった！ ◯が前に出ます！"] },
+  // 仕掛け「ピンセットの救助」。下りてきた時と、兵士が戻った時
+  rescue: { rank: 11, lines: ["ピンセットが下りてきた！ ◯を救助！", "助けが来た！ ◯にピンセットです！"] },
+  back: { rank: 10, lines: ["◯、ひとり戦場に戻りました！", "復帰しました！ ◯、反撃なるか！"], num: ["◯の#番が復帰しました！"] },
+  // 仕掛け「観客が机に物を落とす」。影が出た時。読み終わる頃に落ちるので、落ちた時の文は持たない
+  shadow: { rank: 9, lines: ["上から何か落ちてくる！ 逃げろ！", "大きな影だ！ 何かが降ってくる！"] },
   clash: { rank: 10, lines: ["相打ちだ！ 両チームに痛手！", "ほぼ同時に倒れた！ 激しい戦いです！", "両チーム、兵士を失いました！"] },
   multi: { rank: 10, lines: ["◯、まとめて倒された！", "なんと、一気に倒れた！", "大打撃！ ◯がくずれる！"], at: ["△の近くで、まとめて倒れた！"] },
   rout: { rank: 9, lines: ["◯、大差をつけました！", "◯が圧倒しています！", "これは、一方的な展開だ！", "●、もう後がない！"] },
   hurry: { rank: 8, lines: ["残り時間、あとわずか！", "まもなく時間切れです！", "さあ、最後の攻防です！", "時間がない！ 勝負をかけるか！"] },
   snipe: {
     rank: 7, lines: ["◯の狙い撃ちが決まった！", "狙い撃ち、命中！", "お見事！ ◯、正確な射撃です！", "狙いすました一発だ！", "とらえた！ ◯の狙い撃ち！", "これは、しびれる一発！", "◯の一発が当たりました！"],
-    num: ["◯の#番、狙い撃ち命中！", "決めたのは、◯の#番！"], at: ["△の近くへ、狙い撃ちが決まる！"],
+    num: ["◯の#番、狙い撃ち命中！"], at: ["△の近くへ、狙い撃ちが決まる！"],
   },
   first: { rank: 6, lines: ["最初に倒れたのは、◯！", "試合が動いた！ ◯、ひとり失う！", "先に痛手を負ったのは、◯！"] },
   die: {
@@ -125,12 +131,15 @@ export class Commentator {
       else if (name === "wall") note("wall", b, { p: battle.field?.walls.find((w) => w.id === a) });
       else if (name === "shot" && sniped && what === "body") note("snipe", of(a).side, { unit: of(a), p: { x: b, z: d } }); // 外れた時は読まない
       else if (name === "die") dead.push(of(a));
+      else if (name === "shadow") note(name);
+      else if (name === "back") this.last[of(a).side] = false; // 1人戻ったので、また残りひとりになったら読む
     }
     if (dead.length) {
       const both = new Set(dead.map((u) => u.side)).size === 2;
       note(both ? "clash" : dead.length > 1 ? "multi" : this.fallen ? "die" : "first", both ? "both" : dead[0].side, { unit: dead[0], p: dead[0] });
       this.fallen = true;
     }
+    for (const [name, a] of events) if (name === "rescue" || name === "back") note(name, of(a).side, { unit: of(a) }); // 同じ時に倒れた兵士がいても、こちらを読む
     if (!this.hurried && RULES.timeLimit - now <= HURRY) { this.hurried = true; note("hurry"); }
     const left = Object.fromEntries(SIDES.map((s) => [s, battle.alive(s).length])), gap = left.blue - left.orange, lead = Math.sign(gap), ahead = lead > 0 ? "blue" : "orange";
     if (Math.abs(gap) >= ROUT && !this.rout[ahead]) { this.rout[ahead] = true; note("rout", ahead); }
@@ -140,12 +149,12 @@ export class Commentator {
     for (const s of fresh) this.last[s] = true;
     if (fresh.length) note(alone.length === 2 ? "duel" : "last", alone.length === 2 ? "both" : fresh[0], { unit: battle.alive(fresh[0])[0] });
 
-    // 待っている間に並び直されていたら逆転とは言わず、差が縮まっていたら大差とは言わない
+    // 待っている間に並び直されていたら逆転とは言わず、差が縮まっていたら大差とは言わない。救助で1人戻っていたら、残りひとりとも言わない
     const w = this.waiting;
-    if (w && (now - w.at > FRESH || (w.scene === "flip" && (!lead || ahead !== w.side)) || (w.scene === "rout" && (Math.abs(gap) < ROUT || ahead !== w.side)))) this.waiting = null;
+    if (w && (now - w.at > FRESH || (w.scene === "flip" && (!lead || ahead !== w.side)) || (w.scene === "last" && left[w.side] !== 1) || (w.scene === "duel" && alone.length < 2) || (w.scene === "rout" && (Math.abs(gap) < ROUT || ahead !== w.side)))) this.waiting = null;
     const busy = now < this.freeAt, quick = busy && !!this.waiting && level(SCENES[w.scene].rank) > level(this.saying);
     if (busy && !quick) return null;
-    if (this.waiting) { this.waiting = null; return this.say(w.scene, w.side, now, w, battle.field, quick); }
+    if (this.waiting) { this.waiting = null; return { ...this.say(w.scene, w.side, now, w, battle.field, quick), t: Math.round(w.at * 1000) / 1000 }; } // t: 起きた時刻（場面の時刻と同じ丸め方）。画面が、飛ばした場面の文を捨てるのに使う
     // 戦況。人数と時間を交互に読む。時間の文は、序盤と、後半戦の「残りわずか」の前だけ。
     // どちらかが残り2人以下になったら、読んでいる間に決着がつくことがあるので、何も言わない
     if (now - this.freeAt < QUIET || Math.min(left.blue, left.orange) < 3) return null;
