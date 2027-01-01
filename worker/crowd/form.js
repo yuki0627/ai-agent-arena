@@ -25,5 +25,8 @@ export function padOf(pad) {
   if (!pad) return null;
   const words = (pad.words ?? ["応援する"]).map((x) => cut(x, LIMITS.label));
   if (!words.length || words.length > LIMITS.words || words.some((x) => !x)) throw new TypeError(`観客席: words は1〜${LIMITS.words}個の短い言葉です`);
-  return { id: idOf(pad.id), title: cut(pad.title, LIMITS.title), options: optionsOf(pad.options), words, of: pad.of == null ? null : idOf(pad.of), except: (pad.except ?? []).map(String) };
+  if (pad.of != null && pad.start != null) throw new TypeError("観客席: of と start は、どちらか1つだけです（of は選んだ相手に固定、start は選んだ相手から始めて、後で替えられる）");
+  // start と carry は、書いた時だけ画面へ送る。書かなければ、応援先は端末が覚え、次の声援にも同じ id の相手がいれば続く
+  const more = { ...(pad.start != null && { start: idOf(pad.start) }), ...((pad.start != null || pad.carry === false) && { carry: false }) };
+  return { id: idOf(pad.id), title: cut(pad.title, LIMITS.title), options: optionsOf(pad.options), words, of: pad.of == null ? null : idOf(pad.of), except: (pad.except ?? []).map(String), ...more };
 }
