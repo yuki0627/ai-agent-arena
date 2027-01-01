@@ -8,6 +8,7 @@ import { practiceBot } from "../public/presets.js";
 import { GIFTS, showDefaults } from "../public/shows.js";
 import { CRY_MS, DUEL_MS, INTRO_MS, REPLAY_MS, cryPart, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
 import { soundTrack } from "../public/track.js";
+import { joinRoom } from "../public/util.js";
 import { battleCues, speakMs } from "../src/commentary.js";
 import { wordCues } from "../src/words.js";
 
@@ -47,6 +48,39 @@ t("掛け声: 最終対決の紹介の間は隠し、終わってから続きを
   // 紹介より前に終わった物は、紹介の後に出直さない。後に出た物は、いつもどおり
   a.equal(cryPart(r, from - 5000, to + 100), null); near(cryPart(r, to + 300, to + 1300), 1000 / CRY_MS); a.equal(cryPart(r, to + 300, to + 300 + CRY_MS + 1), null);
 });
+// 画面の通信（joinRoom）を、作り物の fetch と WebSocket で動かす。端末の時計は、サーバーより5秒遅れている
+//   trip は、問い合わせの行きと帰りにかかる時間。push(lag) は、lag ミリ秒前に送られた状態の知らせが、いま届いたことにする
+async function online(body) {
+  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 9) });
+  let ws, rev = 0; const net = { ahead: 5000, trip: [50, 50] }, server = () => Date.now() + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
+  const fake = {
+    document: { hidden: false, body: { classList: { add() {}, remove() {} } } }, location: { protocol: "https:", host: "arena.test" }, addEventListener() {}, removeEventListener() {},
+    WebSocket: class { constructor() { ws = this; } send() {} close() {} },
+    fetch: async () => { mock.timers.tick(net.trip[0]); const view = state(server()); mock.timers.tick(net.trip[1]); return { ok: true, json: async () => ({ view }) }; },
+  }, real = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const [k, value] of Object.entries(fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try {
+    const api = joinRoom("room", "token", () => {}, () => {}); await new Promise((done) => setImmediate(done)); a.ok(ws, "つながった");
+    await body({ api, net, server, push: (lag) => ws.onmessage({ data: JSON.stringify({ type: "view", view: state(server() - lag) }) }), off: () => api.now() - server() });
+  } finally {
+    ws?.onclose({ code: 4001 }); // 繰り返しの確認を止める
+    for (const [k, was] of real) if (was) Object.defineProperty(globalThis, k, was); else delete globalThis[k];
+    mock.timers.reset();
+  }
+}
+t("画面の時計: 状態の知らせが何秒遅れて届いても巻き戻らず、6秒前の掛け声を新しい物として見せない", () => online(({ api, server, push, off }) => {
+  const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000, at = server() - 6000 - startsAt; a.equal(off(), 0);
+  for (const lag of [6000, 80, 30000, 500, 6000]) { const was = api.now(); push(lag); a.ok(api.now() >= was, `${lag}`); a.ok(Math.abs(off()) <= 50, `${lag} ${off()}`); a.equal(cryPart(r, at, api.now() - startsAt), null, `${lag}`); }
+  push(0); a.ok(off() >= 0 && off() <= 50, `${off()}`); // すぐ届いた知らせでは、ずれが広がらない
+}));
+t("画面の時計: 操作や問い合わせの返事が6秒遅れても、巻き戻らない", () => online(async ({ api, net, off }) => {
+  net.trip = [20, 6000]; await api.post("roar", { word: 0 }); a.ok(Math.abs(off()) <= 50, `${off()}`);
+  await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`);
+}));
+t("画面の時計: 端末の時計が途中で変えられても、合わせ直す",() => online(async ({ api, net, push, off }) => {
+  net.ahead += 10000; push(80); a.equal(off(), -80); // 端末の時計が戻された。知らせだけで追いつく
+  net.ahead -= 20000; await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`); // 端末の時計が進められた。問い合わせの往復で分かる
+}));
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
   let n = 0; const names = new Set();
   for (let i = 0; i < 80; i++) { const r = fight(i), e = finisher(r); if (!e) { a.equal(replayMs(r), 0); continue; } n++; names.add(finishName(r)); a.equal(replayMs(r), REPLAY_MS); let was = -1; for (let ms = 0; ms <= REPLAY_MS; ms += 50) { const k = replayTick(r, ms); a.ok(k >= was); was = k; } a.ok(replayTick(r, 0) < e.t && was > e.t); }
