@@ -11,7 +11,7 @@ const CHEER_MS = 250; // 声援を、まとめて会場の画面へ送る間隔
 const CHEERS = { most: 100, perSecond: 10 }; // 1人の声援として数える数。超えた分は捨てる。画面は長くて10秒ぶんをまとめて送る（site/crowd.js の bundleMs）
 const MESSAGES = { most: 20, perSecond: 2 }; // 1つの接続から受け取る通信の数。超えたら切る（無料枠を1台に使い切られないため）
 const AIM_MS = 10_000; // 応援先を替え続けた時に、保存する間隔
-const PAST = 30; // 1人が1つの質問で選び直した答えを、覚えておく数（show の by で、間に合った答えに戻すため）。MESSAGES で続けて送れる数より多くする
+const PAST = 30; // 1人が1つの質問で選び直した答えを、覚えておく数（show の by で、間に合った答えに戻すため）。MESSAGES で続けて送れる数より多くする。mark の時刻より後の答えは、戻ることがないので、数に入れない
 const RESERVED = 40; // 出場者のために空けておく席
 const HELLO_MS = 15_000;
 export const CLOSED = { key: 4401, gone: 4404, late: 4408, busy: 4413, full: 4429 };
@@ -97,14 +97,18 @@ export class CrowdRoom extends DurableObject {
   //   secret: false なら、答えの割れ方と、だれが何を選んだかを、受付中から見せる
   //   stay: true なら、試合の間ずっと残す（推しを選ぶ、勝つ方を予想する）。stay でない物が出ている間は隠れ、片付くと戻る
   //   except: 答えられない人（admit に渡した who）。only: この人たちだけが答えられる（同じく who）。両方に入っている人は答えられない
+  //   keep: true なら、同じ id の質問がもうある時は、作り直さずに続ける（答えも、締め切りも、そのまま。片付けてあれば、また出す）。
+  //     返事が届かず、もう一度頼む時のため。書かなければ、同じ id でも前の答えを消して、新しく聞く
   async ask(what) {
     if (!this.meta) return null;
-    const poll = pollOf(what);
-    for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
-    Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null, ask: newKey() }); // ask: 聞くたびに変わる印。同じ名前で聞き直したことを、画面が見分ける（viewOf）
-    this.polls.set(poll.id, { ...poll, picks: new Map(), times: new Map(), past: new Map() }); this.savePoll(poll);
+    const poll = pollOf(what), old = what.keep === true ? this.polls.get(poll.id) : null;
+    if (old) { if (!old.on) { old.on = true; this.savePoll(old); } } else {
+      for (const x of [...this.polls.values()]) if (x.slot === poll.slot || x.id === poll.id) this.dropPoll(x.id); // 前に聞いた物と入れ替える
+      Object.assign(poll, { state: "open", on: true, until: poll.ms ? Date.now() + poll.ms : null, answer: null, ask: newKey() }); // ask: 聞くたびに変わる印。同じ名前で聞き直したことを、画面が見分ける（viewOf）
+      this.polls.set(poll.id, { ...poll, picks: new Map(), times: new Map(), past: new Map() }); this.savePoll(poll);
+    }
     await this.touch(); this.changed(true); const here = this.here();
-    return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(poll, p)).length, total: this.people.size };
+    return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(old ?? poll, p)).length, total: this.people.size };
   }
   canPick(poll, p) { return !poll.except.includes(p.who) && (!poll.only || poll.only.includes(p.who)); }
 
@@ -116,6 +120,14 @@ export class CrowdRoom extends DurableObject {
     if (poll.state === "open") Object.assign(poll, { state: "closed", closedAt: Math.min(Date.now(), poll.until ?? Infinity) });
     if (flip && poll.state === "closed") poll.state = "flipped";
     this.savePoll(poll); this.changed(true); return { ...this.tally(poll), closedAt: poll.closedAt ?? null };
+  }
+
+  // この時刻（ミリ秒）までの答えで決める、と先に知らせる。受付は続き、画面には何も出ない。後で show の by に、同じ時刻を渡す。
+  // 知らせておくと、その後に何度選び直しても、間に合った最後の答えが PAST からあふれない（pick）。何度呼んでも、最初の時刻のまま
+  async mark(id, by) {
+    const poll = this.polls.get(id); if (!poll) return null;
+    if (!poll.by) { poll.by = by; this.savePoll(poll); }
+    return true;
   }
 
   // 正解を見せる。answer は、正しかった答え（なければ null）。points の時は、当たった人に1点入れる。2度呼んでも、点は1回だけ
@@ -283,7 +295,7 @@ export class CrowdRoom extends DurableObject {
     if (!poll?.on || this.stateOf(poll) !== "open" || !this.canPick(poll, p) || !poll.options.some((x) => x.id === option)) return this.sendTo(ws); // 断った時は、いまの状態を送り直す
     if (poll.picks.get(p.id) === option) return;
     const at = Date.now(), was = poll.times.get(p.id); // was: 前の答えの時刻。分からない答えには、戻せない
-    if (was) poll.past.set(p.id, [...(poll.past.get(p.id) ?? []), [poll.picks.get(p.id), was]].slice(-PAST));
+    if (was && !(was > poll.by)) poll.past.set(p.id, [...(poll.past.get(p.id) ?? []), [poll.picks.get(p.id), was]].slice(-PAST));
     const past = poll.past.get(p.id); poll.picks.set(p.id, option); poll.times.set(p.id, at);
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pick (poll, person, answer, at, past) VALUES (?, ?, ?, ?, ?)", id, p.id, option, at, past ? JSON.stringify(past) : null);
     this.sendTo(ws); this.changed();

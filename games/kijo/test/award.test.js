@@ -134,12 +134,44 @@ test("引き分けの時は、勝つ方の予想を選んだ人に、点が付�
 test("聞いた物がもう無くて点を付けられない時は、つながっているのに6回付かなければあきらめ、次の推しを聞く。サーバーが入れ替わっても、数え直さない", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   for (const swap of [false, true]) {
-    const { seat, room, yuki } = await decided(), tries = () => seat.of("show").length; seat.crowd.polls.delete("fan-1"); await pass(left(room) + 3000); assert.equal(tries(), 2);
+    const { seat, room, yuki, scores } = await decided(), tries = (id = "fan-1") => seat.of("show").filter(([, x]) => x === id).length; seat.crowd.polls.delete("fan-1"); await pass(left(room) + 3000); assert.equal(tries(), 2);
     if (swap) { crash(room); await room.join("spectator"); } await pass(30000); assert.equal(tries(), 6); assert.equal(room.obj.room.due, null); assert.equal(yuki.view.stay.id, "fan-2");
+    assert.deepEqual(scores(), [1, 0], "残っている予想の点まで、あきらめている"); assert.equal(tries("win-1"), 1, "付け終わった予想を、くり返し頼んでいる");
   }
 });
 
-// 観客席には、もう聞いたかを確かめる口が無く、同じ番号で聞き直すと前の答えが消える（共通部品の仕様）。答えがたまる前に聞き直して、消える分を減らす
+test("推しに点を付ける頼みごとが、ずっと届かない時や、返事が必ず時間切れになる時も、勝つ方の予想には点を付け、当たり・はずれを知らせる。次の推しも聞く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const [how, points] of [["lost", 1], [2500, 2]]) { // 返事だけが遅れる時は、推しの点も、観客席では付いている
+    const { seat, room, yuki, haru, scores } = await decided(); seat.fault = (m, x) => (m === "show" && x === "fan-1" ? how : null);
+    await pass(left(room) + 30000 + READ + 2000); assert.deepEqual(scores(), [points, 0], `${how}`); assert.equal(seat.of("show").filter(([, x]) => x === "win-1").length, 1, `${how}`);
+    assert.ok(cheered(yuki) > 0, `${how}: 予想が当たったことを知らせていない`); assert.equal(cheered(haru), 0); assert.equal(room.obj.room.due, null); assert.equal(yuki.view.stay.id, "fan-2", `${how}`);
+  }
+});
+
+test("推しの受付は始まったのに返事だけが遅れた時や消えた時、聞き直す前に選んだ推しは消えず、当たれば点が付く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const how of [null, 2500, "mute"]) { // null は、通信が正常な時
+    const { seat, room, yuki, haru, scores } = await decided(), asks = () => seat.of("ask").filter(([, x]) => x.id === "fan-2").length; assert.deepEqual(scores(), [0, 0]); let n = how ? 1 : 0; seat.fault = (m, x) => (m === "ask" && x.id === "fan-2" && n-- > 0 ? how : null);
+    await pass(left(room) + READ + 1000); assert.equal(asks(), 1, `${how}: もう聞き直している`); assert.equal(yuki.view.stay.id, "fan-2"); assert.deepEqual(scores(), [2, 0]);
+    await yuki.say({ type: "pick", poll: "fan-2", option: "blue-1" }); await haru.say({ type: "pick", poll: "fan-2", option: "orange-1" }); assert.equal(yuki.view.stay.pick, "blue-1");
+    await pass(4500); assert.equal(asks(), how ? 2 : 1, `${how}`); assert.deepEqual([yuki, haru].map((p) => p.view.stay.pick), ["blue-1", "orange-1"], `${how}: 聞き直して、選んだ推しが消えた`); assert.equal(yuki.view.stay.state, "open");
+    await room.post("spectator", "rematch"); const b = room.obj.battle, hurt = b.hurt.bind(b); b.hurt = () => {}; await pass(COUNTDOWN + 9000); const by = b.units.find((u) => u.side === "blue" && u.number === 1); for (const u of b.alive("orange")) hurt(u, 9, by, 0, 1, "shot");
+    await pass(500); assert.equal(room.obj.room.phase, "over"); await pass(left(room) + 500); assert.deepEqual(scores(), [3, 0], `${how}`);
+  }
+});
+
+test("推しの締め切りが届かないまま、最初の1人が倒れた後に40回選び直しても、倒れる前に選んだ推しで点が付く", async (t) => {
+  clock(t); t.mock.method(console, "warn", () => {});
+  for (const fails of [0, 2]) { // 倒れた時刻の知らせが、届かない回数
+    const seat = realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, tricks: { rescue: false } }); await room.join("spectator"); await settle(); const yuki = await seat.phone("ゆき"); await yuki.say({ type: "pick", poll: "fan-1", option: "blue-1" }); // 救助があると、倒れた兵士が戻る
+    let n = fails; seat.fault = (m, x) => (x !== "fan-1" ? null : m === "close" ? "lost" : m === "mark" && n-- > 0 ? "lost" : null); await room.post("spectator", "start");
+    const b = room.obj.battle, hurt = b.hurt.bind(b), by = b.units.find((u) => u.side === "blue" && u.number === 1), fall = (list) => { for (const u of list) hurt(u, 9, by, 0, 1, "shot"); }; b.hurt = () => {}; await pass(COUNTDOWN + 500); fall(b.alive("orange").slice(0, 1)); await pass(300);
+    for (let i = 0; i < 40; i++) { const option = i % 2 ? "blue-2" : "orange-1"; await yuki.say({ type: "pick", poll: "fan-1", option }); assert.equal(yuki.view.stay.pick, option, `${i + 1}回目: まだ受け付けている状態を作れていない`); await pass(400); }
+    assert.equal(seat.of("mark").length, fails + 1); fall(b.alive("orange")); await pass(500); assert.equal(room.obj.room.phase, "over"); await pass(left(room) + 3000); assert.equal(yuki.view.stay.pick, "blue-1", `${fails}回`); assert.equal(yuki.view.me.score, 1, `${fails}回`);
+  }
+});
+
 test("推しを聞く頼みごとの返事が無かった時は、試合が始まるまで放っておかず、すぐ聞き直す。その後に選んだ推しは消えない", async (t) => {
   clock(t); t.mock.method(console, "warn", () => {});
   for (const how of ["lost", "mute"]) {

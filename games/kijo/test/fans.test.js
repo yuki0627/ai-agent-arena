@@ -213,10 +213,10 @@ test("本物の観客席を通して: 推しが倒れたら、残っている兵
   clock(t);
   const seat = await realSeats(), room = await makeRoom(makeServer(seat.env), { ...sides, tricks: { rescue: false } }); await room.join("spectator"); await settle(); // 救助があると、倒れた兵士が戻り、残る人数が変わる
   const wide = await seat.screen(), [yuki, haru, late] = [await seat.phone("ゆき"), await seat.phone("はる"), await seat.phone("そら")]; await pass(300);
-  await yuki.say({ type: "pick", poll: "fan-1", option: "blue-3" }); await haru.say({ type: "pick", poll: "fan-1", option: "blue-1" }); assert.match(yuki.view.stay.note, /最初の推し/, "点の決まり方を、選ぶ前に書いておく");
+  await yuki.say({ type: "pick", poll: "fan-1", option: "blue-3" }); await haru.say({ type: "pick", poll: "fan-1", option: "blue-1" }); const rule = /得点は最初の兵士が倒れるまでに選んだ答えで決まります/; assert.match(yuki.view.stay.note, rule, "点の決まり方を、選ぶ前に書いておく"); assert.match(yuki.view.stay.note, /応援できます$/, "説明が長すぎて、途中で切れている");
   await pass(CHOOSE); await room.post("spectator", "start"); await pass(6000); const b = room.obj.battle, hurt = b.hurt.bind(b), at = (id) => b.units.find((u) => `${u.side}-${u.number}` === id), down = (id, by) => hurt(at(id), 9, at(by), 0, 1, "shot"); b.hurt = () => {}; // ここからは、決めた兵士だけが倒れる
   const shouts = () => wide.got.filter((m) => m.type === "cheer").flatMap((m) => m.from.map((x) => x.option));
-  assert.equal(haru.view.poll.id, "win-1", "先に、勝つ方の予想"); for (const p of [yuki, haru, late]) await p.say({ type: "pick", poll: "win-1", option: "blue" });
+  assert.equal(haru.view.poll.id, "win-1", "先に、勝つ方の予想"); assert.match(haru.view.poll.note, rule); for (const p of [yuki, haru, late]) await p.say({ type: "pick", poll: "win-1", option: "blue" });
   await pass(3500); assert.equal(haru.view.poll, null, "予想が片付いて、声援の画面になる"); assert.equal(can(haru).length, 10); assert.equal(haru.view.me.to, "blue-1");
   down("blue-1", "orange-1"); await pass(SEEN - 200); assert.equal(can(haru).length, 10, "会場の画面で倒れるより先に、ボタンを減らさない"); await pass(700);
   assert.ok(haru.got.some((m) => m.type === "tell" && /青1番が倒れた/.test(m.text) && /選んで/.test(m.text))); assert.equal(can(haru).length, 9); assert.ok(!can(haru).includes("blue-1")); assert.equal(haru.view.cheer.of ?? null, null); assert.match(haru.view.cheer.title, /最初の推し/);

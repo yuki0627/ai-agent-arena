@@ -276,7 +276,7 @@ export class KijoRoom extends DurableObject {
           // 観客席の返事は、届かなかった時と、聞いた物がもう無い時が、同じ null。つながっているのに TRIES 回付かなければ、もう無いとみなして先へ進む
           if (!await this.reach() || r.due !== due) return retry();
           due.tries = (due.tries ?? 0) + 1; this.save(); if (due.tries < TRIES) return retry();
-          console.warn("kijo_award_lost");
+          console.warn("kijo_award_lost"); if (due.win) await this.crew.news(due); // 推しの方だけをあきらめた時も、点の付いた予想の当たり・はずれは知らせる
         }
         if (due.bet === undefined && !await this.crew.hush()) { await this.reach(); return retry(); } // 点の付かない試合は、声援のボタンだけを片付ける
         if (r.due !== due) return soon(0); // 付けている間に、次の試合が決着した
@@ -297,7 +297,7 @@ export class KijoRoom extends DurableObject {
       const no = this.battle ? r.matchNo : r.matchNo + 1;
       // もう聞いた。ただし1日たっていたら、観客席ごと消えているかもしれないので、作り直した時（asked が0に戻る）だけ聞き直す
       if (r.asked === no && (!(Date.now() - r.askedAt >= KEEP_MS) || !await this.reach() || r.asked === no)) return;
-      // 返事だけが消えて、もう開いているかもしれない。聞き直すと前の答えが消えるが、開いているかを確かめる口が無いので、答えがたまる前に聞き直す
+      // 返事だけが消えて、もう開いているかもしれない。その時は、聞き直しても、もう選ばれた推しは残る（Fans の ask の keep）
       if (!await this.crew.ask(no)) { await this.reach(); return retry(); }
       r.asked = no; r.askedAt = Date.now(); this.save();
     });
@@ -580,7 +580,7 @@ export class KijoRoom extends DurableObject {
     const b = this.battle, events = withEvents ? b.takeEvents() : [], whole = { type: "frame", ...b.snapshot(), events }, frame = JSON.stringify(whole);
     const secret = events.some(([name]) => name === "order"), players = secret ? JSON.stringify({ ...whole, events: events.filter(([name]) => name !== "order") }) : frame; // 作戦が動いたことは、対戦する人の端末には送らない
     for (const role of ROLES) this.send(role, role === "spectator" ? frame : players);
-    if (withEvents) { this.comment(events); if (this.room.seat && hasSeats(this.room.config)) this.crew.saw(this.room.matchNo, events, b.units); }
+    if (withEvents) { const { seat, config, matchNo: no, asked, locked } = this.room; this.comment(events); if (seat && hasSeats(config)) this.crew.saw(no, events, b.units, asked === no && locked !== no); }
     for (const side of SIDES) {
       if (!this.sockets(side).length) continue; // 送る相手がいない。つないだ時に、connect() がすぐ送る
       const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side, this.room.config[side].kind === "human"), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });

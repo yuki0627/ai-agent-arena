@@ -23,6 +23,7 @@ export const fanId = (side, number) => `${side}-${number}`;
 // 色の最後の1桁は、兵士の番号。見ても違いは分からない。スマホのボタンに付く目印は色だけなので、だれかが倒れても残りの兵士のボタンが動かないよう、public/seat.css がこの桁で列を決める
 const SOLDIERS = Array.from({ length: RULES.soldiers }, (_, i) => SIDES.map((s) => ({ id: fanId(s, i + 1), label: `${NAME[s]}${i + 1}番`, color: `${COLOR[s].slice(0, -1)}${i + 1}` }))).flat();
 const TINT = { eraser: "#3a5f9a", sugar: "#6b5a3d", pencil: "#b3261e" }, THINGS = Object.entries(DROP.things).map(([id, { name }]) => ({ id, label: name, color: TINT[id] }));
+const RULE = "得点は最初の兵士が倒れるまでに選んだ答えで決まります"; // 受付は BLIND だけ長く開いているので、いつまでの答えが点になるかを、推しと予想の説明に書く。説明は全部で60文字まで（観客席の LIMITS.text）
 const labelOf = (u) => `${NAME[u.side]}${u.number}番`;
 
 export class Fans {
@@ -53,9 +54,10 @@ export class Fans {
     for (const id of [...this.left]) await this.clean(id);
     return !this.left.size;
   }
+  // keep: 前の返事が遅れただけで、もう受付が始まっていることがある。その間に選んだ推しを消さずに、続ける
   async ask(no) {
     this.likes.clear(); this.bet = this.telling = null; this.padded = 0; await this.crowd.cheer(null);
-    return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: "いちばん多く倒せば1点。倒れたら別の兵士を応援できます（点は最初の推しで決まる）", options: SOLDIERS, stay: true, secret: false, points: true });
+    return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: `いちばん多く倒せば1点。${RULE}。推しが倒れたら、別の兵士を応援できます`, options: SOLDIERS, stay: true, secret: false, points: true, keep: true });
   }
   // 推しを締め切る。まだ差が付いていない今のうちに、勝つ方の予想を聞き（bet() が true の時だけ）、その後ろに声援のボタンを用意しておく。
   // スマホは、予想が出ている間は声援のボタンを隠す。先に声援を出すと、その画面が一瞬だけ見えてしまう
@@ -92,7 +94,7 @@ export class Fans {
   // 勝つ方の予想。見ている人がいなければ、すぐ片付ける
   async guess(no) {
     const id = `win-${no}`, poll = this.hold(id); this.guessed = no;
-    const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: "当たったら1点", options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
+    const seen = await this.crowd.ask({ id, title: "勝つのはどっち？", note: `当たったら1点。${RULE}`, options: SIDES.map((s) => ({ id: s, label: `${NAME[s]}軍`, color: COLOR[s] })), ms: BET, points: true });
     if (!poll.live()) return;
     if (!seen?.here) { if (seen) this.guessed = 0; return void (await poll.put()); }
     this.bet = { id, open: true, poll }; this.later(Math.min(BET + 200, this.fell ? Math.max(0, this.fell + BLIND - Date.now()) : Infinity), () => this.shut()); // 返事を待つ間に、だれかが倒れることもある
@@ -139,14 +141,18 @@ export class Fans {
   // 推しが倒した・倒れたことを、その推しの人だけに知らせる。
   // 途中で推しを聞いた時は、最初の1人が倒れてもまだ締め切る前なので、だれの推しかは、知らせる時になってから見る。立っている兵士が変わったら（倒れた・ピンセットで戻った）、声援のボタンも出し直す。
   // 知らせが届くのは、最初に選んだ兵士のことだけ
-  saw(no, events, units) {
+  // open: 推しを、まだ締め切れていない。最初の1人が倒れた時刻を観客席へ知らせ、締め切りが届かない間に何度選び直されても、間に合った推しが残るようにする
+  saw(no, events, units, open = false) {
     const up = SOLDIERS.filter((x) => units.some((u) => !u.dead && fanId(u.side, u.number) === x.id)), known = up.map((x) => x.id).join();
     if (known !== this.known) { this.known = known; this.later(SEEN, () => { this.up = up; if (this.padded === no) this.run(() => this.padded === no && this.pad(no)); }); }
     const tell = (u, text) => { const pick = fanId(u.side, u.number); this.later(SEEN + 200, () => this.run(() => this.likes.has(pick) && this.crowd.tell(text, { poll: `fan-${no}`, pick, buzz: true }))); };
     for (const [name, id, what, by] of events) {
       if (name === "landed") this.landed(what);
       if (name !== "die") continue;
-      if (!this.fell) { this.fell = Date.now(); this.later(BLIND, () => this.shut()); } // この時刻より後に変えた推しと予想には、受付が開いていても、点を付けない（award）
+      if (!this.fell) { // この時刻より後に変えた推しと予想には、受付が開いていても、点を付けない（award）
+        const at = (this.fell = Date.now()), { era } = this; this.later(BLIND, () => this.shut());
+        if (open) this.retry(() => this.era === era, () => this.crowd.mark(`fan-${no}`, at)); // 予想は5秒で必ず閉じ、選び直せる数が観客席の覚えておく数を超えないので、知らせない
+      }
       const fell = units.find((u) => u.id === id), killer = units.find((u) => u.id === by);
       tell(fell, `推しの${labelOf(fell)}が倒れた… 残った兵士を選んで、応援を続けよう`); if (killer && killer.side !== fell.side) tell(killer, `推しの${labelOf(killer)}が、${labelOf(fell)}を倒した！`);
     }
@@ -156,16 +162,21 @@ export class Fans {
   // fell: 最初の1人が倒れた時刻 ／ over: 決着した時刻。見てから変えた答えに点を付けないよう、間に合ったかは、観客席が答えを受け付けた時刻で決める。締め切りの返事が届いたかどうかは、点に関係しない
   // 推しも予想も、最初の1人が倒れた時刻まで。対戦している人の画面にはすぐ出るので、会場の画面の遅れは足さない。後から変えた人は、間に合った最後の答えで決まる
   // 前のバージョンで保存した試合には、fell が無く、over だけの物がある
-  async award({ no, best, winner, bet, fell, over }) {
-    const by = fell ?? over ?? Infinity;
+  // 推しと予想は、別々に点を付ける。片方の返事が届かなくても、もう片方は付ける。返事があった方は、渡された due に印（fan・win）を残し、やり直す時は、まだの方だけを頼む
+  async award(due) {
+    const { no, best, winner, bet, fell, over } = due, by = fell ?? over ?? Infinity;
     this.padded = 0; this.closing = null; this.bet = null; // 締め切りと声援のやり直しも、ここで終わり
-    if (!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number), { by })) return false;
-    await this.crowd.cheer(null); if (!bet) return true;
-    const id = `win-${no}`; if (!await this.crowd.show(id, winner, { by })) return false;
-    // 予想の当たり・はずれは、結果の画面には残せない（観客席が残して見せるのは、推しの方）。知らせは4秒で消え、その時につながっていないスマホには届かないので、結果を読む間に、もう一度だけ出す
-    const now = (this.telling = {}), tell = async () => { for (const s of SIDES) await this.crowd.tell(!winner ? "引き分けでした。勝つ方の予想に、点は付きません" : s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: id, pick: s }); };
-    await tell(); this.later(READ / 2, () => this.run(() => this.telling === now && tell()));
+    if (!due.fan) due.fan = !!await this.crowd.show(`fan-${no}`, best && fanId(best.side, best.number), { by });
+    if (due.fan) await this.crowd.cheer(null);
+    if (bet && !due.win) due.win = !!await this.crowd.show(`win-${no}`, winner, { by });
+    if (!due.fan || (bet && !due.win)) return false;
+    if (bet) await this.news(due);
     return true;
+  }
+  // 予想の当たり・はずれは、結果の画面には残せない（観客席が残して見せるのは、推しの方）。知らせは4秒で消え、その時につながっていないスマホには届かないので、結果を読む間に、もう一度だけ出す
+  async news({ no, winner }) {
+    const now = (this.telling = {}), tell = async () => { for (const s of SIDES) await this.crowd.tell(!winner ? "引き分けでした。勝つ方の予想に、点は付きません" : s === winner ? `予想が当たり！ 勝ったのは${NAME[winner]}軍（+1点）` : `予想ははずれ… 勝ったのは${NAME[winner]}軍`, { poll: `win-${no}`, pick: s }); };
+    await tell(); this.later(READ / 2, () => this.run(() => this.telling === now && tell()));
   }
   // 次へ進む時に、残っている知らせと予約をやめる。続きの予約は、部屋（openSeats）が取り直す
   settle() { this.era = {}; for (const id of this.timers) clearTimeout(id); this.timers.clear(); this.likes.clear(); this.fell = 0; this.up = SOLDIERS; this.known = ""; this.padded = 0; this.closing = null; this.putAway(); }

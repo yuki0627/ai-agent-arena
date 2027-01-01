@@ -5,7 +5,7 @@ import { GAMES } from "../../games/registry.js";
 import { padOf, pollOf } from "./form.js";
 
 const WAIT_MS = 2000;
-const METHODS = ["setup", "admit", "ask", "close", "show", "clear", "cheer", "tell", "best", "reset", "status"];
+const METHODS = ["setup", "admit", "ask", "mark", "close", "show", "clear", "cheer", "tell", "best", "reset", "status"];
 const CHECK = { ask: pollOf, cheer: padOf };
 
 export function crowdOf(env, game, room) {

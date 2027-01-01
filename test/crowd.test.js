@@ -84,6 +84,20 @@ t("正解: 間に合った答えが当たりなら、by の後に何度選び直
   for (const x of ["true", "lie", "true"]) await c.pick(p1, "q", x); await c.pick(p2, "q", "lie"); await c.pick(p3, "q", "true"); c.restart();
   await c.crowd.show("q", "lie", { by }); a.deepEqual([p1, p2, p3].map((p) => c.view(p).poll.pick), ["lie", "true", "lie"]); a.deepEqual([p1, p2, p3].map((p) => c.view(p).me.score), [1, 0, 1]);
 });
+t("正解: mark で時刻を先に知らせておけば、その後に何度選び直しても、休止をはさんでも、間に合った最後の答えに戻す。受付は続き、スマホには出ない", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); a.equal(await c.crowd.mark("none", 1), null); const p = await c.phone(1); await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p, "q", "true"); c.tick(500); await c.pick(p, "q", "lie"); c.tick(500);
+  const by = Date.now(); a.equal(await c.crowd.mark("q", by), true); await c.crowd.mark("q", by + 60000); a.equal("by" in c.view(p).poll, false); // 2度目の時刻は使わない
+  for (let i = 0; i < 40; i++) { c.tick(500); if (i === 20) c.restart(); await c.pick(p, "q", i % 2 ? "lie" : "true"); } await c.pick(p, "q", "true"); a.deepEqual([c.view(p).poll.state, c.view(p).poll.pick], ["open", "true"]);
+  await c.crowd.show("q", "lie", { by }); a.deepEqual([c.view(p).poll.pick, c.view(p).me.score], ["lie", 1]);
+});
+t("聞き直し: keep を書けば、同じ id の答えと締め切りが、休止や片付けをはさんでも続く。書かなければ、今までどおり前の答えを消して新しく聞く", async () => {
+  const c = makeCrowd(); await c.crowd.setup(); const p = await c.phone(1), ask = (x) => c.crowd.ask({ id: "fan", title: "?", options: YESNO, stay: true, ...x }), now = () => { const { stay } = c.view(p); return stay && [stay.id, stay.state, stay.pick]; };
+  a.deepEqual(await ask({ keep: true }), { here: 1, total: 1 }); a.deepEqual(now(), ["fan", "open", null], "まだ無ければ、ふつうに聞く"); await c.pick(p, "fan", "lie");
+  a.deepEqual(await ask({ keep: true }), { here: 1, total: 1 }); a.deepEqual(now(), ["fan", "open", "lie"]); c.restart(); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", "lie"], "休止の後");
+  await c.crowd.clear("fan"); a.equal(now(), null); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", "lie"], "片付けた後"); await c.crowd.close("fan"); await ask({ keep: true }); a.deepEqual(now(), ["fan", "closed", "lie"], "締め切った物を、開き直している");
+  await ask(); a.deepEqual(now(), ["fan", "open", null], "keep が無ければ、新しく聞く"); await c.pick(p, "fan", "lie"); await ask({ keep: false }); a.deepEqual(now(), ["fan", "open", null]);
+  await c.pick(p, "fan", "lie"); await ask({ id: "fan-2", keep: true }); a.deepEqual(now(), ["fan-2", "open", null], "別の id なら、入れ替える"); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", null]);
+});
 t("保存: 答えの時刻を残す前に作られた観客席も、そのまま使える。時刻の分からない答えは、締め切った時刻で見る", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)], old = () => { c.ctx.db.exec("ALTER TABLE pick DROP COLUMN at"); c.restart(); };
   await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p1, "q", "lie"); old(); await c.pick(p2, "q", "lie"); const { closedAt } = await c.crowd.close("q"); a.equal((await c.crowd.show("q", "lie", { by: closedAt })).total, 2); a.deepEqual([p1, p2].map((p) => c.view(p).me.score), [1, 1]);
