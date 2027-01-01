@@ -98,6 +98,11 @@ t("聞き直し: keep を書けば、同じ id の答えと締め切りが、休
   await ask(); a.deepEqual(now(), ["fan", "open", null], "keep が無ければ、新しく聞く"); await c.pick(p, "fan", "lie"); await ask({ keep: false }); a.deepEqual(now(), ["fan", "open", null]);
   await c.pick(p, "fan", "lie"); await ask({ id: "fan-2", keep: true }); a.deepEqual(now(), ["fan-2", "open", null], "別の id なら、入れ替える"); await ask({ keep: true }); a.deepEqual(now(), ["fan", "open", null]);
 });
+t("聞いたか確かめる: has は、質問があれば true、なければ false。届かなければ null。受付も答えも変えない", async () => {
+  mock.method(console, "warn", () => {}); const c = makeCrowd(); a.equal(await c.crowd.has("fan"), false, "setup の前"); await c.crowd.setup(); a.equal(await c.crowd.has("fan"), false); const p = await c.phone(1);
+  await c.crowd.ask({ id: "fan", title: "?", options: YESNO, stay: true }); await c.pick(p, "fan", "lie"); a.equal(await c.crowd.has("fan"), true); a.equal(await c.crowd.has("fan-2"), false); c.restart(); a.equal(await c.crowd.has("fan"), true, "休止の後");
+  const { stay } = c.view(p); a.deepEqual([stay.state, stay.pick], ["open", "lie"]); a.equal(await crowdOf({ CROWD_ROOM: { getByName: () => ({ has: async () => { throw new Error("x"); } }) } }, "g", ROOM).has("fan"), null);
+});
 t("保存: 答えの時刻を残す前に作られた観客席も、そのまま使える。時刻の分からない答えは、締め切った時刻で見る", async () => {
   const c = makeCrowd(); await c.crowd.setup(); const [p1, p2] = [await c.phone(1), await c.phone(2)], old = () => { c.ctx.db.exec("ALTER TABLE pick DROP COLUMN at"); c.restart(); };
   await c.crowd.ask({ id: "q", title: "?", options: YESNO, points: true }); await c.pick(p1, "q", "lie"); old(); await c.pick(p2, "q", "lie"); const { closedAt } = await c.crowd.close("q"); a.equal((await c.crowd.show("q", "lie", { by: closedAt })).total, 2); a.deepEqual([p1, p2].map((p) => c.view(p).me.score), [1, 1]);

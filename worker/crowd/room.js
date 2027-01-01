@@ -110,6 +110,8 @@ export class CrowdRoom extends DurableObject {
     await this.touch(); this.changed(true); const here = this.here();
     return { here: [...this.people.values()].filter((p) => here.has(p.id) && this.canPick(old ?? poll, p)).length, total: this.people.size };
   }
+  // その id の質問があるか。ask の返事が届かなかった後に、聞き直さずに確かめるため。あれば true、なければ false（届かなければ、crowdOf が null を返す）
+  async has(id) { return this.polls.has(id); }
   canPick(poll, p) { return !poll.except.includes(p.who) && (!poll.only || poll.only.includes(p.who)); }
 
   // 締め切って、結果を返す。flip: true なら、会場とスマホに、みんなの答えを一斉に見せる（正解はまだ出さない）

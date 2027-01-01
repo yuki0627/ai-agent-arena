@@ -59,6 +59,8 @@ export class Fans {
     this.likes.clear(); this.bet = this.telling = null; this.padded = 0; await this.crowd.cheer(null);
     return this.crowd.ask({ id: `fan-${no}`, title: "推しの兵士を1人選んでください", note: `いちばん多く倒せば1点。${RULE}。推しが倒れたら、別の兵士を応援できます`, options: SOLDIERS, stay: true, secret: false, points: true, keep: true });
   }
+  // 推しの受付が、観客席で始まっているか（ask の返事が無かった時に確かめる）。届かなければ null
+  there(no) { return this.crowd.has(`fan-${no}`); }
   // 推しを締め切る。まだ差が付いていない今のうちに、勝つ方の予想を聞き（bet() が true の時だけ）、その後ろに声援のボタンを用意しておく。
   // スマホは、予想が出ている間は声援のボタンを隠す。先に声援を出すと、その画面が一瞬だけ見えてしまう
   // 観客席に届かなかった時（null）は、間をあけてやり直す。次の試合へ進むか、結果を発表したら（live() が false）、やめる
