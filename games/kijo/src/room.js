@@ -8,6 +8,7 @@ import { AGAIN, BLIND, CHOOSE, FIRST, Fans, READ, SEEN, TRIES } from "./fans.js"
 import { HttpError, PROTOCOL, failure, json, readBody, sameToken, tokenOf } from "./http.js";
 import { Battle } from "../public/shared/battle.js";
 import { Commander, SKILL } from "../public/shared/commander.js";
+import { COUNCIL, COUNCIL_PLAN, FIRST as FIRST_ORDER, TIMES, autoOrder, isOrder, report, tidyRead } from "../public/shared/council.js";
 import { DEFAULT_PLAN, DO, PROGRAM_PLAN, SAMPLES, describe, outline, planFromWords } from "../public/shared/plan.js";
 import { DROP, RULES, SIDES, STEP, other } from "../public/shared/rules.js";
 import { countAfter } from "../public/shared/answer.js";
@@ -27,7 +28,7 @@ const ROUNDS = 20; // 観客席の続きが済まない時に、見回る回数�
 export const EMPTY = 20000; // だれも画面を開いていない試合を続ける長さ。通信が切れた人が戻るのを待つ
 const ASK_LIMIT = 5000; // 設定を重くする時に、共通の受付の返事を待つ長さ
 const SHOWN = new Set(["frag", "smoke", "wall", "attack", "flank"]); // 動いた時に、観戦の画面へ知らせる行動
-const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数
+const MAX_COMMANDS = 15; // 1つの接続から1秒に受け付ける操作の数。作戦タイムの命令は、これを超えても捨てない（takeOrder）
 // 全部の部屋の変換回数を数える、1つだけの部屋。部屋番号は必ず22文字なので、外からこの名前には届かない
 export const QUOTA_ID = "__global_quota__";
 const RECHECK = 24 * 3_600_000; // 実況の声が全部そろっているかを、もう一度確かめるまでの長さ（声は、最後に使ってから30日で消える）
@@ -38,6 +39,7 @@ export class KijoRoom extends DurableObject {
     super(ctx, env);
     this.room = null;
     this.battle = null; // 試合中だけある。保存はしない
+    this.council = null; // 作戦タイムで止まっている間だけある { no, from, until, lines, orders }。これも保存しない
     this.timer = null;
     this.preparing = new Set(); // 作戦を変換している側
     this.starting = false; // 開始の手続き中。設定も準備完了も受け付けない
@@ -177,8 +179,9 @@ export class KijoRoom extends DurableObject {
   }
 
   change(role, body, next) {
-    const r = this.room, before = r.config, had = hasSeats(before);
+    const r = this.room, before = r.config, had = hasSeats(before), mode = !!r.config.strategyTime !== !!next.strategyTime;
     r.config = next;
+    if (mode) r.ready = { blue: false, orange: false }; // 遊び方が変わるので、両方に、もう一度準備を押してもらう
     if (role === "spectator") { for (const s of SIDES) if (body[s] !== undefined) r.ready[s] = false; } else {
       if (r.config[role].strategy !== before[role].strategy) r.wrote = { ...r.wrote, [role]: true }; // 本人が書いた文は、本人が「見せる」を押すまで出さない
       r.ready[role] = false;
@@ -197,6 +200,7 @@ export class KijoRoom extends DurableObject {
     } else {
       if (SIDES.some((s) => body[s] !== undefined)) throw new HttpError(403, "forbidden", "変えられるのは自分の設定だけです");
       if (body.tricks !== undefined || body.desk !== undefined) throw new HttpError(403, "forbidden", "戦場と仕掛けを変えられるのは、観戦の画面だけです");
+      if (body.strategyTime !== undefined) throw new HttpError(403, "forbidden", "作戦タイムを変えられるのは、観戦の画面だけです");
     }
   }
 
@@ -444,13 +448,14 @@ export class KijoRoom extends DurableObject {
     this.battle = new Battle({ seed, rescue: this.tricks.rescue, desk });
     this.commanders = SIDES.flatMap((side) => {
       const { kind } = r.config[side];
-      if (kind === "human") return [];
+      if (kind === "human") return r.config.strategyTime ? [new Commander(this.battle, side, COUNCIL_PLAN)] : []; // 作戦タイムのある試合では、人の兵士も、命令に従って自分で動く
       if (kind === "ai") return [new Commander(this.battle, side, r.plans[side].plan)];
       const { plan, skill } = RIVALS[r.config[side].rival] ?? { plan: PROGRAM_PLAN, skill: SKILL.program };
       return [new Commander(this.battle, side, plan, skill)];
     });
     this.vote = { open: false, asked: 0, made: 0, at: 0 };
     this.startsAt = Date.now() + COUNTDOWN; this.clock = this.startsAt; this.seenAt = Date.now(); this.sent = {};
+    this.council = null; this.councils = 0; this.fallsSeen = 0; // councils: この試合で開いた作戦タイムの数 ／ fallsSeen: 前の作戦タイムまでに倒れた人数
     Object.assign(r, { phase: "playing", desk, matchNo: r.matchNo + 1, ready: { blue: false, orange: false }, last: null, notice: null, told: {}, shown: {} });
     this.commentator = new Commentator(r.matchNo * 1000 + (talk % 1000)); // どの部屋の1試合目も同じ言い方にならないよう、試合ごとに変える
     this.ctx.waitUntil(this.readyVoice());
@@ -462,8 +467,10 @@ export class KijoRoom extends DurableObject {
     try {
       if (this.watched()) this.seenAt = now;
       else if (now - this.seenAt > EMPTY) return this.stop({ phase: "lobby", notice: "画面を開いている人がいなくなったので、試合を中断しました" });
+      if (this.council && !this.settleCouncil(now)) return; // 作戦タイム。命令がそろうか、時間が切れるまで、試合の時計を止める
       // 遅れた分は取り戻すが、一度に進めるのは4回まで（長く止まった後に、一気に飛ばさない）
       for (let i = 0; i < 4 && now - this.clock >= TICK && !b.result; i++) {
+        if (this.councilDue()) return this.openCouncil(now);
         this.clock += TICK;
         for (const c of b.tick % 2 ? this.commanders : [...this.commanders].reverse()) { const from = c.log.length; c.step(); this.showOrders(c, c.log.slice(from)); }
         b.step(); this.noteFall(b);
@@ -477,6 +484,86 @@ export class KijoRoom extends DurableObject {
       console.error("kijo_tick_error", e?.name);
       this.stop({ phase: "lobby", notice: "試合の計算で問題が起きました。もう一度始めてください" });
     }
+  }
+
+  /* ---------- 作戦タイム ---------- */
+  // 始まる時と、COUNCIL.every 秒戦うごとに開く。区切りの時刻は SEND_EVERY の倍数の刻みなので、止まる直前の場面は、もう配ってある
+  councilDue() { return !!this.room.config.strategyTime && this.councils < TIMES && this.battle.time >= this.councils * COUNCIL.every - 1e-6; }
+
+  openCouncil(now) {
+    const no = ++this.councils;
+    const lines = Object.fromEntries(SIDES.map((s) => [s, report(this.battle, s, { no, order: this.commanders.find((c) => c.side === s).told, seen: this.fallsSeen })]));
+    this.fallsSeen = this.battle.falls.length;
+    this.council = { no, from: now, until: now + COUNCIL.think * 1000, lines, orders: { blue: null, orange: null }, drafts: { blue: null, orange: null }, owed: new Set() }; // drafts: 選んだだけで、まだ出していない命令 ／ owed: 預かったという返事を、次の刻みにまとめて返す側
+    this.sendCouncil();
+  }
+
+  // 自動の側の命令を足し、そろったか時間が切れたら、両軍を同時に動かす。まだ止めておくなら false
+  settleCouncil(now) {
+    const c = this.council, late = now >= c.until;
+    let added = false;
+    for (const s of SIDES) {
+      if (c.orders[s] || this.room.config[s].kind === "human" || (!late && now - c.from < COUNCIL.auto * 1000)) continue;
+      c.orders[s] = autoOrder(this.commanders.find((v) => v.side === s), c.no); added = true;
+    }
+    if (!late && !SIDES.every((s) => c.orders[s])) {
+      if (added) this.sendCouncil(); else for (const s of c.owed) this.send(s, this.councilOf(s));
+      c.owed.clear();
+      return false;
+    }
+    this.council = null; this.clock = now;
+    const given = Object.fromEntries(SIDES.map((s) => {
+      const v = this.commanders.find((x) => x.side === s), mine = c.orders[s] ?? c.drafts[s], order = mine?.order ?? v.told ?? FIRST_ORDER; // 時間切れなら、選んであった命令を出す。選んでもいなければ、前の命令を続ける
+      if (mine || !v.told) v.obey(order);
+      if (mine?.rule !== undefined) v.log.push({ rule: mine.rule, at: Math.round(this.battle.time) });
+      return [s, { order, read: mine?.read ?? "", late: !mine }];
+    }));
+    this.sendCouncil({ no: c.no, given });
+    return true;
+  }
+
+  // 人の命令。もう片方も出していれば、その場で動き出す。締め切りを過ぎて届いた物は、次の tick を待たずに、ここで時間切れにする。
+  // draft は、選んだだけの命令。締め切りまで預かるだけで、相手にも観戦の画面にも知らせない。
+  // 同じ席を2つの画面で開いていることがある。ほかの画面（by）が預けた物を書き換えられるのは、それ（rev）を見た後の画面だけ。
+  // 預かった物は、その席の全部の画面に配って、表示をそろえる。古い画面から届いた物は捨てて、いま預かっている物をその画面に送り返す。
+  // 同じ画面からの物は、変えるたびに増える番号（seq）で新旧を見分ける。つなぎ直した後に、切れた方の通信から遅れて届いた物で、新しい命令を上書きしない
+  // 通信が滞ると、何秒分もの入力が一度に届く。数が多くても、届いた物は1つも捨てない（捨てると、古い命令や、消したはずの読みが残る）。
+  // 多すぎる時（tooFast）に減らすのは、draft への返事だけ。次の刻みに、最後の様子を1回だけ返す。出した命令には、いつも返事をする
+  // 出した命令も、同じ決まりで新旧を見分ける。預かっている物より古ければ断り、理由と、いまの様子を、その画面に返す。印（by）の無い物は、見分けられないので、そのまま受け付ける
+  takeOrder(ws, role, cmd) {
+    const c = this.council, over = !!c && Date.now() >= c.until, past = !!c && (c.no !== cmd.no || (cmd.match !== undefined && cmd.match !== this.room.matchNo)); // past: 前の回か、前の試合への命令
+    const had = c?.drafts[role], { by, base, seq } = cmd, stale = !!had && by !== undefined && (had.by === by ? seq < had.seq : had.rev !== base);
+    if (cmd.draft) {
+      if (!c || over || past || c.orders[role]) return;
+      if (!stale) c.drafts[role] = { order: cmd.order, read: cmd.read, by, seq, rev: (had?.rev ?? 0) + 1 };
+      if (this.tooFast(ws)) return void c.owed.add(role);
+      if (!stale) return this.send(role, this.councilOf(role));
+      try { ws.send(JSON.stringify(this.councilOf(role))); } catch { /* 切れた */ }
+      return;
+    }
+    const shut = !c ? "いまは作戦タイムではありません" : past ? "その作戦タイムは、もう終わりました" : c.orders[role] ? "命令は、もう出してあります" : over ? "時間切れのため、間に合いませんでした" : null;
+    const reason = shut ?? (stale ? "後から選び直した命令があります。確かめて、もう一度出してください" : null);
+    try {
+      ws.send(JSON.stringify({ type: "reply", order: "council", no: cmd.no, ok: !reason, ...(reason && { reason }) }));
+      if (reason && !shut) ws.send(JSON.stringify(this.councilOf(role))); // 断った返事の後に送る。画面は、選び直せるようになってから、いまの命令に合わせる
+    } catch { /* 切れた */ }
+    if (over) return void this.tick();
+    if (reason) return;
+    c.orders[role] = { order: cmd.order, read: cmd.read };
+    this.sendCouncil(); this.tick();
+  }
+
+  // 作戦タイムの様子。役割ごとに、見せてよい物だけで組み立てる。closed は、いま終わった回の両軍の命令（終わった時だけ）。
+  // 対戦する人には、相手の命令も読みも、終わった後も送らない。分かるのは、相手がもう出したかどうかだけ。
+  // 観戦の画面にも、そろうまでは中身を送らない。会場の大きな画面は、対戦する人からも見えるため
+  councilOf(role, closed) {
+    const c = this.council, head = { type: "council", open: !!c, match: this.room.matchNo, no: c?.no ?? closed?.no ?? this.councils, of: TIMES };
+    if (role === "spectator") return { ...head, ...(c && { left: c.until - Date.now(), given: Object.fromEntries(SIDES.map((s) => [s, !!c.orders[s]])) }), ...(closed && { reveal: closed.given }) };
+    const own = c ? c.orders[role] : closed?.given[role], told = this.commanders.find((v) => v.side === role).told ?? null, kept = c?.drafts[role];
+    return { ...head, auto: this.room.config[role].kind !== "human", told, mine: own ? { order: own.order, read: own.read, late: !!own.late } : null, ...(c && { left: c.until - Date.now(), lines: c.lines[role], foe: !!c.orders[other(role)], draft: kept ? { order: kept.order, read: kept.read } : null, rev: kept?.rev ?? 0, by: kept?.by ?? null, seq: kept?.seq ?? 0 }) }; // draft は本人の分だけ。開き直した画面で、選んであった命令を元に戻す。rev は預かった回数、by は預けた画面の印、seq はその画面が付けた番号（どの変更まで預かったかを、画面が確かめる）
+  }
+  sendCouncil(closed = null) {
+    if (this.battle && this.room.config.strategyTime) for (const role of ROLES) this.send(role, this.councilOf(role, closed));
   }
 
   // だれかが倒れていれば、観客席の係に伝える。推しと予想は、最初の1人が倒れた時刻までの答えで決まるので、配信を待たず、倒れうる処理（計算の1刻みと、人の狙い撃ち）のすぐ後に呼ぶ
@@ -535,7 +622,7 @@ export class KijoRoom extends DurableObject {
   // downs は at と同じ並びで、その後に倒した人数。作戦の答え合わせの一部なので、その仕掛けがオフの時と、勝ち抜きの部屋では付けない
   ordersOf(side) {
     const c = this.commanders.find((v) => v.side === side), counted = this.tricks.answer && !SIDES.some((s) => isRival(this.room.config[s].rival));
-    if (!c) return {};
+    if (!c || this.room.config[side].kind === "human") return {};
     const lines = describe(c.plan).rules, orders = new Map(), after = countAfter(c.log.map(({ rule, at }) => ({ do: c.plan.rules[rule].do, at })), this.battle.falls, side);
     for (const [i, { rule, at }] of c.log.entries()) {
       if (!orders.has(rule)) orders.set(rule, { when: lines[rule].when, do: lines[rule].do, at: [], ...(counted && { downs: [] }) });
@@ -546,7 +633,7 @@ export class KijoRoom extends DurableObject {
 
   stop(change) {
     clearInterval(this.timer);
-    this.timer = null; this.battle = null; this.commanders = [];
+    this.timer = null; this.battle = null; this.commanders = []; this.council = null;
     Object.assign(this.room, change);
     // 観客席の続きが残っていれば、済むまで見回りを残す（途中でサーバーが入れ替わると、続きを始めるきっかけが無くなるため）
     const { storage } = this.ctx, r = this.room;
@@ -580,7 +667,7 @@ export class KijoRoom extends DurableObject {
     this.broadcast(); // 接続した本人には最新の状態、ほかの人には「入室した」ことが届く
     if (role === "spectator" && r.rounds) { r.rounds = 0; this.save(); if (!this.battle && this.unsettled()) this.ctx.storage.setAlarm(Date.now() + WATCH).catch(() => {}); } // やめていた見回りを、また始める
     if (role === "spectator") { this.warm(); this.ctx.waitUntil(this.openSeats()); } // 待たない。できていない声は、ブラウザの声で読む
-    if (this.battle) { this.sent = {}; this.sendFrame(false); }
+    if (this.battle) { this.sent = {}; this.sendFrame(false); this.sendCouncil(); }
     // 準備完了の後に切れた人が戻ってきて、これで全員そろうことがある。接続の返事は待たせない
     else this.beginIfSet();
     return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": PROTOCOL } });
@@ -610,7 +697,7 @@ export class KijoRoom extends DurableObject {
     if (withEvents) { const { seat, config, matchNo: no } = this.room; this.comment(events); if (seat && hasSeats(config)) this.crew.saw(no, events, b.units); }
     for (const side of SIDES) {
       if (!this.sockets(side).length) continue; // 送る相手がいない。つないだ時に、connect() がすぐ送る
-      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side, this.room.config[side].kind === "human"), goals: b.goalsOf(side), log: this.commanders.find((c) => c.side === side)?.log ?? [] });
+      const mine = JSON.stringify({ type: "mine", aim: b.aimOf(side, this.room.config[side].kind === "human"), goals: b.goalsOf(side), log: (this.room.config[side].kind !== "human" && this.commanders.find((c) => c.side === side)?.log) || [] });
       if (this.sent[side] !== mine) { this.sent[side] = mine; this.send(side, mine); }
     }
   }
@@ -654,9 +741,9 @@ export class KijoRoom extends DurableObject {
   viewOf(role, late = true) {
     const r = this.room, here = this.presence(), hide = late && role === "spectator" && Date.now() < (r.fresh?.at ?? 0), over = r.phase === "over";
     const view = {
-      role, phase: hide && over ? "playing" : r.phase, matchNo: r.matchNo, wins: hide ? r.fresh.wins : r.wins, last: hide ? null : r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
-      countdown: this.battle || (hide && over) ? (this.startsAt ?? 0) - Date.now() : 0, timeLimit: RULES.timeLimit,
-      tricks: this.tricks, answer: hide ? null : this.answerFor(role),
+        role, phase: hide && over ? "playing" : r.phase, matchNo: r.matchNo, wins: hide ? r.fresh.wins : r.wins, last: hide ? null : r.last, notice: r.notice, aiReady: !!this.env.ANTHROPIC_API_KEY,
+        countdown: this.battle || (hide && over) ? (this.startsAt ?? 0) - Date.now() : 0, timeLimit: RULES.timeLimit, strategyTime: !!r.config.strategyTime,
+        tricks: this.tricks, answer: hide ? null : this.answerFor(role),
       // desk はいま映す戦場、next は次の試合の戦場（先に読み込んでおくため）、choice は選んだ物（「順番に」もある）
       desk: { now: r.phase === "lobby" ? deskFor(r.config.desk, r.matchNo + 1) : r.desk ?? "night", next: deskFor(r.config.desk, r.matchNo + 1), choice: r.config.desk ?? "turn" },
       sides: Object.fromEntries(SIDES.map((s) => [s, { name: r.config[s].name, kind: r.config[s].kind, rival: r.config[s].rival, here: here[s], ready: r.ready[s], preparing: this.preparing.has(s) }])),
@@ -670,8 +757,10 @@ export class KijoRoom extends DurableObject {
   async webSocketMessage(ws, message) {
     if (!this.room || typeof message !== "string" || message.length > 300) return;
     const role = this.ctx.getTags(ws)[0];
-    if (message === "sync") return void ws.send(JSON.stringify({ type: "state", view: this.viewOf(role, this.cameLate(ws)) }));
-    if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human" || this.tooFast(ws)) return;
+      if (message === "sync") return void ws.send(JSON.stringify({ type: "state", view: this.viewOf(role, this.cameLate(ws)) }));
+      if (!SIDES.includes(role) || !this.battle || Date.now() < this.startsAt || this.room.config[role].kind !== "human") return;
+      if (this.room.config.strategyTime) { const told = readOrder(message); if (told) this.takeOrder(ws, role, told); return; } // 人も AI エージェントも同じ条件になるよう、手での操作は受け付けない
+      if (this.tooFast(ws)) return;
     const cmd = readCommand(message);
     if (!cmd) return;
     const t = Math.round(this.battle.time * 1000) / 1000, out = this.battle.order(role, cmd); this.noteFall(this.battle); // t: 受けた時刻（場面の時刻と同じ丸め方）。結果が写るのは、これより後の場面
@@ -695,6 +784,19 @@ export class KijoRoom extends DurableObject {
     if (this.battle && this.vote.open && !this.sockets("spectator").length) { Object.assign(this.vote, { open: false, at: this.battle.time }); this.crew.putAway(); }
     if (this.allSet()) await this.beginIfSet(); else this.broadcast();
   }
+}
+
+// 作戦タイムの命令 { type: "council", match, no, order, read, draft, base, by, seq }。match と no は、どの試合の、どの回への命令か（通信の遅れで、次の回や次の試合に入らないように）。draft: true は、選んだだけで、まだ出していない物。
+// base は、その画面が最後に見た rev、by は画面ごとの印、seq はその画面で変えるたびに増える番号。選んだだけの物にも、出した物にも付く（takeOrder）
+export function readOrder(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return null; }
+  if (!raw || typeof raw !== "object" || raw.type !== "council" || !Number.isInteger(raw.no) || !isOrder(raw.order)) return null;
+  const draft = raw.draft === true, marked = draft || typeof raw.by === "string";
+  return {
+    no: raw.no, order: raw.order, read: tidyRead(raw.read), ...(draft && { draft }), ...(Number.isInteger(raw.match) && { match: raw.match }),
+    ...(marked && { base: Number.isInteger(raw.base) ? raw.base : 0, by: typeof raw.by === "string" ? raw.by.slice(0, 12) : "", seq: Number.isInteger(raw.seq) ? raw.seq : 0 }),
+  };
 }
 
 const FIELDS = { move: ["id", "x", "z"], frag: ["x", "z"], smoke: ["x", "z"], wall: ["ax", "az", "bx", "bz"], repair: ["id"], aim: ["id"], fire: [], cancel: [] };

@@ -1,6 +1,6 @@
 // 入口の画面。タイトル、部屋づくり、できた3つのURL。
 import { BASE } from "./base.js";
-import { choices, deskField, nameField, strategyField } from "./form.js";
+import { choices, deskField, nameField, strategyField, timeField } from "./form.js";
 import { guide } from "./guide.js";
 import { invite, progress, rivalList } from "./ladder.js";
 import { TRICKS } from "./tricks.js";
@@ -30,14 +30,15 @@ export function home(root) {
   // 部屋を作っている間は、入口のほかのボタンも押せなくする。続けて押すと、2つの部屋が同じ画面で動いてしまう
   const lock = (on) => { for (const b of root.querySelectorAll("button.way, .make button[type=submit]")) b.disabled = on; };
   let desk = "turn"; const field = deskField(desk, (v) => { desk = v; });
+  let strategyTime = false; const time = timeField(strategyTime, (v) => { strategyTime = v; }); // この欄で作る部屋だけに効く。「すぐ戦う」「試合を見る」は、いつも「なし」
   const warn = h("p", { class: "note warn", hidden: true }), go = h("button", { type: "submit", class: "btn go big" }, "対戦の部屋を作る");
   const form = h("form", {
     class: "paper make", id: "make", onsubmit: async (e) => {
       e.preventDefault(); if (go.disabled) return; lock(true); go.textContent = "作っています…";
-      try { made(form, await open({ blue: blue.value, orange: orange.value, desk, tricks: tricks.value() }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
+      try { made(form, await open({ blue: blue.value, orange: orange.value, desk, tricks: tricks.value(), ...(strategyTime && { strategyTime }) }), { blue: blue.value.kind, orange: orange.value.kind }); } catch (err) { toast(err.message); }
       lock(false); go.disabled = false; go.textContent = "対戦の部屋を作る";
     },
-  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, tricks.el, warn, go);
+  }, h("h2", {}, "対戦の組み合わせ"), h("div", { class: "versus" }, blue.el, orange.el), field.el, time.el, tricks.el, warn, go);
 
   // 相手を待たずに、1回押すだけで始められる入口。部屋を作って、そのまま入る
   const enter = async (role, sides) => {

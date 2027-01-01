@@ -21,10 +21,14 @@ const PUSH = { want: 0.26, guard: 0.3, side: 2.4, next: 0.5, think: 0.25, walk: 
 // 「動かずに守る」側は、攻めを強め始めるのをこの秒数だけ遅らせて、先に相手を来させる。
 // CAMP_LOOK 秒を過ぎても相手が出てこない時は、どちらも動かないまま長引くので、逆にこの秒数だけ早める
 const CAMP_WAIT = 4, CAMP_LOOK = 9;
+export { LINE }; // 守る側が、ふだん越えない線（z）。rules.js の値を、作戦タイムの側にも渡す
 // 右から・左から回り込む時に、順に通る所。画面で見た右と左の端で、青の側から並べてある
 const LANES = { left: [{ x: -0.4, z: -0.8 }, { x: -0.53, z: -1.22 }], right: [{ x: 0.4, z: -0.68 }, { x: 0.52, z: -1.15 }] };
 const laneOf = (route, i, n) => { const left = i < (route === "left" ? 2 : 1), right = i >= n - (route === "right" ? 2 : 1); return left && (route === "left" || route === "both") ? "left" : right && (route === "right" || route === "both") ? "right" : null; };
 const mix = (a, b, k) => a + (b - a) * k;
+// 作戦タイム（council.js）の命令ごとの構え。従来の試合では使わない
+const TOLD = { attack: "attack", flank: "balanced", defend: "defend", retreat: "camp" };
+const RUSH = 0.5; // 「攻める」と命令された時の、攻めの強さの下限
 
 export class Commander {
   constructor(battle, side, plan, skill = SKILL.ai) {
@@ -32,6 +36,7 @@ export class Commander {
     this.stance = plan.stance; this.formation = plan.formation;
     this.rules = plan.rules.map((r) => ({ ...r, left: r.times, nextAt: 0 }));
     this.log = []; // どの条件が、いつ動いたか（本人の画面に出す）
+    this.kept = -1; // 作戦タイムで、いまの命令の元になっている決まりの番号。次の決まりが動くまで続ける（council.js の autoOrder）
     this.nextLook = 0; this.nextSnipe = 3 + battle.random() * 4; this.lull = 0; this.fireAt = null; // lull: 次に狙うまでの間の、ばらつき（秒）
     this.minds = new Map(battle.alive(side).map((u, i, all) => {
       const lane = laneOf(plan.route, i, all.length); // 通る側が決まっている時は、その端に近い兵士が回り込む
@@ -44,6 +49,10 @@ export class Commander {
   get foes() { return this.battle.alive(other(this.side)); }
   // 攻めの強さ 0〜1。だれかが倒れると 0 に戻る
   get push() {
+    if (this.told === "defend" || this.told === "retreat") return 0; // 守る・引くと命令された間は、長引いても、勝手に攻めない
+    return this.told === "attack" ? Math.max(RUSH, this.urge) : this.urge;
+  }
+  get urge() {
     const rout = this.mine.length >= this.foes.length + 3 ? 0.4 : 1; // 3人以上多い側は、待たずに詰める（勝負が見えてからの間延びを防ぐ）
     const [from, full] = this.skill.push.map((v) => v * rout), { time, quietFrom } = this.battle;
     const wait = this.stance !== "camp" ? 0 : time < CAMP_LOOK || this.foesCome ? CAMP_WAIT : -CAMP_WAIT;
@@ -61,13 +70,69 @@ export class Commander {
     if (b.time < this.nextLook) return;
     this.nextLook = b.time + 0.2;
     if (!this.mine.length || !this.foes.length) return;
-    this.dodge(); this.meet(); this.runRules(); this.snipe();
+    this.dodge(); this.meet(); this.catchUp(); this.runRules(); this.snipe();
     for (const u of this.mine) this.think(u);
+  }
+
+  /* ---------- 作戦タイムの命令 ---------- */
+  // 次の命令まで、全員がこれに従う。撃つ・よける・手榴弾を投げるといった細かい動きは、いつものとおり兵士が自分で決める
+  obey(order) {
+    const b = this.battle;
+    this.told = order; this.stance = TOLD[order]; this.formation = order === "flank" ? "flank" : "line";
+    for (const m of this.minds.values()) Object.assign(m, { flank: false, lane: null, back: false, rushTo: 0, thinkAt: b.time + b.between(0, 1.2) });
+    if (!this.mine.length || !this.foes.length) return;
+    if (order === "flank") this.sendAround();
+    else if (order === "defend") this.useTold("wall");
+    else if (order === "retreat") {
+      if (this.holds({ when: "under_fire" }) || this.holds({ when: "enemy_close" })) this.useTold("smoke");
+      this.fallBack();
+    }
+  }
+
+  // 命令に合わせて道具を使う。人が命令する側（byOrder）だけ。作戦文で任された側と練習プログラムは、使う時・回数・残す数が作戦の決まりにあるので、runRules だけで使う。
+  // 同じ道具の決まりがあれば、1回使ったと数える（すぐ後に、決まりでもう1つ使わないように）
+  useTold(tool) {
+    if (!this.plan.byOrder || !(tool === "wall" ? this.buildWall() : this.throwSmoke())) return;
+    for (const r of this.rules) if (r.do === tool) { r.left--; r.nextAt = this.battle.time + GAP; }
+  }
+
+  // 回り込む: 左右の端に一番近い1人ずつが、その端の道を通る。もう通り過ぎた所へは戻らない
+  sendAround() {
+    const list = [...this.mine].sort((a, b) => a.x - b.x), ahead = this.side === "blue" ? -1 : 1;
+    const go = list.length > 1 ? [[list[0], "left"], [list.at(-1), "right"]] : [[list[0], list[0].x < 0 ? "left" : "right"]];
+    for (const [u, lane] of go) Object.assign(this.minds.get(u.id), { flank: true, lane, tries: 0, leg: LANES[lane].filter((p) => (u.z - p.z) * ahead > 0).length });
+  }
+
+  // 引く: 全員（list）がすぐ、自分の側の物陰へ走る。途中で敵に会っても止まらない
+  fallBack(list = this.mine) {
+    const b = this.battle, { mine, foes } = this, back = this.side === "blue" ? 1 : -1;
+    for (const u of list) {
+      if (u.state === "throw") { this.minds.get(u.id).back = true; continue; } // 投げ終わるまで動けない。続きは catchUp
+      const mates = mine.filter((o) => o !== u);
+      let best = null, score = -Infinity;
+      for (const s of b.field.spots) {
+        if (this.beyond(s) || mates.some((o) => dist(o.home, s) < 0.06)) continue;
+        const v = (foes.filter((f) => b.field.covered(s.x, s.z, f)).length / foes.length) * 2 + s.z * back * 0.8 - dist(s, u) * 0.6;
+        if (v > score) { score = v; best = s; }
+      }
+      if (!best || dist(best, u.home) < 0.05 || !b.order(this.side, { type: "move", id: u.id, x: best.x, z: best.z }).ok) continue;
+      Object.assign(this.minds.get(u.id), { rushTo: b.time + 3, thinkAt: b.time + 3 });
+    }
+  }
+  // 「引く」と命令された時に投げていた兵士と、下がる途中で投げた兵士を、投げ終わったらすぐ下がらせる
+  catchUp() {
+    if (this.told !== "retreat") return;
+    for (const u of this.mine) {
+      const mind = this.minds.get(u.id);
+      if (u.state === "throw") mind.back ||= this.beyond(u) > 0;
+      else if (mind.back) { mind.back = false; this.fallBack([u]); }
+    }
   }
 
   /* ---------- 条件と行動 ---------- */
   runRules() {
     for (const [i, r] of this.rules.entries()) {
+      if (this.told && !Object.hasOwn(RULES.items, r.do)) continue; // 構えを変える決まりは、命令とぶつかるので、戦っている間は使わない。使うのは、作戦タイムに命令を決める時だけ（council.js の autoOrder）
       if (r.left <= 0 || this.battle.time < r.nextAt || !this.holds(r)) continue;
       if (r.keep && this.battle.team[this.side].items[r.do] <= r.keep) continue; // ほかの決まりで使った分も数えて、残すと書かれた数は残す
       if (!this.act(r)) { r.nextAt = this.battle.time + 0.6; continue; } // 投げられる相手がいない等。少し待って見直す
@@ -76,8 +141,9 @@ export class Commander {
     }
   }
 
-  holds({ when, value }) {
-    const { mine, foes, battle } = this, time = battle.time;
+  // time: 比べる時刻。作戦タイムでは、誤差を除いた時刻を渡す（council.js の clockOf）
+  holds({ when, value }, time = this.battle.time) {
+    const { mine, foes } = this;
     const power = (list) => list.length * 10 + list.reduce((n, u) => n + u.hp, 0);
     if (when === "start") return time >= 1;
     if (when === "time_after") return time >= value;

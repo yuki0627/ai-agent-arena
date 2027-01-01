@@ -27,6 +27,7 @@ export const SNIPE = { close: 0.8, perfect: 0.35, cooldown: 8, damage: 1, perfec
 
 // にらみ合い。両軍合わせて men 人以下で、wait 秒のあいだ1発も撃たれなければ、count 秒の秒読みをして、その時の人数で決める。差が無い間は、始めない
 export const CALM = { men: 4, wait: 8, count: 10 };
+export const leftOf = ({ t, closeAt }) => Math.min(RULES.timeLimit, closeAt || Infinity) - t; // 残り時間。にらみ合いの秒読みの間は、その残り
 
 // 仕掛け「ピンセットの救助」。人数の差が gap になってから delay 秒後に、負けている側の1人が体力 hp で戻る。1試合に1回だけ
 // lower: 置く前のこの秒数は、下ろし始めているので置き場所を大きく変えない ／ leave: 置いた後、ピンセットが上へ去るまで

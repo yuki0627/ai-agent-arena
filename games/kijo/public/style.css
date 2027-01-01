@@ -258,6 +258,30 @@ details:not(.sound, .tricks) summary::before { content: "＋"; } details[open]:n
 .room:not(.spectator) .kills { display: none; }
 .room:not(.spectator) .countdown { padding-bottom: 31dvh; }
 
+/* ---------- 作戦タイム ---------- */
+/* 対戦する人: 下から出る紙。動いている間は、いまの命令の1行だけにたたむ */
+.council { position: absolute; left: 50%; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); z-index: 6; transform: translateX(-50%); width: min(820px, calc(100% - 16px)); max-height: 62dvh; overflow-y: auto; display: grid; gap: 8px; padding: 12px 16px; border-top: 6px solid var(--side); border-radius: 6px; background: var(--paper); color: var(--ink); box-shadow: 0 14px 44px #000a; }
+.council header, .council-host header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.council-clock { font-weight: 900; font-size: 1.2rem; font-variant-numeric: tabular-nums; } .council-clock.hurry { color: #c8240c; }
+.council summary { min-height: 36px; } .council dl { display: grid; gap: 3px; font-size: .84rem; line-height: 1.5; }
+.council dl div { display: grid; grid-template-columns: 5.5em 1fr; gap: 8px; border-top: 1px solid var(--rule); padding-top: 3px; } .council dt { color: var(--mute); font-weight: 700; }
+.council-form { display: grid; gap: 8px; }
+.council-orders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.council-orders button { min-height: 56px; display: grid; align-content: center; padding: 6px; border: 2px solid var(--ink); border-radius: 6px; background: #fffdf7; color: var(--ink); font: 400 .8rem/1.35 var(--text); cursor: pointer; touch-action: manipulation; }
+.council-orders b { font-size: 1.05rem; font-weight: 900; } .council-orders button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.council-note { font-weight: 700; font-size: .9rem; }
+.council.running { width: auto; max-width: calc(100% - 16px); padding: 5px 16px; border-top: 0; border-left: 6px solid var(--side); background: #0b1014d9; color: var(--paper); pointer-events: none; } .council.running > :not(.council-note) { display: none; }
+@media (max-width: 560px) { .council-orders { grid-template-columns: 1fr 1fr; } .council-orders button { min-height: 50px; } .council dl div { grid-template-columns: 1fr; gap: 0; } }
+@media (max-height: 500px) { .council:not(.running) { bottom: 4px; max-height: calc(100dvh - 8px); } .council-orders small { display: none; } .council-orders button { min-height: 44px; } }
+/* 観戦: 止まった戦場の下に、両軍の読みを左右に並べる */
+.council-host { position: absolute; left: 50%; bottom: 7dvh; z-index: 4; transform: translateX(-50%); width: min(1400px, calc(100% - 2 * var(--edge))); display: grid; gap: 10px; padding: 12px 18px 16px; border-radius: 8px; background: #0b1014e6; pointer-events: none; }
+.council-host h2, .council-host .council-clock { font-size: clamp(1rem, 1.8vw, 1.9rem); } .council-host .council-clock { color: var(--lamp); }
+.council-reads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .council-reads section { min-width: 0; display: grid; align-content: start; gap: 2px; padding: 8px 14px; border-radius: 6px; border-left: 6px solid var(--side); background: #18242d; }
+.council-reads small { color: var(--side); font-weight: 900; font-size: clamp(.8rem, 1.2vw, 1.3rem); } .council-reads b { font-weight: 900; font-size: clamp(1rem, 1.9vw, 2.1rem); line-height: 1.35; color: #b9b2a4; } .council-reads .told b { color: #fff; }
+.council-reads p { font-weight: 700; font-size: clamp(.95rem, 1.7vw, 1.8rem); line-height: 1.5; }
+.room:is([data-scene="decided"], [data-scene="replay"], [data-scene="winner"], [data-scene="card"]) :is(.council, .council-host) { display: none; }
+.spectator:has(.council-host:not([hidden])) .caption { position: fixed; top: 24dvh; margin: 0; } /* 読みの間は、実況の字幕を、重ならない上の方に出す */
+
 /* ---------- 決着 ---------- */
 .again, .skip { position: absolute; z-index: 6; visibility: hidden; font-weight: 900; pointer-events: none; }
 .again { left: var(--edge); top: calc(var(--edge) + 8px); padding: 4px 16px; border-radius: 5px; background: #c8240c; color: #fff; font-size: clamp(1rem, 2vw, 1.8rem); }

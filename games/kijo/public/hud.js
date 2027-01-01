@@ -1,9 +1,9 @@
 // 試合中の表示。上に両軍の人数・時間・優勢、横に倒れた記録、中央に見せ場の大きな文字、下に実況の字幕と、道具（人）か作戦（AI）。
 import { ITEM, KIND, SIDE_NAME, fill, h, icon } from "./util.js";
 import { dist } from "./shared/battlefield.js";
-import { CALM, DROP, FRAG, RULES, SIDES, SNIPE, other } from "./shared/rules.js";
+import { CALM, DROP, FRAG, RULES, SIDES, SNIPE, leftOf, other } from "./shared/rules.js";
 
-export const leftOf = (f) => Math.min(RULES.timeLimit, f.closeAt || Infinity) - f.t; // 残り時間。にらみ合いの秒読みの間は、その残り
+export { leftOf }; // 計算は、作戦タイムの戦況の文（shared/council.js）と同じ物を使う
 const standing = (f, side) => f.units.filter((u) => SIDES[u[1]] === side && u[8] > 0).length;
 // 実況の文を、画面のほかの所と同じ呼び名にして字幕に出す。声は作った時の文のまま（文を変えると、声とずれる）
 export const shown = (text) => text.replaceAll("青チーム", "青軍").replaceAll("オレンジチーム", "橙軍").replaceAll("両チーム", "両軍").replaceAll("どのう", "土のう");
@@ -82,7 +82,7 @@ export function hud({ me, sounds, onarm }) {
         camp[s].kind.textContent = away ? "接続が切れています" : { ai: "AIが指揮", human: s === me ? "あなたが指揮" : "人が指揮", program: KIND.program }[p.kind];
         camp[s].wins.textContent = view.wins[s] ? `${view.wins[s]}勝` : "";
       }
-      human = !!me && view.sides[me].kind === "human";
+      human = !!me && view.sides[me].kind === "human" && !view.strategyTime; // 作戦タイムのある試合では、手で使う道具と狙い撃ちを出さない
       plan = me && view.sides[me].kind === "ai" ? view.mine.plan : null;
       bar.hidden = aim.hidden = !human; orders.hidden = !plan;
     },

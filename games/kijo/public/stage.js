@@ -41,7 +41,7 @@ export class Stage {
     this.tape = []; this.near = true; // tape: 答え合わせで見せる、1試合の分の場面。near: 見どころに寄る（仕掛けの設定。room.js が切り替える）
     this.pops = []; this.history = []; this.alone = {}; this.fell = null; this.finale = null; this.lesson = null;
     this.proof = new Proof(); this.shields = []; // 自分の指示が効いた印
-    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.onlast = () => {}; this.quiet = false; // onlast: 決着の一発へ寄り始めた
+    this.aim = null; this.goals = new Map(); this.onevent = () => {}; this.onframe = () => {}; this.onlay = () => {}; this.ontick = () => {}; this.onskip = () => {}; this.onlast = () => {}; this.quiet = false; this.held = false; // onlast: 決着の一発へ寄り始めた ／ held: 作戦タイムで、試合が止まっている（room.js が入れる）
     this.at = this.skipped = -1; this.prize = null; // skipped: 最後に飛ばした場面の時刻、prize: ぴったりだった自分の狙い撃ちを、サーバーが受けた時刻
     this.size = 1; this.rate = 1; this.sharp = 1; this.slow = 0; // rate = 時間の速さ、sharp = 描く細かさ（重い端末では下げる）
     this.stamps = new Map(); document.fonts?.addEventListener("loadingdone", () => this.stamps.clear()); // 書体が届いたら、文字の絵を作り直す
@@ -433,6 +433,7 @@ export class Stage {
     let dt = real * this.rate;
     if (this.slowly > 0 && !this.finale) { this.slowly -= real; dt *= 0.35; } // 観戦では、狙い撃ちが当たった瞬間をゆっくり見せる
     if (this.freeze > 0) { this.freeze -= real; dt = 0; }
+    if (this.held && !this.finale && this.last && this.now >= this.last.t) dt = 0; // 作戦タイム。届いている場面を描き終えた所で、兵士も煙も止める（カメラだけは動く）
     return dt;
   }
 
