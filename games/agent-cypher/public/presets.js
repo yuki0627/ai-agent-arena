@@ -33,6 +33,13 @@ export const TYPES = {
 for (const t of Object.values(TYPES)) t.rules = cleanRules(t.rules);
 export const TYPE_IDS = Object.keys(TYPES);
 
+// 端末から復元する時だけ、行動が同じだった旧見本の全文を置き換える。空白や句読点の編集も残す。
+const oldPresets = new Map([
+  ["円の外なら中へ戻る。弾が飛んできたら横へダッシュする。HPが50以下で回復があれば取りに行く。敵が近ければダッシュで離れる。電力が足りなければ格闘する。撃ってきた敵を横に動きながら撃つ。いなければ敵を探す。", TYPES.fox],
+  ["円の外なら中へ戻る。攻撃されたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら一番弱った敵を撃つ。最初の8秒は壁に隠れる。それ以外は敵を探す。", TYPES.snake],
+]);
+export const restorePresetText = (text) => oldPresets.get(text)?.text ?? text;
+
 // 作戦を保存しなかった人は、この機体で出場する
 export const STANDARD_LOADOUT = { type: "standard", stats: s(20, 20, 20, 20, 20), text: "円の外なら中へ戻る。敵が近ければ格闘する。敵が見えたら撃つ。それ以外は中央へ向かう。", rules: STANDARD };
 // 人気賞の候補。参加した人が2人以上いれば、人だけ。1人だけの大会では、その人が選べる練習機
