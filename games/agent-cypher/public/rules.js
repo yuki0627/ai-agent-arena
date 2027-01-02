@@ -611,7 +611,17 @@ function fixedRule(s) {
   return action ? { when: [{ kind: "always" }], ...action } : null;
 }
 
-// 改行だけでは直前の文を保留し、次の固定文を読み切るか句点が来たら確定する。
+// 実行できない文でも、行動まで書き終えていれば次の指示と分ける。ここでは行動を取り出して実行しない。
+const ACTION_ENDS = FIXED_ACT.map(([re]) => new RegExp(re.source.replace(/^\^/, "")));
+function completeUnused(s) {
+  if (/^(?:ただし|但し|のは|かつ|または|もしくは|なら|時|とき|場合|、)/.test(s)) return false;
+  // 「敵がミサイルを撃つ\n時だけ」など、条件の途中かもしれない主語付きの節は保留する。
+  const action = s.replace(/^.*(?:なら|たら|だら|れば|それ以外は|(?:時|とき|場合|間|秒)(?:は|に|だけ|のみ))/, "");
+  if (/が(?!ら)|は/.test(action)) return false;
+  return /(?:する|待つ|戻る|取りに行く)$/.test(action) || ACTION_ENDS.some((re) => re.test(action));
+}
+
+// 改行だけでは直前の文を保留し、次の文を読み切るか句点が来たら確定する。
 // 「撃つ\nただし〜」のように続きが読めない時は、保留した行動もまとめて使わない。
 // 追加ボタンが文の途中に入らないよう、開始位置は正規化する前の原文で数える。
 function* fixedSentences(text) {
@@ -623,8 +633,15 @@ function* fixedSentences(text) {
       if (!raw) start = block.index + line.index;
       raw += piece;
       source = raw.replace(/^(?:\d+[.)、:]|[・-])\s*/, "");
+      // 後置条件の後にも行がある場合は、次の行動を読む前に直前の指示とまとめて不採用にする。
+      if (pending && /(?:だけ|のみ|に限る)$/.test(source)) {
+        start = pending.start;
+        raw = source = pending.source + source;
+        pending = null;
+        continue;
+      }
       const rule = fixedRule(source);
-      if (!rule) continue;
+      if (!rule && !completeUnused(source)) continue;
       if (pending) yield pending;
       pending = { start, source, rule };
       raw = source = "";

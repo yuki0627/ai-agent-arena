@@ -1,7 +1,7 @@
 // 機体と作戦を作る所。能力の振り分け、作戦の読み取りと確認、練習、保存。
 import { createArena, createReplay, robot } from "./arena.js";
 import { STATS, RULE, simulate, validStats } from "./engine.js";
-import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, typeName } from "./presets.js";
+import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, restorePresetText, typeName } from "./presets.js";
 import { MAX_TEXT, insertPlan, isAlways, ruleText, shadowed } from "./rules.js";
 import { advice } from "./parts.js";
 import { settle } from "./sound.js";
@@ -60,6 +60,7 @@ export function createEditor({ api, me, locked, room = "", start = null, field =
   // 書きかけは、この端末に残す。読み込み直しても消えない。保存した作戦が変わっていたら、古い書きかけは使わない
   let base0 = me.loadout?.text ?? ""; const slot = `writing:${room}:${me.id}`, kept = store.get(slot), back = kept?.base === base0 && kept.text !== text.value;
   if (back) text.value = kept.text;
+  if (!locked && !me.loadout) text.value = restorePresetText(text.value);
   const keep = () => store.set(slot, { base: base0, text: text.value });
   // 保存の時、サーバーは読み取ったばかりの下書きを先に使う。画面も同じものを見せる
   const unsaved = me.draft?.text === text.value && JSON.stringify(me.draft.rules) !== JSON.stringify(me.loadout?.rules);
