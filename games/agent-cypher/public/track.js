@@ -3,7 +3,7 @@
 import { finisher } from "./director.js";
 import { RULE, TICK, ruleOf, zoneRadius } from "./engine.js";
 import { TYPES, TYPE_IDS } from "./presets.js";
-import { HIT_AT, INTRO_MS, fallenMs, msAt, replayMs, winMs } from "./timeline.js";
+import { DUEL_MS, HIT_AT, INTRO_MS, fallenMs, lastDuel, msAt, replayMs, winMs } from "./timeline.js";
 
 const HEAVY = 24; // 攻撃の能力がこれ以上の機体は、重い銃声にする
 const LOW_HP = 30, BIG = 6; // 警告を鳴らす残り HP と、機体が声を上げるダメージ
@@ -26,16 +26,22 @@ export function soundTrack(rec, crew) {
     if (e.type === "shot") {
       const s = e.shot, x = s.x / 50, end = s.ex / 50;
       if (s.kind === "gun") { tick(e.t, power[s.by] >= HEAVY ? "gun-heavy" : "gun", { x }); if (s.hit === "wall") tick(s.end, "wall", { x: end }); }
+      else if (s.kind === "super") { tick(e.t, "super", { x }); tick(s.end, typeof s.hit === "number" ? "boom" : "blast", { x: end }); }
       else { tick(e.t, "missile", { x }); tick(s.end, typeof s.hit === "number" ? "boom" : "blast", { x: end }); }
-    } else if (e.type === "swing" && e.blow) { tick(e.t, `melee-${kind[e.by]}`, { x: where(e.by, e.t) }); tick(e.t, "boom", { x: where(e.to, e.t), gain: 0.7 }); } // 弾き飛ばしは、重い音を重ねる
+    } else if (e.type === "swing" && e.blow) { tick(e.t, `melee-${kind[e.by]}`, { x: where(e.by, e.t) }); tick(e.t, e.big ? "super" : "boom", { x: where(e.to, e.t), gain: e.big ? 1 : 0.7 }); } // 弾き飛ばしは、重い音を重ねる
     else if (e.type === "swing") tick(e.t, e.hit ? `melee-${kind[e.by]}` : "whiff", { x: where(e.by, e.t) });
     else if (e.type === "hit") { if (e.kind === "gun") tick(e.t, "hit", { x: where(e.to, e.t) }); else if (e.dmg >= BIG) cry(e.to, e.t); }
     else if (e.type === "overheat") { tick(e.t, "overheat", { x: where(e.by, e.t) }); }
+    else if (e.type === "charge") tick(e.t, "charge", { x: where(e.by, e.t) });
     else if (e.type === "dash") tick(e.t, "dash", { x: where(e.by, e.t) });
     else if (e.type === "heal" || e.type === "spoil") tick(e.t, "heal", { x: where(e.who, e.t) });
     else if (e.type === "item") tick(e.t, "item", { x: 0 });
-    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); if (--left === 2 && e.t < rec.ticks) put(msAt(rec, e.t) + 700, "duel"); }
+    else if (e.type === "out") { tick(e.t, "out", { x: where(e.who, e.t) }); tick(e.t, `down-${kind[e.who]}`, { x: where(e.who, e.t) }); }
+    else if (e.type === "duo" && e.t < rec.ticks) tick(e.t, "duel");
   }
+
+  // 決勝の最終対決。2機が左右から並ぶ所で重い音を2つ、文字が出る所で一騎打ちの合図、動き出す所で始めの合図
+  const duel = lastDuel(rec); if (duel && duel.t < rec.ticks) { const from = msAt(rec, duel.t); put(from + 120, "entry", { x: -14 }); put(from + 420, "entry", { x: 14 }); put(from + 800, "duel"); put(from + DUEL_MS, "go"); }
 
   /* 円と時間 */
   const during = (seconds, name) => { if (seconds * TICK < rec.ticks) tick(seconds * TICK, name); };
@@ -50,7 +56,7 @@ export function soundTrack(rec, crew) {
     }
   });
   // 決まり手の見せ直し。当たる瞬間の音だけを、もう一度鳴らす
-  const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
+  const last = finisher(rec); if (replayMs(rec)) { put(fallenMs(rec) + 80, "whiff", { gain: 0.8 }); put(fallenMs(rec) + HIT_AT, last.kind === "melee" ? `melee-${kind[last.by]}` : last.kind === "super" ? "super" : last.kind === "missile" ? "boom" : "hit"); put(fallenMs(rec) + HIT_AT, "boom", { gain: 0.8 }); }
   put(winMs(rec), "win");
   // 銃声と着弾は、撃ち合いの間ずっと続く。近い時刻の物を間引いて、格闘・撃破・実況の声が埋もれないようにする
   const heard = {}, GAPS = { gun: 260, "gun-heavy": 260, hit: 320, wall: 420 };

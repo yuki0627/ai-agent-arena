@@ -4,6 +4,8 @@ import { mock } from "node:test";
 import { BASE, makeRoom, makeServer, worker } from "./helpers.js";
 import { requestBody } from "../src/ai.js";
 import { TYPES } from "../public/presets.js";
+import { insertPlan } from "../public/rules.js";
+import { CLIMB } from "../public/shows.js";
 
 const { KEEP_MS, QUOTA_ID } = await import("../src/room.js"); // 代用品を入れた後に読む
 const REAL = globalThis.fetch;
@@ -21,6 +23,20 @@ t("すぐ遊ぶ: 部屋を作って開始すると、練習機3機と戦いが�
   r.restart(); await r.ring(); const end = await r.view(me); a.equal(end.phase, "result"); a.equal(end.match.rows.length, 4); a.ok(end.me.used.ticks.length);
   a.equal((await r.run("again", me)).status, 200); a.equal((await r.view(me)).match.no, 2);
   await r.run("skip", me); await r.run("again", me, { edit: true }); const back = await r.view(me); a.equal(back.phase, "lobby"); a.equal(back.entrants.length, 1); a.equal(back.me.canEdit, true);
+});
+t("一人で遊ぶ時の勝ち抜き: 1位になった時だけ次の戦場へ進み、4つ勝つと2周目に入る。2人以上の部屋では起きない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア", type: "gorilla" }), me = r.tokens.player; let at = 0, lap = 1, ups = 0, stays = 0;
+  a.deepEqual((await r.view(me)).climb, { at: 0, lap: 1 }); await r.run("start", me);
+  for (let n = 0; n < 40; n++) {
+    let v = await r.view(me); a.deepEqual(v.climb, { at, lap }); a.equal(v.match.arena, CLIMB[at]); await r.run("skip", me); v = await r.view(me);
+    if (v.match.rows[0].id === v.me.id) { ups++; if (++at === CLIMB.length) { at = 0; lap++; } } else stays++;
+    await r.run("again", me);
+  }
+  a.ok(ups > 4 && stays > 4, `${ups} ${stays}`);
+  // 受付に戻って友達が入ると、勝ち抜きは出なくなる。友達が抜けると、続きから
+  await r.run("skip", me); await r.run("again", me, { edit: true }); const left = (await r.view(me)).climb; a.ok(left); const friend = await r.join("イ"); a.equal((await r.view(me)).climb, undefined); a.equal((await r.view(friend)).climb, undefined);
+  await r.run("remove", me, { id: (await r.view(friend)).me.id }); a.deepEqual((await r.view(me)).climb, left); r.restart(); a.deepEqual((await r.view(me)).climb, left);
+  const q = await makeRoom(s, { mode: "battle", name: "ア" }), mine = q.tokens.player; await q.join("イ"); await q.run("start", mine); const v = await q.view(mine); a.equal(v.climb, undefined); a.equal(v.match.arena, null);
 });
 t("入室の鍵: 無い・違う・別の部屋の鍵では入れない。URL に鍵を書いても効かない", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), o = await makeRoom(s, { mode: "cup" });
@@ -70,11 +86,27 @@ t("AIが使えない時: 理由を付けて言葉の一致に切り替わり、�
     globalThis.fetch = f; const got = await q.post("compile", q.tokens.player, { text: `敵が近ければ殴る。${why}` }); a.match(got.body.draft.reason, why); a.ok(!got.text.includes("sk-secret"));
   }
 });
+t("AIが使えない時も、追加ボタンで足した攻撃を保存し、後置条件を読み落とさない", async () => {
+  const r = await makeRoom(makeServer(), { mode: "battle", name: "ア", type: "gorilla" }), me = r.tokens.player;
+  const bad = await r.post("compile", me, { text: "撃つ\nただし敵が近い時だけ" });
+  a.equal(bad.status, 422);
+  a.match(bad.body.error.message, /撃つただし敵が近い時だけ（決まった形ではない）/);
+  const text = insertPlan(insertPlan("敵が近ければ格闘する", "敵が見えたら離れながら撃つ。"), "それ以外は敵を探す。");
+  const { draft } = (await r.post("compile", me, { text })).body;
+  a.equal(draft.by, "words");
+  a.deepEqual(draft.missed, []);
+  a.equal((await r.post("save", me, loadout("gorilla", { text }))).status, 200);
+  a.equal((await r.run("start", me)).status, 200);
+  const saved = (await r.view(me)).me.loadout;
+  a.deepEqual(saved.rules.map((rule) => [rule.when[0].kind, rule.do, rule.move]), [
+    ["enemy_close", "melee", undefined], ["enemy_visible", "shoot", "away"], ["always", "search", undefined],
+  ]);
+});
 t("AIの上限: 1人・部屋・1日のどれに達しても呼ばず、日が変われば1日分は戻る", async () => {
-  const rule = [{ source: "", when: [], do: "search", move: "auto", target: "near" }], go = async (vars, n, rooms = 1) => { const s = makeServer({ ANTHROPIC_API_KEY: "k", ...vars }), seen = claude(rule); for (let q = 0; q < rooms; q++) { const r = await makeRoom(s, { mode: "battle", name: "ア" }); for (let i = 0; i < n; i++) await r.post("compile", r.tokens.player, { text: `敵を探す${i}` }); } return { s, seen }; };
+  const rule = [{ source: "", when: [], do: "search", move: "auto", target: "near" }], go = async (vars, n, rooms = 1) => { const s = makeServer({ ANTHROPIC_API_KEY: "k", ...vars }), seen = claude(rule); for (let q = 0; q < rooms; q++) { const r = await makeRoom(s, { mode: "battle", name: "ア" }); for (let i = 0; i < n; i++) await r.post("compile", r.tokens.player, { text: `HPが${20 + i}以下ならその場で待つ` }); } return { s, seen }; };
   a.equal((await go({}, 30)).seen.length, 25); a.equal((await go({ AGENT_CYPHER_ROOM_LIMIT: "3" }, 5)).seen.length, 3);
   const { s, seen } = await go({ AGENT_CYPHER_DAILY_LIMIT: "4" }, 3, 3); a.equal(seen.length, 4);
-  mock.timers.tick(86400000); const r = await makeRoom(s, { mode: "battle", name: "ア" }); a.equal((await r.post("compile", r.tokens.player, { text: "敵を探す" })).body.draft.by, "ai");
+  mock.timers.tick(86400000); const r = await makeRoom(s, { mode: "battle", name: "ア" }); a.equal((await r.post("compile", r.tokens.player, { text: "敵を探す。" })).body.draft.by, "ai");
 });
 t("作戦の秘密: 同意が無ければ、ほかの人・司会者・観戦・記録のどこにも文も条件も出ない。同意すれば、結果の画面に文だけが出る", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "battle", name: "ア" }), other = await r.join("イ"), me = r.tokens.player;
@@ -145,6 +177,32 @@ t("勝者の予想: 出番でない人だけが選べて、選び直せる。誰
   await r.run("start", host); a.equal((await r.post("guess", ps[out[0]], { id: four[1] })).status, 409); a.equal((await r.view(ps[out[0]])).me.hits, null);
   await r.run("skip", host); const w = (await r.view(host)).match.rows[0].id; a.equal((await r.view(ps[out[0]])).me.hits, w === four[0] ? 1 : 0);
 });
+t("最終対決の予想: 決勝で残り2機になってから数秒だけ、戦っている2人のほかが選べる。始まるまで2機は分からず、表彰の当たり数には入れない", async () => {
+  const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), host = r.tokens.host, ps = {}; for (let i = 0; i < 9; i++) { const k = await r.join(`参加${i}`); ps[(await r.view(k)).me.id] = k; }
+  await r.run("start", host); let tried = 0;
+  for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
+    const m = r.entry.obj.room.match;
+    if (v.phase === "battle") {
+      a.equal(v.match.duel, undefined); if (m.id.split("-")[0] !== "final") a.equal(m.duel, null);
+      if (m.duel && m.duel.until > m.duel.from) {
+        tried++; const { bots, from, until } = m.duel, out = Object.keys(ps).filter((id) => !bots.includes(id)), send = (id, pick, step = v.step) => r.post("call", ps[id], { id: pick, step });
+        a.equal((await send(out[0], bots[0])).status, 409); mock.timers.tick(from - Date.now()); a.deepEqual((await r.view(host)).match.duel.bots, bots);
+        // 前の戦いの画面から遅れて届いた予想や、場面の番号が無い予想は、受け付けない
+        for (const step of [-1, v.step - 1, v.step + 1, String(v.step), null]) { const late = await send(out[0], bots[0], step); a.equal(late.status, 409, `${step}`); a.equal(late.body.error.code, "stale"); }
+        a.equal((await r.post("call", ps[out[0]], { id: bots[0] })).status, 409); a.deepEqual((await r.view(host)).match.duel.count, [0, 0]); a.equal((await r.view(ps[out[0]])).me.call, null);
+        for (const id of bots) if (ps[id]) a.equal((await send(id, bots[0])).status, 400);
+        a.equal((await send(out[0], m.players.find((id) => !bots.includes(id)))).status, 404); a.equal((await r.post("call", host, { id: bots[0] })).status, 403);
+        await send(out[0], bots[1]); await send(out[0], bots[0]); await send(out[1], bots[1]); const w = await r.view(host);
+        a.deepEqual(w.match.duel.count, [1, 1]); for (const id of out.slice(0, 2)) a.ok(!JSON.stringify([w.match.duel, m.players.includes(id) ? "" : w.cup.guess]).includes(`"${id}"`)); // 誰が選んだかは出さない。戦っていて脱落した人の名前は、予想の相手として元から載っている
+        a.equal((await r.view(ps[out[0]])).me.call, bots[0]); mock.timers.tick(until + 900 - Date.now()); a.equal((await send(out[2], bots[0])).status, 409);
+        await r.run("skip", host); const { guess } = (await r.view(host)).cup, [top] = (await r.view(host)).match.rows; a.equal((await r.view(ps[out[bots[0] === top.id ? 0 : 1]])).me.hits, 0);
+        a.equal(guess.calls, 2); a.deepEqual(guess.called, [out[bots[0] === top.id ? 0 : 1]]); continue;
+      }
+    }
+    v.phase === "ready" ? await r.run("start", host) : v.phase === "battle" ? await r.run("skip", host) : await r.run("next", host);
+  }
+  a.ok(tried > 0);
+});
 t("決勝の最後の戦いから投票が終わるまで、優勝者も合計も、誰の画面にも出ない。決勝の紹介は、修正の間に決まっている", async () => {
   const s = makeServer(), r = await makeRoom(s, { mode: "cup" }), p = await r.join("ア"), host = r.tokens.host; for (let i = 0; i < 8; i++) await r.join(`参加${i}`); await r.run("start", host); let checked = 0;
   for (let v = await r.view(host); v.phase !== "vote"; v = await r.view(host)) {
@@ -152,7 +210,7 @@ t("決勝の最後の戦いから投票が終わるまで、優勝者も合計�
     const { cup } = r.entry.obj.room; if (v.phase === "edit") a.ok(cup.matches[cup.at + 1]);
     // 決勝だけ戦場が変わる。直前の修正の時間に知らせ、記録にも残す
     if (v.phase === "edit") a.equal(v.edit.arena, [null, null, null, null, null, null, null, null, null, null, null, "cross", "duel", "core"][cup.at] ?? null);
-    if (v.phase === "battle") { const want = ["cross", "duel", "core"][cup.at - 12]; a.equal(v.match.arena, want ?? null); a.equal((await r.record(v.match.no, host)).body.arena, want === "cross" ? undefined : want); }
+    if (v.phase === "battle") { const want = ["cross", "duel", "core"][cup.at - 12]; a.equal(v.match.arena, want ?? null); a.equal((await r.record(v.match.no, host)).body.arena, want); }
     if (cup.at === 9) a.deepEqual(v.cup.semi.map((x) => x.players), [[], []]); // 準決勝の組と位置は、紹介まで分からない
     if (cup.at === 10) { a.equal(v.cup.semi[0].players.length, 4); a.deepEqual(v.cup.semi[1].players, []); } // B組は、B組の紹介まで
     if (v.phase === "edit" && cup.at === 9) { const q = v.edit.who; a.deepEqual(q.slice(0, 5), v.cup.qual.map((g) => g[0].id)); }
@@ -189,14 +247,14 @@ t("修正の締め切り: 保存の受付と次へ進む予約は、同じ時刻
 t("AIの返事を待つ間に場面が変わったら、その下書きは残さない", async () => {
   const s = makeServer({ ANTHROPIC_API_KEY: "k" }), r = await makeRoom(s, { mode: "battle", name: "ア" }), me = r.tokens.player; let answer;
   globalThis.fetch = () => new Promise((ok) => { answer = () => ok(Response.json({ content: [{ type: "text", text: JSON.stringify({ rules: [{ when: [], do: "search" }] }) }] })); });
-  const wait = r.post("compile", me, { text: "敵を探す" }); while (!answer) await new Promise((ok) => setImmediate(ok));
+  const wait = r.post("compile", me, { text: "敵を探す。" }); while (!answer) await new Promise((ok) => setImmediate(ok));
   await r.run("start", me); answer(); a.equal((await wait).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
   await r.run("skip", me); await r.run("again", me, { edit: true }); answer = null; const late = r.post("compile", me, { text: "敵を探す2" }); while (!answer) await new Promise((ok) => setImmediate(ok)); // 待つ間に1戦して、また直せる場面に戻った
   await r.run("start", me); await r.run("skip", me); await r.run("again", me, { edit: true }); answer(); a.equal((await late).body.error.code, "late"); a.equal((await r.view(me)).me.draft, null);
 });
 t("1日の上限で Claude を呼ばなかった分は、1人と部屋の回数に数えない", async () => {
   const s = makeServer({ ANTHROPIC_API_KEY: "k", AGENT_CYPHER_DAILY_LIMIT: "0" }), r = await makeRoom(s, { mode: "battle", name: "ア" }); claude([]);
-  for (let i = 0; i < 3; i++) a.match((await r.post("compile", r.tokens.player, { text: `敵を探す${i}` })).body.draft.reason, /1日/);
+  for (let i = 0; i < 3; i++) a.match((await r.post("compile", r.tokens.player, { text: `HPが${20 + i}以下ならその場で待つ` })).body.draft.reason, /1日/);
   a.equal(r.entry.obj.room.aiCalls, 0); a.equal(r.entry.obj.room.players[0].aiCalls, 0);
 });
 t("参加を取り消された席の鍵は使えなくなり、参加用のURLから入り直せる", async () => {

@@ -16,11 +16,16 @@ export const GIFTS = [
 ];
 // 決勝だけで変わる戦場の呼び名。壁と出発位置は engine.js の ARENAS
 export const FIELDS = {
-  cross: { name: "いつもの戦場", note: "四方に分かれて始まる" },
-  duel: { name: "一騎打ちの戦場", note: "左右に分かれ、2機ずつ向かい合って始まる" },
-  core: { name: "大乱戦の戦場", note: "4機が、中央のすぐ近くから始まる" },
+  cross: { name: "夜のスタジアム", note: "四方に分かれて始まる" },
+  duel: { name: "氷の港", note: "左右に分かれ、2機ずつ向かい合って始まる" },
+  core: { name: "溶鉱炉", note: "4機が、中央のすぐ近くから始まる" },
 };
+// 一人で遊ぶ時の勝ち抜き。1位になると次の戦場へ進み、4つとも勝つと制覇。null は、いつもの床（大会の予選と同じ）
+export const CLIMB = [null, "cross", "duel", "core"], climbName = (i) => FIELDS[CLIMB[i]]?.name ?? "鉄板の訓練場";
+// 決勝と、勝ち抜きの2つ目からのルール。中身は engine.js の「最終対決」
+export const LAST_NOTE = "円が縮んだ後、残り2機で最終対決。どちらもHPが20回復し（最大100）、電力は満タン、使い切ったミサイルは1発戻る。攻撃が1.5倍で、熱がたまると大技。残り2機からは、「敵を探す」で見えない相手の方へ向かう";
 export const giftOf = (id) => GIFTS.find((g) => g.id === id) ?? null;
 export const CHEERS = ["いけー！", "ナイス！", "負けるな！"];
+export const cheerId = (no) => `cheer-${no}`; // 観客席に出す声援のボタンの名前。会場の画面は、これで、どの戦いへの声援かを見分ける
 export const TEAM = ["#c9360f", "#4460d8", "#946200", "#2b7a50"]; // 出場順の色（util.js の COLORS）を、白い文字が読める濃さにした物
 export const showDefaults = () => Object.fromEntries(SHOWS.map((s) => [s.id, s.on]));

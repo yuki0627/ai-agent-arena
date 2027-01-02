@@ -55,6 +55,9 @@ export const SYNTH = {
   ...Object.fromEntries(Object.entries(CALL).map(([k, f]) => [`down-${k}`, (c, o) => { f(c, o, 2.4); metal(c, o, 150, 0.4, 0.3, 0.7); tone(c, o, "sine", 110, 32, 0.3, 0.6, 0.7); }])),
   out: (c, o) => { tone(c, o, "sine", 100, 22, 1.4, 1); hiss(c, o, "lowpass", 3600, 60, 1.3, 0.95); tone(c, o, "sawtooth", 300, 36, 0.7, 0.2, 0.05); for (const w of [0.3, 0.46, 0.7]) metal(c, o, 320 + w * 500, 0.16, 0.16, w); },
   overheat: (c, o) => { hiss(c, o, "highpass", 5400, 2200, 1, 0.6); tone(c, o, "sawtooth", 420, 80, 0.45, 0.3); },
+  // 大技。charge は、撃つまでの0.8秒に合わせて音が上がっていく。super は、太い音が前へ抜けて低く残る
+  charge: (c, o) => { tone(c, o, "sawtooth", 90, 520, 0.8, 0.3); tone(c, o, "square", 180, 1040, 0.8, 0.1); hiss(c, o, "bandpass", 500, 4200, 0.8, 0.5, 0, 2.5); },
+  super: (c, o) => { tone(c, o, "sawtooth", 620, 48, 0.7, 0.55); tone(c, o, "sine", 150, 26, 0.95, 1); hiss(c, o, "lowpass", 5200, 140, 0.8, 0.85); metal(c, o, 150, 0.6, 0.24, 0.04); },
   "you-out": (c, o) => { notes(c, o, [330, 262, 196], 0.17, 0.4, { last: 0.7, type: "sawtooth" }); tone(c, o, "sine", 180, 32, 1, 0.8, 0.3); },
   low: (c, o) => { for (const w of [0, 0.17]) tone(c, o, "square", 620, 540, 0.1, 0.4, w); },
   burn: (c, o) => { hiss(c, o, "bandpass", 3000, 1300, 0.2, 0.8, 0, 4); tone(c, o, "sawtooth", 140, 95, 0.16, 0.3); },

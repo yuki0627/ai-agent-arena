@@ -5,23 +5,25 @@
 import { RULE, TICK, ruleOf } from "../public/engine.js";
 import { typeName } from "../public/presets.js";
 import { FINISH_NAME, finishName } from "../public/director.js";
-import { HIT_AT, INTRO_MS, comeback, fallenMs, msAt, mutual, replayMs, tickAt, winMs } from "../public/timeline.js";
+import { HIT_AT, INTRO_MS, comeback, fallenMs, lastDuel, msAt, mutual, replayMs, tickAt, winMs } from "../public/timeline.js";
 
 const COLOR = ["赤", "青", "黄色", "緑"]; // public/util.js の COLORS と同じ順
 const GROUP = ["エー", "ビー", "シー", "ディー", "イー"];
 const BIG_HIT = 12, LOW_HP = 20; // 「大きな一撃」と呼ぶダメージと、「あとがない」と呼ぶ残りHP
-const HOT = "excited", LOUD = ["go", "first", "melee", "missile", "duel", "hurry"]; // 声を張る文
+const HOT = "excited", LOUD = ["go", "first", "melee", "missile", "super", "duel", "showdown", "hurry"]; // 声を張る文
 export const POOL = {
   open: ["さあ、注目の一戦です！", "全機、位置につきました！", "勝ち残るのは、どの機体か！"],
   go: ["試合開始！", "いま、動き出した！", "戦闘開始です！"],
   first: ["最初の攻撃が当たった！", "さあ、ぶつかり合いだ！", "先に仕掛けた！"],
   melee: ["強烈な一撃！", "重い一撃が入った！", "これは痛い！", "まともに食らった！"],
   missile: ["ミサイルが命中！", "ミサイルが直撃だ！"],
+  super: ["大技が決まった！", "大技が、直撃だ！"],
   soon: ["まもなく、円が縮みます！", "円が縮む時間が、近づいてきた！"],
   zone: ["円が縮み始めた！", "安全な場所が狭くなる！", "さあ、中央へ追い込まれる！"],
   mid: ["どの機体も、まだ譲らない！", "誰が抜け出すか、目が離せません！", "作戦の読み合いが続きます！"],
   last: ["どちらが先に倒れるか！", "次の一撃が、勝負を分ける！"],
   duel: ["ここからは、一騎打ちだ！", "残るは、ふたつの機体だけ！", "最後の勝負です！"],
+  showdown: ["残るは2機！ 最終対決だ！", "さあ、最終対決です！"], // 決勝だけ
   hurry: ["残り時間は、あとわずか！", "時間がない！ 誰が残る！"],
   finish: ["決着！", "勝負あり！", "決まったあ！"],
   timeup: ["時間切れ！ 判定です！"],
@@ -65,13 +67,16 @@ export function battleCues(rec, no, names) {
   if (again) { taken.push([down, end]); cues.push({ at: Math.round(down + 300), cut: true, lines: [line(`${no}-again`, AGAIN)] }, { at: Math.round(down + 500 + HIT_AT + 250), cut: true, lines: [line(`${no}-move`, MOVE(finishName(rec)))] }); }
   add(150, "open", [pick("open", no)], { cut: true });
   add(INTRO_MS, "go", [pick("go", no)], { cut: true });
+  // 決勝の最終対決。時間が止まっている間に言い切る。撃破の文より先に場所を取る
+  const duel = lastDuel(rec); if (duel && duel.t < rec.ticks) add(ms(duel.t) + 250, "last", [pick("showdown", no)], { cut: true });
+  // 予選などの一騎打ち。始まる瞬間に合わせる。撃破の文は、その前に言い切れない時は短くなる
+  const duo = of("duo")[0]; if (duo && duo.t < rec.ticks) add(ms(duo.t) + 100, "duel", [pick("duel", no)], { cut: true });
   // 撃破。同じ瞬間に2機落ちたら1つにまとめる。最後の撃破は、決着の声が受け持つ
   let left = 4;
   for (const t of new Set(outs.map((e) => e.t))) {
     const now = outs.filter((e) => e.t === t); left -= now.length; if (t >= rec.ticks) continue;
     const [e] = now, ko = now.length > 1 ? KO_BOTH : hot(e.by === null ? `${names[e.who]}、円の外で脱落！` : `${names[e.by]}が、${names[e.who]}を撃破！`), how = { late: 1500, cut: true };
     // 長くて入らない時は、短くしてでも撃破は伝える
-    if (left === 2 && add(ms(t), `out${t}`, [ko, pick("duel", no)], how)) continue;
     if (!add(ms(t), `out${t}`, [ko], how) && now.length === 1) add(ms(t), `out${t}`, [hot(`${names[e.who]}、脱落！`)], how);
   }
   if (during(rule.ZONE_START)) add(ms(rule.ZONE_START * TICK), "zone", [pick("zone", no)], { late: 2500 });

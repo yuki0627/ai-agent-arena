@@ -30,7 +30,7 @@ t("実況: 100戦のどれでも、開始・決着・勝者があり、時刻の
 t("実況: 1文字が何文字にも伸びる名前でも、読む長さは増えない", () => { a.ok([...spoken("㍿".repeat(12))].length <= 16); a.equal(spoken("アオイ"), "アオイ"); a.equal(spoken("!!!", "fox"), "フォックス"); });
 t("実況: 同じ戦いなら同じ文。残り2機の時は一騎打ちを伝える。1位と2位は名前で読む", () => {
   const r = fight(1); a.deepEqual(battleCues(r, 1, NAMES), battleCues(r, 1, NAMES));
-  let duel = 0; for (let i = 0; i < 60; i++) duel += texts(battleCues(fight(i), i, NAMES)).some((x) => POOL.duel.includes(x)); a.ok(duel >= 30, `${duel}`);
+  let duel = 0; for (let i = 0; i < 60; i++) { const f = fight(i), duo = f.events.find((e) => e.type === "duo"), said = battleCues(f, i, NAMES).filter((c) => c.lines.some((l) => POOL.duel.includes(l.text))); duel += said.length; for (const c of said) a.ok(Math.abs(c.at - msAt(f, duo.t)) < 1000); } a.ok(duel >= 30, `${duel}`); // 始まる瞬間に言う
   a.equal(resultCue(1, [2, 0, 1, 3].map((who) => ({ who })), false, NAMES).lines[0].text, "1位、ハルカ。2位、アオイ。");
   a.match(resultCue(1, [0, 1, 3, 2].map((who) => ({ who, dq: who === 2 })), true, NAMES).lines[0].text, /2位、ミナト。ハルカは、反則。$/);
 });

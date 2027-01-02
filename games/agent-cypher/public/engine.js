@@ -5,20 +5,27 @@ import { STANDARD } from "./rules.js";
 
 export const TICK = 20; // 1秒の刻み
 export const RULE = {
-  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 40,
+  SECONDS: 90, HP: 100, ZONE_START: 30, ZONE_STOP: 75, ZONE_DAMAGE: 5, ITEM_AT: [30, 60], ITEM_HEAL: 25, KILL_HEAL: 50,
   MISSILES: 3, HIDE_SECONDS: 10, HEAT_MAX: 100, OVERHEAT_SECONDS: 3, STAT_MIN: 10, STAT_MAX: 30, STAT_TOTAL: 100, POINTS: [5, 3, 2, 1],
+  // 一騎打ち。円が縮み始めた後に残り2機になると始まる。攻撃の威力が LAST_ATTACK 倍になり、熱がいっぱいになると、過熱する代わりに次の1発が大技になる
+  //   これが無いと、2機とも過熱して何も起きない時間が、残り2機の時間の15%ほどあり、10戦に1戦は20秒以上、目立つ出来事が無かった
+  //   敵を倒した機体は、大技を1発持って始まる。これが無いと、戦わずに逃げ続け、残り2機になってから撃つ作戦が、見本の3機を相手に6割勝った
+  // 決勝だけは「最終対決」になり、始まる時に、どちらもHPが LAST_HEAL 回復し（100まで）、熱が0・電力が満タンに戻り、ミサイルが1発は撃てる
+  //   少ない方だけを回復させると、離れて戦いHPを残すチーターが、決勝でほとんど勝てなくなった（22%→11%）。30回復させて攻撃を1.25倍にすると、10戦に1戦は34秒を超えて間延びした
+  LAST_HEAL: 20, LAST_ATTACK: 1.5,
 };
 export const TUNE = {
   zoneFrom: 30, zoneTo: 10.5, field: 33, spawn: 25, body: 1.15, itemReach: 1.9,
   speedBase: 4, speedPer: 0.1, attackBase: 0.78, attackPer: 0.011, armorBase: 1.16, armorPer: 0.008,
   sightBase: 13, sightPer: 0.5, energyBase: 30, energyPer: 3, energyBack: 6, energyRest: 0.8,
   close: 7.5, far: 13, edge: 3,
-  gun: { range: 17, damage: 1.6, every: 0.35, speed: 30, heat: 8.5, spread: 0.085, reach: 1.25 },
-  melee: { range: 3.4, damage: 6.5, every: 1.2, windup: 0.15, push: 5, chain: 3, within: 3, blow: 34, blowPower: 1.5, stun: 0.5, rest: 0.9 }, // 続けて3回目の打撃は、大きく弾き飛ばす
+  gun: { range: 17, damage: 2.5, every: 0.5, speed: 30, heat: 10, spread: 0.085, reach: 1.25 }, // 1発を重く、間を空ける。0.35秒ごとの軽い弾では、当たっても手応えが無く、音も続きすぎた
+  super: { damage: 13, melee: 18, gain: 34, ready: 0.8, speed: 24, reach: 1.8 }, // 大技。melee は格闘で出した時の威力、gain は格闘を1回当てた時にたまる熱、ready は、熱がたまってから撃つまでのため
+  melee: { range: 3.4, damage: 7.2, every: 1.2, windup: 0.15, push: 5, chain: 3, within: 3, blow: 34, blowPower: 1.5, stun: 0.5, rest: 0.9 }, // 続けて3回目の打撃は、大きく弾き飛ばす
   missile: { damage: 15, every: 1.6, speed: 14, heat: 24, turn: 0.14, life: 4, reach: 1.4 },
   dash: { cost: 32, seconds: 0.3, speed: 19, every: 0.75 },
-  reverse: 0.42, strafe: 0.82, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
-  cool: 13, coolRest: 0.45,
+  reverse: 0.46, strafe: 0.66, lunge: 1.5, // 離れながら・横に動きながら撃つ時と、格闘で踏み込む時の速さ
+  cool: 13, coolRest: 0.6,
 };
 // 灰色の壁4つ。中心と、幅・高さの半分（ルールブック3ページの図と同じ配置）
 export const WALLS = [
@@ -32,7 +39,7 @@ export const SPAWNS = [{ x: 0, y: -TUNE.spawn }, { x: TUNE.spawn, y: 0 }, { x: 0
 const turn = (list) => list.flatMap(({ x, y, w, h }) => [{ x, y, w, h }, { x: -y, y: x, w: h, h: w }, { x: -x, y: -y, w, h }, { x: y, y: -x, w: h, h: w }]);
 export const ARENAS = {
   cross: { walls: WALLS, spawns: SPAWNS },
-  duel: { walls: [{ x: 0, y: -8, w: 1.2, h: 6 }, { x: 0, y: 8, w: 1.2, h: 6 }], spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
+  duel: { walls: [{ x: 0, y: -9, w: 1.2, h: 5 }, { x: 0, y: 9, w: 1.2, h: 5 }], /* 壁の間は、4機が同時に来ても中央の回復に届く広さにする。狭いと、押し合ったまま動けなくなる */ spawns: [{ x: -16, y: -8 }, { x: 16, y: -8 }, { x: -16, y: 8 }, { x: 16, y: 8 }] },
   core: { walls: turn([{ x: 6.5, y: -14.5, w: 1.6, h: 1.6 }, { x: -6.5, y: -14.5, w: 1.6, h: 1.6 }]), spawns: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: -5, y: 5 }, { x: 5, y: 5 }] },
 }; // A B C D の順。決勝では1戦ごとに A→B→C→D と1つずつ移る。一番遠い相手が3戦とも変わる順にしてある（近い相手が同じだと、毎回同じ2機から始まる）
 export const arenaOf = (id) => ARENAS[Object.hasOwn(ARENAS, id ?? "") ? id : "cross"];
@@ -128,8 +135,8 @@ function spawnBot(f, i, p) {
   return {
     i, d, rules: f.rules?.length ? f.rules : [], x: p.x, y: p.y, vx: 0, vy: 0, fx: face.x, fy: face.y,
     hp: RULE.HP * 100, energy: d.energy, heat: 0, jam: 0, ammo: RULE.MISSILES, gunAt: 0, meleeAt: 0, missileAt: 0, dashAt: 0, dash: 0, dodge: false, dx: 0, dy: 0,
-    swing: 0, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
-    kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], shade: [], pushX: 0, pushY: 0, chain: 0, chainAt: -99, stun: 0,
+    swing: 0, swingBig: false, prey: -1, firedAt: -99, dashedAt: -99, hurtAt: -99, hurtBy: -1, side: i % 2 ? 1 : -1, seen: [null, null, null, null], roam: null,
+    kills: 0, damage: 0, outAt: null, row: -1, act: "wait", used: [], shade: [], pushX: 0, pushY: 0, chain: 0, chainAt: -99, stun: 0, charged: false,
   };
 }
 
@@ -151,7 +158,7 @@ export function look(s, b) {
   const r = len(b.x, b.y), t = s.tick / TICK;
   const incoming = s.shots.some((m) => m.by !== b.i && gap(m, b) < 7 && (m.vx * (b.x - m.x) + m.vy * (b.y - m.y)) > 0.93 * gap(m, b) * len(m.vx, m.vy));
   return {
-    t, tick: s.tick, r, zone: zoneRadius(t, s.rule), shrinks: t >= (s.rule ?? RULE).ZONE_START, foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
+    t, tick: s.tick, r, duel: !!s.duel, zone: zoneRadius(t, s.rule), shrinks: t >= (s.rule ?? RULE).ZONE_START, foes, item: s.item, incoming, alive: s.bots.filter((e) => e.outAt === null).length,
     hp: Math.ceil(b.hp / 100), energy: (b.energy / b.d.energy) * 100, hurt: s.tick - b.hurtAt <= TICK,
   };
 }
@@ -176,6 +183,7 @@ const TEST = {
   zone_shrinks: (b, v) => v.shrinks,
   time_after: (b, v, n) => v.t > n, time_before: (b, v, n) => v.t <= n,
   alive_at_most: (b, v, n) => v.alive <= n,
+  duel: (b, v) => v.duel, super_ready: (b, v) => b.charged && v.tick >= b.superAt, // ためている0.8秒の間は、まだ使えない
 };
 
 function choose(b, v, target) {
@@ -235,7 +243,7 @@ const PLAN = {
   dash_side: (b, v, e) => (canDash(b, v) ? { dash: e ? sideways(b, e, v) : unit(-b.fy * b.side, b.fx * b.side), at: e } : null),
   dash_away: (b, v, e) => (e && canDash(b, v) ? { dash: backward(b, e, v), at: e } : null),
   dash_in: (b, v, e) => (e && e.d > 3 && canDash(b, v) ? { dash: go(b, e), at: e } : null),
-  approach: (b, v, e) => (e ? { go: e.d > 2.6 ? go(b, e) : STOP, at: e } : null),
+  approach: (b, v, e) => (e && e.d > 2.6 ? { go: go(b, e), at: e } : null), // 近づき終わったら、次の行へ。その場で立ち止まると、下の「近ければ格闘する」に進まず、何もしないまま倒される
   retreat: (b, v, e) => (e ? { go: backward(b, e, v), at: e } : null),
   // 隠れられるのは、1戦で合計 HIDE_SECONDS 秒まで。上限が無いと、隠れ続けて弱った最後の1機だけを倒す作戦が、4機の戦いで8割以上勝ってしまう
   hide: (b, v, e) => { if ((b.hid ?? 0) >= RULE.HIDE_SECONDS * TICK) return null; const foe = e ?? recent(b, v), p = foe && shelter(b, v, foe); return p ? { go: gap(b, p) > 0.6 ? go(b, p) : STOP } : null; },
@@ -286,7 +294,8 @@ function blowTo(b, e, zone) {
 /* ---------- 1戦 ---------- */
 // fighters: 4機ぶんの { stats, rules, slot }。slot は出発位置 0〜3（省くと並び順）
 //   arena は戦場（ARENAS の名前）。途中で待つ所がないので、壁を入れ替えても、ほかの戦いの計算とは混ざらない
-export function simulate(fighters, seed, gift = null, arena = "cross") {
+//   戦場を渡した戦いは決勝で、残り2機で「最終対決」が始まる。予選と準決勝は渡さない
+export function simulate(fighters, seed, gift = null, arena = null) {
   walls = arenaOf(arena).walls;
   // 計算の中の並び順は、戦いごとに種で混ぜ、記録だけ元の番号に戻す。ぶつかった時や同時の時の、先に計算した方の得が、いつも同じ番号に付かないように
   const lot = random(seed ^ 0x5bd1e995), order = fighters.map((_, i) => ({ i, k: lot() })).sort((p, q) => p.k - q.k || p.i - q.i).map((x) => x.i);
@@ -297,6 +306,7 @@ function renumber(rec, order) {
   const real = (k) => (Number.isInteger(k) ? order[k] : k), sorted = (list) => { const out = []; list.forEach((x, k) => { out[order[k]] = x; }); return out; };
   for (const e of rec.events) {
     for (const key of ["by", "to", "who"]) if (key in e) e[key] = real(e[key]);
+    if (e.bots) e.bots = e.bots.map(real).sort((p, q) => p - q);
     if (e.shot) { e.shot.by = real(e.shot.by); e.shot.hit = real(e.shot.hit); }
   }
   for (const key of ["slots", "used", "dealt", "shade", "bots"]) rec[key] = sorted(rec[key]);
@@ -306,12 +316,14 @@ function renumber(rec, order) {
 function run(fighters, seed, gift, arena) {
   const rnd = random(seed), s = { tick: 0, bots: fighters.map((f, i) => spawnBot(f, i, arenaOf(arena).spawns[f.slot ?? i])), shots: [], item: false, rule: ruleOf(gift), hand: seed % 2 ? 1 : -1 };
   const frames = [], events = [], add = (type, data) => events.push({ t: s.tick, type, ...data });
-  let nextId = 1;
+  let nextId = 1, lastAt = Infinity, boost = 1; // lastAt は一騎打ちが始まる刻み、boost はその後の威力の倍率
   const T = TUNE, last = RULE.SECONDS * TICK, plans = [];
   const alive = () => s.bots.filter((b) => b.outAt === null);
+  const readyAt = (t) => { const at = t + sec(T.super.ready); return at % 2 ? at : at + 1; }; // 使えるようになるのは、行動を選ぶ刻み（奇数）。そうしないと、「大技が使えるなら」の行を選ぶ前に、ほかの行の射撃が大技を使ってしまう
+  const charge = (b) => { b.heat = 0; b.charged = true; b.superAt = readyAt(s.tick); add("charge", { by: b.i }); }; // 大技をためる。superAt までは、射撃でも格闘でも出せない
   const snap = () => frames.push(s.bots.map((b) => (b.outAt !== null && b.outAt < s.tick ? 0 : [
     Math.round(b.x * 50), Math.round(b.y * 50), Math.round(b.fx * 9), Math.round(b.fy * 9), Math.ceil(b.hp / 100), Math.round(b.heat), Math.round((b.energy / b.d.energy) * 100),
-    b.row, ACT.indexOf(b.act), (b.dodge ? 1 : 0) + (b.jam > 0 ? 2 : 0) + (b.swing > 0 ? 4 : 0), b.ammo])));
+    b.row, ACT.indexOf(b.act), (b.dodge ? 1 : 0) + (b.jam > 0 ? 2 : 0) + (b.swing > 0 ? 4 : 0) + (b.charged ? 8 : 0), b.ammo])));
   snap();
 
   while (s.tick < last) {
@@ -321,7 +333,9 @@ function run(fighters, seed, gift, arena) {
 
     // 1. 全機が同じ瞬間の様子を見て、行動を決める（0.1秒ごと）
     if (now % 2 === 1) {
-      const live = alive(), views = live.map((b) => look(s, b));
+      const live = alive();
+      if (arena && live.length === 2) live.forEach((b, k) => { const e = live[1 - k]; b.seen[e.i] = { x: e.x, y: e.y, at: now }; }); // 決勝で残り2機になったら、見えない相手の居場所も分かる。2機が探し合ったまま、何十秒も戦わないことがあった
+      const views = live.map((b) => look(s, b));
       live.forEach((b, k) => { if (!b.dash) plans[b.i] = decide(b, views[k], rnd); });
     }
 
@@ -329,7 +343,7 @@ function run(fighters, seed, gift, arena) {
     for (const b of alive()) {
       const p = plans[b.i];
       if (p.act === "hide") b.hid = (b.hid ?? 0) + 1;
-      b.row = p.row; b.act = p.act; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
+      b.row = p.row; b.act = p.act; b.hot = b.jam > 0; b.used[p.row + 1] = (b.used[p.row + 1] ?? 0) + 1;
       if (p.dash && !b.dash && !b.stun && b.energy >= T.dash.cost && now >= b.dashAt) {
         b.dash = sec(T.dash.seconds); b.dx = p.dash.x; b.dy = p.dash.y; b.energy -= T.dash.cost; b.dashAt = now + sec(T.dash.every); b.dashedAt = now;
         add("dash", { by: b.i, row: b.row });
@@ -355,17 +369,19 @@ function run(fighters, seed, gift, arena) {
           if (ok) landed.push([b, e]); else add("swing", { by: b.i, to: e.i, hit: false, row: b.swingRow });
         }
       } else if (p.fire && !b.stun && foe && foe.outAt === null && !b.jam && !b.dodge) {
-        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
-        const gun = p.fire === "gun" && now >= b.gunAt, missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
+        // 大技になるかは、振りかぶった時に決める。当たった時に決めると、用意ができる前に選ばれた格闘が、「大技が使えるなら撃つ」のための大技を使ってしまう
+        if (p.fire === "melee" && now >= b.meleeAt) { b.swing = sec(T.melee.windup + rnd() * 0.2); b.prey = foe.i; b.swingRow = b.row; b.swingBig = b.charged && now >= b.superAt; b.meleeAt = now + sec(T.melee.every * (0.8 + 0.4 * rnd())); } // 少しずらす。2機が鏡のように同時に殴り続けないように
+        const gun = p.fire === "gun" && now >= (b.charged ? b.superAt : b.gunAt), missile = p.fire === "missile" && now >= b.missileAt && b.ammo > 0;
         if (gun || missile) {
-          const w = gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
-          const u = unit(p.at.x + p.at.vx * lead - b.x, p.at.y + p.at.vy * lead - b.y), j = gun ? (rnd() + rnd() - 1) * T.gun.spread : 0, d = unit(u.x - u.y * j, u.y + u.x * j);
-          const m = { id: nextId++, kind: p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
-          s.shots.push(m); b.firedAt = now; b.heat += w.heat;
-          if (gun) b.gunAt = now + sec(w.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
+          const big = gun && b.charged, w = big ? T.super : gun ? T.gun : T.missile, lead = gun ? (gap(b, foe) / w.speed) * 0.75 : 0;
+          const u = unit(p.at.x + p.at.vx * lead - b.x, p.at.y + p.at.vy * lead - b.y), j = gun && !big ? (rnd() + rnd() - 1) * T.gun.spread : 0, d = unit(u.x - u.y * j, u.y + u.x * j);
+          const m = { id: nextId++, kind: big ? "super" : p.fire, by: b.i, row: b.row, to: foe.i, x: b.x + d.x * 1.2, y: b.y + d.y * 1.2, vx: d.x * w.speed, vy: d.y * w.speed, power: w.damage * b.d.attack * boost, ends: now + (gun ? sec((T.gun.range + 2) / w.speed) : sec(w.life)), lost: false };
+          s.shots.push(m); b.firedAt = now; b.heat += w.heat ?? 0; if (big) b.charged = false; // 大技は、たまった熱を使い切った後の1発なので、熱を出さない
+          if (gun) b.gunAt = now + sec(T.gun.every); else { b.missileAt = now + sec(w.every); b.ammo--; }
           m.log = { id: m.id, kind: m.kind, by: b.i, row: b.row, x: r2(m.x), y: r2(m.y), path: gun ? undefined : [] };
           add("shot", { shot: m.log });
-          if (b.heat >= RULE.HEAT_MAX) { b.heat = RULE.HEAT_MAX; b.jam = sec(RULE.OVERHEAT_SECONDS); add("overheat", { by: b.i }); }
+          if (b.heat >= RULE.HEAT_MAX && boost > 1) charge(b); // 一騎打ちの間は、過熱せずに、次の1発が大技になる
+          else if (b.heat >= RULE.HEAT_MAX && now !== lastAt) /* 一騎打ちが始まる刻みでは、熱が0に戻るので過熱しない */ { b.heat = RULE.HEAT_MAX; b.jam = sec(RULE.OVERHEAT_SECONDS); add("overheat", { by: b.i }); }
         }
       }
       if (b.jam && --b.jam === 0) b.heat = 0;
@@ -374,12 +390,13 @@ function run(fighters, seed, gift, arena) {
     }
     // 同じ瞬間に当たった格闘は、受けた機体ごとにまとめて数える。3回目に届いたら、強い一撃は1機だけ（同時なら抽選）
     for (const e of new Set(landed.map(([, to]) => to))) {
-      const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, strong = chain < T.melee.chain ? null : by[by.length > 1 ? Math.floor(rnd() * by.length) : 0];
+      const by = landed.filter(([, to]) => to === e).map(([b]) => b), chain = (now - e.chainAt <= sec(T.melee.within) ? e.chain : 0) + by.length, ready = by.filter((b) => b.swingBig), from = ready.length ? ready : chain < T.melee.chain ? [] : by, strong = from.length ? from[from.length > 1 ? Math.floor(rnd() * from.length) : 0] : null;
       for (const b of by) {
-        const blow = b === strong; hits.push({ by: b.i, to: e.i, power: T.melee.damage * b.d.attack * (blow ? T.melee.blowPower : 1), kind: "melee", row: b.swingRow, blow });
+        const blow = b === strong, big = blow && ready.includes(b); hits.push({ by: b.i, to: e.i, power: (big ? T.super.melee : T.melee.damage * (blow ? T.melee.blowPower : 1)) * b.d.attack * boost, kind: big ? "super" : "melee", row: b.swingRow, blow });
+        if (big) b.charged = false; else if (boost > 1 && !b.charged) { b.heat += T.super.gain; if (b.heat >= RULE.HEAT_MAX) charge(b); } // 一騎打ちの間は、格闘を当てても熱がたまり、次の格闘が大技になる
         pushes.push([e, blow ? blowTo(b, e, zoneRadius(now / TICK, s.rule)) : strong ? { x: 0, y: 0 } : unit(e.x - b.x, e.y - b.y), blow]); // 弾き飛ばす時は、ほかの打撃で向きを変えない
         if (blow) { b.meleeAt = now + sec(T.melee.rest); b.side = -b.side; }
-        add("swing", { by: b.i, to: e.i, hit: true, row: b.swingRow, ...(blow && { blow }) });
+        add("swing", { by: b.i, to: e.i, hit: true, row: b.swingRow, ...(blow && { blow }), ...(big && { big }) });
       }
       e.chain = strong ? 0 : chain; e.chainAt = now;
     }
@@ -402,7 +419,7 @@ function run(fighters, seed, gift, arena) {
 
     // 4. 弾を進める。壁で消え、よけている機体は素通りする。撃った機体が脱落していても飛び続ける
     s.shots = s.shots.filter((m) => {
-      const w = m.kind === "gun" ? T.gun : T.missile;
+      const w = T[m.kind];
       if (m.kind === "missile" && !m.lost) {
         const e = s.bots[m.to];
         if (e.outAt !== null || !clear(m, e)) m.lost = true;
@@ -418,7 +435,8 @@ function run(fighters, seed, gift, arena) {
       const done = best || wall !== null || now >= m.ends, k = best || wall !== null ? at : 1;
       m.x += (nx - m.x) * k; m.y += (ny - m.y) * k;
       if (m.log.path && (now % 2 === 0 || done)) m.log.path.push(now, r2(m.x), r2(m.y));
-      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind, row: m.row });
+      if (best) hits.push({ by: m.by, to: best.i, power: m.power, kind: m.kind, row: m.row, blow: m.kind === "super" });
+      if (best && m.kind === "super") { const u = blowTo(s.bots[m.by], best, zoneRadius(now / TICK, s.rule)); best.pushX = u.x * T.melee.blow; best.pushY = u.y * T.melee.blow; best.stun = sec(T.melee.stun); best.swing = 0; best.vx = best.vy = 0; } // 大技も、格闘の3回目と同じように弾き飛ばす
       if (done) Object.assign(m.log, { end: now, ex: r2(m.x), ey: r2(m.y), hit: best ? best.i : wall !== null ? "wall" : null });
       return !done;
     });
@@ -427,7 +445,7 @@ function run(fighters, seed, gift, arena) {
     settle(s, hits, now, rnd, add);
     for (const b of alive()) {
       if (len(b.x, b.y) > zoneRadius(now / TICK, s.rule)) b.hp = Math.max(0, b.hp - (RULE.ZONE_DAMAGE * 100) / TICK);
-      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null }); } // row は倒れた側の行、how は倒した側が攻撃を始めた時の行
+      if (b.hp <= 0) { b.outAt = now; add("out", { who: b.i, by: b.ko?.by ?? null, kind: b.ko?.kind ?? null, row: b.row, how: b.ko?.row ?? null, ...(b.hot && { jam: true }) }); } // jam は、行動を選んだ時に過熱していて攻撃できなかった印。row は倒れた側の行、how は倒した側が攻撃を始めた時の行
     }
     // 6. 回復。出ているのは同時に1個まで（30秒の分が残っていれば、60秒には増えない）。同時に触れたら HP の低い機体、同じなら抽選
     if (s.item) {
@@ -440,12 +458,18 @@ function run(fighters, seed, gift, arena) {
       const b = e.outAt === now && e.ko ? s.bots[e.ko.by] : null; if (!b || b.outAt !== null) continue;
       const from = b.hp; b.hp = Math.min(RULE.HP * 100, b.hp + RULE.KILL_HEAL * 100); if (b.hp > from) add("spoil", { who: b.i, amount: Math.round((b.hp - from) / 100) });
     }
+    // 8. 一騎打ち（決勝では最終対決）。最後の撃破を見せる間を置いてから始める。円が縮む前に2機になっていたら、縮み始めるまで待つ
+    if (left === 2 && lastAt === Infinity) { lastAt = Math.max(now + TICK, s.rule.ZONE_START * TICK + TICK); lastAt += lastAt % 2; } // 様子を残すのは偶数の刻みだけ。そこに合わせ、時間を止めている間に、回復した後の数字が見えるようにする
+    if (now === lastAt && left === 2) {
+      boost = RULE.LAST_ATTACK; s.duel = true; for (const b of alive()) Object.assign(b, { heat: 0, jam: 0, charged: b.kills > 0, superAt: readyAt(now) }, arena && { hp: Math.min(RULE.HP * 100, b.hp + RULE.LAST_HEAL * 100), energy: b.d.energy, ammo: Math.max(1, b.ammo) });
+      add(arena ? "last" : "duo", { bots: alive().map((b) => b.i) });
+    }
     if (now % 2 === 0 || left <= 1) snap();
     if (left <= 1) break;
   }
   for (const m of s.shots) Object.assign(m.log, { end: s.tick, ex: r2(m.x), ey: r2(m.y), hit: null });
   const bots = s.bots.map((b) => ({ alive: b.outAt === null, outAt: b.outAt, kills: b.kills, hp: b.hp, damage: b.damage }));
-  return { version: 1, seed, ...(gift && { gift }), ...(arena !== "cross" && { arena }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
+  return { version: 1, seed, ...(gift && { gift }), ...(arena && { arena }), ticks: s.tick, frames, events, slots: s.bots.map((b, i) => fighters[i].slot ?? i), used: s.bots.map((b) => Array.from(b.used, (n) => n ?? 0)), dealt: s.bots.map((b) => b.rules.map((_, j) => b.dealt?.[j] ?? 0)), shade: s.bots.map((b) => b.rules.map((_, j) => { const m = b.shade[j] ?? [], all = m.reduce((x, n) => x + n, 0); return all ? m.findIndex((n) => n >= all * 0.1) : -1; })), bots, ranking: rankBattle(bots, rnd) };
 }
 const r2 = (n) => Math.round(n * 50);
 export const ACT = ["return_zone", "go_center", "get_item", "shoot", "melee", "missile", "dash_side", "dash_away", "dash_in", "approach", "retreat", "hide", "search", "wait"];
