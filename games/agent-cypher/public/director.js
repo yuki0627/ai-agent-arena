@@ -34,6 +34,6 @@ export const fits = (points) => points.length > 0 && Math.max(...points.map((p) 
 
 // 決まり手。最後の瞬間に相手を倒した一撃。時間切れや、円の外で終わった時は、ない
 export const finisher = (rec) => rec.events.findLast((e) => e.type === "out" && e.t === rec.ticks && e.by !== null) ?? null;
-export const FINISH_NAME = { gun: "射撃", melee: "格闘", missile: "ミサイル" };
+export const FINISH_NAME = { gun: "射撃", melee: "格闘", missile: "ミサイル", super: "大技" };
 // 決まり手だけは、3回続けた時の弾き飛ばしを別の名前で呼ぶ
-export const finishName = (rec, e = finisher(rec)) => (!e ? null : rec.events.some((x) => x.type === "hit" && x.t === e.t && x.by === e.by && x.to === e.who && x.blow) ? "三連撃" : FINISH_NAME[e.kind]);
+export const finishName = (rec, e = finisher(rec)) => (!e ? null : e.kind !== "super" && rec.events.some((x) => x.type === "hit" && x.t === e.t && x.by === e.by && x.to === e.who && x.blow) ? "三連撃" : FINISH_NAME[e.kind]);

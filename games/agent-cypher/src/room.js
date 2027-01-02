@@ -4,8 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 import { STATS, simulate, validStats } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, candidates, practiceBot } from "../public/presets.js";
 import { MAX_TEXT, readWords, unusedText } from "../public/rules.js";
-import { CHEERS, GIFTS, TEAM, showDefaults } from "../public/shows.js";
-import { REPLAY_MS, msAt, showMs } from "../public/timeline.js";
+import { CHEERS, CLIMB, GIFTS, ROARS, TEAM, cheerId, showDefaults } from "../public/shows.js";
+import { INTRO_MS, REPLAY_MS, callTime, fightMs, lastDuel, msAt, showMs } from "../public/timeline.js";
 import { crowdOf } from "../../../worker/crowd/index.js";
 import { AiError, LIMITS, askClaude, dailyLimit, roomLimit } from "./ai.js";
 import { CUP_SIZE, EDIT_MS, advance, cupSize, favorites, guessMatch, seers, newCup, scored, settled, shuffle, stageMatches, totals } from "./cup.js";
@@ -19,7 +19,7 @@ import { SHOW_MS, wordCues } from "./words.js";
 export const QUOTA_ID = "__agent_cypher_quota__";
 export const KEEP_MS = 7 * 86400000; // 使われなくなってから、部屋を消すまで
 export const GIFT_MS = 10000, GIFT_SHOW_MS = 3200; // 差し入れの投票と、決まった物を見せる長さ
-const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150;
+const LEAD_MS = 1200, STALE_MS = 2500, GRACE_MS = 800, AUTH_MS = 10000, MAX_SOCKETS = 150, CALL_LATE_MS = 800; // CALL_LATE_MS は、締め切りの間際に押した予想が届くまでの分
 const secure = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const no = (status, code, message) => new HttpError(status, code, message);
 
@@ -111,9 +111,9 @@ export class AgentCypherRoom extends DurableObject {
 
   async act(action, who, body) {
     if (action === "join") return this.join(who, body);
-    if (["compile", "save", "consent", "vote", "guess"].includes(action)) {
+    if (["compile", "save", "consent", "vote", "guess", "call", "roar"].includes(action)) {
       if (!who.player) throw no(403, "forbidden", "参加者だけができる操作です");
-      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess }[action].call(this, who.player, body);
+      return { compile: this.compile, save: this.saveLoadout, consent: this.consent, vote: this.vote, guess: this.guess, call: this.call, roar: this.roar }[action].call(this, who.player, body);
     }
     const run = { start: this.start, next: this.next, skip: this.skip, redo: this.redo, dq: this.dq, again: this.again, remove: this.remove, show: this.setShow }[action];
     if (!run) throw no(404, "not_found", "この操作はありません。ページを読み込み直してください");
@@ -172,7 +172,10 @@ export class AgentCypherRoom extends DurableObject {
       console.warn("compile_fallback", e instanceof AiError ? e.code : "unexpected");
       const { rules, missed } = readWords(text); draft = { text, rules, by: "words", reason, missed };
     } finally { this.asking.delete(p.id); }
-    if (!draft.rules.length) throw no(422, "unreadable", "行動を読み取れませんでした。「敵が近ければ格闘する。」のように、いつ・何をするかを日本語で書いてください。「〜しない」だけの文は使えません");
+    if (!draft.rules.length) {
+      const detail = draft.missed.length ? `使えない文は「${draft.missed.join("」「")}」です。` : "";
+      throw no(422, "unreadable", `行動を読み取れませんでした。${detail}「敵が近ければ格闘する。」のように、いつ・何をするかを日本語で書いてください。「〜しない」だけの文は使えません`);
+    }
     if (!this.room.players.includes(p)) throw no(409, "gone", "参加が取り消されました");
     if (!this.canEdit(p) || step !== this.room.step) throw no(409, "late", "読み取りが終わる前に、場面が変わりました。出場するのは、前に保存した作戦です"); // 待つ間に場面が変わった
     p.draft = draft; this.save();
@@ -227,7 +230,9 @@ export class AgentCypherRoom extends DurableObject {
     if (r.phase === "lobby") {
       if (!r.players.length) throw no(409, "empty", "参加者がまだいません");
       r.players = r.players.filter((p) => !p.bot); this.fillBots(4);
-      r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [] };
+      // 一人で遊ぶ時は、勝ち抜き。1位になるたびに次の戦場へ進む（again）
+      const climb = r.players.filter((p) => !p.bot).length === 1 ? { at: 0, lap: 1, ...r.climb } : null;
+      r.match = { id: "", players: shuffle(r.players.map((p) => p.id), secure), slots: [0, 1, 2, 3], dq: [], ...(climb && { climb, ...(CLIMB[climb.at] && { arena: CLIMB[climb.at] }) }) };
       return this.fight();
     }
     if (r.phase !== "ready") throw no(409, "not_ready", "いまは開始できません。ページを読み込み直して、いまの場面を確かめてください");
@@ -276,7 +281,7 @@ export class AgentCypherRoom extends DurableObject {
     m.outs = Object.fromEntries(rec.events.filter((e) => e.type === "out").map((e) => [m.players[e.who], r.startsAt + Math.ceil(msAt(rec, e.t))]));
     const options = m.players.map((id, i) => ({ id, label: r.players.find((p) => p.id === id).name, color: TEAM[i] })); this.seat(async (crowd) => {
       if (m.poll) await crowd.clear(m.poll) ?? await crowd.clear(m.poll); // 投票が残っていると、声援のボタンが出ない
-      await crowd.cheer({ id: `cheer-${m.no}`, title: "声援を送る", options, words: CHEERS }); // except は使わない。脱落した人は、その戦いの間に声援を送れるようになるため
+      await crowd.cheer({ id: cheerId(m.no), title: "声援を送る", options, words: CHEERS }); // except は使わない。脱落した人は、その戦いの間に声援を送れるようになるため
     });
   }
   async fight() {
@@ -291,6 +296,10 @@ export class AgentCypherRoom extends DurableObject {
     this.ctx.storage.sql.exec("INSERT INTO record (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", String(m.no), JSON.stringify(rec));
     this.ctx.storage.sql.exec("DELETE FROM record WHERE CAST(id AS INTEGER) <= ?", m.no - 20);
     r.startsAt = Date.now() + LEAD_MS;
+    const time = r.cup && callTime(rec); m.calls = {}; // 再試合では、予想もやり直す
+    m.duel = time ? { bots: lastDuel(rec).bots.map((i) => m.players[i]), from: r.startsAt + time.from, until: r.startsAt + time.until } : null;
+    // 掛け声。まだ脱落していない間だけ出せる。いつ脱落するかは、画面へは送らない
+    m.roars = {}; m.stands = Object.fromEntries(m.players.map((id, i) => [id, Math.floor(bots[i].outAt === null ? INTRO_MS + fightMs(rec) : msAt(rec, bots[i].outAt))]));
     const cues = battleCues(rec, m.no, this.voices(m)), next = r.cup?.matches[r.cup.at + 1];
     const words = on.words ? wordCues(rec, m.players.map((id, i) => ({ open: !byId.get(id).bot && byId.get(id).live === true, rules: m.rules[i] }))) : [];
     this.openCheer(rec); this.go("battle", r.startsAt + showMs(rec), [...cues, ...words].sort((a, b) => a.at - b.at), r.startsAt);
@@ -362,7 +371,9 @@ export class AgentCypherRoom extends DurableObject {
   async again(body) {
     const r = this.room;
     if (r.cup || r.phase !== "result") throw no(409, "wrong_phase", "対戦が終わってからできます");
-    r.players = r.players.filter((p) => !p.bot); r.match = null; this.go("lobby");
+    const { climb, ranking, players } = r.match; r.players = r.players.filter((p) => !p.bot);
+    if (climb) { const won = players[ranking[0].who] === r.players[0]?.id, at = climb.at + (won ? 1 : 0); r.climb = { at: at % CLIMB.length, lap: climb.lap + (at >= CLIMB.length ? 1 : 0) }; }
+    r.match = null; this.go("lobby");
     if (body.edit === true) return void (await this.commit());
     return this.start();
   }
@@ -380,6 +391,26 @@ export class AgentCypherRoom extends DurableObject {
     if (m.players.includes(p.id)) throw no(400, "self", "自分が出る戦いは予想できません");
     if (!m.players.includes(body.id)) throw no(404, "no_player", "次の戦いに出る機体から選んでください");
     m.guesses = { ...m.guesses, [p.id]: body.id }; await this.commit();
+  }
+  // 決勝の最終対決で、どちらが勝つかの予想。戦っている2人のほかの全員が、始まってから数秒の間だけ選べる。脱落した人も選べる
+  async call(p, body) {
+    const r = this.room, m = r.match, now = Date.now();
+    if (r.phase !== "battle" || !m?.duel || now < m.duel.from || now > m.duel.until + CALL_LATE_MS) throw no(409, "wrong_phase", "予想の受付は終わりました");
+    if (body.step !== r.step) throw no(409, "stale", "画面が古くなっていました。いまの対決を見て、もう一度選んでください"); // 遅れて届いた、前の戦いへの予想を混ぜない。決勝は3戦とも同じ4機なので、機体の id では見分けられない
+    if (m.duel.bots.includes(p.id)) throw no(400, "self", "自分が出る対決は予想できません");
+    if (!m.duel.bots.includes(body.id)) throw no(404, "no_player", "残っている2機から選んでください");
+    m.calls = { ...m.calls, [p.id]: body.id }; await this.commit();
+  }
+  // 戦っている人の掛け声。1戦に1回だけ、自分の機体が動いている間に出せる。戦いの記録には触らないので、勝ち負けは変わらない
+  async roar(p, body) {
+    const r = this.room, m = r.match, at = Date.now() - r.startsAt;
+    if (r.phase !== "battle" || !m || !this.shows.roar || at < INTRO_MS) throw no(409, "wrong_phase", "いまは掛け声を出せません");
+    if (!m.players.includes(p.id)) throw no(400, "not_fighting", "掛け声を出せるのは、戦っている人だけです");
+    if (body.step !== r.step) throw no(409, "stale", "前の戦いの掛け声です。いまの戦いで、もう一度押してください"); // 遅れて届いた前の戦いの分で、この戦いの1回を使わない
+    if (!Number.isInteger(body.word) || !ROARS[body.word]) throw no(404, "no_word", "掛け声を選んでください");
+    if (m.roars?.[p.id]) throw no(409, "already", "掛け声は、1戦に1回だけです");
+    if (at >= (m.stands?.[p.id] ?? 0)) throw no(409, "fallen", "機体が動いている間だけ、掛け声を出せます");
+    m.roars = { ...m.roars, [p.id]: { word: body.word, at } }; await this.commit();
   }
 
   async commit() {

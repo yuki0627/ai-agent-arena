@@ -1,7 +1,7 @@
 // 機体と作戦を作る所。能力の振り分け、作戦の読み取りと確認、練習、保存。
 import { createArena, createReplay, robot } from "./arena.js";
 import { STATS, RULE, simulate, validStats } from "./engine.js";
-import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, typeName } from "./presets.js";
+import { PHRASES, STAT_LABELS, STAT_NOTES, TYPES, TYPE_IDS, practiceBot, presetLoadout, restorePresetText, typeName } from "./presets.js";
 import { MAX_TEXT, insertPlan, isAlways, ruleText, shadowed } from "./rules.js";
 import { advice } from "./parts.js";
 import { settle } from "./sound.js";
@@ -14,35 +14,40 @@ const BY = { ai: "AIが読み取った行動", preset: "見本の作戦の行動
 
 // last は、前の戦いで使った { rules, ticks }。同じ行には、使われた時間の割合を添える
 export function rulesView(d, last = null) {
-  const end = d.rules.findIndex(isAlways), above = shadowed(d.rules); // 「いつでも」より下の行と、上の行がいつも先に当てはまる行は、順番が回ってこない
+  const end = d.rules.findIndex((r) => isAlways(r) && r.do !== "approach"), above = shadowed(d.rules); // 「いつでも」より下の行と、上の行がいつも先に当てはまる行は、順番が回ってこない
   const same = last && JSON.stringify(last.rules) === JSON.stringify(d.rules), total = same && (last.ticks.reduce((a, b) => a + b, 0) || 1);
   return h("div", { class: `read ${d.by}` }, h("h4", {}, d.by === "words" ? "AIを使わず、決まった言葉から作った行動" : BY[d.by] ?? BY.preset),
     d.by === "words" && h("p", { class: "warn" }, `${d.reason ?? "AIを使えませんでした"}。代わりに、決まった言葉を探して読み取りました。違う所があれば、短い文に分けて書き直してください。`),
-    d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, x))), h("small", {}, "「敵が近ければ」「HPが30以下なら」のように、いつ・何をするかを書くと使えます。「〜しない」だけの文は使えません。代わりにすることを書いてください。使えるのは10行までです。")),
+    d.missed?.length > 0 && h("div", { class: "missed" }, h("b", {}, "次の文は使われません"), h("ul", {}, d.missed.map((x) => h("li", {}, d.by === "words" ? `${x.replace(/（[^）]*）$/, "")}この文は使われません${(x.match(/（[^）]*）$/) || [""])[0]}` : x))),
+      h("small", {}, "「敵が近ければ格闘する」「HPが30以下なら離れる」のように、いつ・何をするかを書いてください。使えるのは10行までです。",
+        d.by === "ai" ? "「または」でつないだ条件は、条件ごとに別の行を使います。" : "AIを使わない時は「または」でつないだ文は使えません。条件ごとに行動を書き、句点で区切ってください。")),
     h("p", { class: "note" }, "上から順に調べ、最初に当てはまった行を実行します。"),
-    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${Math.round(((last.ticks[i + 1] ?? 0) / total) * 100)}%`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
+    h("ol", {}, d.rules.map((r, i) => { const [a, b] = ruleText(r).split(" → "), past = end >= 0 && i > end, by = past ? end : above[i], dead = by >= 0; return h("li", { class: dead ? "dead" : "" }, h("span", { class: "if" }, a), h("b", {}, b, same && h("em", {}, `前の戦い ${part(last.ticks[i + 1] ?? 0, total)}`)), dead ? h("small", {}, `ここは、ほとんど使われません。${by + 1}行目の「${ruleText(d.rules[by]).split(" → ")[0]}」が先に当てはまります。使うなら、${by + 1}行目より前に書いてください`) : r.source && h("small", {}, r.source)); })));
 }
 
 // 練習。通信せず、この端末の中だけで計算する。本番の場面が変わったら、部屋の画面の側から閉じる
 let closeNow = null;
 export const closePractice = () => { if (!closeNow) return false; closeNow(); return true; };
-//   field は戦場。決勝の修正中は、次の戦場で練習する
-export function practice(loadout, name, field) {
-  const seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? "cross"), from = performance.now();
+//   where は戦場か、戦場を返す関数。決勝の修正中は、次の戦場で練習する。友達が入って戦場が変わることがあるので、始めるたびに聞く
+export function practice(loadout, name, where) {
+  const field = typeof where === "function" ? where() : where, seed = Math.floor(Math.random() * 2 ** 32), first = Math.floor(Math.random() * 6), foes = [0, 1, 2].map((i) => practiceBot(first + i)), rec = simulate([loadout, ...foes], seed, null, field ?? null), from = performance.now();
   let arena; const close = () => { arena.stop(); settle(); if (music) home.append(music); box.remove(); document.body.classList.remove("locked"); closeNow = null; };
   const total = rec.used[0].reduce((a, b) => a + b, 0) || 1, place = rec.ranking.find((r) => r.who === 0).rank;
   const after = h("div", { class: "after" }), box = h("div", { class: "overlay", role: "dialog", "aria-label": "練習" }, h("header", {}, h("strong", {}, "練習　結果は記録されません"))), music = document.querySelector(".audio"), home = music?.parentNode; if (music) box.firstChild.append(music); // 音の入切は、部屋の画面の物を借りる
-  arena = createArena({ rec, me: 0, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
+  arena = createArena({ rec, me: 0, final: !!field, roster: [{ name, type: loadout.type, rules: loadout.rules.map(ruleText) }, ...foes.map((f) => ({ name: f.name, type: f.type }))], elapsed: () => performance.now() - from, onEnd: () => {
     const blow = lastBlow(rec, 0), crew = [{ name, type: loadout.type }, ...foes.map((f) => ({ name: f.name, type: f.type }))], r = rec.ranking.find((x) => x.who === 0), tip = advice({ ...r, damage: Math.round(rec.bots[0].damage / 100), outAt: rec.bots[0].outAt }, { rules: loadout.rules, ticks: rec.used[0], shade: rec.shade[0] });
-    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), blow ? createReplay({ rec, roster: crew, me: 0, blow }) : "", h("div", { class: "story" }, howItWent(rec, 0, crew.map((x) => x.name), loadout.rules.map(ruleText)).map((x) => h("p", {}, x))), h("p", { class: "tip" }, h("b", {}, "次に試すなら"), tip), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name, field); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    after.replaceChildren(h("h3", {}, `練習の結果 ${place}位`), blow ? createReplay({ rec, roster: crew, me: 0, blow, final: !!field }) : "", h("div", { class: "story" }, howItWent(rec, 0, crew.map((x) => x.name), loadout.rules.map(ruleText)).map((x) => h("p", {}, x))), h("p", { class: "tip" }, h("b", {}, "次に試すなら"), tip), usedView(loadout.rules, rec.used[0], total), h("div", { class: "row" }, button("作戦に戻る", "", close), button("もう一度練習", "go", () => { close(); practice(loadout, name, where); }))); after.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } });
   box.append(arena.root, after, h("div", { class: "row quit" }, button("練習をやめる", "ghost", close))); document.body.append(box); document.body.classList.add("locked"); closeNow = close;
 }
 // どの行がどれだけ働いたか。本人にだけ見せる
 export function usedView(rules, used, total = used.reduce((a, b) => a + b, 0) || 1) {
-  const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, `${Math.round((n / total) * 100)}%`));
-  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き。書いた行がどれも使えない時に、近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう", used[0] ?? 0)));
+  const row = (label, text, n) => h("li", { class: n ? "" : "zero" }, h("b", {}, label), h("span", {}, text), h("i", { vars: { w: `${(n / total) * 100}%` } }), h("em", {}, part(n, total)));
+  return h("div", { class: "used" }, h("h4", {}, "各行が使われた時間の割合"), h("ol", {}, rules.map((r, i) => row(i + 1, ruleText(r), used[i + 1] ?? 0)), row("他", "標準の動き。書いた行がどれも使えない時に、近い敵は殴り、見える敵は撃ち、いなければ中央へ向かう", used[0] ?? 0)),
+    (used[0] ?? 0) / total >= 0.2 && !rules.some(isAlways) && h("p", { class: "note" }, "「他」が長いのは、どの行の条件にも合わない時間と、合っても弾・電力・熱のせいで実行できない時間が多かったからです。最後に「それ以外は敵を探す」のような行を足すと、その時間の動きも自分で決められます。"));
 }
+// ミサイルのように一瞬で終わる行動は、使っても割合がほぼ0になる。使わなかった行と見分けられるようにする
+const part = (n, total) => { const p = Math.round((n / total) * 100); return n && !p ? "1%未満" : `${p}%`; };
 
 // api: 部屋とのつながり。me: いまの自分。locked: 大会の途中なら、型と能力は変えられない
 // start: 部屋を作った人だけに渡す、対戦を始める関数。保存だけのボタンの代わりに「保存して対戦を始める」を出す
@@ -50,11 +55,12 @@ export function createEditor({ api, me, locked, room = "", start = null, field =
   const solo = !!start;
   const old = me.loadout ?? (locked ? null : store.get("loadout")), base = old && Object.hasOwn(TYPES, old.type) && validStats(old.stats) ? old : presetLoadout("gorilla");
   const s = { type: locked ? me.loadout?.type ?? "standard" : base.type, stats: { ...(locked && me.loadout ? me.loadout.stats : base.stats) }, read: me.loadout ? { text: me.loadout.text, rules: me.loadout.rules, by: me.loadout.by, missed: me.loadout.missed } : null };
-  const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
+  const text = h("textarea", { id: "plan", rows: 7, spellcheck: false, placeholder: "例: 円の外なら戻る。敵が近ければ殴る。敵が遠ければ撃つ。" }), count = h("span", { class: "count" }), out = h("div", { class: "reading", "aria-live": "polite" }), left = h("p", { class: "sum", "aria-live": "polite" }), status = h("p", { class: "status", role: "status" });
   text.value = locked ? me.draft?.text ?? me.loadout?.text ?? "" : base.text;
   // 書きかけは、この端末に残す。読み込み直しても消えない。保存した作戦が変わっていたら、古い書きかけは使わない
   let base0 = me.loadout?.text ?? ""; const slot = `writing:${room}:${me.id}`, kept = store.get(slot), back = kept?.base === base0 && kept.text !== text.value;
   if (back) text.value = kept.text;
+  if (!locked && !me.loadout) text.value = restorePresetText(text.value);
   const keep = () => store.set(slot, { base: base0, text: text.value });
   // 保存の時、サーバーは読み取ったばかりの下書きを先に使う。画面も同じものを見せる
   const unsaved = me.draft?.text === text.value && JSON.stringify(me.draft.rules) !== JSON.stringify(me.loadout?.rules);

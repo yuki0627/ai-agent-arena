@@ -2,7 +2,10 @@ import t from "node:test";
 import a from "node:assert/strict";
 import { ARENAS, RULE, SPAWNS, STATS, TICK, TUNE, arenaOf, derive, look, random, rankBattle, settle, simulate, validStats, wallHit, zoneRadius } from "../public/engine.js";
 import { STANDARD_LOADOUT, TYPES, TYPE_IDS, practiceBot } from "../public/presets.js";
-import { INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, mutual, tickAt } from "../public/timeline.js";
+import { readWords as readWordsRaw } from "../public/rules.js";
+const readWords = (text) => { const r = readWordsRaw(text); return { ...r, missed: r.missed.map((x) => x.replace(/（[^）]*）$/, "")) }; };
+import { LAST_NOTE } from "../public/shows.js";
+import { DUEL_MS, INTRO_MS, LIT_GAP, brightHits, comeback, fightMs, lastDuel, msAt, mutual, tickAt } from "../public/timeline.js";
 import { measure } from "../tools/balance.mjs";
 
 const four = () => [0, 1, 2, 3].map(practiceBot);
@@ -25,6 +28,86 @@ t("能力の働き: 攻撃・速度・装甲・索敵・電力が、それぞれ
 });
 t("円: 30秒までは動かず、75秒で止まる", () => {
   a.equal(zoneRadius(0), zoneRadius(30)); a.ok(zoneRadius(31) < zoneRadius(30)); a.ok(zoneRadius(74) > zoneRadius(75)); a.equal(zoneRadius(75), zoneRadius(90)); a.equal(zoneRadius(90), TUNE.zoneTo);
+});
+t("最終対決: 戦場を渡した決勝だけで、残り2機になると1回起き、どちらも回復し、熱と電力が戻る。時間の止まる長さも合う", () => {
+  let seen = 0, exact = 0, capped = 0, stronger = 0;
+  for (let i = 0; i < 60; i++) {
+    const crew = [i, i + 1, i + 2, i + 3].map(practiceBot), arena = Object.keys(ARENAS)[i % 3], r = simulate(crew, i, null, arena), all = r.events.filter((e) => e.type === "last"); a.ok(all.length <= 1);
+    a.ok(simulate(crew, i).events.every((e) => e.type !== "last")); const e = lastDuel(r); if (!e) continue; seen++;
+    a.ok(e.t > RULE.ZONE_START * TICK); a.equal(e.bots.length, 2); a.ok(
+      e.bots.every((k) => { const [now, was] = [r.frames[e.t / 2][k], r.frames[e.t / 2 - 1][k]]; return now[4] > Math.min(99, was[4]) - 15 && now[4] >= RULE.LAST_HEAL && now[5] === 0 && now[6] === 100 && !(now[9] & 2) && now[10] >= 1; }), "止めた瞬間の記録が、回復した後になっている"); a.equal(e.t % 2, 0); a.ok(r.events.filter((x) => x.type === "out" && x.t <= e.t).length === 2);
+    // 始まる刻みに、ほかに減ることも増えることも無ければ、ちょうど LAST_HEAL 増え、100で止まる
+    if (r.events.every((x) => x === e || x.type === "shot" || Math.abs(x.t - e.t) > 2)) for (const k of e.bots) { const was = r.frames[e.t / 2 - 1][k][4]; a.equal(r.frames[e.t / 2][k][4], Math.min(100, was + RULE.LAST_HEAL)); exact++; if (was > 100 - RULE.LAST_HEAL) capped++; }
+    // 同じ相手への同じ銃の一発が、始まる前の LAST_ATTACK 倍になる（始まる前に撃った弾は、前の威力のまま）
+    const guns = (after) => r.events.filter((x) => x.type === "hit" && x.kind === "gun" && x.by === e.bots[0] && x.to === e.bots[1] && (after ? x.t > e.t + 2 * TICK : x.t <= e.t)).map((x) => x.dmg), [was, now] = [guns(false), guns(true)];
+    if (was.length && now.length) { stronger++; a.ok(Math.abs(Math.max(...now) / Math.max(...was) - RULE.LAST_ATTACK) < 0.1); }
+    const slack = msAt(r, e.t + 1) - msAt(r, e.t); if (e.t < r.ticks) a.ok(Math.abs(slack - DUEL_MS) < 1);
+  }
+  a.ok(seen > 50 && exact > 10 && capped > 2 && stronger > 2); for (const x of [`${RULE.LAST_ATTACK}倍`, `HPが${RULE.LAST_HEAL}回復`]) a.ok(LAST_NOTE.includes(x));
+});
+t("一騎打ち: 円が縮み始めた後に残り2機になると1回だけ始まり、熱が戻る。大技は一騎打ちだけで、用意ができた機体が1発ずつ出し、当たると大きく弾き飛ばす", () => {
+  let duos = 0, used = 0, hit = 0, head = 0;
+  for (let i = 0; i < 120; i++) {
+    const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 400 + i, null, i % 2 ? "cross" : null), of = (type) => r.events.filter((e) => e.type === type), starts = r.events.filter((e) => e.type === (i % 2 ? "last" : "duo")); a.ok(starts.length <= 1); a.equal(of(i % 2 ? "duo" : "last").length, 0);
+    const start = starts[0], supers = [...of("shot").filter((e) => e.shot.kind === "super").map((e) => ({ t: e.t, by: e.shot.by })), ...of("swing").filter((e) => e.big)], blows = of("hit").filter((e) => e.kind === "super"); if (!start) { a.equal(supers.length + of("charge").length, 0); continue; } duos++;
+    a.ok(start.t >= RULE.ZONE_START * TICK && of("out").filter((e) => e.t <= start.t).length === 2); for (const k of start.bots) a.ok(r.frames[Math.ceil(start.t / 2)][k][5] <= 20);
+    a.ok([...supers, ...of("charge")].every((e) => e.t >= start.t)); used += supers.length; hit += blows.length; a.ok(blows.every((e) => e.blow));
+    // 用意ができてから0.8秒は、射撃でも格闘でも出せない
+    for (const e of supers) { const from = Math.max(start.t, ...of("charge").filter((c) => c.by === e.by && c.t < e.t).map((c) => c.t)); a.ok(e.t - from >= TUNE.super.ready * TICK, `種${400 + i}: ${from} → ${e.t}`); }
+    // 出した数は、用意ができた数を超えない。敵を倒して残った機体だけが、1発持って始まる
+    for (const k of start.bots) { const own = r.events.some((e) => e.type === "out" && e.by === k && e.t <= start.t) ? 1 : 0; head += own; a.ok(supers.filter((e) => e.by === k).length <= own + of("charge").filter((e) => e.by === k).length, `種${400 + i} ${k}`); }
+  }
+  a.ok(duos > 90 && used > duos && hit > used * 0.3 && head > 60, `${duos} ${used} ${hit} ${head}`);
+});
+t("一騎打ちの条件: 「一騎打ちになったら」は始まった後だけ、「大技が使えるなら」は用意がある時だけ働く。始まる刻みに過熱は起きない", () => {
+  const plan = readWords("一騎打ちになったらミサイルを撃つ。大技が使えるなら近づく。敵が見えたら撃つ。敵が見えなければ中央へ向かう。").rules; a.deepEqual(plan.slice(0, 2).map((r) => r.when[0].kind), ["duel", "super_ready"]); let fired = 0;
+  for (let i = 0; i < 60; i++) {
+    const r = simulate([0, 1, 2, 3].map(() => ({ stats: STANDARD_LOADOUT.stats, rules: plan })), i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity, shots = r.events.filter((e) => e.type === "shot" && e.shot.kind === "missile"); fired += shots.length; a.ok(shots.every((e) => e.t > duo));
+  }
+  a.ok(fired > 30, `${fired}`);
+  // 反対の意味や相手の大技は、読まずに知らせる。「大技を撃て」は行動
+  for (const x of ["一騎打ちになるまで逃げる", "最終対決になる前は離れる", "大技が使えないうちは撃つ", "大技が使えるまで待つ", "相手の大技がたまったら逃げる", "大技がなければ離れる", "相手に大技がたまったら逃げる", "相手が先に大技を使えるなら逃げる", "一騎打ちになるまえは逃げる", "大技が使える前、逃げる", "一騎打ちじゃない時は撃つ", "一騎打ち以外は撃つ", "大技を撃つ前に離れる", "大技を撃ったら離れる"]) { const r = readWords(x); a.equal(r.rules.length, 0, x); a.ok(r.missed.length, x); }
+  for (const x of ["一騎打ちになったら大技を撃て", "大技が使えるならよける", "大技がたまったら近づきながら撃つ", "大技を撃て", "大技がたまっている時は格闘する", "大技を撃てるようになってから近づく", "一騎打ちになったら目の前の敵を殴る", "一騎打ちになったら最後まで撃つ", "大技が使えるなら敵の近くまで近づく", "一騎打ちなら敵が見えなければ探す"]) { const r = readWords(x); a.equal(r.rules.length, 0, x); a.ok(r.missed.length, x); }
+  for (const [x, kind, act] of [["一騎打ちになったらミサイルを撃つ", "duel", "missile"], ["大技が使えるなら近づく", "super_ready", "approach"], ["大技が使えるならダッシュで離れる", "super_ready", "dash_away"]]) { const [r] = readWords(x).rules; a.deepEqual([r?.when[0].kind, r?.do], [kind, act], x); }
+  // ためている間は「大技が使えるなら」は働かない。「近づく」は、近づき終わったら次の行へ進む
+  let ready = 0, near = 0; for (let i = 0; i < 80; i++) {
+    const r = simulate([{ ...practiceBot(0), rules: readWords("大技が使えるならダッシュで離れる。").rules.concat(practiceBot(0).rules) }, ...[1, 2, 3].map(practiceBot)], i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity;
+    for (const e of r.events) if (e.type === "dash" && e.by === 0 && e.row === 0) { ready++; const from = Math.max(duo, ...r.events.filter((c) => c.type === "charge" && c.by === 0 && c.t < e.t).map((c) => c.t)); a.ok(e.t - from >= TUNE.super.ready * TICK - 1, `種${i}`); }
+    const n = simulate([{ ...practiceBot(0), rules: readWords("敵が見えたら近づく。敵が近ければ格闘する。").rules }, ...[1, 2, 3].map(practiceBot)], i); near += n.events.some((e) => e.type === "hit" && e.by === 0 && e.kind === "melee");
+  }
+  a.ok(ready > 5 && near > 40, `${ready} ${near}`); // main の経路変更のあと、同じ作戦でも大技のダッシュは80戦で8回
+  // 使えるようになった瞬間から、「大技が使えるなら」の行が選ばれる。下の「見えたら撃つ」が、先に大技を使わない
+  let picked = 0, early = 0; for (let i = 0; i < 200; i++) {
+    const r = simulate([{ ...practiceBot(0), rules: readWords("大技が使えるなら格闘する。敵が近ければ格闘する。敵が見えたら撃つ。それ以外は敵を探す。").rules }, ...[1, 2, 3].map(practiceBot)], i);
+    for (const e of r.events) { if (e.type === "shot" && e.shot.kind === "super" && e.shot.by === 0) early++; if (e.type === "swing" && e.big && e.by === 0) { a.equal(e.row, 0); picked++; } }
+  }
+  a.ok(picked >= 10 && early === 0, `${picked} ${early}`); // main を取り込んだあと、同じ作戦でも大技の格闘は200戦で10回
+  for (let i = 0; i < 400; i++) { const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 3600 + i), duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; a.ok(r.events.every((e) => e.type !== "overheat" || e.t < duo), `種${3600 + i}`); }
+});
+t("大技: 用意ができる前に振りかぶった格闘は、当たるまでに用意ができても大技にならず、「大技が使えるなら撃つ」のために残る", () => {
+  const rules = readWords("大技が使えるなら撃つ。敵が近ければ格闘する。敵が見えたら撃つ。それ以外は敵を探す。").rules, crew = [0, 1, 2, 3].map(() => ({ stats: TYPES.gorilla.stats, rules })); let crossed = 0, fired = 0;
+  const readyAt = (t) => { const at = t + Math.round(TUNE.super.ready * TICK); return at % 2 ? at : at + 1; };
+  for (let seed = 0; seed < 60; seed++) { // 種30は、直す前に、2行目の格闘が大技を使っていた戦い
+    const r = simulate(crew, seed, null, "core"), start = lastDuel(r); if (!start) continue;
+    for (const e of r.events) {
+      if (e.type === "shot" && e.shot.kind === "super") { fired++; a.equal(e.shot.row, 0, `種${seed} ${e.t}`); }
+      if (e.type !== "swing" || !e.hit) continue;
+      a.ok(!e.big, `種${seed} ${e.t}: ${e.row + 1}行目の格闘が大技を使った`);
+      // 振りかぶりは3刻み以上かかる。用意ができてから3刻みたたずに当たった格闘は、用意の前に始まっている
+      const marks = r.events.filter((c) => c.type === "charge" && c.by === e.by && c.t < e.t).map((c) => c.t); if (e.t > start.t && r.events.some((o) => o.type === "out" && o.by === e.by && o.t <= start.t)) marks.push(start.t);
+      const wait = e.t - readyAt(Math.max(...marks)); if (marks.length && wait >= 0 && wait < 3) crossed++;
+    }
+  }
+  a.ok(crossed > 0 && fired > 0, `${crossed} ${fired}`);
+});
+t("決勝2戦目の間仕切りの間で、4機が動けなくならない", () => {
+  for (let s = 0; s < 40; s++) { const r = simulate([s, s + 1, s + 2, s + 3].map(practiceBot), s, null, "duel"), acts = r.events.filter((e) => ["shot", "swing", "dash", "hit"].includes(e.type)).map((e) => e.t); let gap = acts[0]; for (let i = 1; i < acts.length; i++) gap = Math.max(gap, acts[i] - acts[i - 1]); a.ok(gap < 15 * TICK, `種${s}: ${gap / TICK}秒なにも起きない`); }
+});
+t("決勝で残り2機になると、探す機体は、見えない相手の所へ向かう", () => {
+  const crew = [(s) => s * 7, (s) => s * 7 + 3 + (s >> 2), (s) => s * 7 + 6 + (s >> 2) * 2, (s) => s * 7 + 9 + (s >> 2) * 3];
+  for (const [s, arena] of [[176, "cross"], [356, "duel"]]) { // 直す前は、最終対決で37秒、だれにも当たらなかった
+    const r = simulate(crew.map((n) => practiceBot(n(s) % 24)), s * 7919 + 1, null, arena), hits = r.events.filter((e) => e.type === "hit").map((e) => e.t); a.ok(hits.every((h, i) => !i || h - hits[i - 1] < 12 * TICK));
+  }
 });
 t("円の外にいる機体は毎秒5ずつ減る。動かなければ全機が場外で脱落し、撃破は誰にも付かない", () => {
   const r = simulate([still(), still(), still(), still()], 3), out = r.events.filter((e) => e.type === "out");
@@ -69,7 +152,8 @@ t("戦闘全体: 与ダメージ・撃破数・ミサイルの数・過熱・回
     const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 1000 + i), shots = r.events.filter((e) => e.type === "shot");
     a.equal(r.bots.reduce((n, b) => n + b.kills, 0), r.events.filter((e) => e.type === "out" && e.by !== null).length);
     for (let b = 0; b < 4; b++) a.ok(shots.filter((e) => e.shot.kind === "missile" && e.shot.by === b).length <= RULE.MISSILES);
-    for (const e of r.events) if (e.type === "overheat") a.ok(!shots.some((s) => s.shot.by === e.by && s.t > e.t && s.t < e.t + 3 * TICK), "過熱から3秒は撃てない");
+    const duo = r.events.find((e) => e.type === "duo")?.t ?? Infinity; // 一騎打ちが始まると、過熱は終わる
+    for (const e of r.events) if (e.type === "overheat") { a.ok(e.t < duo, "一騎打ちでは過熱しない"); a.ok(!shots.some((s) => s.shot.by === e.by && s.t > e.t && s.t < Math.min(duo, e.t + 3 * TICK)), "過熱から3秒は撃てない"); }
     const items = r.events.filter((e) => e.type === "item"); a.ok(items.every((e) => RULE.ITEM_AT.includes(e.t / TICK))); a.ok(r.events.filter((e) => e.type === "heal").every((e) => e.amount <= RULE.ITEM_HEAL));
     a.ok(r.frames.every((f) => f.every((b) => !b || (b[4] >= 0 && b[4] <= 100))));
   }
@@ -158,7 +242,7 @@ t("格闘: 3回目の打撃は相手を弾き飛ばし、くっついたまま�
   for (let i = 0; i < 160; i++) {
     const r = simulate([i, i + 1, i + 3, i + 5].map(practiceBot), 7000 + i), blown = r.events.filter((e) => e.type === "hit" && e.blow);
     for (const e of blown) {
-      blows++; a.equal(e.kind, "melee"); const f = Math.floor(e.t / 2), p = r.frames[f]?.[e.to], q = r.frames[f + 5]?.[e.to]; if (!p || !q) continue;
+      blows++; a.ok(["melee", "super"].includes(e.kind)); const f = Math.floor(e.t / 2), p = r.frames[f]?.[e.to], q = r.frames[f + 5]?.[e.to]; if (!p || !q) continue;
       seen++; if (Math.hypot(p[0] - q[0], p[1] - q[1]) / 50 > 3) far++;
       a.ok(!r.events.some((x) => ["dash", "shot"].includes(x.type) && (x.by ?? x.shot.by) === e.to && x.t > e.t && x.t <= e.t + 9), "飛ばされている間は、動けず撃てない");
       if (at(p) < zoneRadius(e.t / TICK) - 1 && at(q) > zoneRadius((e.t + 10) / TICK) + 0.5) out++;
@@ -183,7 +267,7 @@ t("決着の呼び方: 互いに倒した時だけ相打ち、本当に負けて
 t("壁に隠れていられるのは、1戦で合計10秒まで。その後は、次の行か標準の動きになる", () => {
   for (let s = 0; s < 12; s++) { const r = simulate([{ stats: STANDARD_LOADOUT.stats, rules: [{ when: [{ kind: "always" }], do: "hide" }] }, ...[s, s + 1, s + 2].map(practiceBot)], s); a.ok((r.used[0][1] ?? 0) <= RULE.HIDE_SECONDS * TICK); }
 });
-t("敵を倒した機体は、HPが40まで回復する。最後の1機を決めた一撃では回復しない", () => {
+t("敵を倒した機体は、HPが最大50回復する。最後の1機を決めた一撃では回復しない", () => {
   let seen = 0;
   for (let s = 0; s < 30; s++) {
     const r = simulate([s, s + 1, s + 2, s + 4].map(practiceBot), 300 + s);
@@ -199,8 +283,8 @@ t("敵を倒した機体は、HPが40まで回復する。最後の1機を決め
 });
 t("逃げ続ける・隠れ続けるだけの作戦が、いちばん強くならない", () => {
   const w = (kind, value) => [{ kind, ...(value !== undefined && { value }) }], plans = [[{ when: w("always"), do: "hide" }], [{ when: w("outside_zone"), do: "return_zone" }, { when: w("alive_at_most", 2), do: "shoot" }, { when: w("enemy_visible"), do: "retreat" }, { when: w("no_enemy"), do: "wait" }]];
-  // 直す前は8割。撃破した時の回復を20に下げただけでも5割を超えるので、出発位置を回しながら、試合数を取って確かめる
-  for (const arena of Object.keys(ARENAS)) for (const rules of plans) { let win = 0; for (let s = 0; s < 60; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules, slot: s % 4 }, ...[s, s + 1, s + 2].map((k, i) => ({ ...practiceBot(k), slot: (s + i + 1) % 4 }))], s * 7919 + 1, null, arena).ranking[0].who === 0; a.ok(win < 27, `${arena} ${win} / 60`); }
+  // 直す前は8割。960戦で測ると、どの戦場でも37%より低い。出発位置を回しながら、試合数を取って確かめる
+  for (const arena of Object.keys(ARENAS)) for (const rules of plans) { let win = 0; for (let s = 0; s < 240; s++) win += simulate([{ stats: STANDARD_LOADOUT.stats, rules, slot: s % 4 }, ...[s, s + 1, s + 2].map((k, i) => ({ ...practiceBot(k), slot: (s + i + 1) % 4 }))], s * 7919 + 1, null, arena).ranking[0].who === 0; a.ok(win < 101, `${arena} ${win} / 240`); }
 });
 t("使われない行: 上に動かしても実行できない行は、先を越されたと数えない", () => {
   const rules = [{ when: [{ kind: "time_before", value: 1 }], do: "go_center" }, { when: [{ kind: "time_before", value: 1 }], do: "shoot" }], r = simulate([{ stats: STANDARD_LOADOUT.stats, rules }, still(), still(), still()], 1);
