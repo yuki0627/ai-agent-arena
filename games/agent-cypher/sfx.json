@@ -8,6 +8,8 @@
   "wall": {"max":1,"every":140,"seconds":0.5,"scene":"弾が壁に当たる","synth":"tick","volume":0.25,"source":"自作の合成音 + impact-sounds/impactPlate_light_002（Kenney、CC0 1.0）"},
   "missile": {"seconds":0.8,"scene":"ミサイルを撃つ","synth":"whoosh","volume":0.7,"source":"自作の合成音 + sci-fi-sounds/thrusterFire_000 + sci-fi-sounds/laserLarge_000（Kenney、CC0 1.0）"},
   "boom": {"seconds":1.2,"scene":"ミサイルが機体に命中する","synth":"hit","volume":1.1,"source":"自作の合成音 + sci-fi-sounds/explosionCrunch_002 + sci-fi-sounds/impactMetal_000（Kenney、CC0 1.0）"},
+  "charge": {"max":1,"seconds":0.8,"scene":"一騎打ちで、大技の用意ができる","synth":"rise","volume":0.75,"source":"自作の合成音"},
+  "super": {"max":1,"seconds":1,"scene":"大技を出す","synth":"hit","volume":1.15,"source":"自作の合成音"},
   "blast": {"seconds":0.8,"scene":"ミサイルが壁や地面で爆発する","synth":"hit","volume":0.6,"source":"自作の合成音 + sci-fi-sounds/explosionCrunch_000（Kenney、CC0 1.0）"},
   "dash": {"max":2,"every":120,"seconds":0.5,"scene":"ダッシュする","synth":"whoosh","volume":0.5,"source":"自作の合成音 + sci-fi-sounds/thrusterFire_002（Kenney、CC0 1.0）"},
   "whiff": {"max":1,"every":150,"seconds":0.5,"scene":"格闘を空振りする","synth":"whoosh","volume":0.45,"source":"自作の合成音 + sci-fi-sounds/thrusterFire_001（Kenney、CC0 1.0）"},

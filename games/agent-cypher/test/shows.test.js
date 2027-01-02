@@ -6,8 +6,9 @@ import { brawls, finishName, finisher } from "../public/director.js";
 import { GIFTS as ruled, ruleOf, simulate } from "../public/engine.js";
 import { practiceBot } from "../public/presets.js";
 import { GIFTS, showDefaults } from "../public/shows.js";
-import { INTRO_MS, REPLAY_MS, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
+import { CRY_MS, DUEL_MS, INTRO_MS, REPLAY_MS, cryPart, fallenMs, msAt, replayMs, replayTick, showMs, tickAt, winMs } from "../public/timeline.js";
 import { soundTrack } from "../public/track.js";
+import { joinRoom } from "../public/util.js";
 import { battleCues, speakMs } from "../src/commentary.js";
 import { wordCues } from "../src/words.js";
 
@@ -32,10 +33,79 @@ t("時計: 演出を入れても、刻みと時刻は行き来でき、後戻り
     a.equal(showMs(r) - Math.ceil(fallenMs(r)) >= REPLAY_MS + 3000,!!finisher(r));
   }
 });
+const near = (got, want) => a.ok(got !== null && Math.abs(got - want) < 1e-6, `${got} ${want}`);
+t("掛け声: 出た時刻から2秒だけ見せる。遅れて届いた物は残りだけになり、2秒を過ぎていれば見せない", () => {
+  const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, at = INTRO_MS + 3000;
+  a.equal(cryPart(r, at, at), 0); near(cryPart(r, at, at + 1500), 0.75); near(cryPart(r, at, at + CRY_MS - 1), 1 - 1 / CRY_MS);
+  for (const late of [CRY_MS, CRY_MS + 1, 8000, 60000]) a.equal(cryPart(r, at, at + late), null, `${late}`); a.equal(cryPart(r, at, at - 1), null);
+});
+t("掛け声: 最終対決の紹介の間は隠し、終わってから続きを見せる。紹介の長さは、2秒に数えない", () => {
+  const r = { ticks: 400, events: [{ type: "last", t: 100, bots: [0, 1] }], bots: [{ alive: true }, { alive: true }] }, from = msAt(r, 100), to = msAt(r, 101); near(to - from, DUEL_MS);
+  // 紹介の途中で出た掛け声は、紹介の後に2秒ぶん全部
+  for (const ms of [from + 1000, from + 1500, to - 1]) a.equal(cryPart(r, from + 1000, ms), null); near(cryPart(r, from + 1000, to + 100), 100 / CRY_MS); a.equal(cryPart(r, from + 1000, to + CRY_MS + 1), null);
+  // 紹介の直前に出た掛け声は、見せた分を引いた残り
+  near(cryPart(r, from - 500, from - 100), 400 / CRY_MS); a.equal(cryPart(r, from - 500, from + 10), null); near(cryPart(r, from - 500, to + 100), 600 / CRY_MS); a.equal(cryPart(r, from - 500, to + CRY_MS - 499), null);
+  // 紹介より前に終わった物は、紹介の後に出直さない。後に出た物は、いつもどおり
+  a.equal(cryPart(r, from - 5000, to + 100), null); near(cryPart(r, to + 300, to + 1300), 1000 / CRY_MS); a.equal(cryPart(r, to + 300, to + 300 + CRY_MS + 1), null);
+});
+// 画面の通信（joinRoom）を、作り物の fetch と WebSocket で動かす。端末の時計は、サーバーより5秒遅れている
+//   trip は、問い合わせの行きと帰りにかかる時間（引数で渡すのは、最初の問い合わせの分）。push(lag) は、lag ミリ秒前に送られた状態の知らせが、いま届いたことにする
+//   pass(ms) で時間が進む。経過（performance.now）と端末の時計（Date）は別々で、Date だけを変えると、端末の時計を変えたことになる
+async function online(body, trip = [50, 50]) {
+  const start = Date.UTC(2027, 0, 9); mock.timers.enable({ apis: ["Date"], now: start });
+  let ws, rev = 0, up = 0; const net = { ahead: 5000, trip }, pass = (ms) => { up += ms; mock.timers.tick(ms); }, server = () => start + up + net.ahead, state = (now) => ({ rev: ++rev, step: 1, now });
+  const fake = {
+    performance: { now: () => up },
+    document: { hidden: false, body: { classList: { add() {}, remove() {} } } }, location: { protocol: "https:", host: "arena.test" }, addEventListener() {}, removeEventListener() {},
+    WebSocket: class { constructor() { ws = this; } send() {} close() {} },
+    fetch: async () => { pass(net.trip[0]); const view = state(server()); pass(net.trip[1]); return { ok: true, json: async () => ({ view }) }; },
+  }, real = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const [k, value] of Object.entries(fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try {
+    const api = joinRoom("room", "token", () => {}, () => {}); await new Promise((done) => setImmediate(done)); a.ok(ws, "つながった");
+    await body({ api, net, server, pass, push: (lag) => ws.onmessage({ data: JSON.stringify({ type: "view", view: state(server() - lag) }) }), off: () => api.now() - server() });
+  } finally {
+    ws?.onclose({ code: 4001 }); // 繰り返しの確認を止める
+    for (const [k, was] of real) if (was) Object.defineProperty(globalThis, k, was); else delete globalThis[k];
+    mock.timers.reset();
+  }
+}
+t("画面の時計: 状態の知らせが何秒遅れて届いても巻き戻らず、6秒前の掛け声を新しい物として見せない", () => online(({ api, server, push, off }) => {
+  const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000, at = server() - 6000 - startsAt; a.equal(off(), 0);
+  for (const lag of [6000, 80, 30000, 500, 6000]) { const was = api.now(); push(lag); a.ok(api.now() >= was, `${lag}`); a.ok(Math.abs(off()) <= 50, `${lag} ${off()}`); a.equal(cryPart(r, at, api.now() - startsAt), null, `${lag}`); }
+  push(0); a.ok(off() >= 0 && off() <= 50, `${off()}`); // すぐ届いた知らせでは、ずれが広がらない
+}));
+t("画面の時計: 操作や問い合わせの返事が6秒遅れても、巻き戻らない", () => online(async ({ api, net, off }) => {
+  net.trip = [20, 6000]; await api.post("roar", { word: 0 }); a.ok(Math.abs(off()) <= 50, `${off()}`);
+  await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`);
+}));
+t("画面の時計: 最初の問い合わせの行きが遅くて進みすぎても、合わせ直す時に巻き戻らず、3秒前の掛け声をもう一度見せない", async () => {
+  // drift は、合わせ直すまでに、端末の経過がサーバーより進んだ分。少しのずれなら、巻き戻さずに待つ
+  for (const drift of [0, 200]) await online(async ({ api, net, server, pass, off }) => {
+    const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000; a.equal(off(), 1475);
+    let was = api.now(); const at = was - 3000 - startsAt; a.equal(cryPart(r, at, was - startsAt), null);
+    const check = (when) => { const now = api.now(); a.ok(now >= was, `${drift} ${when} ${now - was}`); a.equal(cryPart(r, at, now - startsAt), null, `${drift} ${when}`); was = now; };
+    net.ahead -= drift; net.trip = [50, 50]; await api.refresh(); check("合わせ直した直後");
+    for (let ms = 100; ms <= 3000; ms += 100) { pass(100); check(ms); }
+    a.ok(Math.abs(off()) <= 50, `${drift} ${off()}`); // 待っている間に追いつき、その後は正しく進む
+  }, [3000, 50]);
+});
+t("画面の時計: 端末が休んでいて経過が遅れた時も、サーバーの時計が大きく戻った時も、合わせ直す", () => online(async ({ api, net, push, off }) => {
+  net.ahead += 10000; push(80); a.equal(off(), -80); // 端末が10秒休んでいた。知らせだけで追いつく
+  net.ahead -= 20000; await api.refresh(); a.ok(Math.abs(off()) <= 50, `${off()}`); // サーバーの時計が戻った。問い合わせの往復で分かる
+}));
+t("画面の時計: 掛け声の途中で端末の時計を進めても戻しても、再生は飛ばず、終わった掛け声が合わせ直した後に出直さない", async () => {
+  for (const turn of [200, 10000, 120000, -10000]) await online(async ({ api, server, pass, push, off }) => {
+    const r = { ticks: 400, events: [], bots: [{ alive: true }, { alive: true }] }, startsAt = server() - INTRO_MS - 9000, at = server() - 500 - startsAt, part = () => cryPart(r, at, api.now() - startsAt); near(part(), 500 / CRY_MS);
+    mock.timers.setTime(Date.now() + turn); a.equal(off(), 0, `${turn}`); near(part(), 500 / CRY_MS); // 変えた直後も、同じ所のまま
+    await api.refresh(); a.equal(off(), 0, `${turn}`); near(part(), 600 / CRY_MS); // 往復の100ミリ秒だけ進む
+    pass(CRY_MS); a.equal(part(), null, `${turn}`); push(80); a.equal(part(), null, `${turn}`); await api.refresh(); a.equal(part(), null, `${turn}`);
+  });
+});
 t("決まり手: 見せ直しは一撃の前から始まり、後戻りしない。時間切れや円の外の時は、見せ直さない", () => {
   let n = 0; const names = new Set();
   for (let i = 0; i < 80; i++) { const r = fight(i), e = finisher(r); if (!e) { a.equal(replayMs(r), 0); continue; } n++; names.add(finishName(r)); a.equal(replayMs(r), REPLAY_MS); let was = -1; for (let ms = 0; ms <= REPLAY_MS; ms += 50) { const k = replayTick(r, ms); a.ok(k >= was); was = k; } a.ok(replayTick(r, 0) < e.t && was > e.t); }
-  a.ok(n > 40, `${n}`); for (const x of names) a.ok(["射撃", "格闘", "ミサイル", "三連撃"].includes(x), x);
+  a.ok(n > 40, `${n}`); for (const x of names) a.ok(["射撃", "格闘", "ミサイル", "三連撃", "大技"].includes(x), x);
 });
 t("実況: 見せ直しがある時も重ならず、勝者の名前は見せ直しの後に読む", () => {
   for (let i = 0; i < 80; i++) { const r = fight(i), cues = battleCues(r, i + 1, NAMES).sort((x, y) => x.at - y.at); for (let k = 1; k < cues.length; k++) a.ok(cues[k].at >= cues[k - 1].at + cues[k - 1].lines.reduce((s, l) => s + speakMs(l.text), 0) - 1, `${i} ${JSON.stringify(cues.slice(k - 1, k + 1))}`); a.match(cues.at(-1).lines[0].text, /勝者/); a.ok(cues.at(-1).at >= winMs(r) - 501); a.equal(cues.some((c) => /決まり手は/.test(c.lines[0].text)), replayMs(r) > 0); }
@@ -191,6 +261,10 @@ t("効いた一行: 割合は、標準の動きも含めた全部のダメージ
   m.stats[i].damage = 1000; m.dealt[i] = m.dealt[i].map((_, k) => (k ? 0 : 400)); const best = async () => (await r.view(host)).match.rows.find((x) => x.id === "p1").best;
   a.equal((await best()).share, 40); m.dq = [i]; a.equal(await best(), undefined); m.dq = []; await r.post("consent", p, { consent: false }); a.equal(await best(), undefined);
 }));
+t("効いた一行: だれにもダメージを与えなかった機体には出さない", () => cup(async (r, host) => {
+  await enter(r, "ア", true); await r.run("start", host); await r.run("next", host); await r.run("start", host); await r.run("skip", host); const m = r.entry.obj.room.match, i = m.players.indexOf("p1");
+  m.stats[i].damage = 0; m.dealt[i] = m.dealt[i].map(() => 0); a.ok(m.dealt[i].length > 0); const v = await r.view(host), row = v.match.rows.find((x) => x.id === "p1"); a.equal(row.damage, 0); a.equal(row.best, undefined); a.ok(!JSON.stringify(v).includes('"share":null'));
+}));
 t("差し入れ: 投票なしで始めた戦いは、再試合でも投票しない", () => party(async ({ r, host }) => {
   const { obj } = r.entry, was = obj.askGift; obj.askGift = async () => false; await r.run("start", host); a.equal((await r.view(host)).phase, "battle"); obj.askGift = was;
   await r.run("skip", host); await r.run("redo", host); await r.run("start", host); a.equal((await r.view(host)).phase, "battle");
@@ -205,7 +279,7 @@ t("作戦の言葉: 元の文が分からない行は出さない。決まり手
   let n = 0; for (let i = 0; i < 80; i++) {
     const r = fight(i), crew = crewOf(i), e = finisher(r); a.deepEqual(wordCues(r, crew.map((c) => ({ open: true, rules: c.rules.map(({ source, ...x }) => x) }))), []);
     const last = wordCues(r, crew.map((c) => ({ open: true, rules: c.rules }))).find((c) => c.words.final); if (!e) { a.equal(last, undefined); continue; }
-    const act = crew[e.by].rules[e.how].do; a.ok({ gun: ["shoot"], melee: ["melee"], missile: ["missile"] }[e.kind].includes(act), `${e.kind} ${act}`); n++;
+    const act = crew[e.by].rules[e.how].do; a.ok({ gun: ["shoot"], melee: ["melee"], missile: ["missile"], super: ["shoot", "melee"] }[e.kind].includes(act), `${e.kind} ${act}`); n++;
   } a.ok(n > 40);
 });
 t("作戦の言葉: 見せ直しの途中から開いた画面にも、決まり手の文が届く", () => cup(async (r, host) => {
@@ -222,7 +296,8 @@ t("差し入れ: だれも選ばない時・切ってある時・観客席につ
 t("声援: 出番でない人は始まりから、出場した人は脱落した後から送れる。戦いが終わると片付く", () => party(async ({ r, host, idle, busy, desk, people, ids }) => {
   await r.run("start", host); await settled(r); const { room } = r.entry.obj, { match } = room, pad = desk().obj.meta.cheer; a.deepEqual(pad.options.map((x) => x.id), match.players); a.ok(pad.options.every((x) => x.color));
   for (const p of idle()) a.ok((await r.view(p)).crowd.key); const outs = busy().map((p) => [p, match.outs[ids[people.indexOf(p)]]]).sort((x, y) => (x[1] ?? 1e15) - (y[1] ?? 1e15)); a.ok(outs.some((x) => x[1]));
-  a.ok(!JSON.stringify(await r.view(host)).includes("outs")); for (const [p, at] of outs) { a.equal((await r.view(p)).crowd, undefined); if (at && at < room.nextAt) { mock.timers.tick(at - Date.now()); a.ok((await r.view(p)).crowd.key); } }
+  a.ok(!JSON.stringify(await r.view(host)).includes("outs")); for (const [p, at] of outs) { if (!at || Date.now() < at) a.equal((await r.view(p)).crowd, undefined); if (at && at < room.nextAt) { mock.timers.tick(Math.max(0, at - Date.now())); // 2機が同時に落ちることがある
+ a.ok((await r.view(p)).crowd.key); } }
   await r.run("skip", host); await settled(r); a.equal(desk().obj.meta.cheer, null); for (const p of people) a.equal((await r.view(p)).crowd, undefined);
 }, { gift: false }));
 t("差し入れの数字は、画面の説明と同じ。戦いは最後まで計算できる", () => {
