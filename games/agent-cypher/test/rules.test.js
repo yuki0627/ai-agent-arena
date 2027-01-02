@@ -293,6 +293,47 @@ t("句点がなくても改行で完結した固定文を分け、文中の改�
   }
 });
 
+t("手入力で句点を省いても、残り3機の待機だけを不採用にして射撃を残す", () => {
+  const wait = "残り3機ならその場で待つ", shoot = "敵が見えたら離れながら撃つ";
+  for (const pair of [[wait, shoot], [shoot, wait]]) {
+    const text = "敵が近ければ格闘する。\n" + pair.join("\n") + "。\nそれ以外は敵を探す。";
+    const got = readWordsRaw(text);
+    a.deepEqual(brief(got.rules), ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"], text);
+    a.deepEqual(got.missed, [wait + "（機数をちょうど指定できるのは残り2機だけです）"]);
+  }
+});
+
+t("手入力で不採用の完結文を並べても、前後の固定文とそれぞれの理由を残す", () => {
+  const unused = [
+    "近い敵を攻撃する", "敵が見えたら近い敵を攻撃する", "残り5機以下ならその場で待つ",
+    "弱った敵がいれば撃つ", "停止せずに撃つ", "移動せずに撃つ",
+    "敵が近い時かつその敵のHPが50以下ならその敵にミサイルを撃つ",
+    "敵が近い時はダッシュで距離を取りながら敵のミサイルから逃げる",
+    "ダッシュで距離を詰めながらミサイルを撃つ", "電力が足りなければ格闘する",
+    "撃ってきた敵を横に動きながら撃つ", "いなければ敵を探す", "敵が射程内なら一番弱った敵を撃つ",
+    "敵が見えたら取りに行く", "HPが40以下なら戻る", "熱が70以上なら離れる",
+  ];
+  const lines = ["敵が近ければ格闘する", ...unused, "敵が見えたら離れながら撃つ", "それ以外は敵を探す"];
+  const got = readWordsRaw(lines.join("\r\n"));
+  a.deepEqual(brief(got.rules), ["enemy_close>melee", "enemy_visible>shoot/away", "always>search"]);
+  a.deepEqual(got.missed, unused.flatMap((s) => readWordsRaw(s).missed));
+});
+
+t("手入力の改行で曖昧な条件や後置条件を切り離して行動だけを使わない", () => {
+  for (const text of [
+    "残り3機なら\nその場で待つ", "電力が足りなければ\n格闘する", "敵が近い時かつ\nHPが50以下なら撃つ",
+    "敵が撃つ\n前なら\n離れる", "敵が近い時だけ\n撃つ", "敵のミサイルが来たら\n逃げる",
+    "撃つ\nただし敵が近い時だけ", "撃つ\nただし敵が近い時だけ\nその場で待つ",
+    "撃つ\nのは敵が近い時だけ", "撃つ\nかつHPが50以下",
+  ]) {
+    const got = readWordsRaw(text + "。");
+    a.deepEqual(got.rules, [], text);
+    a.deepEqual(got.missed, readWordsRaw(text.replaceAll("\n", "")).missed, text);
+  }
+  const fox = "敵が近くてダッシュする\n電力が足りなければ格闘する";
+  a.deepEqual(readWordsRaw(fox), readWordsRaw(fox.replace("\n", "")));
+});
+
 t("近い敵を攻撃する指示は、条件付きでも単独でも旧標準機でも格闘に変えない", () => {
   const action = "近い敵を攻撃する";
   for (const prefix of ["敵が見えたら\n", "敵が見えたら", "HPが30以下なら", ""]) {

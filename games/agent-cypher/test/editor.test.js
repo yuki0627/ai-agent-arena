@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 import { makeRoom, makeServer } from "./helpers.js";
 import { PHRASES, TYPES } from "../public/presets.js";
 import { readWords } from "../public/rules.js";
+import { store } from "../public/util.js";
 import { howItWent } from "../public/story.js";
 
 // 絵と音を使わず、画面に出た文と実際の追加ボタンを検査する。
@@ -18,8 +19,11 @@ const { createEditor, rulesView } = await import("../public/editor.js");
 const { advice } = await import("../public/parts.js");
 hook.deregister();
 
-t.beforeEach(() => { globalThis.document = new JSDOM('<div id="toast"></div>').window.document; });
-t.afterEach(() => { document.defaultView.close(); delete globalThis.document; });
+t.beforeEach(() => {
+  globalThis.document = new JSDOM('<div id="toast"></div>', { url: "https://arena.test" }).window.document;
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: document.defaultView.localStorage });
+});
+t.afterEach(() => { document.defaultView.close(); delete globalThis.document; delete globalThis.localStorage; });
 
 function readExample(text, count = 1) {
   const { rules, missed } = readWords(text);
@@ -41,6 +45,46 @@ t("作戦の入力例と全見本の追加ボタンの文を、AIなしで読み
       const rules = readExample(plan.value, sample.rules.length + 1);
       a.deepEqual(rules.at(-2), added, plan.value);
     }
+  }
+});
+
+const oldSamples = {
+  fox: "円の外なら中へ戻る。弾が飛んできたら横へダッシュする。HPが50以下で回復があれば取りに行く。敵が近ければダッシュで離れる。電力が足りなければ格闘する。撃ってきた敵を横に動きながら撃つ。いなければ敵を探す。",
+  snake: "円の外なら中へ戻る。攻撃されたら横へダッシュする。敵が近ければ格闘する。敵が射程内なら一番弱った敵を撃つ。最初の8秒は壁に隠れる。それ以外は敵を探す。",
+};
+
+for (const [type, text] of Object.entries(oldSamples)) {
+  t(`端末の旧${TYPES[type].name}を今の見本に戻し、対戦開始まで全行と調整した能力を維持する`, async () => {
+    const sample = TYPES[type], stats = { ...sample.stats, attack: sample.stats.attack + 1, speed: sample.stats.speed - 1 };
+    store.set("loadout", { type, stats, text });
+    const room = await makeRoom(makeServer(), { mode: "battle", name: "ア" }), token = room.tokens.player;
+    const api = { post: async (action, body) => (await room.post(action, token, body)).body };
+    const started = Promise.withResolvers();
+    const editor = createEditor({ api, me: (await room.view(token)).me, start: () => started.resolve(room.run("start", token)) });
+    a.equal(editor.querySelector("#plan").value, sample.text);
+    a.equal(editor.querySelectorAll(".read.preset ol li").length, sample.rules.length);
+    [...editor.querySelectorAll("button")].find((b) => b.textContent === "保存して対戦を始める").click();
+    a.equal((await started.promise).status, 200);
+    const saved = (await room.view(token)).me.loadout;
+    a.equal(saved.by, "preset");
+    a.deepEqual(saved.rules, sample.rules);
+    a.deepEqual(saved.missed, []);
+    a.deepEqual(store.get("loadout"), { type, stats, text: sample.text });
+  });
+}
+
+t("端末の旧見本と一字でも違う文と書きかけは残し、旧文を一般の固定文としては認めない", () => {
+  const me = { id: "p1" };
+  for (const [type, old] of Object.entries(oldSamples)) {
+    a.equal(readWords(old).missed.length, type === "fox" ? 3 : 1);
+    for (const text of [old.slice(0, -1), old + " ", old.replace("格闘する", "殴る")]) {
+      store.set("loadout", { type, stats: TYPES[type].stats, text });
+      a.equal(createEditor({ me }).querySelector("#plan").value, text);
+    }
+    store.set("loadout", { type, stats: TYPES[type].stats, text: old });
+    const draft = old + "その場で待つ。";
+    store.set("writing:room:p1", { base: "", text: draft });
+    a.equal(createEditor({ me, room: "room" }).querySelector("#plan").value, draft);
   }
 });
 
